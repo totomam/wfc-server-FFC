@@ -28,9 +28,12 @@ var (
 )
 
 const (
-	magic       = "FFCM"
-	format      = 2
-	hdrLen      = 48
+	magic  = "FFCM"
+	format = 2
+	hdrLen = 48
+	// FFC-DECOMP NET-12 (fix03): header words @28 flags, @32 mode_tag, @36 expires, @40 floor_min are stage-0's
+	// business (signed; the server only stores them); 44..47 stay reserved = 0.
+	hdrNet12    = 44
 	sigLen      = 64
 	ManifestMax = 16 * 1024 // stage-0 staging buffer
 	maxRecords  = 32
@@ -71,8 +74,8 @@ func Parse(m []byte) (*Manifest, error) {
 		return nil, bad("manifest length %d (48+64..16384, multiple of 4)", len(m))
 	}
 	if string(m[:4]) != magic || m[4] != format || m[5] > 1 || string(m[16:20]) != "VDEE" ||
-		!bytes.Equal(m[28:hdrLen], make([]byte, hdrLen-28)) {
-		return nil, bad("manifest header (FFCM format 2, key slot 0/1, VDEE, reserved 0)")
+		!bytes.Equal(m[hdrNet12:hdrLen], make([]byte, hdrLen-hdrNet12)) {
+		return nil, bad("manifest header (FFCM format 2, key slot 0/1, VDEE, reserved 44..47 = 0)")
 	}
 	le := binary.LittleEndian
 	nrec, counter, total := le.Uint16(m[6:]), le.Uint32(m[8:]), le.Uint32(m[12:])

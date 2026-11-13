@@ -137,6 +137,7 @@ func TestRefuse(t *testing.T) {
 		"overlap":    {mkManifest(1, partRec(0x021D7E00, code), partRec(0x021D7E10, []byte("abcd"))), [][]byte{code, []byte("abcd")}, ""},
 		"no parts":   {mkManifest(1, rec(3, []byte("x"))), nil, ""},
 		"mode name":  {good, [][]byte{code}, "../x"},
+		"reserved44": {func() []byte { b := append([]byte{}, good...); b[44] = 1; return b }(), [][]byte{code}, ""},
 		"rec bounds": {func() []byte { b := append([]byte{}, good...); binary.LittleEndian.PutUint32(b[52:], 9999); return b }(), [][]byte{code}, ""},
 	}
 	for name, c := range cases {
@@ -152,5 +153,22 @@ func TestRefuse(t *testing.T) {
 	os.WriteFile(filepath.Join(ModeDir, "modes.tsv"), []byte("default\tHack\na\tA\nb\tB\nc\tC\n"), 0o644)
 	if res, err := Install("VDEE", "d", "D", good, [][]byte{code}, false); res == nil || !errors.Is(err, ErrBoot) || res.Listed {
 		t.Fatal(res, err)
+	}
+}
+
+// NET-12 header words 28..43 (flags, mode_tag, expires, floor_min) are accepted and stored unchanged.
+func TestNet12Header(t *testing.T) {
+	setup(t)
+	code := []byte(strings.Repeat("c", 100))
+	m := mkManifest(1, partRec(0x021D7E00, code))
+	for i, v := range []uint32{1, 0x1234abcd, 0x3300fc5b, 1} {
+		binary.LittleEndian.PutUint32(m[28+4*i:], v)
+	}
+	if _, err := Install("VDEE", "", "", m, [][]byte{code}, false); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(filepath.Join(Dir, "VDEE.bin"))
+	if err != nil || string(got) != string(m) {
+		t.Fatal("stored manifest differs", err)
 	}
 }
