@@ -65,6 +65,7 @@ func StartServer(reload bool) {
 	resultDB = &db
 	lbNameDB = &db
 	database.SetForfeitMinutes(config.ResultForfeitMinutes) // NET-35
+	setupAbandon(&db)                                       // NET-35: first leaver of a match group, no report
 
 	err := CacheProfanityFile()
 	if err != nil {

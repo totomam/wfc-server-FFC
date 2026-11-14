@@ -80,7 +80,8 @@ func (session *Session) removeFromGroup() {
 		return
 	}
 
-	notePairsOf(session, session.groupPointer) // NET-10: a disconnect after grouping still counts
+	notePairsOf(session, session.groupPointer)    // NET-10: a disconnect after grouping still counts
+	noteFirstLeave(session, session.groupPointer) // NET-35: the first leaver of a 2-player FFC match (leave.go)
 	delete(session.groupPointer.players, session)
 
 	if len(session.groupPointer.players) == 0 {
