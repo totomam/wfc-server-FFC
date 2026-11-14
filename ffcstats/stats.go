@@ -282,6 +282,7 @@ func Filter(ms []Match, modded *bool, from, to time.Time, statuses []string) []M
 		ok[s] = true
 	}
 	ok[StatusForfeit] = ok[StatusForfeit] || ok["confirmed"]
+	ok[StatusVoid] = false
 	out := []Match{}
 	for _, m := range ms {
 		if !ok[m.Status] || (modded != nil && m.Modded != *modded) {
@@ -298,6 +299,10 @@ func Filter(ms []Match, modded *bool, from, to time.Time, statuses []string) []M
 // StatusForfeit (NET-35, human decision 2026-11-10: a quit counts as a loss) is the read-time status of a "single"
 // row (only one console reported) that is older than the forfeit timeout: the side that did not report lost.
 const StatusForfeit = "forfeit"
+
+// StatusVoid (s138-online) is a row an admin voided (database.VoidMatch): no status list selects it, so it never
+// counts anywhere, and ApplyForfeits leaves it alone (only "single" rows become forfeits).
+const StatusVoid = "void"
 
 // ApplyForfeits turns every "single" row older than after (at now) into a counted forfeit row: Status = StatusForfeit,
 // WinnerPid = Reporter, Draw = false, unless the report admits the reporter's own loss (admitsLoss: kept as reported). Only rows of a pair the server saw in one QR2 group (PairSeen,

@@ -55,6 +55,7 @@ func RegisterHandlers(mux *http.ServeMux) {
 	mux.HandleFunc("/api/ffc/rewards", ffcLimited(HandleFFCRewards))
 	mux.HandleFunc("/api/ffc/challenges", ffcLimited(HandleFFCChallenges))
 	mux.HandleFunc("/api/ffc/admin/flagged", HandleFFCFlagged)
+	mux.HandleFunc("/api/ffc/admin/matches", HandleFFCAdminMatches)
 	mux.HandleFunc("/api/ffc/online", ffcLimited(HandleFFCOnline))
 	mux.HandleFunc("/api/ffc/admin/dashboard", HandleFFCDashboard)
 	mux.HandleFunc("/api/ffc/admin/bonus", HandleFFCBonus)

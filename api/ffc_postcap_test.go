@@ -8,4 +8,5 @@ func init() {
 	postCapHandlers["/api/ffc/admin/links"] = HandleFFCLinks
 	postCapHandlers["/api/ffc/admin/mail"] = HandleFFCMail
 	postCapHandlers["/api/ffc/admin/motd"] = HandleFFCMotd
+	postCapHandlers["/api/ffc/admin/matches"] = HandleFFCAdminMatches
 }
