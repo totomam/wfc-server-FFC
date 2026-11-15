@@ -46,13 +46,18 @@ func TestFFCStatusCaps(t *testing.T) {
 		name, stat, loc string
 		relayed         bool
 	}{
-		{"honest", "/SCM/1/SCN/0/VER/90/LCK/0", "MO_1_NAME_HUNTER", true},
-		{"honest-8-char-name", "/SCM/2/SCN/1/VER/90/LCK/1", "MO_0_NAME_ABCDEFGH", true},
+		{"honest", "/SCM/1/SCN/0/VER/90/LCK/0", "MO=1:NAME=HUNTER", true},
+		{"honest-8-char-name", "/SCM/2/SCN/1/VER/90/LCK/1", "MO=0:NAME=ABCDEFGH", true},
+		{"modded-ver", "/SCM/2/SCN/1/VER/1694463616/LCK/0", "MO=1:NAME=Dino", true},
 		{"empty", "", "", true},
-		{"long-LCK", "/SCM/1/SCN/0/VER/90/LCK/" + strings.Repeat("A", 12), "MO_1_NAME_HUNTER", false},
-		{"4-char-value", "/LCK/1234", "MO_1_NAME_HUNTER", false},
-		{"9-char-name", "/VER/90", "MO_1_NAME_ABCDEFGHI", false},
-		{"bad-loc-shape", "/VER/90", "MO_X_NAME_A", false},
+		{"long-LCK", "/SCM/1/SCN/0/VER/90/LCK/" + strings.Repeat("A", 12), "MO=1:NAME=HUNTER", false},
+		{"4-char-value", "/LCK/1234", "MO=1:NAME=HUNTER", false},
+		{"long-SCM", "/SCM/1234/VER/90", "MO=1:NAME=HUNTER", false},
+		{"11-digit-ver", "/VER/16944636160", "MO=1:NAME=Dino", false},
+		{"non-digit-ver", "/VER/12ab", "MO=1:NAME=Dino", false},
+		{"9-char-name", "/VER/90", "MO=1:NAME=ABCDEFGHI", false},
+		{"bad-loc-shape", "/VER/90", "MO=X:NAME=A", false},
+		{"old-underscore-shape", "/VER/90", "MO_1_NAME_HUNTER", false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
