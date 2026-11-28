@@ -57,6 +57,7 @@ func RegisterHandlers(mux *http.ServeMux) {
 	mux.HandleFunc("/api/ffc/challenges", ffcLimited(HandleFFCChallenges))
 	mux.HandleFunc("/api/ffc/admin/flagged", HandleFFCFlagged)
 	mux.HandleFunc("/api/ffc/admin/matches", HandleFFCAdminMatches)
+	mux.HandleFunc("/api/ffc/admin/restore_fc", HandleFFCRestoreFC) // ffc-decomp s144: give an old save its old friend code back
 	mux.HandleFunc("/api/ffc/online", ffcLimited(HandleFFCOnline))
 	mux.HandleFunc("/api/ffc/admin/dashboard", HandleFFCDashboard)
 	mux.HandleFunc("/api/ffc/admin/bonus", HandleFFCBonus)
