@@ -45,7 +45,9 @@ const (
 )
 
 // Package windows (mods/net_stage0, tools/online_boot.py WIN): every part (len + bss) lies inside one.
-var windows = [][2]uint32{{0x021D7E00, 0x02202C00}, {0x01FFFD40, 0x02000000}}
+// FFC-DECOMP s144-online: main window top 0x02202C00 -> 0x02208C00 (+24 KB: the ROM hack's battle code parts at
+// 0x021DC000-0x021E5900 + the whole package fit; stage0.h S0_WIN_HI).
+var windows = [][2]uint32{{0x021D7E00, 0x02208C00}, {0x01FFFD40, 0x02000000}}
 
 var mu sync.Mutex
 

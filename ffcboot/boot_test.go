@@ -134,6 +134,7 @@ func TestRefuse(t *testing.T) {
 		"missing":    {good, nil, ""},
 		"extra":      {good, [][]byte{code, []byte("zz")}, ""},
 		"window":     {mkManifest(1, partRec(0x02300000, code)), [][]byte{code}, ""},
+		"window top": {mkManifest(1, partRec(0x02208C00-52, code)), [][]byte{code}, ""},
 		"overlap":    {mkManifest(1, partRec(0x021D7E00, code), partRec(0x021D7E10, []byte("abcd"))), [][]byte{code, []byte("abcd")}, ""},
 		"no parts":   {mkManifest(1, rec(3, []byte("x"))), nil, ""},
 		"mode name":  {good, [][]byte{code}, "../x"},
@@ -153,6 +154,15 @@ func TestRefuse(t *testing.T) {
 	os.WriteFile(filepath.Join(ModeDir, "modes.tsv"), []byte("default\tHack\na\tA\nb\tB\nc\tC\n"), 0o644)
 	if res, err := Install("VDEE", "d", "D", good, [][]byte{code}, false); res == nil || !errors.Is(err, ErrBoot) || res.Listed {
 		t.Fatal(res, err)
+	}
+}
+
+// s144-online: the main window ends at 0x02208C00 (a part ending exactly there is accepted).
+func TestWindowTop(t *testing.T) {
+	setup(t)
+	code := []byte(strings.Repeat("c", 100))
+	if _, err := Install("VDEE", "", "", mkManifest(1, partRec(0x02208C00-100, code)), [][]byte{code}, false); err != nil {
+		t.Fatal(err)
 	}
 }
 
