@@ -291,6 +291,11 @@ func Install(game, mode, display string, manifest []byte, parts [][]byte, force 
 		return nil, err
 	}
 	res.Listed = isDefault
+	if isDefault && display != "" {
+		if err := upsertMode("default", display); err != nil {
+			return res, err
+		}
+	}
 	if !isDefault {
 		if display != "" {
 			if err := upsertMode(mode, display); err != nil {
@@ -344,11 +349,25 @@ func modeListed(mode string) bool {
 	return false
 }
 
+// DefaultDisplay names the base rule set in the Game Mode list when no "default" row was given (FFC-DECOMP s144).
+const DefaultDisplay = "Standard"
+
 // upsertMode replaces the mode's row (keeps its position) or appends one; refuses a 5th mode.
+// FFC-DECOMP s144: a list with another mode always carries a "default" row (first): the package's Game Mode picker
+// only offers listed modes, so without it a player who picked another mode could not pick the base rules again.
 func upsertMode(mode, display string) error {
 	lines, err := readModeLines()
 	if err != nil {
 		return err
+	}
+	hasDefault := false
+	for _, l := range lines {
+		if modeOf(l) == "default" {
+			hasDefault = true
+		}
+	}
+	if !hasDefault && mode != "default" {
+		lines = append([]string{"default\t" + DefaultDisplay}, lines...)
 	}
 	row, n, found := mode+"\t"+display, 0, false
 	for i, l := range lines {

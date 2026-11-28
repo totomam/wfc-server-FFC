@@ -82,7 +82,7 @@ func TestInstall(t *testing.T) {
 	if err != nil || res.PartsWritten != 1 || res.File != "VDEE.test.bin" || !res.Listed {
 		t.Fatal(res, err)
 	}
-	if b, _ := os.ReadFile(filepath.Join(ModeDir, "modes.tsv")); string(b) != "test\tTest rules\n" {
+	if b, _ := os.ReadFile(filepath.Join(ModeDir, "modes.tsv")); string(b) != "default\tStandard\ntest\tTest rules\n" {
 		t.Fatalf("modes.tsv %q", b)
 	}
 	// rename keeps the row, a mode without display stays unlisted
@@ -105,7 +105,7 @@ func TestInstall(t *testing.T) {
 			t.Fatal(it)
 		}
 	}
-	if b, _ := os.ReadFile(filepath.Join(ModeDir, "modes.tsv")); string(b) != "test\tTest 2\n" {
+	if b, _ := os.ReadFile(filepath.Join(ModeDir, "modes.tsv")); string(b) != "default\tStandard\ntest\tTest 2\n" {
 		t.Fatalf("modes.tsv %q", b)
 	}
 }
@@ -154,6 +154,25 @@ func TestRefuse(t *testing.T) {
 	os.WriteFile(filepath.Join(ModeDir, "modes.tsv"), []byte("default\tHack\na\tA\nb\tB\nc\tC\n"), 0o644)
 	if res, err := Install("VDEE", "d", "D", good, [][]byte{code}, false); res == nil || !errors.Is(err, ErrBoot) || res.Listed {
 		t.Fatal(res, err)
+	}
+}
+
+// s144-online: a default display name renames the "default" row; the row is never duplicated.
+func TestDefaultRow(t *testing.T) {
+	setup(t)
+	code := []byte(strings.Repeat("c", 100))
+	m := mkManifest(1, partRec(0x021D7E00, code))
+	if _, err := Install("VDEE", "blue", "Blue", m, [][]byte{code}, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Install("VDEE", "default", "Hack", m, [][]byte{code}, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Install("VDEE", "red", "Red", m, [][]byte{code}, false); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(ModeDir, "modes.tsv")); string(b) != "default\tHack\nblue\tBlue\nred\tRed\n" {
+		t.Fatalf("modes.tsv %q", b)
 	}
 }
 
