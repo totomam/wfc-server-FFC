@@ -38,12 +38,13 @@ func Shutdown() {
 }
 
 func RegisterHandlers(mux *http.ServeMux) {
-	mux.HandleFunc("/api/groups", HandleGroups)
-	mux.HandleFunc("/api/stats", HandleStats)
+	// FFC-DECOMP AUD-05 SEC-135: the public upstream read routes share the FFC per-IP limit
+	mux.HandleFunc("/api/groups", ffcLimited(HandleGroups))
+	mux.HandleFunc("/api/stats", ffcLimited(HandleStats))
 	mux.HandleFunc("/api/ban", HandleBan)
 	mux.HandleFunc("/api/unban", HandleUnban)
 	mux.HandleFunc("/api/kick", HandleKick)
-	mux.HandleFunc("/api/baninfo", HandleBanInfo)
+	mux.HandleFunc("/api/baninfo", ffcLimited(HandleBanInfo))
 	mux.HandleFunc("/api/ffc/leaderboard", ffcLimited(HandleFFCLeaderboard))
 	mux.HandleFunc("/api/ffc/vivosaurs", ffcLimited(HandleFFCVivosaurs))
 	mux.HandleFunc("/api/ffc/h2h", ffcLimited(HandleFFCH2H))
