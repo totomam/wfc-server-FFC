@@ -69,6 +69,11 @@ func login(moduleName string, fields map[string][]byte) map[string]string {
 		param["returncd"] = "103"
 		return param
 	}
+	if !gameAllowed(gamecd) {
+		logging.Warn(moduleName, "Login refused: game", aurora.Cyan(string(gamecd)), "not in allowedGameCodes")
+		param["returncd"] = "103"
+		return param
+	}
 	copy(token.GameCode[:], gamecd)
 
 	strUserId, ok := fields["userid"]

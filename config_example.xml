@@ -90,6 +90,11 @@
       -->
      <apiSecret>CHANGE_ME_API_SECRET</apiSecret>
 
+     <!-- FFC-DECOMP AUD-05: comma list of 3-letter game code prefixes allowed to log in
+          (e.g. VDE = Fossil Fighters: Champions). Empty = every game.
+      -->
+     <allowedGameCodes></allowedGameCodes>
+
      <!-- Personal-data retention in days (NET-22). `wwfc purge` (daily cron) clears IP addresses, device IDs,
           friend codes, last in-game names and raw match reports older than this; 0 = never purge.
           Default 365 = 1 year (human decision 2026-11-10; change it to what your privacy notice says). Backups keep the same data. -->

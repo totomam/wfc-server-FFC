@@ -46,6 +46,11 @@ type Config struct {
 
 	APISecret string `xml:"apiSecret"`
 
+	// FFC-DECOMP AUD-05 (#266): comma list of 3-letter game code prefixes allowed to log in (NAS login), e.g. "VDE" for
+	// Fossil Fighters: Champions. Empty = every game (upstream behaviour). The GameSpy login needs the NAS token, so this
+	// also closes GP/Sake for other games.
+	AllowedGameCodes string `xml:"allowedGameCodes"`
+
 	AllowDefaultDolphinKeys     bool   `xml:"allowDefaultDolphinKeys"`
 	AllowMultipleDeviceIDs      string `xml:"allowMultipleDeviceIDs"`
 	AllowConnectWithoutDeviceID bool   `xml:"allowConnectWithoutDeviceID"`

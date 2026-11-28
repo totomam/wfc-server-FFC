@@ -69,6 +69,7 @@ if [ ! -f $DIR/config.xml ]; then
       -e "s#<password>.*<#<password>$DBPW<#" \
       -e "s#<apiSecret>.*<#<apiSecret>$(openssl rand -hex 32)<#" \
       -e 's#<allowDefaultDolphinKeys>.*<#<allowDefaultDolphinKeys>false<#' \
+      -e 's#<allowedGameCodes>.*<#<allowedGameCodes>VDE<#' \
       -e '/<discord>/,/<\/discord>/d' \
       $DIR/config_example.xml > $DIR/config.xml
 fi

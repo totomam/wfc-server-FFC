@@ -38,6 +38,11 @@ var (
 // maxAuthBodyBytes caps a request body to the nas./naswii. host (account, profanity, payload forms).
 const maxAuthBodyBytes = 64 << 10
 
+// AUD-05 (#266): every other request body is capped too (upstream race / Sake handlers read the whole body with
+// io.ReadAll). Sake records of FFC are a few KB; /api/ admin uploads (package parts, tables) stay well under 4 MiB.
+const maxBodyBytes = 1 << 20
+const maxAPIBodyBytes = 4 << 20
+
 var hostMuxes = map[*regexp.Regexp]*http.ServeMux{
 	regexp.MustCompile(`^(nas|naswii)\.`):                         authMux,
 	regexp.MustCompile(`^dls1\.`):                                 dlsMux,
@@ -52,6 +57,7 @@ func StartServer(reload bool) {
 	serverName = config.ServerName
 	address := *config.NASAddress + ":" + config.NASPort
 	payloadServerAddress = config.PayloadServerAddress
+	SetAllowedGameCodes(config.AllowedGameCodes) // AUD-05
 
 	if config.EnableHTTPS {
 		go setupTLS(config)
@@ -152,6 +158,12 @@ func handleRequest(w http.ResponseWriter, r *http.Request) {
 			replyHTTPError(w, http.StatusServiceUnavailable, "503 Service Unavailable")
 			return
 		}
+	}
+
+	if strings.HasPrefix(r.URL.Path, "/api/") {
+		r.Body = http.MaxBytesReader(w, r.Body, maxAPIBodyBytes)
+	} else {
+		r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 	}
 
 	// Check for host-specific muxes
