@@ -192,15 +192,13 @@ func (g *GameSpySession) bestieMessage(command common.GameSpyCommand) {
 		return
 	}
 
-	sameAddress := strings.Split(g.RemoteAddr, ":")[0] == strings.Split(toSession.RemoteAddr, ":")[0]
-
 	ok = true
 	switch cmd {
 	case common.MatchReservation:
-		ok = g.mungeMatchReservation(toSession, &msgMatchData, uint32(toProfileId), sameAddress)
+		ok = g.mungeMatchReservation(toSession, &msgMatchData, uint32(toProfileId))
 
 	case common.MatchResvOK, common.MatchResvDeny, common.MatchResvWait:
-		ok = g.mungeMatchReservationResult(cmd, toSession, &msgMatchData, uint32(toProfileId), sameAddress)
+		ok = g.mungeMatchReservationResult(cmd, toSession, &msgMatchData, uint32(toProfileId))
 
 	case common.MatchTellAddr:
 		if g.QR2IP == 0 || toSession.QR2IP == 0 {
@@ -296,20 +294,24 @@ func (g *GameSpySession) bestieMessage(command common.GameSpyCommand) {
 
 }
 
-func (g *GameSpySession) mungeMatchReservation(toSession *GameSpySession, msgMatchData *common.MatchCommandData, toProfileId uint32, sameAddress bool) bool {
+func (g *GameSpySession) mungeMatchReservation(toSession *GameSpySession, msgMatchData *common.MatchCommandData, toProfileId uint32) bool {
 	if g.QR2IP == 0 {
 		logging.Error(g.ModuleName, "Missing QR2 IP")
 		g.replyError(ErrMessage)
 		return false
 	}
 
-	if !sameAddress {
-		searchId := qr2.GetSearchID(g.QR2IP)
-		msgMatchData.Reservation.PublicIP = uint32(searchId & 0xffffffff)
-		msgMatchData.Reservation.PublicPort = uint16(searchId >> 32)
-		msgMatchData.Reservation.LocalIP = 0
-		msgMatchData.Reservation.LocalPort = 0
-	}
+	// The host's own local address for this pairing isn't known yet at
+	// RESERVATION time - it's only reported when it replies with RESV_OK -
+	// so there's no way to confirm the two consoles are genuinely on the
+	// same LAN here. Always mask to the QR2 search ID and drop the local
+	// address; mungeMatchReservationResult is where the real same-LAN check
+	// happens, once both sides' self-reported local addresses are known.
+	searchId := qr2.GetSearchID(g.QR2IP)
+	msgMatchData.Reservation.PublicIP = uint32(searchId & 0xffffffff)
+	msgMatchData.Reservation.PublicPort = uint16(searchId >> 32)
+	msgMatchData.Reservation.LocalIP = 0
+	msgMatchData.Reservation.LocalPort = 0
 
 	if !g.User.Restricted && !toSession.User.Restricted {
 		return true
@@ -339,7 +341,7 @@ func (g *GameSpySession) mungeMatchReservation(toSession *GameSpySession, msgMat
 	return false
 }
 
-func (g *GameSpySession) mungeMatchReservationResult(cmd byte, toSession *GameSpySession, msgMatchData *common.MatchCommandData, toProfileId uint32, sameAddress bool) bool {
+func (g *GameSpySession) mungeMatchReservationResult(cmd byte, toSession *GameSpySession, msgMatchData *common.MatchCommandData, toProfileId uint32) bool {
 	if toSession.ReservationPID != g.User.ProfileId || toSession.Reservation.Reservation == nil {
 		logging.Error(g.ModuleName, "Destination", aurora.Cyan(toProfileId), "has no reservation with the sender")
 		// Allow the message through anyway to avoid a room deadlock
@@ -369,7 +371,15 @@ func (g *GameSpySession) mungeMatchReservationResult(cmd byte, toSession *GameSp
 		return false
 	}
 
-	if !sameAddress {
+	// A shared public IP alone doesn't mean these two consoles are on the
+	// same LAN - large-scale/carrier-grade NAT puts many unrelated consoles
+	// behind one public address, and two strangers matched that way can't
+	// reach each other's LAN address at all. Only skip NATNEG if the local
+	// addresses each side actually self-reported really do line up.
+	sameLAN := toSession.Reservation.Reservation != nil &&
+		localAddressesPlausiblySameLAN(toSession.Reservation.Reservation.LocalIP, msgMatchData.ResvOK.LocalIP)
+
+	if !sameLAN {
 		searchId := qr2.GetSearchID(g.QR2IP)
 		if searchId == 0 {
 			logging.Error(g.ModuleName, "Could not get QR2 search ID for IP", aurora.Cyan(fmt.Sprintf("%016x", g.QR2IP)))
@@ -381,4 +391,17 @@ func (g *GameSpySession) mungeMatchReservationResult(cmd byte, toSession *GameSp
 		msgMatchData.ResvOK.PublicPort = uint16(searchId >> 32)
 	}
 	return true
+}
+
+// localAddressesPlausiblySameLAN reports whether two self-reported local
+// (private) IPv4 addresses, packed big-endian the same way
+// MatchCommandDataReservation/MatchCommandDataResvOK.LocalIP are, are
+// plausibly on the same LAN segment (same /24). Two distinct consoles on one
+// real LAN will have different host bits but the same network bits; a zero
+// address (no local address reported) never counts as a match.
+func localAddressesPlausiblySameLAN(ip1, ip2 uint32) bool {
+	if ip1 == 0 || ip2 == 0 {
+		return false
+	}
+	return ip1&0xffffff00 == ip2&0xffffff00
 }
