@@ -692,13 +692,21 @@ func (r *RPCFrontendPacket) SendPacket(args RPCFrontendPacket, _ *struct{}) erro
 		return ErrBadIndex
 	}
 
+	// Review of 975a919: on any write error (deadline hit, partial write) close the connection. A partial or
+	// skipped packet leaves the client's GameSpy stream out of sync, so carrying on would only feed it garbage;
+	// closing makes handleConnection's Read fail and run its normal disconnect path (backend CloseConnection).
 	if err := (*conn).SetWriteDeadline(time.Now().Add(sendPacketWriteTimeout)); err != nil {
+		_ = (*conn).Close()
 		return err
 	}
 
-	_, err := (*conn).Write(args.Data)
+	if _, err := (*conn).Write(args.Data); err != nil {
+		logging.Warn("FRONTEND", "Closing", args.Server, "connection", args.Index, "after a failed write:", err)
+		_ = (*conn).Close()
+		return err
+	}
 
-	return err
+	return nil
 }
 
 // RPCFrontendPacket.CloseConnection is called by the backend to close a connection
