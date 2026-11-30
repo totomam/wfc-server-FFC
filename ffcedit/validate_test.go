@@ -76,7 +76,8 @@ func TestCheckRules(t *testing.T) {
 		{"arg alone fine", []Row{r0(1, 0x17, 999)}, true, ""},
 		{"last row wins ability", []Row{r0(1, 0x14, 0x12), r0(1, 0x14, 3)}, true, ""},
 		{"look partial", []Row{r0(1, 0x71, 2000+0x71)}, false, "appearance"},
-		{"look not member", []Row{r0(1, 0x71, 7)}, false, "not used by any species"},
+		{"look not member", []Row{r0(1, 0x71, 7)}, false, "must equal one existing species"},
+		{"look overridden row", []Row{r0(1, 0x71, 7), r0(1, 0x71, 1000*1+0x71)}, true, ""},
 	}
 	// whole look set of species 2 on creature 1 (incl. the signed i32 field)
 	var look []Row

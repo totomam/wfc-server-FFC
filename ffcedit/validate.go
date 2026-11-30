@@ -340,7 +340,9 @@ func (v *checker) target(i int, q Row) bool {
 		if !inBase {
 			return v.fail(i, "%s does not exist on creature %d", fd.Name, q.ID)
 		}
-		if (fd.Kind == KMem || fd.Kind == KLook) && !v.c.members[q.Field][mask(int64(q.Value), fd.Width)] {
+		// FK_MEM only: an FK_LOOK row is checked through its record's final set (cross / ovl_look_ok), so a look row
+		// a later row overrides may hold any value (pn_ovl.c ovl_target checks ovl_member for FK_MEM alone)
+		if fd.Kind == KMem && !v.c.members[q.Field][mask(int64(q.Value), fd.Width)] {
 			return v.fail(i, "%s = %d is not used by any species (only existing values can be swapped in)", fd.Name, q.Value)
 		}
 		if fd.Kind == KMref && q.Value != 0 && !v.c.StandardAttack(int64(q.Value)) {
