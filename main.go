@@ -17,6 +17,7 @@ import (
 	"time"
 	"wwfc/api"
 	"wwfc/common"
+	"wwfc/connlimit"
 	"wwfc/database"
 	"wwfc/gamestats"
 	"wwfc/gpcm"
@@ -173,6 +174,7 @@ func backendMain(noSignal, noReload bool) {
 			conn, err := l.Accept()
 			if err != nil {
 				logging.Error("BACKEND", "Failed to accept connection on", aurora.BrightCyan(address), ":", err)
+				time.Sleep(acceptErrorBackoff)
 				continue
 			}
 
@@ -351,6 +353,26 @@ var (
 	integrated = false
 )
 
+// Code audit of release 2dcfbc3, tier 1 item 4: connection limits on the game TCP ports (serverbrowser, gpcm,
+// gpsp, gamestats all go through frontendListen/handleConnection below). The per-(server, IP) concurrent cap
+// itself lives in wwfc/connlimit, not here - a standalone, config-free package specifically so that logic can
+// be unit-tested, since package main panics on init without a live config.xml present.
+const (
+	// gameConnPreLoginReadTimeout: a fresh connection gets this long to send its first byte at all - any real
+	// client starts talking almost immediately, so a connection opened and then left idle (deliberately, or by
+	// a dead/stalled client) ties up a goroutine and a file descriptor for no reason past this point.
+	gameConnPreLoginReadTimeout = 30 * time.Second
+	// gameConnReadTimeout: once a connection has sent at least one byte, its deadline is refreshed to this on
+	// every read - long enough for normal keepalive gaps, short enough that a connection that goes silent
+	// without closing still gets reaped within a bounded time.
+	gameConnReadTimeout = 5 * time.Minute
+
+	// acceptErrorBackoff: a short pause after a failed Accept, in every Accept loop in this file - without it,
+	// a listener that starts failing every Accept (fd exhaustion is the usual cause) spins the CPU at 100% in a
+	// tight retry loop instead of just waiting out a transient condition.
+	acceptErrorBackoff = 100 * time.Millisecond
+)
+
 // frontendMain starts the backend process and communicates with it using RPC
 func frontendMain(noSignal, noBackend bool) {
 	rpcWaiting.Store(false)
@@ -443,6 +465,7 @@ func startFrontendServer() {
 			conn, err := l.Accept()
 			if err != nil {
 				logging.Error("FRONTEND", "Failed to accept connection on", aurora.BrightCyan(address))
+				time.Sleep(acceptErrorBackoff)
 				continue
 			}
 
@@ -523,6 +546,7 @@ func frontendListen(server serverInfo) {
 		conn, err := l.Accept()
 		if err != nil {
 			logging.Error("FRONTEND", "Failed to accept connection on", aurora.BrightCyan(address))
+			time.Sleep(acceptErrorBackoff)
 			continue
 		}
 
@@ -547,6 +571,15 @@ func handleConnection(server serverInfo, conn net.Conn, index uint64) {
 		_ = conn.Close()
 	}()
 
+	// Code audit of release 2dcfbc3, tier 1 item 4: per-(server, IP) connection cap, checked before this
+	// connection is forwarded to the backend at all.
+	ip := strings.Split(conn.RemoteAddr().String(), ":")[0]
+	if !connlimit.Acquire(server.rpcName, ip) {
+		logging.Warn("FRONTEND", "Too many connections from", aurora.Cyan(ip), "to", aurora.Cyan(server.rpcName), "- refusing")
+		return
+	}
+	defer connlimit.Release(server.rpcName, ip)
+
 	rpcMutex.Lock()
 	rpcBusyCount.Add(1)
 	pConn := &conn
@@ -566,12 +599,25 @@ func handleConnection(server serverInfo, conn net.Conn, index uint64) {
 		return
 	}
 
+	// Code audit of release 2dcfbc3, tier 1 item 4: a connection that never sends anything, or goes silent
+	// mid-session, must not tie up a goroutine and a file descriptor forever - conn.Read below has no deadline
+	// otherwise. Short before the first byte ever arrives (any real client starts talking almost immediately);
+	// refreshed to the longer steady-state timeout on every read after that.
+	firstRead := true
+
 	for {
+		if firstRead {
+			_ = conn.SetReadDeadline(time.Now().Add(gameConnPreLoginReadTimeout))
+		} else {
+			_ = conn.SetReadDeadline(time.Now().Add(gameConnReadTimeout))
+		}
+
 		buffer := make([]byte, 1024)
 		n, err := conn.Read(buffer)
 		if err != nil {
 			break
 		}
+		firstRead = false
 
 		if n == 0 {
 			continue
