@@ -29,6 +29,7 @@ func TestPurgePersonalDataPostgres(t *testing.T) {
 		ex(`DELETE FROM match_results WHERE pid_a BETWEEN $1 AND $1 + 9`, p0)
 		ex(`DELETE FROM users WHERE profile_id BETWEEN $1 AND $1 + 9`, p0)
 		ex(`DELETE FROM events WHERE event_type = 'net22_test'`)
+		ex(`DELETE FROM ffc_restore_requests WHERE new_profile_id BETWEEN $1 AND $1 + 9`, p0)
 	}
 	clean()
 	defer clean()
@@ -42,6 +43,8 @@ func TestPurgePersonalDataPostgres(t *testing.T) {
 			jsonb_build_object('profile_id', $1::bigint, 'ip_address', '203.0.113.9', 'ng_device_id', 42, 'Friend code', '1234-5678-9012',
 				'peers', jsonb_build_array(jsonb_build_object('profile_id', '1', 'ip_address', '198.51.100.1'))),
 			now() - make_interval(days => $2))`, pid, age)
+		ex(`INSERT INTO ffc_restore_requests (old_profile_id, new_profile_id, status, ip, created_at)
+			VALUES (0, $1, 'rejected', '203.0.113.9', now() - make_interval(days => $2))`, pid, age)
 	}
 	// p0+2: old but under an active ban: keeps its IP (ban-evasion check in login.go).
 	ex(`INSERT INTO users (profile_id, user_id, gsbrcd, password, email, unique_nick, last_ip_address, last_ingamesn, last_ip_at,
@@ -85,6 +88,15 @@ func TestPurgePersonalDataPostgres(t *testing.T) {
 		t.Fatalf("new event changed: %s", ev(p0+1))
 	}
 	t.Log("old event after purge:", ev(p0))
+
+	restoreIP := func(pid int) (s string) {
+		db.pool.QueryRow(db.ctx, `SELECT ip FROM ffc_restore_requests WHERE new_profile_id = $1`, pid).Scan(&s)
+		return
+	}
+	if restoreIP(p0) != "" || restoreIP(p0+1) != "203.0.113.9" {
+		t.Fatalf("ffc_restore_requests: old ip %q, new ip %q", restoreIP(p0), restoreIP(p0+1))
+	}
+
 	if r2, err := db.PurgePersonalData(90); err != nil || r2 != (PurgeResult{}) {
 		t.Fatal("second run not a no-op:", r2, err)
 	}

@@ -10,6 +10,8 @@ import "fmt"
 //     stop ban evasion; it is purged once the ban has expired.
 //   - events: event_data keys ip_address, ng_device_id, wii_number (console friend code), "Friend code" removed,
 //     also inside "peers" (qr2 connection-failure events).
+//   - ffc_restore_requests (self-service friend-code restore, restore_requests.go): ip -> '' (created_at older
+//     than the cutoff). Unlike users.last_ip_address, there's no ban-evasion reason to keep it any longer.
 // pg_dump backups hold the same data until they age out (HOSTING.md §8: keep backups <= the retention period).
 
 var purgeEventKeys = []string{"ip_address", "ng_device_id", "wii_number", "Friend code", "friend_code"}
@@ -28,11 +30,13 @@ const (
 		WHERE event_time < now() - make_interval(days => $1)
 		AND (event_data ?| $2::text[] OR (jsonb_typeof(event_data->'peers') = 'array' AND EXISTS (
 			SELECT 1 FROM jsonb_array_elements(event_data->'peers') p WHERE jsonb_typeof(p) = 'object' AND p ?| $2::text[])))`
+	purgeRestoreRequestIPs = `UPDATE public.ffc_restore_requests SET ip = ''
+		WHERE created_at < now() - make_interval(days => $1) AND ip <> ''`
 )
 
 // PurgeResult counts the rows changed per table.
 type PurgeResult struct {
-	MatchResults, Users, Events int64
+	MatchResults, Users, Events, RestoreRequests int64
 }
 
 // PurgePersonalData clears personal data older than days (> 0) in one transaction.
@@ -59,5 +63,9 @@ func (c *Connection) PurgePersonalData(days int) (PurgeResult, error) {
 		return r, fmt.Errorf("events: %w", err)
 	}
 	r.Events = tag.RowsAffected()
+	if tag, err = tx.Exec(c.ctx, purgeRestoreRequestIPs, days); err != nil {
+		return r, fmt.Errorf("ffc_restore_requests: %w", err)
+	}
+	r.RestoreRequests = tag.RowsAffected()
 	return r, tx.Commit(c.ctx)
 }

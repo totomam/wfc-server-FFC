@@ -96,7 +96,8 @@ func purgeMain(args []string) int {
 		fmt.Fprintln(os.Stderr, "purge:", err)
 		return 1
 	}
-	fmt.Printf("purge: older than %d days: match_results %d, users %d, events %d rows cleared\n", days, r.MatchResults, r.Users, r.Events)
+	fmt.Printf("purge: older than %d days: match_results %d, users %d, events %d, ffc_restore_requests %d rows cleared\n",
+		days, r.MatchResults, r.Users, r.Events, r.RestoreRequests)
 	return 0
 }
 
