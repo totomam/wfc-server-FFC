@@ -249,10 +249,20 @@ func TestSelfServiceRestorePostgres(t *testing.T) {
 	}
 
 	// A second throwaway profile on the very same console (user_id 7700417): one restore per console, not just
-	// per profile, so this is rejected even though it's a different profile with a different name.
+	// per profile, so this is rejected even though it's a different profile with a different name. A different
+	// gsbrcd ('VDEP', not insertUser's 'VDEE') - not because the restriction being tested cares which game, but
+	// because the new UNIQUE(user_id, gsbrcd) constraint (code audit of release 2dcfbc3, tier 2 item 7) now
+	// rules out two rows sharing both; the per-console cap this exercises is about one console exploiting
+	// several different games' throwaway profiles, each with its own gsbrcd, not two rows for the very same one
+	// (which login.go's own exists-check already prevented duplicating - the race that could defeat it is
+	// exactly what that same audit item closes).
 	const pidSameConsole = 900000419
 	ids = append(ids, pidSameConsole)
-	insertUser(pidSameConsole, 7700417, "TargetAgain")
+	if _, err := db.pool.Exec(db.ctx,
+		`INSERT INTO users (profile_id, user_id, gsbrcd, password, email, unique_nick, last_ingamesn, created_at) VALUES ($1, $2, 'VDEP', '', '', '', $3, now())`,
+		pidSameConsole, 7700417, "TargetAgain"); err != nil {
+		t.Fatal(err)
+	}
 	if r, err := db.SelfServiceRestore("TargetAgain", since, common.CalcFriendCodeString(1, "VDEE"), ""); err != nil || r.Reason != "no_matching_profile" {
 		t.Fatalf("same console, second profile: %+v %v", r, err)
 	}
@@ -565,10 +575,18 @@ func TestSelfServiceRestoreUniqueViolationPostgres(t *testing.T) {
 		clean()
 		defer clean()
 
-		for pid, name := range map[uint32]string{newPID1: "ConsoleA1", newPID2: "ConsoleA2"} {
+		// Second row uses a different gsbrcd ('VDEP', not 'VDEE') - not because this race cares which game, but
+		// because the new UNIQUE(user_id, gsbrcd) constraint (code audit of release 2dcfbc3, tier 2 item 7) now
+		// rules out two rows sharing both. Two throwaway profiles on one console, each for a different game, is
+		// the real scenario this exercises; two rows for the very same (user_id, gsbrcd) is exactly what that
+		// same audit item's ON CONFLICT fix in login.go now prevents a login from ever creating again.
+		for pid, row := range map[uint32]struct{ name, gsbrcd string }{
+			newPID1: {"ConsoleA1", "VDEE"},
+			newPID2: {"ConsoleA2", "VDEP"},
+		} {
 			if _, err := db.pool.Exec(db.ctx,
-				`INSERT INTO users (profile_id, user_id, gsbrcd, password, email, unique_nick, last_ingamesn, created_at) VALUES ($1, $2, 'VDEE', '', '', '', $3, now())`,
-				pid, userID, name); err != nil {
+				`INSERT INTO users (profile_id, user_id, gsbrcd, password, email, unique_nick, last_ingamesn, created_at) VALUES ($1, $2, $3, '', '', '', $4, now())`,
+				pid, userID, row.gsbrcd, row.name); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -576,13 +594,13 @@ func TestSelfServiceRestoreUniqueViolationPostgres(t *testing.T) {
 		results := make([]SelfServiceRestoreResult, 2)
 		errs := make([]error, 2)
 		var wg sync.WaitGroup
-		run := func(i int, name string, target uint32) {
+		run := func(i int, name string, target uint32, gsbrcd string) {
 			defer wg.Done()
-			results[i], errs[i] = db.SelfServiceRestore(name, since, common.CalcFriendCodeString(target, "VDEE"), "203.0.113.9")
+			results[i], errs[i] = db.SelfServiceRestore(name, since, common.CalcFriendCodeString(target, gsbrcd), "203.0.113.9")
 		}
 		wg.Add(2)
-		go run(0, "ConsoleA1", oldTarget1)
-		go run(1, "ConsoleA2", oldTarget2)
+		go run(0, "ConsoleA1", oldTarget1, "VDEE")
+		go run(1, "ConsoleA2", oldTarget2, "VDEP")
 		wg.Wait()
 
 		for i, err := range errs {

@@ -72,3 +72,118 @@ func TestCreatedAtBackfillPostgres(t *testing.T) {
 		t.Fatalf("newly inserted row did not get a recent created_at: %v", newCreatedAt)
 	}
 }
+
+// TestUpdateUsersUserIDGsbrcdConstraintAddedWhenClean (code audit of release 2dcfbc3, tier 2 item 7): with no
+// duplicate (user_id, gsbrcd) rows present, updateUsersUserIDGsbrcdConstraint adds the UNIQUE constraint (or
+// confirms it's already there, idempotently) and sets usersUserIDGsbrcdUnique accordingly. Also checks the
+// other indexes requested in the same audit item actually got created.
+func TestUpdateUsersUserIDGsbrcdConstraintAddedWhenClean(t *testing.T) {
+	if os.Getenv("FFC_TEST_PG") != "1" {
+		t.Skip("FFC_TEST_PG != 1")
+	}
+	db := Start(common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: "127.0.0.1", DatabaseName: "wwfc"})
+	defer db.Close()
+
+	old := usersUserIDGsbrcdUnique.Load()
+	defer usersUserIDGsbrcdUnique.Store(old)
+
+	usersUserIDGsbrcdUnique.Store(false)
+	db.updateUsersUserIDGsbrcdConstraint()
+
+	if !usersUserIDGsbrcdUnique.Load() {
+		t.Fatal("expected the flag to be true when there are no duplicate (user_id, gsbrcd) rows")
+	}
+
+	var constraintExists bool
+	if err := db.pool.QueryRow(db.ctx,
+		`SELECT EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid = 'public.users'::regclass AND conname = $1)`,
+		usersUserIDGsbrcdConstraint).Scan(&constraintExists); err != nil {
+		t.Fatal(err)
+	}
+	if !constraintExists {
+		t.Fatal("expected the UNIQUE (user_id, gsbrcd) constraint to be present")
+	}
+
+	for _, indexName := range []string{
+		"users_user_id_gsbrcd_idx",
+		"users_ng_device_id_gin_idx",
+		"users_last_ip_address_idx",
+		"users_has_ban_profile_id_idx",
+		"users_last_ingamesn_idx",
+	} {
+		var exists bool
+		if err := db.pool.QueryRow(db.ctx,
+			`SELECT EXISTS(SELECT 1 FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'users' AND indexname = $1)`,
+			indexName).Scan(&exists); err != nil {
+			t.Fatal(err)
+		}
+		if !exists {
+			t.Errorf("expected index %s to exist", indexName)
+		}
+	}
+
+	// Idempotency: running it again must not error or change the outcome.
+	db.updateUsersUserIDGsbrcdConstraint()
+	if !usersUserIDGsbrcdUnique.Load() {
+		t.Fatal("expected the flag to remain true after re-running the migration")
+	}
+}
+
+// TestUpdateUsersUserIDGsbrcdConstraintSkippedOnDuplicates (code audit of release 2dcfbc3, tier 2 item 7): the
+// migration must never fail outright on live data - if duplicate (user_id, gsbrcd) rows already exist, it must
+// skip adding the constraint (logging why) rather than erroring, and usersUserIDGsbrcdUnique must reflect that
+// so login.go's tryCreateGPCMUser falls back to its pre-fix behaviour instead of using ON CONFLICT (user_id,
+// gsbrcd), which Postgres would otherwise reject outright for want of a matching constraint.
+func TestUpdateUsersUserIDGsbrcdConstraintSkippedOnDuplicates(t *testing.T) {
+	if os.Getenv("FFC_TEST_PG") != "1" {
+		t.Skip("FFC_TEST_PG != 1")
+	}
+	db := Start(common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: "127.0.0.1", DatabaseName: "wwfc"})
+	// db.Close() must run after the cleanup below (which still needs db.pool) - deferred first, so it's the
+	// last of this function's defers to actually run (LIFO), same convention every other *_db_test.go in this
+	// package uses for its own clean()/defer clean() pair.
+	defer db.Close()
+
+	// Drop the constraint if present (an earlier test, or an earlier run against this same database, may have
+	// already added it) - this test needs to exercise the "duplicates exist" path regardless.
+	if _, err := db.pool.Exec(db.ctx, `ALTER TABLE public.users DROP CONSTRAINT IF EXISTS `+usersUserIDGsbrcdConstraint); err != nil {
+		t.Fatal(err)
+	}
+
+	const userID, gsbrcd = 88812340001, "VDEJ"
+	var pid1, pid2 int64
+	if err := db.pool.QueryRow(db.ctx,
+		`INSERT INTO users (user_id, gsbrcd, password, email, unique_nick) VALUES ($1, $2, '', '', '') RETURNING profile_id`,
+		userID, gsbrcd).Scan(&pid1); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.pool.QueryRow(db.ctx,
+		`INSERT INTO users (user_id, gsbrcd, password, email, unique_nick) VALUES ($1, $2, '', '', '') RETURNING profile_id`,
+		userID, gsbrcd).Scan(&pid2); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		db.pool.Exec(db.ctx, `DELETE FROM users WHERE profile_id IN ($1, $2)`, pid1, pid2) //nolint:errcheck
+		// Now that the duplicate is gone, re-run the real migration so both the constraint and the flag end up
+		// reflecting reality again for any other test that depends on them, rather than restoring whatever
+		// (possibly stale) value the flag happened to hold before this test ran.
+		db.updateUsersUserIDGsbrcdConstraint()
+	}()
+
+	usersUserIDGsbrcdUnique.Store(true) // start from true, so the test can tell the function actually set it false
+	db.updateUsersUserIDGsbrcdConstraint()
+
+	if usersUserIDGsbrcdUnique.Load() {
+		t.Fatal("expected the flag to be false while duplicate (user_id, gsbrcd) rows exist")
+	}
+
+	var constraintExists bool
+	if err := db.pool.QueryRow(db.ctx,
+		`SELECT EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid = 'public.users'::regclass AND conname = $1)`,
+		usersUserIDGsbrcdConstraint).Scan(&constraintExists); err != nil {
+		t.Fatal(err)
+	}
+	if constraintExists {
+		t.Fatal("expected the UNIQUE (user_id, gsbrcd) constraint to not be added while duplicates exist")
+	}
+}

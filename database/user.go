@@ -9,6 +9,16 @@ import (
 const (
 	InsertUser              = `INSERT INTO users (user_id, gsbrcd, password, ng_device_id, email, unique_nick) VALUES ($1, $2, $3, $4, $5, $6) RETURNING profile_id`
 	InsertUserWithProfileID = `INSERT INTO users (profile_id, user_id, gsbrcd, password, ng_device_id, email, unique_nick) VALUES ($1, $2, $3, $4, $5, $6, $7)`
+
+	// Code audit of release 2dcfbc3, tier 2 item 7: atomic equivalents of the two queries above, used by
+	// login.go's tryCreateGPCMUser only once the UNIQUE (user_id, gsbrcd) constraint is confirmed present
+	// (usersUserIDGsbrcdUnique in schema.go) - ON CONFLICT (user_id, gsbrcd) requires a matching unique
+	// constraint or index to exist, or Postgres rejects the statement outright. DO NOTHING means a losing
+	// INSERT returns zero rows (pgx.ErrNoRows from .Scan), rather than racing the old separate exists-check.
+	InsertUserOnConflict = `INSERT INTO users (user_id, gsbrcd, password, ng_device_id, email, unique_nick) VALUES ($1, $2, $3, $4, $5, $6)
+ON CONFLICT (user_id, gsbrcd) DO NOTHING RETURNING profile_id`
+	InsertUserWithProfileIDOnConflict = `INSERT INTO users (profile_id, user_id, gsbrcd, password, ng_device_id, email, unique_nick) VALUES ($1, $2, $3, $4, $5, $6, $7)
+ON CONFLICT (user_id, gsbrcd) DO NOTHING RETURNING profile_id`
 	UpdateUserTable         = `UPDATE users SET firstname = CASE WHEN $3 THEN $2 ELSE firstname END, lastname = CASE WHEN $5 THEN $4 ELSE lastname END, open_host = CASE WHEN $7 THEN $6 ELSE open_host END WHERE profile_id = $1`
 	UpdateUserProfileID     = `UPDATE users SET profile_id = $3 WHERE user_id = $1 AND gsbrcd = $2`
 	UpdateUserNGDeviceID    = `UPDATE users SET ng_device_id = $2 WHERE profile_id = $1`

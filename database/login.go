@@ -62,13 +62,76 @@ var (
 	ErrProfileBannedTOS   = errors.New("profile is banned for violating the Terms of Service")
 )
 
-func (c *Connection) LoginUserToGPCM(userId uint64, gsbrcd string, profileId uint32, defaultKey bool, ngDeviceId uint32, ipAddress string, ingamesn string, deviceAuth bool) (User, error) {
-	var exists bool
-	err := c.pool.QueryRow(c.ctx, DoesUserExist, userId, gsbrcd).Scan(&exists)
-	if err != nil {
-		return User{}, err
+// tryCreateGPCMUser attempts to create the GPCM user row for (user.UserId, user.GsbrCode), and reports whether
+// it actually did - false means the row already existed (either it was already there, or another concurrent
+// login just won the same race), exactly like the DoesUserExist check this replaces used to distinguish.
+//
+// Code audit of release 2dcfbc3, tier 2 item 7: when the UNIQUE (user_id, gsbrcd) constraint is confirmed
+// present (usersUserIDGsbrcdUnique, schema.go), this inserts with ON CONFLICT (user_id, gsbrcd) DO NOTHING,
+// atomically - closing the race where two concurrent first-time logins for the same console+game could
+// otherwise both pass a separate "does this exist" check and both insert. If the constraint isn't present -
+// this database already had duplicate (user_id, gsbrcd) rows from before this constraint existed, and
+// UpdateTables skipped adding it rather than fail the whole migration over it - this falls back to the
+// original check-then-insert behaviour, which is no worse than before.
+func (c *Connection) tryCreateGPCMUser(user *User, profileId uint32, ngDeviceId uint32) (bool, error) {
+	user.NgDeviceId = []uint32{ngDeviceId}
+	if ngDeviceId == 0 {
+		user.NgDeviceId = []uint32{}
+	}
+	user.UniqueNick = common.Base32Encode(user.UserId) + user.GsbrCode
+	user.Email = user.UniqueNick + "@nds"
+
+	if !usersUserIDGsbrcdUnique.Load() {
+		var exists bool
+		if err := c.pool.QueryRow(c.ctx, DoesUserExist, user.UserId, user.GsbrCode).Scan(&exists); err != nil {
+			return false, err
+		}
+		if exists {
+			return false, nil
+		}
+
+		user.ProfileId = profileId
+		if err := c.CreateUser(user); err != nil {
+			return false, err
+		}
+		return true, nil
 	}
 
+	if profileId == 0 {
+		err := c.pool.QueryRow(c.ctx, InsertUserOnConflict, user.UserId, user.GsbrCode, "", user.NgDeviceId, user.Email, user.UniqueNick).Scan(&user.ProfileId)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		return true, nil
+	}
+
+	if profileId >= 1000000000 {
+		return false, ErrReservedProfileIDRange
+	}
+
+	var inUse bool
+	if err := c.pool.QueryRow(c.ctx, IsProfileIDInUse, profileId).Scan(&inUse); err != nil {
+		return false, err
+	}
+	if inUse {
+		return false, ErrProfileIDInUse
+	}
+
+	user.ProfileId = profileId
+	err := c.pool.QueryRow(c.ctx, InsertUserWithProfileIDOnConflict, profileId, user.UserId, user.GsbrCode, "", user.NgDeviceId, user.Email, user.UniqueNick).Scan(&user.ProfileId)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (c *Connection) LoginUserToGPCM(userId uint64, gsbrcd string, profileId uint32, defaultKey bool, ngDeviceId uint32, ipAddress string, ingamesn string, deviceAuth bool) (User, error) {
 	user := User{
 		UserId:   userId,
 		GsbrCode: gsbrcd,
@@ -76,22 +139,13 @@ func (c *Connection) LoginUserToGPCM(userId uint64, gsbrcd string, profileId uin
 
 	var lastIPAddress *string
 
-	if !exists {
-		user.ProfileId = profileId
-		user.NgDeviceId = []uint32{ngDeviceId}
-		if ngDeviceId == 0 {
-			user.NgDeviceId = []uint32{}
-		}
-		user.UniqueNick = common.Base32Encode(userId) + gsbrcd
-		user.Email = user.UniqueNick + "@nds"
+	created, err := c.tryCreateGPCMUser(&user, profileId, ngDeviceId)
+	if err != nil {
+		logging.Error("DATABASE", "Error creating user:", aurora.Cyan(userId), aurora.Cyan(gsbrcd), aurora.Cyan(user.ProfileId), "\nerror:", err.Error())
+		return User{}, err
+	}
 
-		// Create the GPCM account
-		err := c.CreateUser(&user)
-		if err != nil {
-			logging.Error("DATABASE", "Error creating user:", aurora.Cyan(userId), aurora.Cyan(gsbrcd), aurora.Cyan(user.ProfileId), "\nerror:", err.Error())
-			return User{}, err
-		}
-
+	if created {
 		logging.Notice("DATABASE", "Created new GPCM user:", aurora.Cyan(userId), aurora.Cyan(gsbrcd), aurora.Cyan(user.ProfileId))
 		user.Created = true
 	} else {

@@ -1,6 +1,91 @@
 package database
 
-import "wwfc/logging"
+import (
+	"sync/atomic"
+	"wwfc/logging"
+)
+
+// usersUserIDGsbrcdUnique (code audit of release 2dcfbc3, tier 2 item 7): whether the UNIQUE (user_id, gsbrcd)
+// constraint on users actually exists on this database. Set once, in updateUsersUserIDGsbrcdConstraint below,
+// by whichever of this process's StartServer calls runs UpdateTables first. login.go's tryCreateGPCMUser reads
+// it to decide whether INSERT ... ON CONFLICT (user_id, gsbrcd) is safe to use (it requires a matching unique
+// constraint or index to exist, or Postgres rejects the statement outright) - false means this database still
+// has pre-existing duplicate (user_id, gsbrcd) rows from before this constraint existed, so it falls back to
+// the original check-then-insert behaviour instead.
+var usersUserIDGsbrcdUnique atomic.Bool
+
+// usersUserIDGsbrcdConstraint names the constraint explicitly, rather than relying on Postgres's own generated
+// name, so updateUsersUserIDGsbrcdConstraint can look it up by name on every restart instead of re-deriving it.
+const usersUserIDGsbrcdConstraint = "users_user_id_gsbrcd_key"
+
+// updateUsersUserIDGsbrcdConstraint adds UNIQUE (user_id, gsbrcd) on users, unless this database already has
+// duplicate (user_id, gsbrcd) rows - adding a unique constraint over existing duplicates fails outright, and
+// this must never fail the whole migration (or the backend) over it. Also adds a few other indexes requested
+// in the same audit item: the plain (non-unique) version of the same two columns, so logins still benefit from
+// an index on this live data even while duplicates remain unresolved; a GIN index on ng_device_id (SearchUserBan
+// and SearchUserBanInfo both use the && array-overlap operator on it); a plain index on last_ip_address (used
+// by the same two queries, and by the self-service restore's "same profile" checks); a partial index on
+// profile_id for has_ban = true rows only (has_ban is false for the overwhelming majority of profiles, and
+// every ban lookup already filters on it first); and a plain index on last_ingamesn (the self-service restore
+// lookup in restore_requests.go filters on exactly this column).
+func (c *Connection) updateUsersUserIDGsbrcdConstraint() {
+	for _, stmt := range []string{
+		`CREATE INDEX IF NOT EXISTS users_user_id_gsbrcd_idx ON public.users (user_id, gsbrcd);`,
+		`CREATE INDEX IF NOT EXISTS users_ng_device_id_gin_idx ON public.users USING GIN (ng_device_id);`,
+		`CREATE INDEX IF NOT EXISTS users_last_ip_address_idx ON public.users (last_ip_address);`,
+		`CREATE INDEX IF NOT EXISTS users_has_ban_profile_id_idx ON public.users (profile_id) WHERE has_ban = true;`,
+		`CREATE INDEX IF NOT EXISTS users_last_ingamesn_idx ON public.users (last_ingamesn);`,
+	} {
+		if _, err := c.pool.Exec(c.ctx, stmt); err != nil {
+			logging.Error("DATABASE", "Failed to run migration:", stmt, "error:", err)
+		}
+	}
+
+	var alreadyExists bool
+	if err := c.pool.QueryRow(c.ctx,
+		`SELECT EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid = 'public.users'::regclass AND conname = $1)`,
+		usersUserIDGsbrcdConstraint).Scan(&alreadyExists); err != nil {
+		logging.Error("DATABASE", "Failed to check for the users (user_id, gsbrcd) unique constraint:", err)
+		// Found while testing this migration: every path below must explicitly set usersUserIDGsbrcdUnique to
+		// match what's actually true, never just leave it holding a stale value from an earlier call in this
+		// same process (e.g. a config reload) - a bare `return` here previously left it at whatever it already
+		// was, which could wrongly stay true if the constraint had existed before and something (an error here,
+		// or new duplicates) now makes that no longer certain. Fail safe: unknown state means false, so
+		// login.go's tryCreateGPCMUser falls back to its slower-but-always-correct check-then-insert behaviour.
+		usersUserIDGsbrcdUnique.Store(false)
+		return
+	}
+	if alreadyExists {
+		usersUserIDGsbrcdUnique.Store(true)
+		return
+	}
+
+	var duplicateGroups int
+	if err := c.pool.QueryRow(c.ctx,
+		`SELECT count(*) FROM (SELECT 1 FROM public.users GROUP BY user_id, gsbrcd HAVING count(*) > 1) d`,
+	).Scan(&duplicateGroups); err != nil {
+		logging.Error("DATABASE", "Failed to check for duplicate (user_id, gsbrcd) rows in users:", err)
+		usersUserIDGsbrcdUnique.Store(false)
+		return
+	}
+	if duplicateGroups > 0 {
+		logging.Error("DATABASE", "Found", duplicateGroups, "duplicate (user_id, gsbrcd) group(s) in users - "+
+			"skipping the UNIQUE constraint until these are deduplicated (login.go falls back to its old "+
+			"check-then-insert behaviour meanwhile). To find them: SELECT user_id, gsbrcd, array_agg(profile_id) "+
+			"FROM users GROUP BY user_id, gsbrcd HAVING count(*) > 1;")
+		usersUserIDGsbrcdUnique.Store(false)
+		return
+	}
+
+	if _, err := c.pool.Exec(c.ctx,
+		`ALTER TABLE public.users ADD CONSTRAINT `+usersUserIDGsbrcdConstraint+` UNIQUE (user_id, gsbrcd)`,
+	); err != nil {
+		logging.Error("DATABASE", "Failed to add the users (user_id, gsbrcd) unique constraint:", err)
+		usersUserIDGsbrcdUnique.Store(false)
+		return
+	}
+	usersUserIDGsbrcdUnique.Store(true)
+}
 
 func (c *Connection) UpdateTables() {
 	_, _ = c.pool.Exec(c.ctx, `
@@ -110,4 +195,8 @@ func (c *Connection) UpdateTables() {
 	if err = c.CreateRestoreRequestsTable(); err != nil {
 		logging.Error("DATABASE", "Failed to create the ffc_restore_requests table:", err)
 	}
+
+	// Code audit of release 2dcfbc3, tier 2 item 7. Last: every column it references (last_ip_address,
+	// last_ingamesn, has_ban, ng_device_id) is only guaranteed to exist once the migrations above it have run.
+	c.updateUsersUserIDGsbrcdConstraint()
 }
