@@ -40,4 +40,6 @@ func (session *NATNEGSession) handlePreinit(conn net.PacketConn, addr net.Addr, 
 	buffer[1] = NNPreInitReady
 	packet = append(packet, buffer[:6]...)
 	_, _ = conn.WriteTo(packet, addr)
+
+	session.scheduleCookieFallback(addr)
 }
