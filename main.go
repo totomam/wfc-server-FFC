@@ -380,11 +380,15 @@ func frontendMain(noSignal, noBackend bool) {
 		go waitForBackend()
 	}
 
+	// Code audit of release 2dcfbc3, tier 1 item 3: "tcp4", not "tcp" - DS/Wii WFC clients are IPv4-only, and a
+	// dual-stack "tcp" socket could accept a connection from a real IPv6 peer; serverbrowser/server.go's own
+	// common.IPFormatToInt callers panic on anything but "a.b.c.d:port". frontendListen's own protocol == "tcp"
+	// check (for TCP keepalive) accepts "tcp4" too below, so switching here doesn't silently skip that.
 	servers := []serverInfo{
-		{rpcName: "serverbrowser", protocol: "tcp", port: 28910},
-		{rpcName: "gpcm", protocol: "tcp", port: 29900},
-		{rpcName: "gpsp", protocol: "tcp", port: 29901},
-		{rpcName: "gamestats", protocol: "tcp", port: 29920},
+		{rpcName: "serverbrowser", protocol: "tcp4", port: 28910},
+		{rpcName: "gpcm", protocol: "tcp4", port: 29900},
+		{rpcName: "gpsp", protocol: "tcp4", port: 29901},
+		{rpcName: "gamestats", protocol: "tcp4", port: 29920},
 	}
 
 	for _, server := range servers {
@@ -522,7 +526,9 @@ func frontendListen(server serverInfo) {
 			continue
 		}
 
-		if server.protocol == "tcp" {
+		// "tcp4" (and, if any future server used it, "tcp6") still produce a *net.TCPConn, same as "tcp" - only
+		// the strict "tcp"-equality check needed updating when the servers list above moved to "tcp4".
+		if strings.HasPrefix(server.protocol, "tcp") {
 			err := conn.(*net.TCPConn).SetKeepAlive(true)
 			if err != nil {
 				logging.Warn("FRONTEND", "Unable to set keepalive", err.Error())

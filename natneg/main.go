@@ -99,7 +99,10 @@ func StartServer(reload bool) {
 	config := common.GetConfig()
 
 	address := *config.GameSpyAddress + ":27901"
-	conn, err := net.ListenPacket("udp", address)
+	// Code audit of release 2dcfbc3, tier 1 item 3 (same reasoning as qr2.StartServer): "udp4", not "udp" - a
+	// dual-stack socket could accept a UDP datagram from a real IPv6 peer, and this package's own
+	// common.IPFormatToInt callers (natneg/report.go, natneg/connect.go) panic on anything but "a.b.c.d:port".
+	conn, err := net.ListenPacket("udp4", address)
 	if err != nil {
 		panic(err)
 	}

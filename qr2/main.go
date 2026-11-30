@@ -49,7 +49,11 @@ func StartServer(reload bool) {
 	strictIP = config.QR2StrictIP != nil && *config.QR2StrictIP
 
 	address := *config.GameSpyAddress + ":27900"
-	conn, err := net.ListenPacket("udp", address)
+	// Code audit of release 2dcfbc3, tier 1 item 3: "udp4", not "udp" - DS/Wii WFC clients are IPv4-only, and
+	// common.IPFormatToInt (allowPacket/makeLookupAddr/heartbeat/sendChallenge all call it, directly or via
+	// addr.String()) panics on an IPv6 address. A dual-stack "udp" socket would accept one and crash the whole
+	// backend process; udp4 means one can never reach this code at all.
+	conn, err := net.ListenPacket("udp4", address)
 	if err != nil {
 		panic(err)
 	}
