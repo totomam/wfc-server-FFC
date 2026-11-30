@@ -3,7 +3,6 @@ package api
 import (
 	"errors"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -35,33 +34,10 @@ var (
 	ffcRestoreUpdatePID  = func(u *database.User, pid uint32) error { return db.UpdateProfileID(u, pid) }
 )
 
-// ffcFriendCodePID: the profile ID inside a 12-digit friend code, if its checksum is right for gameId.
+// ffcFriendCodePID: the profile ID inside a 12-digit friend code, if its checksum is right for gameId. The real
+// logic now lives in common.FriendCodePID so database/restore_requests.go can decode it inside a transaction too.
 func ffcFriendCodePID(code, gameId string) (uint32, bool) {
-	digits := strings.Map(func(r rune) rune {
-		if r >= '0' && r <= '9' {
-			return r
-		}
-		if r == '-' || r == ' ' {
-			return -1
-		}
-		return 'x'
-	}, code)
-	if len(digits) != 12 || strings.Contains(digits, "x") || len(gameId) != 4 {
-		return 0, false
-	}
-	fc, err := strconv.ParseUint(digits, 10, 64)
-	if err != nil {
-		return 0, false
-	}
-	pid := uint32(fc & 0xffffffff)
-	if pid == 0 {
-		return 0, false
-	}
-	want := common.CalcFriendCodeString(pid, gameId)
-	if strings.ReplaceAll(want, "-", "") != digits {
-		return 0, false
-	}
-	return pid, true
+	return common.FriendCodePID(code, gameId)
 }
 
 func HandleFFCRestoreFC(w http.ResponseWriter, r *http.Request) {
@@ -106,13 +82,12 @@ func HandleFFCRestoreFC(w http.ResponseWriter, r *http.Request) {
 const ffcSelfRestoreWindow = 24 * time.Hour
 
 var (
-	ffcRestoreFindProfile = func(name string, since time.Time) (database.User, error) {
-		return db.FindRestorableProfile(name, since)
-	}
-	ffcRestoreHasSuccessfulRestore = func(pid uint32) (bool, error) { return db.HasSuccessfulRestore(pid) }
-	ffcRestoreProfileExists        = func(pid uint32) (bool, error) { return db.ProfileExists(pid) }
-	ffcRestoreRecordAttempt        = func(oldPID, newPID uint32, status, reason, ip string) (int64, error) {
-		return db.RecordRestoreAttempt(oldPID, newPID, status, reason, ip)
+	// ffcSelfServiceRestore runs the whole thing atomically (database/restore_requests.go): finding the one
+	// eligible profile, the one-restore check, the friend-code checksum, and the update, all in one transaction
+	// with the candidate row locked from the moment it's found. See that file for why this used to be several
+	// separate, non-atomic calls.
+	ffcSelfServiceRestore = func(name string, since time.Time, friendCode, ip string) (database.SelfServiceRestoreResult, error) {
+		return db.SelfServiceRestore(name, since, friendCode, ip)
 	}
 	ffcSelfRestoreNow = time.Now
 )
@@ -120,6 +95,21 @@ var (
 type ffcSelfRestoreRequest struct {
 	FriendCode string `json:"friend_code"`
 	InGameName string `json:"ingame_name"`
+}
+
+// ffcRestoreStatusForReason maps a SelfServiceRestoreResult.Reason to the HTTP status/error body this endpoint
+// has always returned for it.
+func ffcRestoreStatusForReason(reason string) (int, string) {
+	switch reason {
+	case "no_matching_profile", "ambiguous_profile":
+		return http.StatusNotFound, reason
+	case "already_restored", "friend_code_in_use":
+		return http.StatusConflict, reason
+	case "invalid_friend_code", "friend_code_in_reserved_range":
+		return http.StatusBadRequest, reason
+	default:
+		return http.StatusInternalServerError, "database_error"
+	}
 }
 
 func HandleFFCSelfRestoreFC(w http.ResponseWriter, r *http.Request) {
@@ -144,83 +134,30 @@ func HandleFFCSelfRestoreFC(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	candidate, err := ffcRestoreFindProfile(name, ffcSelfRestoreNow().Add(-ffcSelfRestoreWindow))
+	result, err := ffcSelfServiceRestore(name, ffcSelfRestoreNow().Add(-ffcSelfRestoreWindow), req.FriendCode, ip)
 	if err != nil {
-		reason := "no_matching_profile"
-		if errors.Is(err, database.ErrAmbiguousRestorableProfile) {
-			reason = "ambiguous_profile"
+		logging.Error("API", "Self-service restore failed:", err)
+		replyError(w, http.StatusInternalServerError, "database_error")
+		return
+	}
+
+	if !result.Success {
+		if result.NewProfileID != 0 {
+			logging.Notice("API", "Self-service restore rejected for profile", aurora.Cyan(result.NewProfileID), "reason:", aurora.Cyan(result.Reason))
+		} else {
+			logging.Notice("API", "Self-service restore rejected, reason:", aurora.Cyan(result.Reason))
 		}
-		logging.Notice("API", "Self-service restore rejected, reason:", aurora.Cyan(reason))
-		replyError(w, http.StatusNotFound, APIErrorString(reason))
+		status, errStr := ffcRestoreStatusForReason(result.Reason)
+		replyError(w, status, APIErrorString(errStr))
 		return
 	}
 
-	newPID := candidate.ProfileId
+	logging.Notice("API", "Self-service restored friend code: profile", aurora.Cyan(result.NewProfileID), "->", aurora.Cyan(result.OldProfileID),
+		"gsbrcd", aurora.Cyan(result.GsbrCode))
+	logging.Event("ffc_self_restore", map[string]any{"old_profile_id": result.NewProfileID, "profile_id": result.OldProfileID})
 
-	reject := func(status int, reason string) {
-		if _, dbErr := ffcRestoreRecordAttempt(0, newPID, "rejected", reason, ip); dbErr != nil {
-			logging.Error("API", "Failed to record restore attempt:", dbErr)
-		}
-		logging.Notice("API", "Self-service restore rejected for profile", aurora.Cyan(newPID), "reason:", aurora.Cyan(reason))
-		replyError(w, status, APIErrorString(reason))
-	}
-
-	if len(candidate.GsbrCode) < 4 {
-		reject(http.StatusInternalServerError, "invalid_profile")
-		return
-	}
-
-	switch already, err := ffcRestoreHasSuccessfulRestore(newPID); {
-	case err != nil:
-		reject(http.StatusInternalServerError, "database_error")
-		return
-	case already:
-		reject(http.StatusConflict, "already_restored")
-		return
-	}
-
-	pid, ok := ffcFriendCodePID(req.FriendCode, candidate.GsbrCode[:4])
-	if !ok {
-		reject(http.StatusBadRequest, "invalid_friend_code")
-		return
-	}
-
-	if pid >= 1000000000 {
-		reject(http.StatusBadRequest, "friend_code_in_reserved_range")
-		return
-	}
-
-	switch inUse, err := ffcRestoreProfileExists(pid); {
-	case err != nil:
-		reject(http.StatusInternalServerError, "database_error")
-		return
-	case inUse:
-		reject(http.StatusConflict, "friend_code_in_use")
-		return
-	}
-
-	if err := ffcRestoreUpdatePID(&candidate, pid); err != nil {
-		switch {
-		case errors.Is(err, database.ErrReservedProfileIDRange):
-			reject(http.StatusBadRequest, "friend_code_in_reserved_range")
-		case errors.Is(err, database.ErrProfileIDInUse):
-			reject(http.StatusConflict, "friend_code_in_use")
-		default:
-			reject(http.StatusInternalServerError, "database_error")
-		}
-		return
-	}
-
-	if _, err := ffcRestoreRecordAttempt(pid, newPID, "success", "", ip); err != nil {
-		logging.Error("API", "Failed to record successful restore attempt:", err)
-	}
-
-	logging.Notice("API", "Self-service restored friend code: profile", aurora.Cyan(newPID), "->", aurora.Cyan(pid),
-		"gsbrcd", aurora.Cyan(candidate.GsbrCode))
-	logging.Event("ffc_self_restore", map[string]any{"old_profile_id": newPID, "profile_id": pid})
-
-	replyOK(w, map[string]any{"old_profile_id": newPID, "profile_id": pid,
-		"friend_code": common.CalcFriendCodeString(pid, candidate.GsbrCode[:4])})
+	replyOK(w, map[string]any{"old_profile_id": result.NewProfileID, "profile_id": result.OldProfileID,
+		"friend_code": common.CalcFriendCodeString(result.OldProfileID, result.GsbrCode[:4])})
 }
 
 // Admin undo for a self-service restore that turned out to be wrong.

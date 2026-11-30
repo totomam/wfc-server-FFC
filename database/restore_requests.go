@@ -3,6 +3,8 @@ package database
 import (
 	"errors"
 	"time"
+
+	"wwfc/common"
 )
 
 // FFC self-service friend-code restore (audit 2026-11-30, public follow-up to the admin-only
@@ -11,9 +13,17 @@ import (
 // player can self-service-restore their old friend code back onto that throwaway profile without an admin, as
 // long as it's clearly the right one: freshly made, unused, and named what they say it's named.
 //
-// Every attempt - successful or rejected - is recorded here: it enforces "one restore per profile" (a second
-// attempt against an already-restored profile is rejected, not quietly re-applied) and gives an admin something
-// to look at and undo if a restore turns out to be wrong.
+// Every attempt - successful or rejected - that got far enough to identify a candidate profile is recorded here:
+// it enforces "one restore per profile" (a second attempt against an already-restored profile is rejected, not
+// quietly re-applied - backed by a partial unique index, not just an application-level check) and gives an admin
+// something to look at and undo if a restore turns out to be wrong.
+//
+// SelfServiceRestore (audit follow-up) does the whole thing - finding the candidate, the one-restore check, the
+// friend-code checksum, the reserved-range/in-use checks, the profile_id update and the request-row insert - in
+// one transaction with the candidate row locked (SELECT ... FOR UPDATE) from the moment it's found. Earlier code
+// split this into several separate, non-atomic calls, which left a window for two concurrent requests to both
+// pass the "no match_results yet" / "not already restored" checks against the same profile before either had
+// written anything back.
 
 const ffcRestoreRequestsTable = `
 CREATE TABLE IF NOT EXISTS public.ffc_restore_requests (
@@ -27,29 +37,38 @@ CREATE TABLE IF NOT EXISTS public.ffc_restore_requests (
 	undone boolean NOT NULL DEFAULT false,
 	undone_at timestamp without time zone
 );
-CREATE INDEX IF NOT EXISTS ffc_restore_requests_new_pid_idx ON public.ffc_restore_requests (new_profile_id);`
+CREATE INDEX IF NOT EXISTS ffc_restore_requests_new_pid_idx ON public.ffc_restore_requests (new_profile_id);
+-- Enforced at the database level, not just by the HasSuccessfulRestore check in the same transaction: a profile
+-- can have at most one successful, not-undone restore on record.
+CREATE UNIQUE INDEX IF NOT EXISTS ffc_restore_requests_success_idx ON public.ffc_restore_requests (new_profile_id)
+	WHERE status = 'success' AND NOT undone;`
 
 const (
-	queryFindRestorableProfile = `SELECT profile_id, gsbrcd, created_at FROM users
+	// FOR UPDATE: the candidate row (if exactly one matches) is locked from this point until the transaction
+	// commits or rolls back, so a second concurrent attempt against the same profile blocks here rather than
+	// reading a still-"restorable" snapshot of it. The match_results and already-restored checks are therefore
+	// always checked fresh, inside the lock - there's no earlier, unlocked read of either to go stale.
+	//
+	// The already-restored exclusion is keyed by old_profile_id, not new_profile_id: a successful restore changes
+	// this very row's own profile_id to the decoded old ID, so a second query (concurrent, or simply later) for
+	// the same name would otherwise still find this row - now a real, already-restored profile, not a throwaway -
+	// under its new identity, with nothing keyed by that new identity to exclude it. old_profile_id is what a
+	// restore recorded as this row's profile_id becomes, so it's the key that survives the rename.
+	queryFindAndLockRestorableProfile = `SELECT profile_id, user_id, gsbrcd, created_at FROM users
 WHERE last_ingamesn = $1 AND created_at >= $2
 AND NOT EXISTS (SELECT 1 FROM match_results WHERE pid_a = users.profile_id OR pid_b = users.profile_id)
-ORDER BY profile_id`
-
-	queryHasSuccessfulRestore = `SELECT EXISTS(SELECT 1 FROM ffc_restore_requests WHERE new_profile_id = $1 AND status = 'success' AND NOT undone)`
+AND NOT EXISTS (SELECT 1 FROM ffc_restore_requests WHERE old_profile_id = users.profile_id AND status = 'success' AND NOT undone)
+ORDER BY profile_id FOR UPDATE`
 
 	queryInsertRestoreRequest = `INSERT INTO ffc_restore_requests (old_profile_id, new_profile_id, status, reason, ip)
 VALUES ($1, $2, $3, $4, $5) RETURNING id`
-
-	queryGetRestoreRequest = `SELECT old_profile_id, new_profile_id, status, reason, ip, created_at, undone
-FROM ffc_restore_requests WHERE id = $1`
-
-	queryMarkRestoreUndone = `UPDATE ffc_restore_requests SET undone = true, undone_at = CURRENT_TIMESTAMP WHERE id = $1 AND NOT undone`
 )
 
 var (
 	ErrNoRestorableProfile        = errors.New("no profile matches that name within the last 24 hours")
 	ErrAmbiguousRestorableProfile = errors.New("more than one profile matches that name within the last 24 hours")
 	ErrAlreadyRestored            = errors.New("this profile already had a friend code restored")
+	ErrInvalidFriendCode          = errors.New("friend code checksum did not match")
 	ErrRestoreRequestNotFound     = errors.New("restore request not found")
 	ErrRestoreAlreadyUndone       = errors.New("restore request was already undone")
 )
@@ -61,9 +80,20 @@ type RestoreRequest struct {
 	NewProfileID uint32
 	Status       string
 	Reason       string
-	IP           string
 	CreatedAt    time.Time
 	Undone       bool
+}
+
+// SelfServiceRestoreResult is the outcome of one SelfServiceRestore call. Success is false for every routine
+// rejection (no/ambiguous candidate, already restored, bad or reserved/in-use friend code) - those are expected
+// outcomes, not Go errors. Reason is a stable, caller-defined-vocabulary string meant for the server-side request
+// log, never for the player (api/ffc_restore_fc.go returns one generic error to the client either way).
+type SelfServiceRestoreResult struct {
+	Success      bool
+	OldProfileID uint32
+	NewProfileID uint32
+	GsbrCode     string
+	Reason       string
 }
 
 func (c *Connection) CreateRestoreRequestsTable() error {
@@ -71,62 +101,102 @@ func (c *Connection) CreateRestoreRequestsTable() error {
 	return err
 }
 
-// FindRestorableProfile looks for the one profile created at or after since whose last_ingamesn matches name and
-// that has no match_results rows yet. Returns ErrNoRestorableProfile or ErrAmbiguousRestorableProfile rather than
-// guessing when zero or more than one profile matches.
-func (c *Connection) FindRestorableProfile(name string, since time.Time) (User, error) {
-	rows, err := c.pool.Query(c.ctx, queryFindRestorableProfile, name, since)
+// SelfServiceRestore performs one self-service restore attempt atomically: see the package comment above.
+// friendCode is checked against the candidate profile's own game code, exactly like the admin path
+// (ffcRestoreUpdatePID / UpdateProfileID) - this just does it inside the same transaction as everything else.
+func (c *Connection) SelfServiceRestore(name string, since time.Time, friendCode string, ip string) (SelfServiceRestoreResult, error) {
+	tx, err := c.pool.Begin(c.ctx)
 	if err != nil {
-		return User{}, err
+		return SelfServiceRestoreResult{}, err
 	}
-	defer rows.Close()
+	defer tx.Rollback(c.ctx) //nolint:errcheck // no-op once committed; the error path already returns its own err
 
+	rows, err := tx.Query(c.ctx, queryFindAndLockRestorableProfile, name, since)
+	if err != nil {
+		return SelfServiceRestoreResult{}, err
+	}
 	var candidates []User
 	for rows.Next() {
 		var u User
-		if err := rows.Scan(&u.ProfileId, &u.GsbrCode, &u.CreatedAt); err != nil {
-			return User{}, err
+		if err := rows.Scan(&u.ProfileId, &u.UserId, &u.GsbrCode, &u.CreatedAt); err != nil {
+			rows.Close()
+			return SelfServiceRestoreResult{}, err
 		}
-		u.LastInGameSn = name
 		candidates = append(candidates, u)
 	}
+	rows.Close()
 	if err := rows.Err(); err != nil {
-		return User{}, err
+		return SelfServiceRestoreResult{}, err
 	}
 
-	switch len(candidates) {
-	case 0:
-		return User{}, ErrNoRestorableProfile
-	case 1:
-		return candidates[0], nil
-	default:
-		return User{}, ErrAmbiguousRestorableProfile
+	if len(candidates) == 0 {
+		return SelfServiceRestoreResult{Reason: "no_matching_profile"}, nil
 	}
+	if len(candidates) > 1 {
+		return SelfServiceRestoreResult{Reason: "ambiguous_profile"}, nil
+	}
+
+	candidate := candidates[0]
+	newPID := candidate.ProfileId
+
+	// reject records a rejection (now that a candidate profile is identified, there's something to key the audit
+	// row on) and commits - nothing else was written, but committing releases the row lock promptly rather than
+	// holding it until the deferred Rollback runs.
+	reject := func(reason string) (SelfServiceRestoreResult, error) {
+		if _, err := tx.Exec(c.ctx, queryInsertRestoreRequest, 0, newPID, "rejected", reason, ip); err != nil {
+			return SelfServiceRestoreResult{}, err
+		}
+		if err := tx.Commit(c.ctx); err != nil {
+			return SelfServiceRestoreResult{}, err
+		}
+		return SelfServiceRestoreResult{NewProfileID: newPID, GsbrCode: candidate.GsbrCode, Reason: reason}, nil
+	}
+
+	if len(candidate.GsbrCode) < 4 {
+		return reject("invalid_profile")
+	}
+
+	// A profile that already had a successful restore never reaches here at all - the candidate query above
+	// excludes it by old_profile_id, which is this row's own profile_id once that restore happened. See the query
+	// comment for why new_profile_id can't be used for that exclusion.
+
+	pid, ok := common.FriendCodePID(friendCode, candidate.GsbrCode[:4])
+	if !ok {
+		return reject("invalid_friend_code")
+	}
+	if pid >= 1000000000 {
+		return reject("friend_code_in_reserved_range")
+	}
+
+	var inUse bool
+	if err := tx.QueryRow(c.ctx, queryProfileExists, pid).Scan(&inUse); err != nil {
+		return SelfServiceRestoreResult{}, err
+	}
+	if inUse {
+		return reject("friend_code_in_use")
+	}
+
+	if _, err := tx.Exec(c.ctx, UpdateUserProfileID, candidate.UserId, candidate.GsbrCode, pid); err != nil {
+		return SelfServiceRestoreResult{}, err
+	}
+
+	if _, err := tx.Exec(c.ctx, queryInsertRestoreRequest, pid, newPID, "success", "", ip); err != nil {
+		return SelfServiceRestoreResult{}, err
+	}
+
+	if err := tx.Commit(c.ctx); err != nil {
+		return SelfServiceRestoreResult{}, err
+	}
+
+	return SelfServiceRestoreResult{Success: true, OldProfileID: pid, NewProfileID: newPID, GsbrCode: candidate.GsbrCode}, nil
 }
 
-// HasSuccessfulRestore reports whether newProfileID already has a successful, not-undone restore on record.
-func (c *Connection) HasSuccessfulRestore(newProfileID uint32) (bool, error) {
-	var exists bool
-	err := c.pool.QueryRow(c.ctx, queryHasSuccessfulRestore, newProfileID).Scan(&exists)
-	return exists, err
-}
-
-// RecordRestoreAttempt logs one self-service restore attempt, successful or rejected. oldProfileID is 0 when the
-// attempt never got far enough to decode one (e.g. no matching profile was found at all).
-func (c *Connection) RecordRestoreAttempt(oldProfileID, newProfileID uint32, status, reason, ip string) (int64, error) {
-	var id int64
-	err := c.pool.QueryRow(c.ctx, queryInsertRestoreRequest, oldProfileID, newProfileID, status, reason, ip).Scan(&id)
-	return id, err
-}
-
-// UndoRestore reverses a successful restore: the profile currently at the request's old_profile_id moves back to
-// new_profile_id (UpdateProfileID's own checks refuse it if something else has taken that ID since), and the
-// request is marked undone. Returns the two profile IDs involved.
+// UndoRestore reverses a successful restore.
 func (c *Connection) UndoRestore(id int64) (oldPID, newPID uint32, err error) {
 	var req RestoreRequest
 	var oldPIDi, newPIDi int64
-	row := c.pool.QueryRow(c.ctx, queryGetRestoreRequest, id)
-	if err = row.Scan(&oldPIDi, &newPIDi, &req.Status, &req.Reason, &req.IP, &req.CreatedAt, &req.Undone); err != nil {
+	row := c.pool.QueryRow(c.ctx, `SELECT old_profile_id, new_profile_id, status, reason, created_at, undone FROM ffc_restore_requests WHERE id = $1`, id)
+	if err = row.Scan(&oldPIDi, &newPIDi, &req.Status, &req.Reason, &req.CreatedAt, &req.Undone); err != nil {
 		return 0, 0, ErrRestoreRequestNotFound
 	}
 	oldPID, newPID = uint32(oldPIDi), uint32(newPIDi)
@@ -147,7 +217,7 @@ func (c *Connection) UndoRestore(id int64) (oldPID, newPID uint32, err error) {
 		return oldPID, newPID, err
 	}
 
-	tag, err := c.pool.Exec(c.ctx, queryMarkRestoreUndone, id)
+	tag, err := c.pool.Exec(c.ctx, `UPDATE ffc_restore_requests SET undone = true, undone_at = CURRENT_TIMESTAMP WHERE id = $1 AND NOT undone`, id)
 	if err != nil {
 		return oldPID, newPID, err
 	}

@@ -1,27 +1,21 @@
 package api
 
 import (
+	"errors"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
-	"wwfc/common"
 	"wwfc/database"
 	"wwfc/ffclimit"
 )
 
-// restoreOverrides saves and restores every ffcRestore* package var a test replaces.
+// restoreOverrides saves and restores every ffcRestore*/ffcSelfRestore* package var a test replaces.
 func restoreOverrides(t *testing.T) {
 	t.Helper()
-	findProfile, hasRestore, profileExists, recordAttempt, updatePID, now, undo :=
-		ffcRestoreFindProfile, ffcRestoreHasSuccessfulRestore, ffcRestoreProfileExists,
-		ffcRestoreRecordAttempt, ffcRestoreUpdatePID, ffcSelfRestoreNow, ffcRestoreUndo
+	selfServiceRestore, now, undo := ffcSelfServiceRestore, ffcSelfRestoreNow, ffcRestoreUndo
 	t.Cleanup(func() {
-		ffcRestoreFindProfile = findProfile
-		ffcRestoreHasSuccessfulRestore = hasRestore
-		ffcRestoreProfileExists = profileExists
-		ffcRestoreRecordAttempt = recordAttempt
-		ffcRestoreUpdatePID = updatePID
+		ffcSelfServiceRestore = selfServiceRestore
 		ffcSelfRestoreNow = now
 		ffcRestoreUndo = undo
 	})
@@ -41,58 +35,57 @@ func TestFFCSelfRestoreFC(t *testing.T) {
 	defer ffclimit.Disabled.Store(false)
 
 	const newPID, oldPID = 1000000777, 123456789
-	candidate := database.User{ProfileId: newPID, GsbrCode: "VDEE", LastInGameSn: "Nate"}
 
-	ffcRestoreFindProfile = func(name string, since time.Time) (database.User, error) {
+	var nextResult database.SelfServiceRestoreResult
+	var nextErr error
+	var gotFriendCode string
+	ffcSelfServiceRestore = func(name string, since time.Time, friendCode, ip string) (database.SelfServiceRestoreResult, error) {
+		gotFriendCode = friendCode
 		if name != "Nate" {
-			return database.User{}, database.ErrNoRestorableProfile
+			return database.SelfServiceRestoreResult{Reason: "no_matching_profile"}, nil
 		}
-		return candidate, nil
+		return nextResult, nextErr
 	}
-	ffcRestoreHasSuccessfulRestore = func(pid uint32) (bool, error) { return false, nil }
-	ffcRestoreProfileExists = func(pid uint32) (bool, error) { return false, nil }
-	var recorded []string
-	ffcRestoreRecordAttempt = func(oldPID, newPID uint32, status, reason, ip string) (int64, error) {
-		recorded = append(recorded, status+":"+reason)
-		return 1, nil
-	}
-	var updatedTo uint32
-	ffcRestoreUpdatePID = func(u *database.User, pid uint32) error {
-		updatedTo = pid
-		u.ProfileId = pid
-		return nil
-	}
-
-	fc := common.CalcFriendCodeString(oldPID, "VDEE")
 
 	// Wrong name: no candidate profile at all.
-	if c, b := postSelfRestore(`{"friend_code":"` + fc + `","ingame_name":"Someone Else"}`); c != 404 {
+	if c, b := postSelfRestore(`{"friend_code":"0000-0000-0001","ingame_name":"Someone Else"}`); c != 404 {
 		t.Fatalf("wrong name: code=%d body=%s", c, b)
 	}
 
-	// Right name, wrong friend code.
+	// Right name, wrong friend code - the DB layer is what decides this now, so the handler only has to pass the
+	// reason through.
+	nextResult = database.SelfServiceRestoreResult{NewProfileID: newPID, Reason: "invalid_friend_code"}
 	if c, b := postSelfRestore(`{"friend_code":"0000-0000-0001","ingame_name":"Nate"}`); c != 400 || !strings.Contains(b, "invalid_friend_code") {
 		t.Fatalf("bad code: code=%d body=%s", c, b)
 	}
-	if len(recorded) != 1 || recorded[0] != "rejected:invalid_friend_code" {
-		t.Fatalf("expected a recorded rejection, got %v", recorded)
-	}
 
 	// Success.
-	if c, b := postSelfRestore(`{"friend_code":"` + fc + `","ingame_name":"Nate"}`); c != 200 {
+	nextResult = database.SelfServiceRestoreResult{Success: true, OldProfileID: oldPID, NewProfileID: newPID, GsbrCode: "VDEE"}
+	if c, b := postSelfRestore(`{"friend_code":"2243-3829-9392","ingame_name":"Nate"}`); c != 200 || !strings.Contains(b, "123456789") {
 		t.Fatalf("success case: code=%d body=%s", c, b)
 	}
-	if updatedTo != oldPID {
-		t.Fatalf("expected UpdateProfileID(%d), got %d", oldPID, updatedTo)
-	}
-	if recorded[len(recorded)-1] != "success:" {
-		t.Fatalf("expected a recorded success, got %v", recorded)
+	if gotFriendCode != "2243-3829-9392" {
+		t.Fatalf("expected the friend code to reach the DB layer unmodified, got %q", gotFriendCode)
 	}
 
 	// Already restored.
-	ffcRestoreHasSuccessfulRestore = func(pid uint32) (bool, error) { return true, nil }
-	if c, b := postSelfRestore(`{"friend_code":"` + fc + `","ingame_name":"Nate"}`); c != 409 || !strings.Contains(b, "already_restored") {
+	nextResult = database.SelfServiceRestoreResult{NewProfileID: newPID, Reason: "already_restored"}
+	if c, b := postSelfRestore(`{"friend_code":"2243-3829-9392","ingame_name":"Nate"}`); c != 409 || !strings.Contains(b, "already_restored") {
 		t.Fatalf("already restored: code=%d body=%s", c, b)
+	}
+}
+
+func TestFFCSelfRestoreFCDatabaseError(t *testing.T) {
+	restoreOverrides(t)
+	ffclimit.Disabled.Store(true)
+	defer ffclimit.Disabled.Store(false)
+
+	ffcSelfServiceRestore = func(name string, since time.Time, friendCode, ip string) (database.SelfServiceRestoreResult, error) {
+		return database.SelfServiceRestoreResult{}, errors.New("database unavailable")
+	}
+
+	if c, b := postSelfRestore(`{"friend_code":"1234-5678-9012","ingame_name":"Nate"}`); c != 500 || !strings.Contains(b, "database_error") {
+		t.Fatalf("db error: code=%d body=%s", c, b)
 	}
 }
 
@@ -101,8 +94,8 @@ func TestFFCSelfRestoreFCAmbiguous(t *testing.T) {
 	ffclimit.Disabled.Store(true)
 	defer ffclimit.Disabled.Store(false)
 
-	ffcRestoreFindProfile = func(name string, since time.Time) (database.User, error) {
-		return database.User{}, database.ErrAmbiguousRestorableProfile
+	ffcSelfServiceRestore = func(name string, since time.Time, friendCode, ip string) (database.SelfServiceRestoreResult, error) {
+		return database.SelfServiceRestoreResult{Reason: "ambiguous_profile"}, nil
 	}
 
 	if c, b := postSelfRestore(`{"friend_code":"1234-5678-9012","ingame_name":"Nate"}`); c != 404 || !strings.Contains(b, "ambiguous_profile") {
@@ -116,8 +109,8 @@ func TestFFCSelfRestoreFCRateLimited(t *testing.T) {
 	ffclimit.Reset()
 	defer ffclimit.Reset()
 
-	ffcRestoreFindProfile = func(name string, since time.Time) (database.User, error) {
-		return database.User{}, database.ErrNoRestorableProfile
+	ffcSelfServiceRestore = func(name string, since time.Time, friendCode, ip string) (database.SelfServiceRestoreResult, error) {
+		return database.SelfServiceRestoreResult{Reason: "no_matching_profile"}, nil
 	}
 
 	body := `{"friend_code":"1234-5678-9012","ingame_name":"Nate"}`

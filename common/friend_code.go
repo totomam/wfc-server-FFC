@@ -4,6 +4,7 @@ import (
 	"crypto/md5"
 	"encoding/binary"
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -99,6 +100,37 @@ func CalcFriendCodeString(pid uint32, gameId string) string {
 	_, reverse := getCRCType(gameId)
 
 	return GetRawFriendCodeString(CalcFriendCode(pid, gameId), reverse)
+}
+
+// FriendCodePID: the profile ID inside a 12-digit friend code, if its checksum is right for gameId. Moved here
+// (ffc_restore_fc.go originally) so database/restore_requests.go can decode it inside a transaction instead of
+// the caller decoding it between separate, non-atomic database calls.
+func FriendCodePID(code, gameId string) (uint32, bool) {
+	digits := strings.Map(func(r rune) rune {
+		if r >= '0' && r <= '9' {
+			return r
+		}
+		if r == '-' || r == ' ' {
+			return -1
+		}
+		return 'x'
+	}, code)
+	if len(digits) != 12 || strings.Contains(digits, "x") || len(gameId) != 4 {
+		return 0, false
+	}
+	fc, err := strconv.ParseUint(digits, 10, 64)
+	if err != nil {
+		return 0, false
+	}
+	pid := uint32(fc & 0xffffffff)
+	if pid == 0 {
+		return 0, false
+	}
+	want := CalcFriendCodeString(pid, gameId)
+	if strings.ReplaceAll(want, "-", "") != digits {
+		return 0, false
+	}
+	return pid, true
 }
 
 func GetRawFriendCodeString(fc uint64, reverse bool) string {
