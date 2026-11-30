@@ -23,23 +23,40 @@ type Rule struct {
 	Name   string
 	Burst  float64
 	PerSec float64
+
+	// IdleExpiry overrides the package-default 5-minute idle eviction (below) for this rule's own buckets. Zero
+	// means use the default. Set this on a rule whose own cadence is slower than 5 minutes (e.g. "1 per 20
+	// minutes", or a daily cap) - otherwise an abuser who exhausts a bucket and then waits out the default 5
+	// minutes of inactivity gets it evicted and recreated full, for free, defeating the slower cadence entirely.
+	IdleExpiry time.Duration
+}
+
+func (r Rule) idleExpiry() time.Duration {
+	if r.IdleExpiry > 0 {
+		return r.IdleExpiry
+	}
+	return idleExpiry
 }
 
 var (
-	GPCMConnect = Rule{"gpcm_connect", 20, 1.0 / 3} // new GP connections per IP (20, then 1 per 3 s)
-	GPCMPacket  = Rule{"gpcm_packet", 200, 20}      // GP TCP packets per IP
-	GPCMLogin   = Rule{"gpcm_login", 20, 1.0 / 3}   // GP login commands per IP
-	SBPacket    = Rule{"sb_packet", 120, 10}        // server-browser packets per IP (a searcher asks every few s)
-	QR2Packet   = Rule{"qr2_packet", 600, 100}      // QR2 UDP packets per IP (heartbeats, keepalives, match commands)
-	NATNEG      = Rule{"natneg_packet", 400, 60}    // NATNEG UDP packets per IP
-	SAKE        = Rule{"sake_request", 120, 10}     // SAKE HTTP requests per IP
-	NASRequest  = Rule{"nas_request", 120, 10}      // NAS (ac / download / FFC actions) HTTP requests per IP
+	GPCMConnect = Rule{Name: "gpcm_connect", Burst: 20, PerSec: 1.0 / 3} // new GP connections per IP (20, then 1 per 3 s)
+	GPCMPacket  = Rule{Name: "gpcm_packet", Burst: 200, PerSec: 20}      // GP TCP packets per IP
+	GPCMLogin   = Rule{Name: "gpcm_login", Burst: 20, PerSec: 1.0 / 3}   // GP login commands per IP
+	SBPacket    = Rule{Name: "sb_packet", Burst: 120, PerSec: 10}        // server-browser packets per IP (a searcher asks every few s)
+	QR2Packet   = Rule{Name: "qr2_packet", Burst: 600, PerSec: 100}      // QR2 UDP packets per IP (heartbeats, keepalives, match commands)
+	NATNEG      = Rule{Name: "natneg_packet", Burst: 400, PerSec: 60}    // NATNEG UDP packets per IP
+	SAKE        = Rule{Name: "sake_request", Burst: 120, PerSec: 10}     // SAKE HTTP requests per IP
+	NASRequest  = Rule{Name: "nas_request", Burst: 120, PerSec: 10}      // NAS (ac / download / FFC actions) HTTP requests per IP
 
 	// Self-service friend-code restore (api/ffc_restore_fc.go): a sensitive, abuse-prone action, so its own
-	// deliberately tight limits - a few tries per IP, then one every 20 minutes, and a modest server-wide trickle
-	// so a botnet of IPs can't hammer it either. "global" passed as the ip argument keys one shared bucket.
-	FFCRestoreFC       = Rule{"ffc_restore_fc", 3, 1.0 / 1200}
-	FFCRestoreFCGlobal = Rule{"ffc_restore_fc_global", 20, 1.0 / 60}
+	// deliberately tight limits - a few tries per IP, then one every 20 minutes; a separate, longer-horizon daily
+	// cap per IP; and a modest server-wide trickle so a botnet of IPs can't hammer it either. "global" passed as
+	// the ip argument keys one shared bucket. IdleExpiry is set well past each rule's own refill cadence - the
+	// package default of 5 minutes would otherwise let an abuser reset either bucket for free just by going quiet
+	// for 5 minutes between bursts.
+	FFCRestoreFC       = Rule{Name: "ffc_restore_fc", Burst: 3, PerSec: 1.0 / 1200, IdleExpiry: 2 * time.Hour}
+	FFCRestoreFCDaily  = Rule{Name: "ffc_restore_fc_daily", Burst: 5, PerSec: 5.0 / 86400, IdleExpiry: 25 * time.Hour}
+	FFCRestoreFCGlobal = Rule{Name: "ffc_restore_fc_global", Burst: 20, PerSec: 1.0 / 60, IdleExpiry: 2 * time.Hour}
 
 	Disabled atomic.Bool // true = every Allow returns true (emergency switch, tests)
 	Now      = time.Now
@@ -56,6 +73,7 @@ type bucket struct {
 	tokens float64
 	last   time.Time
 	logged time.Time
+	expiry time.Duration // this bucket's own idle expiry, fixed at creation from the rule that created it
 	elem   *list.Element
 }
 
@@ -93,6 +111,23 @@ func IPOf(addr string) string {
 	return strings.TrimSpace(addr)
 }
 
+// IPv6KeyBy64 folds addr (as IPOf returns it) down to its /64 network prefix if it's IPv6, unchanged otherwise.
+// A single residential customer is commonly delegated a whole /64 (or wider) and can rotate the host part of it
+// at will (SLAAC privacy addresses); keying a per-IP limit on the exact address would let that customer bypass it
+// just by changing addresses within their own prefix. Used by rules for which that actually matters - not every
+// existing rule's key, to avoid changing behavior nothing asked for.
+func IPv6KeyBy64(addr string) string {
+	ip := net.ParseIP(addr)
+	if ip == nil || ip.To4() != nil {
+		return addr
+	}
+	masked := ip.Mask(net.CIDRMask(64, 128))
+	if masked == nil {
+		return addr
+	}
+	return masked.String() + "/64"
+}
+
 // Allow takes one token from rule's bucket for ip. false = over the limit (caller drops / closes).
 func Allow(r Rule, ip string) bool {
 	if Disabled.Load() {
@@ -102,10 +137,13 @@ func Allow(r Rule, ip string) bool {
 	key := r.Name + "|" + ip
 	sh := shardOf(key)
 	sh.mu.Lock()
-	// Drop idle buckets from the old end (amortised O(1)).
+	// Drop idle buckets from the old end (amortised O(1)). A shard's LRU list holds buckets from every rule that
+	// happens to hash into it, so eviction uses each bucket's OWN expiry (fixed at its creation), never the
+	// current call's rule - otherwise a rule with a long IdleExpiry would also, as a side effect, keep some
+	// unrelated short-lived rule's stale buckets around past their own 5-minute default just by sharing a shard.
 	for e := sh.lru.Front(); e != nil; e = sh.lru.Front() {
 		old := e.Value.(*bucket)
-		if now.Sub(old.last) <= idleExpiry {
+		if now.Sub(old.last) <= old.expiry {
 			break
 		}
 		sh.lru.Remove(e)
@@ -121,7 +159,7 @@ func Allow(r Rule, ip string) bool {
 				delete(sh.buckets, e.Value.(*bucket).key)
 			}
 		}
-		b = &bucket{key: key, tokens: r.Burst, last: now}
+		b = &bucket{key: key, tokens: r.Burst, last: now, expiry: r.idleExpiry()}
 		b.elem = sh.lru.PushBack(b)
 		sh.buckets[key] = b
 	} else {

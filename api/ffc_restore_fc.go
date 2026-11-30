@@ -120,9 +120,14 @@ func HandleFFCSelfRestoreFC(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ip := clientIP(r)
+	// Keyed by /64 for IPv6: a single residential customer is commonly delegated a whole /64 and can rotate the
+	// host part of it at will, which would otherwise bypass a per-exact-address limit for free.
+	ipKey := ffclimit.IPv6KeyBy64(ip)
 
-	// Global limit first: a botnet of distinct IPs can't bypass it just by spreading out.
-	if !ffclimit.Allow(ffclimit.FFCRestoreFCGlobal, "global") || !ffclimit.Allow(ffclimit.FFCRestoreFC, ip) {
+	// Per-IP limits first, then the global one: checking the shared global bucket first let a single abusive IP
+	// drain tokens meant for everyone else on every request, even ones that would have been refused by its own
+	// per-IP limit anyway (Allow's left operand of || always ran, regardless of the right side's state).
+	if !ffclimit.Allow(ffclimit.FFCRestoreFC, ipKey) || !ffclimit.Allow(ffclimit.FFCRestoreFCDaily, ipKey) || !ffclimit.Allow(ffclimit.FFCRestoreFCGlobal, "global") {
 		logging.Warn("API", "Self-service restore rate limited")
 		w.Header().Set("Retry-After", "60")
 		replyError(w, http.StatusTooManyRequests, "rate_limited")

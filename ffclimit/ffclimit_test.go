@@ -10,7 +10,7 @@ func TestBucket(t *testing.T) {
 	Reset()
 	now := time.Unix(100, 0)
 	Now = func() time.Time { return now }
-	r := Rule{"t", 3, 1}
+	r := Rule{Name: "t", Burst: 3, PerSec: 1}
 	for i := 0; i < 3; i++ {
 		if !Allow(r, "1.2.3.4") {
 			t.Fatal("burst", i)
@@ -41,6 +41,57 @@ func TestIPOf(t *testing.T) {
 		if got := IPOf(in); got != want {
 			t.Fatal(in, got)
 		}
+	}
+}
+
+// Two addresses within the same residential /64 must key the same; different /64s, or any IPv4 address, must not.
+func TestIPv6KeyBy64(t *testing.T) {
+	a := IPv6KeyBy64("2001:db8:1234:5678::1")
+	b := IPv6KeyBy64("2001:db8:1234:5678:ffff:ffff:ffff:ffff")
+	if a != b {
+		t.Fatalf("same /64 keyed differently: %s vs %s", a, b)
+	}
+	c := IPv6KeyBy64("2001:db8:1234:5679::1")
+	if a == c {
+		t.Fatalf("different /64s keyed the same: %s", a)
+	}
+	if got := IPv6KeyBy64("203.0.113.9"); got != "203.0.113.9" {
+		t.Fatalf("IPv4 address changed: %s", got)
+	}
+	if got := IPv6KeyBy64("not an ip"); got != "not an ip" {
+		t.Fatalf("garbage input changed: %s", got)
+	}
+}
+
+// A rule with a longer IdleExpiry must not have its bucket reset by the package-default 5-minute idle eviction -
+// that's the whole point of setting it (a slow cadence like "1 per 20 minutes" would otherwise reset for free
+// every time an abuser goes quiet for 5 minutes). It must still expire eventually, after its own IdleExpiry.
+func TestCustomIdleExpiry(t *testing.T) {
+	Reset()
+	defer Reset()
+	now := time.Unix(20000, 0)
+	Now = func() time.Time { return now }
+	defer func() { Now = time.Now }()
+
+	r := Rule{Name: "custom_expiry_test", Burst: 1, PerSec: 1.0 / 1200, IdleExpiry: 2 * time.Hour}
+	if !Allow(r, "203.0.113.1") {
+		t.Fatal("first call should be allowed")
+	}
+	if Allow(r, "203.0.113.1") {
+		t.Fatal("burst of 1 should be exhausted")
+	}
+
+	// Past the package default (5 min) but well under this rule's own 2h IdleExpiry: must still remember the
+	// exhausted bucket rather than evicting and recreating it full.
+	now = now.Add(10 * time.Minute)
+	if Allow(r, "203.0.113.1") {
+		t.Fatal("bucket was reset after only 10 minutes - default 5-minute idle eviction was used instead of IdleExpiry")
+	}
+
+	// Past this rule's own IdleExpiry: now it's fine for the bucket to have been forgotten and recreated full.
+	now = now.Add(3 * time.Hour)
+	if !Allow(r, "203.0.113.1") {
+		t.Fatal("bucket should have been evicted and recreated full after its own IdleExpiry")
 	}
 }
 

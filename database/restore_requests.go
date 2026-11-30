@@ -41,6 +41,11 @@ CREATE INDEX IF NOT EXISTS ffc_restore_requests_new_pid_idx ON public.ffc_restor
 -- Enforced at the database level, not just by the HasSuccessfulRestore check in the same transaction: a profile
 -- can have at most one successful, not-undone restore on record.
 CREATE UNIQUE INDEX IF NOT EXISTS ffc_restore_requests_success_idx ON public.ffc_restore_requests (new_profile_id)
+	WHERE status = 'success' AND NOT undone;
+-- One restore per console (NAS user_id), not just per profile: the same console can have several throwaway
+-- profiles (one per failed-login save), and without this it could restore every one of them.
+ALTER TABLE public.ffc_restore_requests ADD COLUMN IF NOT EXISTS new_user_id bigint NOT NULL DEFAULT 0;
+CREATE UNIQUE INDEX IF NOT EXISTS ffc_restore_requests_user_success_idx ON public.ffc_restore_requests (new_user_id)
 	WHERE status = 'success' AND NOT undone;`
 
 const (
@@ -54,14 +59,19 @@ const (
 	// the same name would otherwise still find this row - now a real, already-restored profile, not a throwaway -
 	// under its new identity, with nothing keyed by that new identity to exclude it. old_profile_id is what a
 	// restore recorded as this row's profile_id becomes, so it's the key that survives the rename.
+	//
+	// The per-console exclusion is separate: the same console (NAS user_id) can have several throwaway profiles
+	// (one per failed login), each a candidate in its own right, so this excludes by user_id directly rather than
+	// relying on the per-profile exclusion above to ever apply to a different profile of the same console.
 	queryFindAndLockRestorableProfile = `SELECT profile_id, user_id, gsbrcd, created_at FROM users
 WHERE last_ingamesn = $1 AND created_at >= $2
 AND NOT EXISTS (SELECT 1 FROM match_results WHERE pid_a = users.profile_id OR pid_b = users.profile_id)
 AND NOT EXISTS (SELECT 1 FROM ffc_restore_requests WHERE old_profile_id = users.profile_id AND status = 'success' AND NOT undone)
+AND NOT EXISTS (SELECT 1 FROM ffc_restore_requests WHERE new_user_id = users.user_id AND status = 'success' AND NOT undone)
 ORDER BY profile_id FOR UPDATE`
 
-	queryInsertRestoreRequest = `INSERT INTO ffc_restore_requests (old_profile_id, new_profile_id, status, reason, ip)
-VALUES ($1, $2, $3, $4, $5) RETURNING id`
+	queryInsertRestoreRequest = `INSERT INTO ffc_restore_requests (old_profile_id, new_profile_id, new_user_id, status, reason, ip)
+VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`
 )
 
 var (
@@ -143,7 +153,7 @@ func (c *Connection) SelfServiceRestore(name string, since time.Time, friendCode
 	// row on) and commits - nothing else was written, but committing releases the row lock promptly rather than
 	// holding it until the deferred Rollback runs.
 	reject := func(reason string) (SelfServiceRestoreResult, error) {
-		if _, err := tx.Exec(c.ctx, queryInsertRestoreRequest, 0, newPID, "rejected", reason, ip); err != nil {
+		if _, err := tx.Exec(c.ctx, queryInsertRestoreRequest, 0, newPID, candidate.UserId, "rejected", reason, ip); err != nil {
 			return SelfServiceRestoreResult{}, err
 		}
 		if err := tx.Commit(c.ctx); err != nil {
@@ -180,7 +190,7 @@ func (c *Connection) SelfServiceRestore(name string, since time.Time, friendCode
 		return SelfServiceRestoreResult{}, err
 	}
 
-	if _, err := tx.Exec(c.ctx, queryInsertRestoreRequest, pid, newPID, "success", "", ip); err != nil {
+	if _, err := tx.Exec(c.ctx, queryInsertRestoreRequest, pid, newPID, candidate.UserId, "success", "", ip); err != nil {
 		return SelfServiceRestoreResult{}, err
 	}
 

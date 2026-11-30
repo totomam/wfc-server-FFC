@@ -179,6 +179,15 @@ func TestSelfServiceRestorePostgres(t *testing.T) {
 	if err != nil || !r.Success || r.OldProfileID != targetOldPID || r.NewProfileID != pidTarget {
 		t.Fatalf("success: %+v %v", r, err)
 	}
+
+	// A second throwaway profile on the very same console (user_id 7700417): one restore per console, not just
+	// per profile, so this is rejected even though it's a different profile with a different name.
+	const pidSameConsole = 900000419
+	ids = append(ids, pidSameConsole)
+	insertUser(pidSameConsole, 7700417, "TargetAgain")
+	if r, err := db.SelfServiceRestore("TargetAgain", since, common.CalcFriendCodeString(1, "VDEE"), ""); err != nil || r.Reason != "no_matching_profile" {
+		t.Fatalf("same console, second profile: %+v %v", r, err)
+	}
 }
 
 // Live Postgres check of UndoRestore against a real successful restore (f43b8b4's UndoRestore called
@@ -267,26 +276,31 @@ func TestRestoreRequestsSuccessIndexPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	const newPID = 900000402
+	const newPID, newPID2, userID = 900000402, 900000403, 7700402
 	clean := func() {
-		db.pool.Exec(db.ctx, `DELETE FROM ffc_restore_requests WHERE new_profile_id = $1`, newPID) //nolint:errcheck
+		db.pool.Exec(db.ctx, `DELETE FROM ffc_restore_requests WHERE new_profile_id IN ($1, $2)`, newPID, newPID2) //nolint:errcheck
 	}
 	clean()
 	defer clean()
 
-	insert := func(oldPID, newPID uint32, status, reason string) error {
+	insert := func(oldPID, newPID uint32, userID uint64, status, reason string) error {
 		var id int64
-		return db.pool.QueryRow(db.ctx, queryInsertRestoreRequest, oldPID, newPID, status, reason, "").Scan(&id)
+		return db.pool.QueryRow(db.ctx, queryInsertRestoreRequest, oldPID, newPID, userID, status, reason, "").Scan(&id)
 	}
 
-	if err := insert(123456789, newPID, "success", ""); err != nil {
+	if err := insert(123456789, newPID, userID, "success", ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := insert(987654321, newPID, "success", ""); err == nil {
+	if err := insert(987654321, newPID, userID, "success", ""); err == nil {
 		t.Fatal("expected the second successful row for the same profile to be refused by the unique index")
 	}
 	// A rejected row for the same profile is unaffected - only "success" rows are constrained.
-	if err := insert(0, newPID, "rejected", "already_restored"); err != nil {
+	if err := insert(0, newPID, userID, "rejected", "already_restored"); err != nil {
 		t.Fatalf("a rejected row should still be allowed: %v", err)
+	}
+	// Same console (user_id), a different profile: refused by the per-console unique index even though
+	// new_profile_id differs.
+	if err := insert(555555555, newPID2, userID, "success", ""); err == nil {
+		t.Fatal("expected a second successful row for the same console (user_id) to be refused")
 	}
 }

@@ -23,9 +23,13 @@ func restoreOverrides(t *testing.T) {
 }
 
 func postSelfRestore(body string) (int, string) {
+	return postSelfRestoreFrom(body, "203.0.113.50:1234")
+}
+
+func postSelfRestoreFrom(body, addr string) (int, string) {
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest("POST", "/api/ffc/restore_fc", strings.NewReader(body))
-	req.RemoteAddr = "203.0.113.50:1234"
+	req.RemoteAddr = addr
 	HandleFFCSelfRestoreFC(rec, req)
 	return rec.Code, rec.Body.String()
 }
@@ -121,6 +125,33 @@ func TestFFCSelfRestoreFCRateLimited(t *testing.T) {
 	}
 	if last != 429 {
 		t.Fatalf("expected 429 once the per-IP burst is exhausted, got %d", last)
+	}
+}
+
+// One IP spamming past its own per-IP limit must not drain the global bucket that every other IP shares -
+// checking the global bucket first let it do exactly that, since Allow's left operand of || always ran
+// regardless of the right side's state.
+func TestFFCSelfRestoreFCPerIPCheckedBeforeGlobal(t *testing.T) {
+	restoreOverrides(t)
+	ffclimit.Disabled.Store(false)
+	ffclimit.Reset()
+	defer ffclimit.Reset()
+
+	ffcSelfServiceRestore = func(name string, since time.Time, friendCode, ip string) (database.SelfServiceRestoreResult, error) {
+		return database.SelfServiceRestoreResult{Reason: "no_matching_profile"}, nil
+	}
+
+	body := `{"friend_code":"1234-5678-9012","ingame_name":"Nate"}`
+
+	// Exhaust the attacker's own per-IP limit, then keep hammering well past the global burst - under the old
+	// "global checked first" ordering, every one of these extra requests would still have taken a global token.
+	for i := 0; i < int(ffclimit.FFCRestoreFCGlobal.Burst)+10; i++ {
+		postSelfRestoreFrom(body, "203.0.113.66:1")
+	}
+
+	// A different IP, which has never made a request before, must still get through the global bucket.
+	if c, b := postSelfRestoreFrom(body, "198.51.100.9:1"); c == 429 {
+		t.Fatalf("an unrelated IP was rate limited because another IP's excess requests drained the global bucket: %d %s", c, b)
 	}
 }
 
