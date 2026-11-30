@@ -4,33 +4,72 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/hex"
+	"net/netip"
 	"sync"
 	"time"
 )
 
 // ---- login rate limit + lockout ----
+//
+// Failures are counted per key: an IPv4 address, or the /64 of an IPv6 address (one subscriber usually gets a
+// whole /64, so per-address counting would be trivial to dodge; IPv4-mapped IPv6 counts as its IPv4 address).
+// keyFailMax failures of one key within keyFailWindow lock that key for keyLockFor. There is no global denial, so
+// an attacker spread over many addresses can't lock the owner out: once slowAfter failures from everyone are
+// recorded within slowWindow, every login attempt (right or wrong) first waits globalDelay before its password is
+// checked, which caps the guessing rate without refusing a correct password.
 
 const (
-	ipFailMax     = 5                // failures per IP ...
-	ipFailWindow  = 15 * time.Minute // ... within this window
-	ipLockFor     = time.Hour        // lock that IP this long
-	allFailMax    = 20               // failures from everyone ...
-	allFailWindow = time.Hour        // ... within this window
-	allLockFor    = time.Hour        // lock the login for everyone this long
+	keyFailMax    = 5                // failures per key ...
+	keyFailWindow = 15 * time.Minute // ... within this window
+	keyLockFor    = time.Hour        // lock that key this long
+	slowAfter     = 20               // failures from everyone ...
+	slowWindow    = time.Hour        // ... within this window slow every login down
+	slowBase      = 250 * time.Millisecond
+	slowMax       = 10 * time.Second
+	allKeep       = 1024 // global failure times kept (the delay is at slowMax long before this)
 )
+
+// limitKey is the lockout key of a client address: IPv4 (incl. IPv4-mapped IPv6) as is, IPv6 as its /64.
+func limitKey(ip string) string {
+	a, err := netip.ParseAddr(ip)
+	if err != nil {
+		return ip
+	}
+	a = a.WithZone("").Unmap()
+	if a.Is4() {
+		return a.String()
+	}
+	p, err := a.Prefix(64)
+	if err != nil {
+		return ip
+	}
+	return p.String()
+}
+
+// globalDelay is the wait before a password check when f failures (plus attempts in flight) from everyone fall in
+// slowWindow: 0 below slowAfter, else min(2^k * slowBase, slowMax) with k = f - slowAfter.
+func globalDelay(f int) time.Duration {
+	if f < slowAfter {
+		return 0
+	}
+	k := f - slowAfter
+	if k >= 6 { // 250 ms << 6 = 16 s, already over the cap (and no shift overflow)
+		return slowMax
+	}
+	return min(slowBase<<k, slowMax)
+}
 
 type limiter struct {
 	mu         sync.Mutex
-	fails      map[string][]time.Time // per IP, inside ipFailWindow
-	pending    map[string]int         // per IP: reserved failure slots of attempts still being verified
-	all        []time.Time            // everyone, inside allFailWindow
+	fails      map[string][]time.Time // per key, inside keyFailWindow
+	pending    map[string]int         // per key: reserved failure slots of attempts still being verified
+	all        []time.Time            // everyone, inside slowWindow (at most allKeep)
 	allPending int                    // everyone: reserved failure slots in flight
-	ipLock     map[string]time.Time   // IP -> locked until
-	allLock    time.Time              // everyone locked until
+	locks      map[string]time.Time   // key -> locked until
 }
 
 func newLimiter() *limiter {
-	return &limiter{fails: map[string][]time.Time{}, pending: map[string]int{}, ipLock: map[string]time.Time{}}
+	return &limiter{fails: map[string][]time.Time{}, pending: map[string]int{}, locks: map[string]time.Time{}}
 }
 
 func keepWithin(ts []time.Time, now time.Time, win time.Duration) []time.Time {
@@ -44,81 +83,83 @@ func keepWithin(ts []time.Time, now time.Time, win time.Duration) []time.Time {
 }
 
 // reserve is called before a password is verified. Under the limiter mutex it counts the attempt as a failure in
-// advance (a reserved slot): it refuses (false) while the IP or the whole login is locked, or when the recorded
-// failures plus the attempts still in flight already reach a limit, so parallel guesses cannot all pass the check
-// before the first one is counted. On true the caller must settle the slot exactly once: fail, success or cancel.
-func (l *limiter) reserve(ip string, now time.Time) bool {
+// advance (a reserved slot): it refuses (ok false) while the client's key is locked or when the key's recorded
+// failures plus its attempts still in flight already reach keyFailMax, so parallel guesses cannot all pass the
+// check before the first one is counted. It also returns the global delay to wait (without holding any lock)
+// before verifying. On ok the caller must settle the slot exactly once: fail, success or cancel with key.
+func (l *limiter) reserve(ip string, now time.Time) (key string, delay time.Duration, ok bool) {
+	key = limitKey(ip)
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if now.Before(l.allLock) || now.Before(l.ipLock[ip]) {
-		return false
+	if now.Before(l.locks[key]) {
+		return key, 0, false
 	}
-	l.fails[ip] = keepWithin(l.fails[ip], now, ipFailWindow)
-	l.all = keepWithin(l.all, now, allFailWindow)
-	if len(l.fails[ip])+l.pending[ip] >= ipFailMax || len(l.all)+l.allPending >= allFailMax {
-		return false
+	l.fails[key] = keepWithin(l.fails[key], now, keyFailWindow)
+	if len(l.fails[key]) == 0 {
+		delete(l.fails, key)
 	}
-	l.pending[ip]++
+	if len(l.fails[key])+l.pending[key] >= keyFailMax {
+		return key, 0, false
+	}
+	l.all = keepWithin(l.all, now, slowWindow)
+	delay = globalDelay(len(l.all) + l.allPending)
+	l.pending[key]++
 	l.allPending++
-	return true
+	return key, delay, true
 }
 
 // release drops one reserved slot. Caller holds l.mu.
-func (l *limiter) release(ip string) {
-	if l.pending[ip] > 0 {
-		l.pending[ip]--
+func (l *limiter) release(key string) {
+	if l.pending[key] > 0 {
+		l.pending[key]--
 		l.allPending--
 	}
-	if l.pending[ip] == 0 {
-		delete(l.pending, ip)
+	if l.pending[key] == 0 {
+		delete(l.pending, key)
 	}
 }
 
-// fail turns a reserved slot into a recorded failure; it returns "ip" / "global" when this failure starts a
-// lockout, else "".
-func (l *limiter) fail(ip string, now time.Time) string {
+// fail turns a reserved slot into a recorded failure; it returns true when this failure locks the key.
+func (l *limiter) fail(key string, now time.Time) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.release(ip)
-	l.fails[ip] = append(keepWithin(l.fails[ip], now, ipFailWindow), now)
-	l.all = append(keepWithin(l.all, now, allFailWindow), now)
-	for k, until := range l.ipLock { // drop expired locks (bounded memory)
+	l.release(key)
+	l.fails[key] = append(keepWithin(l.fails[key], now, keyFailWindow), now)
+	l.all = append(keepWithin(l.all, now, slowWindow), now)
+	if len(l.all) > allKeep {
+		l.all = append(l.all[:0], l.all[len(l.all)-allKeep:]...)
+	}
+	for k, until := range l.locks { // drop expired locks (bounded memory)
 		if !now.Before(until) {
-			delete(l.ipLock, k)
+			delete(l.locks, k)
 		}
 	}
 	for k, ts := range l.fails {
-		if k != ip && len(keepWithin(ts, now, ipFailWindow)) == 0 {
+		if k != key && len(keepWithin(ts, now, keyFailWindow)) == 0 {
 			delete(l.fails, k)
 		}
 	}
-	what := ""
-	if len(l.fails[ip]) >= ipFailMax {
-		l.ipLock[ip] = now.Add(ipLockFor)
-		delete(l.fails, ip)
-		what = "ip"
+	if len(l.fails[key]) >= keyFailMax {
+		l.locks[key] = now.Add(keyLockFor)
+		delete(l.fails, key)
+		return true
 	}
-	if len(l.all) >= allFailMax {
-		l.allLock = now.Add(allLockFor)
-		l.all = nil
-		what = "global"
-	}
-	return what
+	return false
 }
 
-// success refunds the reserved slot and clears the IP's failure count.
-func (l *limiter) success(ip string) {
+// success refunds the reserved slot and clears the key's failure count.
+func (l *limiter) success(key string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.release(ip)
-	delete(l.fails, ip)
+	l.release(key)
+	delete(l.fails, key)
 }
 
 // cancel refunds the reserved slot of an attempt that was never verified (client gone).
-func (l *limiter) cancel(ip string) {
+func (l *limiter) cancel(key string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.release(ip)
+	l.release(key)
 }
 
 // ---- sessions ----

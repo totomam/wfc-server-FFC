@@ -2,6 +2,7 @@ package editor
 
 import (
 	"bytes"
+	"context"
 	"crypto/tls"
 	"encoding/json"
 	"fmt"
@@ -251,18 +252,22 @@ func TestLoginSessionCSRFOrigin(t *testing.T) {
 
 // failAt / allowedAt drive the limiter the way handleLogin does (reserve, then settle the slot).
 func failAt(l *limiter, ip string, now time.Time) string {
-	if !l.reserve(ip, now) {
+	key, _, ok := l.reserve(ip, now)
+	if !ok {
 		return "refused"
 	}
-	return l.fail(ip, now)
+	if l.fail(key, now) {
+		return "locked"
+	}
+	return ""
 }
 
 func allowedAt(l *limiter, ip string, now time.Time) bool {
-	if !l.reserve(ip, now) {
-		return false
+	key, _, ok := l.reserve(ip, now)
+	if ok {
+		l.cancel(key)
 	}
-	l.cancel(ip)
-	return true
+	return ok
 }
 
 func TestLimiter(t *testing.T) {
@@ -283,7 +288,7 @@ func TestLimiter(t *testing.T) {
 	// window at 17 min: failures at 3, 16 and these three = 5
 	failAt(l, "1.1.1.1", t0.Add(17*time.Minute))
 	failAt(l, "1.1.1.1", t0.Add(17*time.Minute))
-	if failAt(l, "1.1.1.1", t0.Add(17*time.Minute)) != "ip" {
+	if failAt(l, "1.1.1.1", t0.Add(17*time.Minute)) != "locked" {
 		t.Fatal("5 in 15 min must lock the IP")
 	}
 	if allowedAt(l, "1.1.1.1", t0.Add(17*time.Minute+59*time.Minute)) || !allowedAt(l, "2.2.2.2", t0.Add(18*time.Minute)) {
@@ -292,17 +297,93 @@ func TestLimiter(t *testing.T) {
 	if !allowedAt(l, "1.1.1.1", t0.Add(17*time.Minute+time.Hour)) {
 		t.Fatal("ip lock must end after 1 h")
 	}
-	g := newLimiter()
-	what := ""
-	for i := 0; i < 20; i++ {
-		what = failAt(g, fmt.Sprintf("10.0.0.%d", i), t0.Add(time.Duration(i)*time.Minute))
-	}
-	if what != "global" || allowedAt(g, "9.9.9.9", t0.Add(30*time.Minute)) || !allowedAt(g, "9.9.9.9", t0.Add(19*time.Minute+time.Hour)) {
-		t.Fatal("global lock", what)
+}
+
+func TestLimitKey(t *testing.T) {
+	for in, want := range map[string]string{
+		"1.2.3.4":                 "1.2.3.4",
+		"::ffff:1.2.3.4":          "1.2.3.4",
+		"::ffff:102:304":          "1.2.3.4",
+		"2001:db8:1:2:aaaa::1":    "2001:db8:1:2::/64",
+		"2001:db8:1:2:ffff:1:2:3": "2001:db8:1:2::/64",
+		"2001:db8:1:3::1":         "2001:db8:1:3::/64",
+		"fe80::1%eth0":            "fe80::/64",
+		"not an address":          "not an address",
+	} {
+		if got := limitKey(in); got != want {
+			t.Error(in, got, want)
+		}
 	}
 }
 
-// TestLimiterReservesBeforeVerify: parallel wrong guesses against a fresh limiter: at most ipFailMax reach the
+// TestLimiterIPv6Slash64: addresses of one /64 share a lock, the next /64 does not; mapped IPv4 = its IPv4.
+func TestLimiterIPv6Slash64(t *testing.T) {
+	l := newLimiter()
+	t0 := time.Unix(1_000_000, 0)
+	for i := 0; i < keyFailMax; i++ {
+		got := failAt(l, fmt.Sprintf("2001:db8:5:6::%x", i+1), t0)
+		if (i == keyFailMax-1) != (got == "locked") {
+			t.Fatal(i, got)
+		}
+	}
+	if allowedAt(l, "2001:db8:5:6:ffff::9", t0.Add(time.Minute)) {
+		t.Fatal("same /64 must be locked")
+	}
+	if !allowedAt(l, "2001:db8:5:7::1", t0.Add(time.Minute)) {
+		t.Fatal("another /64 must not be locked")
+	}
+	m := newLimiter()
+	for i := 0; i < keyFailMax; i++ {
+		ip := "9.8.7.6"
+		if i%2 == 1 {
+			ip = "::ffff:9.8.7.6"
+		}
+		failAt(m, ip, t0)
+	}
+	if allowedAt(m, "9.8.7.6", t0) || allowedAt(m, "::ffff:9.8.7.6", t0) || !allowedAt(m, "9.8.7.7", t0) {
+		t.Fatal("mapped IPv4 must share the IPv4 key")
+	}
+}
+
+func TestGlobalDelay(t *testing.T) {
+	want := map[int]time.Duration{0: 0, 19: 0, 20: 250 * time.Millisecond, 21: 500 * time.Millisecond,
+		22: time.Second, 24: 4 * time.Second, 25: 8 * time.Second, 26: 10 * time.Second, 27: 10 * time.Second,
+		90: 10 * time.Second, 1 << 30: 10 * time.Second}
+	for f, d := range want {
+		if globalDelay(f) != d {
+			t.Error(f, globalDelay(f), d)
+		}
+	}
+	// many failures from many addresses: no denial, only a growing (capped) delay
+	l := newLimiter()
+	t0 := time.Unix(1_000_000, 0)
+	var last time.Duration
+	for i := 0; i < 200; i++ {
+		key, d, ok := l.reserve(fmt.Sprintf("10.0.%d.%d", i/250, i%250), t0.Add(time.Duration(i)*time.Second))
+		if !ok {
+			t.Fatal("global denial at", i)
+		}
+		if d < last || d > slowMax || (i < slowAfter) != (d == 0) {
+			t.Fatal(i, d, last)
+		}
+		last = d
+		l.fail(key, t0.Add(time.Duration(i)*time.Second))
+	}
+	if last != slowMax || len(l.all) != 200 {
+		t.Fatal(last, len(l.all))
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if sleepCtx(ctx, time.Hour) || !sleepCtx(context.Background(), time.Millisecond) {
+		t.Fatal("sleepCtx")
+	}
+	// an hour later the failures left the window
+	if _, d, _ := l.reserve("10.9.9.9", t0.Add(200*time.Second+time.Hour)); d != 0 {
+		t.Fatal("delay after the window", d)
+	}
+}
+
+// TestLimiterReservesBeforeVerify: parallel wrong guesses against a fresh limiter: at most keyFailMax reach the
 // password check, the rest are refused before it (the slot is reserved under the limiter mutex).
 func TestLimiterReservesBeforeVerify(t *testing.T) {
 	l := newLimiter()
@@ -315,18 +396,19 @@ func TestLimiterReservesBeforeVerify(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			if !l.reserve("1.1.1.1", now) {
+			key, _, ok := l.reserve("1.1.1.1", now)
+			if !ok {
 				refused.Add(1)
 				return
 			}
 			reached.Add(1)
 			time.Sleep(5 * time.Millisecond) // the "argon2" run
-			l.fail("1.1.1.1", now)
+			l.fail(key, now)
 		}()
 	}
 	close(start)
 	wg.Wait()
-	if reached.Load() != ipFailMax || refused.Load() != 50-ipFailMax {
+	if reached.Load() != keyFailMax || refused.Load() != 50-keyFailMax {
 		t.Fatal("reached", reached.Load(), "refused", refused.Load())
 	}
 	if allowedAt(l, "1.1.1.1", now.Add(time.Minute)) {
@@ -335,13 +417,37 @@ func TestLimiterReservesBeforeVerify(t *testing.T) {
 	// a success refunds its slot
 	m := newLimiter()
 	for i := 0; i < 10; i++ {
-		if !m.reserve("2.2.2.2", now) {
+		key, _, ok := m.reserve("2.2.2.2", now)
+		if !ok {
 			t.Fatal("refused after refunds", i)
 		}
-		m.success("2.2.2.2")
+		m.success(key)
 	}
 	if len(m.pending) != 0 || m.allPending != 0 {
 		t.Fatal("pending not refunded", m.pending, m.allPending)
+	}
+}
+
+// TestGlobalSlowdownOverHTTP: after many failures from other addresses the owner still logs in, after the delay;
+// the delay runs without the limiter mutex (another key reserves meanwhile).
+func TestGlobalSlowdownOverHTTP(t *testing.T) {
+	e := newEnv(t)
+	t0 := time.Unix(1_000_000, 0)
+	for i := 0; i < slowAfter+3; i++ {
+		failAt(e.s.lim, fmt.Sprintf("10.1.0.%d", i), t0)
+	}
+	e.s.opt.Now = func() time.Time { return t0.Add(time.Minute) }
+	var waited []time.Duration
+	e.s.wait = func(_ context.Context, d time.Duration) bool {
+		waited = append(waited, d)
+		if !allowedAt(e.s.lim, "10.2.0.1", t0.Add(time.Minute)) { // the mutex is free during the wait
+			t.Error("limiter blocked during the delay")
+		}
+		return true
+	}
+	e.login()
+	if len(waited) != 1 || waited[0] != 2*time.Second {
+		t.Fatal("waited", waited)
 	}
 }
 
@@ -371,7 +477,7 @@ func TestLoginParallelOverHTTP(t *testing.T) {
 		}(i)
 	}
 	wg.Wait()
-	if calls.Load() > ipFailMax || c401.Load() != calls.Load() || c401.Load()+c429.Load() != 30 {
+	if calls.Load() > keyFailMax || c401.Load() != calls.Load() || c401.Load()+c429.Load() != 30 {
 		t.Fatal("verify calls", calls.Load(), "401", c401.Load(), "429", c429.Load())
 	}
 }

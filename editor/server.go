@@ -67,6 +67,7 @@ type Server struct {
 	mu       sync.Mutex    // publish / rollback / remove / draft writes
 	loginSem chan struct{} // bounds concurrent argon2 runs (64 MiB each)
 	verify   func(pw string) bool
+	wait     func(ctx context.Context, d time.Duration) bool // the global login delay; false = request gone
 }
 
 // New checks the options and returns a Server.
@@ -84,7 +85,20 @@ func New(opt Options) (*Server, error) {
 	s := &Server{opt: opt, hash: h, sess: newSessions(opt.Idle, opt.MaxAge), lim: newLimiter(), loginSem: make(chan struct{}, 2)}
 	s.audit = &auditLog{dir: s.dir}
 	s.verify = h.verify
+	s.wait = sleepCtx
 	return s, nil
+}
+
+// sleepCtx waits d (no lock held, nothing else blocked) or until ctx ends; false when ctx ended first.
+func sleepCtx(ctx context.Context, d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return true
+	case <-ctx.Done():
+		return false
+	}
 }
 
 func (s *Server) dir() string {
@@ -336,8 +350,13 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The failure slot is reserved before argon2 runs and refunded on success: parallel guesses can't all pass.
-	if !s.lim.reserve(ip, s.opt.Now()) {
-		errJSON(w, http.StatusTooManyRequests, "too many failed logins: locked, try again later")
+	key, delay, allowed := s.lim.reserve(ip, s.opt.Now())
+	if !allowed {
+		errJSON(w, http.StatusTooManyRequests, "too many failed logins from your network: locked, try again later")
+		return
+	}
+	if delay > 0 && !s.wait(r.Context(), delay) {
+		s.lim.cancel(key)
 		return
 	}
 	ok := false
@@ -345,7 +364,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		select {
 		case s.loginSem <- struct{}{}:
 		case <-r.Context().Done():
-			s.lim.cancel(ip)
+			s.lim.cancel(key)
 			return
 		}
 		ok = s.verify(req.Password)
@@ -353,17 +372,17 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	now := s.opt.Now()
 	if !ok {
-		lock := s.lim.fail(ip, now)
+		locked := s.lim.fail(key, now)
 		_ = s.audit.write(auditEntry{Time: now, IP: ip, Action: "login_failed"})
 		logging.Warn("EDITOR", "login failed from", aurora.Cyan(ip))
-		if lock != "" {
-			_ = s.audit.write(auditEntry{Time: now, IP: ip, Action: "login_lockout", Note: lock})
-			logging.Warn("EDITOR", "login locked ("+lock+") after failures from", aurora.Cyan(ip))
+		if locked {
+			_ = s.audit.write(auditEntry{Time: now, IP: ip, Action: "login_lockout", Note: "key " + key})
+			logging.Warn("EDITOR", "login locked for", aurora.Cyan(key), "after failures from", aurora.Cyan(ip))
 		}
 		errJSON(w, http.StatusUnauthorized, "wrong password")
 		return
 	}
-	s.lim.success(ip)
+	s.lim.success(key)
 	id, csrf := s.sess.create(ip, now)
 	setCookie(w, id, int(s.opt.MaxAge/time.Second))
 	_ = s.audit.write(auditEntry{Time: now, IP: ip, Action: "login"})
