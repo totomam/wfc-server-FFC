@@ -2,8 +2,10 @@ package serverbrowser
 
 import (
 	"fmt"
+	"strconv"
 	"wwfc/filter"
 	"wwfc/logging"
+	"wwfc/qr2"
 
 	"github.com/logrusorgru/aurora/v3"
 )
@@ -58,6 +60,18 @@ func filterServers(moduleName string, servers []map[string]string, queryGame str
 }
 
 func filterSelfLookup(moduleName string, servers []map[string]string, queryGame string, dwcPid string, publicIP string) []map[string]string {
+	// Resolve straight through the login session first: it exists as soon
+	// as the profile's first QR2 heartbeat is processed, well before that
+	// session finishes QR2 challenge authentication. Falling through to the
+	// Authenticated-only server list below meant this lookup could sit
+	// blocked for the whole challenge window.
+	if pid, err := strconv.ParseUint(dwcPid, 10, 32); err == nil {
+		if data, ok := qr2.GetSessionDataByProfileID(uint32(pid)); ok && data["gamename"] == queryGame {
+			logging.Info(moduleName, "Lookup", aurora.Cyan(dwcPid), "ok (via login session)")
+			return []map[string]string{data}
+		}
+	}
+
 	var filtered []map[string]string
 
 	// Search for where the profile ID matches

@@ -129,3 +129,27 @@ func GameCodeOf(pid string) string {
 	}
 	return ""
 }
+
+// GetSessionDataByProfileID returns a copy of the QR2 session data for a
+// logged-in profile, if it has one - regardless of whether that session has
+// finished QR2 challenge authentication yet. A profile's login (and its
+// session link) exists as soon as its first heartbeat carrying dwc_pid is
+// processed; waiting for GetSessionServers' Authenticated filter instead
+// meant a dwc_pid= self lookup could sit blocked for the whole challenge
+// window before a client could find its own listing.
+func GetSessionDataByProfileID(pid uint32) (map[string]string, bool) {
+	mutex.Lock()
+	defer mutex.Unlock()
+
+	login, ok := logins[pid]
+	if !ok || login.session == nil {
+		return nil, false
+	}
+
+	data := make(map[string]string, len(login.session.Data))
+	for k, v := range login.session.Data {
+		data[k] = v
+	}
+
+	return data, true
+}
