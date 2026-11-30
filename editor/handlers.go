@@ -80,11 +80,16 @@ func (s *Server) readDraft(mode string) (*draftFile, error) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, err
+		var pe *os.PathError
+		if errors.As(err, &pe) {
+			err = pe.Err // no file path in what the page shows
+		}
+		return nil, fmt.Errorf("the saved draft file is unreadable: %w", err)
 	}
 	d := &draftFile{}
 	if err := json.Unmarshal(b, d); err != nil {
-		return nil, fmt.Errorf("draft file: %w", err)
+		// the JSON decoder's message (position + expected token) is all the page shows; drafts hold no secrets
+		return nil, fmt.Errorf("the saved draft file is corrupt: %w", err)
 	}
 	return d, nil
 }
@@ -308,10 +313,11 @@ func (s *Server) handleData(w http.ResponseWriter, r *http.Request) {
 		errJSON(w, http.StatusInternalServerError, "live overlay unreadable")
 		return
 	}
-	d, err := s.readDraft(mode)
-	if err != nil {
-		errJSON(w, http.StatusInternalServerError, "%v", err)
-		return
+	d, derr := s.readDraft(mode)
+	draftErr := ""
+	if derr != nil { // still serve the page (draft = live rows) so saving a draft can replace the broken file
+		draftErr = derr.Error()
+		logging.Warn("EDITOR", "mode", aurora.Cyan(mode), "-", draftErr)
 	}
 	draftRows, saved := normalize(lv.rows), false
 	var savedAt *time.Time
@@ -345,7 +351,7 @@ func (s *Server) handleData(w http.ResponseWriter, r *http.Request) {
 		"look_fields":    ffcedit.LookFields(),
 		"look_species":   cat.LookSpecies(),
 		"live":           map[string]any{"exists": lv.exists, "rows": nonNil(lv.rows), "serial": lv.serial, "crc": lv.crc, "invalid": lv.invalid, "lock": lv.lock},
-		"draft":          map[string]any{"rows": nonNil(draftRows), "saved": saved, "saved_at": savedAt},
+		"draft":          map[string]any{"rows": nonNil(draftRows), "saved": saved, "saved_at": savedAt, "error": draftErr},
 		"problems":       problems(cat, draftRows),
 		"diff":           nonNilDiff(diff(cat, lv.rows, draftRows)),
 		"history":        s.history(cat, mode),
@@ -550,7 +556,11 @@ func (s *Server) handlePublish(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	d, err := s.readDraft(mode)
-	if err != nil || d == nil || len(d.Rows) == 0 {
+	if err != nil {
+		errJSON(w, http.StatusBadRequest, "%v (save the draft again to replace it)", err)
+		return
+	}
+	if d == nil || len(d.Rows) == 0 {
 		errJSON(w, http.StatusBadRequest, "no saved draft rows to publish (to go back to the base values use Remove overlay)")
 		return
 	}

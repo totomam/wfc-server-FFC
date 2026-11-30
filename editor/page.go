@@ -126,6 +126,7 @@ function render(){var d=S.d,p=clear($("pub"));
  var lv=d.live;p.appendChild(el("div",null,"Live overlay: ",lv.exists?(lv.invalid?"INVALID ("+lv.invalid+")":"serial "+lv.serial+", crc "+lv.crc+", "+lv.rows.length+" rows"):"none (base values)"));
  p.appendChild(el("div",{cls:"mut"},"Package counter "+d.package.counter+", tail pool "+d.package.tail_pool_bytes+" bytes, table "+String(d.package.table_sha256).slice(0,12)+"..."));
  if(!d.publish.enabled)p.appendChild(el("div",{cls:"err"},d.publish.reason));
+ if(d.draft.error)p.appendChild(el("div",{cls:"err"},d.draft.error+" - the rows shown are the live overlay; Save draft replaces the file."));
  var t=clear($("tabs"));["Species","Moves","What changes for players","History"].forEach(function(n,i){t.appendChild(el("button",{cls:S.tab===i?"on":"",textContent:n,onclick:function(){S.tab=i;render()}}))});
  updBar();var v=clear($("view"));if(S.tab<2)renderList(v,S.tab);else if(S.tab===2)renderDiff(v);else renderHist(v)}
 function problemsFor(f,id,fl){return S.problems.filter(function(e){return e.file===f&&e.id===id&&(fl===undefined||e.field===fl)})}
@@ -201,9 +202,10 @@ function renderHist(v){var lock=S.d.live.lock;
  v.appendChild(el("div",{cls:"row"},el("button",{textContent:"Remove overlay (back to base values)",disabled:!S.d.live.exists,onclick:function(){
   if(!confirm("Remove the overlay for mode "+S.mode+"? Every player gets the base values on their next Wi-Fi visit."))return;
   api("POST","/ed/remove",{mode:S.mode,lock:lock}).then(done)}})));
+ v.appendChild(el("div",{cls:"mut"},"Roll back = same rows, new serial: the entry's rows go live again under the next serial number (higher than every serial so far), so every console takes them as an update. The old serial is not reused."));
  var t=el("table");t.appendChild(el("tr",null,el("th",null,"Time (UTC)"),el("th",null,"Serial"),el("th",null,"CRC"),el("th",null,"Rows"),el("th",null,"Summary"),el("th",null,"")));
  S.d.history.forEach(function(h){var b=null;if(!h.removed&&h.valid)b=el("button",{textContent:"Roll back",onclick:function(){
-   if(!confirm("Make this version live again (new serial, same rows)? It applies to every player."))return;
+   if(!confirm("Roll back: same rows as serial "+h.serial+", published under a NEW serial. It applies to every player."))return;
    api("POST","/ed/rollback",{mode:S.mode,entry:h.name,lock:lock}).then(done)}});
   t.appendChild(el("tr",null,el("td",null,String(h.time).replace("T"," ").replace("Z","")),el("td",null,h.removed?"-":String(h.serial)),el("td",null,h.crc||"-"),el("td",null,h.removed?"-":String(h.rows)),el("td",null,h.summary),el("td",null,b)))});
  v.appendChild(t)}

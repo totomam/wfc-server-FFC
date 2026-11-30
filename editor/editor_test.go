@@ -811,3 +811,36 @@ func TestPublishHistoryFailure(t *testing.T) {
 		t.Fatal(string(b))
 	}
 }
+
+// TestCorruptDraft: a corrupt draft file shows the real parse error (no path) and the page still loads; publish
+// names the error instead of "no saved draft"; saving a draft replaces the file.
+func TestCorruptDraft(t *testing.T) {
+	e := newEnv(t)
+	e.login()
+	p := filepath.Join(e.dir, "drafts", "VDEE.draft.json")
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(`{"mode":"default","rows":[{"file":0,`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, d, _ := e.do("GET", "/ed/data", nil, nil)
+	msg := fmt.Sprint(d["draft"].(map[string]any)["error"])
+	if code != 200 || !strings.Contains(msg, "corrupt") || !strings.Contains(msg, "unexpected end of JSON input") || strings.Contains(msg, e.dir) {
+		t.Fatal(code, msg)
+	}
+	code, out, _ := e.do("POST", "/ed/publish", map[string]string{"mode": "default", "lock": "none"}, nil)
+	if code != 400 || !strings.Contains(fmt.Sprint(out["error"]), "unexpected end of JSON input") {
+		t.Fatal(code, out)
+	}
+	row := map[string]int{"file": 0, "id": 2, "field": 0x02, "value": 1}
+	if code, out, _ := e.do("POST", "/ed/draft", map[string]any{"mode": "default", "rows": []any{row}}, nil); code != 200 {
+		t.Fatal(code, out)
+	}
+	if _, d, _ := e.do("GET", "/ed/data", nil, nil); d["draft"].(map[string]any)["error"] != "" {
+		t.Fatal(d["draft"])
+	}
+	if !strings.Contains(pageHTML, "same rows, new serial") {
+		t.Fatal("rollback wording")
+	}
+}
