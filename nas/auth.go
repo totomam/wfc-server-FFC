@@ -66,12 +66,17 @@ func parseAuthRequest(r *http.Request) (map[string][]byte, error) {
 
 		fields[key] = parsed
 
+		if key == "passwd" {
+			// Never log the account password/hash, at any level.
+			continue
+		}
+
 		reported := string(parsed)
 		if key == "ingamesn" || key == "devname" || key == "words" {
 			// Special handling required for reporting the UTF-16 strings
 			reported = common.UTF16Decode(parsed, endianness)
 		}
-		logging.Info(moduleName, aurora.Cyan(key).String()+":", aurora.Cyan(reported))
+		logging.Debug(moduleName, aurora.Cyan(key).String()+":", aurora.Cyan(reported))
 	}
 
 	return fields, nil

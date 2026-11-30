@@ -102,3 +102,17 @@ func Info(module string, arguments ...any) {
 
 	log.Printf(aurora.BrightCyan("I[%s]").String()+": %s", module, finalStr)
 }
+
+func Debug(module string, arguments ...any) {
+	if logLevel < 5 {
+		return
+	}
+
+	var finalStr string
+	for _, argument := range arguments {
+		finalStr += fmt.Sprint(argument)
+		finalStr += " "
+	}
+
+	log.Printf(aurora.BrightBlack("D[%s]").String()+": %s", module, finalStr)
+}
