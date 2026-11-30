@@ -223,7 +223,7 @@ func StartServer(_ bool) {
 		fail("listen", addr, err)
 		return
 	}
-	ln = connlimit.NewListener(ln, cfg.MaxConns) // over the cap: closed at once (see connlimit.Listener)
+	ln = connlimit.NewListener(ln, cfg.MaxConns, cfg.MaxConnsPerIP) // over a cap: closed at once (see connlimit.Listener)
 	srv := NewHTTPServer(addr, s.Handler(), TLSConfig(cert))
 	srvMu.Lock()
 	running = srv
@@ -238,7 +238,7 @@ func StartServer(_ bool) {
 		where = cfg.Dir
 	}
 	logging.Notice("EDITOR", "Balance editor on", aurora.BrightCyan("https://"+addr), "writes to", aurora.Cyan(where),
-		"max connections", aurora.Cyan(cfg.MaxConns))
+		"max connections", aurora.Cyan(cfg.MaxConns), "per IP / IPv6 /64", aurora.Cyan(cfg.MaxConnsPerIP))
 }
 
 // Shutdown stops the editor listener.

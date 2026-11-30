@@ -14,7 +14,7 @@ func TestBalanceEditorDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	base := strings.NewReplacer("CHANGE_ME_DB_PASSWORD", "s3cret-db", "CHANGE_ME_API_SECRET", "a-real-admin-secret").Replace(string(example))
-	want := BalanceEditorConfig{false, "127.0.0.1", 8443, "", "", "/opt/wfc/editor/passwd.hash", "/opt/wfc/balance/catalog", "", 15, 8, 32}
+	want := BalanceEditorConfig{false, "127.0.0.1", 8443, "", "", "/opt/wfc/editor/passwd.hash", "/opt/wfc/balance/catalog", "", 15, 8, 32, 4}
 	withLoadedConfig(t, base, func(c Config) {
 		if c.BalanceEditor != want {
 			t.Fatalf("example: %+v", c.BalanceEditor)

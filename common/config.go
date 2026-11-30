@@ -105,17 +105,19 @@ type BalanceEditorConfig struct {
 	IdleMinutes      int    `xml:"idleMinutes"`      // session idle timeout, default 15
 	MaxHours         int    `xml:"maxHours"`         // session absolute lifetime, default 8
 	MaxConns         int    `xml:"maxConns"`         // concurrent connections to the listener, default 32 (more: closed at once)
+	MaxConnsPerIP    int    `xml:"maxConnsPerIP"`    // of those, per IPv4 address / IPv6 /64, default 4
 }
 
 // Balance editor defaults.
 const (
-	DefaultEditorAddress      = "127.0.0.1"
-	DefaultEditorPort         = 8443
-	DefaultEditorPasswordHash = "/opt/wfc/editor/passwd.hash"
-	DefaultEditorCatalogDir   = "/opt/wfc/balance/catalog"
-	DefaultEditorIdleMinutes  = 15
-	DefaultEditorMaxHours     = 8
-	DefaultEditorMaxConns     = 32
+	DefaultEditorAddress       = "127.0.0.1"
+	DefaultEditorPort          = 8443
+	DefaultEditorPasswordHash  = "/opt/wfc/editor/passwd.hash"
+	DefaultEditorCatalogDir    = "/opt/wfc/balance/catalog"
+	DefaultEditorIdleMinutes   = 15
+	DefaultEditorMaxHours      = 8
+	DefaultEditorMaxConns      = 32
+	DefaultEditorMaxConnsPerIP = 4
 )
 
 // SetDefaults fills the unset balance editor keys.
@@ -140,6 +142,9 @@ func (b *BalanceEditorConfig) SetDefaults() {
 	}
 	if b.MaxConns <= 0 {
 		b.MaxConns = DefaultEditorMaxConns
+	}
+	if b.MaxConnsPerIP <= 0 {
+		b.MaxConnsPerIP = DefaultEditorMaxConnsPerIP
 	}
 }
 

@@ -131,7 +131,8 @@
           VDEE.base.json / VDEE.<mode>.base.json built from your own ROM (not in git); the admin table API also uses
           them for the full overlay check. dir = where publish / rollback write the overlay and its history (empty =
           the live table folder, i.e. players get it; a scratch folder lets you test without affecting players).
-          maxConns = concurrent connections the editor listener keeps open (default 32); a connection over it is
+          maxConns = concurrent connections the editor listener keeps open (default 32), maxConnsPerIP = of those, per
+          IPv4 address or IPv6 /64 (default 4, so one host cannot take every slot); a connection over either is
           closed at once. -->
      <balanceEditor>
           <enabled>false</enabled>
@@ -145,6 +146,7 @@
           <idleMinutes>15</idleMinutes>
           <maxHours>8</maxHours>
           <maxConns>32</maxConns>
+          <maxConnsPerIP>4</maxConnsPerIP>
      </balanceEditor>
 
      <eventReporting>
