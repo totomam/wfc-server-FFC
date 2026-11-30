@@ -18,6 +18,19 @@ var (
 	selfRestoreEnabled bool
 )
 
+// registeredEventTypes is what StartServer passes to db.RegisterEvents - a package var, not an inline literal,
+// so a test can assert a given type is actually registered without needing a live database connection. A
+// logging.Event call for a type missing from this list is silently dropped: it never reaches the events table.
+var registeredEventTypes = []string{
+	"profile_kicked",
+	"profile_banned",
+	"profile_unbanned",
+	// Self-service friend-code restore (audit 2026-11-30, ffc_restore_fc.go): these two were missing here, so
+	// every such event was silently dropped rather than stored.
+	"ffc_self_restore",
+	"ffc_self_restore_undo",
+}
+
 func StartServer(reload bool) {
 	// Get config
 	config := common.GetConfig()
@@ -31,11 +44,7 @@ func StartServer(reload bool) {
 	ffcbonus.BadgeSource = ffcBadge // #78 Plaza ghost badges (ffc_badge.go)
 	ffcstats.Names = ffcLbNames     // #52 leaderboard names (ffc_lbnames.go)
 
-	db.RegisterEvents(config, []string{
-		"profile_kicked",
-		"profile_banned",
-		"profile_unbanned",
-	})
+	db.RegisterEvents(config, registeredEventTypes)
 }
 
 func Shutdown() {

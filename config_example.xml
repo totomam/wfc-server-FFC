@@ -160,6 +160,9 @@
                          <!-- FFC (ffc-decomp #56): online-friends feed, no IP (best its own channel) -->
                          <event>player_online</event>
                          <event>player_offline</event>
+                         <!-- Self-service friend-code restore (audit 2026-11-30): profile IDs only, no IPs or save codes -->
+                         <event>ffc_self_restore</event>
+                         <event>ffc_self_restore_undo</event>
                     </eventTypes>
                </webhook>
           </discord>
