@@ -278,6 +278,108 @@ func TestUndoRestorePostgres(t *testing.T) {
 	}
 }
 
+// Live Postgres check of the SQLSTATE 23505 -> generic-rejection mapping (second review of 88fdb96): two
+// different throwaway profiles under the *same console* (user_id), restored concurrently, lock different users
+// rows so FOR UPDATE doesn't serialize them - both can pass the per-console "no success yet" check in the
+// candidate query before either commits. The second one to reach the request-row INSERT must get a routine
+// "restore_conflict" rejection, not a raw Postgres error bubbling up as a 500.
+func TestSelfServiceRestoreUniqueViolationPostgres(t *testing.T) {
+	if os.Getenv("FFC_TEST_PG") != "1" {
+		t.Skip("FFC_TEST_PG != 1")
+	}
+	db := Start(common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: "127.0.0.1", DatabaseName: "wwfc"})
+	defer db.Close()
+	if err := db.CreateMatchResultsTable(); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CreateRestoreRequestsTable(); err != nil {
+		t.Fatal(err)
+	}
+
+	since := time.Now().Add(-time.Hour)
+
+	// Unlike the same-profile race (TestSelfServiceRestoreConcurrentPostgres), two different profiles aren't
+	// serialized against each other by FOR UPDATE - exactly what makes this race possible in the first place
+	// (the whole point of the fix) - but also means exact interleaving at the INSERT step can't be forced
+	// deterministically from the outside. Retry with a fresh pair of IDs each time until the race is observed at
+	// least once; every single iteration must still see no raw errors and never two successes, regardless of
+	// whether that particular iteration happened to race.
+	const maxAttempts = 40
+	sawConflict := false
+	for attempt := 0; attempt < maxAttempts && !sawConflict; attempt++ {
+		userID := uint64(7700600 + attempt)
+		newPID1 := uint32(900000600 + attempt*4)
+		newPID2 := newPID1 + 1
+		oldTarget1 := uint32(123461000 + attempt*4)
+		oldTarget2 := oldTarget1 + 1
+
+		ids := []uint32{newPID1, newPID2, oldTarget1, oldTarget2}
+		clean := func() {
+			for _, id := range ids {
+				db.pool.Exec(db.ctx, `DELETE FROM ffc_restore_requests WHERE new_profile_id = $1 OR old_profile_id = $1`, id) //nolint:errcheck
+			}
+			for _, id := range ids {
+				db.pool.Exec(db.ctx, `DELETE FROM users WHERE profile_id = $1`, id) //nolint:errcheck
+			}
+		}
+		clean()
+		defer clean()
+
+		for pid, name := range map[uint32]string{newPID1: "ConsoleA1", newPID2: "ConsoleA2"} {
+			if _, err := db.pool.Exec(db.ctx,
+				`INSERT INTO users (profile_id, user_id, gsbrcd, password, email, unique_nick, last_ingamesn, created_at) VALUES ($1, $2, 'VDEE', '', '', '', $3, now())`,
+				pid, userID, name); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		results := make([]SelfServiceRestoreResult, 2)
+		errs := make([]error, 2)
+		var wg sync.WaitGroup
+		run := func(i int, name string, target uint32) {
+			defer wg.Done()
+			results[i], errs[i] = db.SelfServiceRestore(name, since, common.CalcFriendCodeString(target, "VDEE"), "203.0.113.9")
+		}
+		wg.Add(2)
+		go run(0, "ConsoleA1", oldTarget1)
+		go run(1, "ConsoleA2", oldTarget2)
+		wg.Wait()
+
+		for i, err := range errs {
+			if err != nil {
+				t.Fatalf("attempt %d, call %d errored (should have been a routine rejection): %v", attempt, i, err)
+			}
+		}
+
+		successes, conflicts := 0, 0
+		for _, r := range results {
+			switch {
+			case r.Success:
+				successes++
+			case r.Reason == "restore_conflict" || r.Reason == "no_matching_profile":
+				// restore_conflict: this iteration raced, and it was handled gracefully - the property under
+				// test. no_matching_profile: the per-console check in the candidate query itself already caught
+				// it (one call fully committed before the other's candidate query even ran) - not a failure of
+				// anything, just this iteration's timing not producing the race; try again.
+				conflicts++
+			default:
+				t.Fatalf("attempt %d: unexpected result: %+v", attempt, r)
+			}
+		}
+		if successes != 1 {
+			t.Fatalf("attempt %d: expected exactly one success, got %d (%+v)", attempt, successes, results)
+		}
+		for _, r := range results {
+			if !r.Success && r.Reason == "restore_conflict" {
+				sawConflict = true
+			}
+		}
+	}
+	if !sawConflict {
+		t.Fatalf("the restore_conflict path was never observed in %d attempts - timing didn't cooperate; rerun or raise maxAttempts", maxAttempts)
+	}
+}
+
 // The partial unique index itself refuses a second successful row for the same profile, independent of the
 // application-level HasSuccessfulRestore check in SelfServiceRestore.
 func TestRestoreRequestsSuccessIndexPostgres(t *testing.T) {

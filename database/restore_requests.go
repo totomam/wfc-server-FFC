@@ -7,6 +7,8 @@ import (
 
 	"wwfc/common"
 
+	"github.com/jackc/pgconn"
+	"github.com/jackc/pgerrcode"
 	"github.com/jackc/pgx/v4"
 )
 
@@ -75,6 +77,17 @@ ORDER BY profile_id FOR UPDATE`
 
 	queryInsertRestoreRequest = `INSERT INTO ffc_restore_requests (old_profile_id, new_profile_id, new_user_id, status, reason, ip)
 VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`
+
+	// UpdateUserProfileID (database/user.go) is keyed by (user_id, gsbrcd) only - fine for the admin restore path,
+	// where the caller already fetched a specific row by profile_id first, but not safe here: a console can have
+	// several throwaway profiles sharing one (user_id, gsbrcd) (R4's per-console cap exists because of exactly
+	// this), and an UPDATE with no profile_id in its WHERE would match every one of them, assigning the same new
+	// profile_id to each - which Postgres itself refuses as a uniqueness violation within that single statement,
+	// rather than quietly renaming the wrong row. Found while adding the 23505 handling below: without this, an
+	// UPDATE affecting more than one row surfaces as a unique violation at the UPDATE itself, not at the request
+	// row insert, for a console with more than one throwaway profile - a case this feature is specifically
+	// expected to handle. Pinning to the exact locked row's own profile_id removes the ambiguity entirely.
+	queryUpdateRestoredProfileID = `UPDATE users SET profile_id = $3 WHERE user_id = $1 AND gsbrcd = $2 AND profile_id = $4`
 
 	// Second review of 88fdb96: a profile can be deleted from users (ClearProfile) while leaving orphan rows
 	// behind in tables that aren't foreign-keyed to it - match stats, leaderboard names, player links, Team
@@ -223,11 +236,17 @@ func (c *Connection) SelfServiceRestore(name string, since time.Time, friendCode
 		return reject("friend_code_has_leftover_data")
 	}
 
-	if _, err := tx.Exec(c.ctx, UpdateUserProfileID, candidate.UserId, candidate.GsbrCode, pid); err != nil {
+	if _, err := tx.Exec(c.ctx, queryUpdateRestoredProfileID, candidate.UserId, candidate.GsbrCode, pid, newPID); err != nil {
+		if isUniqueViolation(err) {
+			return c.rejectRestoreConflict(tx, newPID, candidate, ip)
+		}
 		return SelfServiceRestoreResult{}, err
 	}
 
 	if _, err := tx.Exec(c.ctx, queryInsertRestoreRequest, pid, newPID, candidate.UserId, "success", "", ip); err != nil {
+		if isUniqueViolation(err) {
+			return c.rejectRestoreConflict(tx, newPID, candidate, ip)
+		}
 		return SelfServiceRestoreResult{}, err
 	}
 
@@ -236,6 +255,28 @@ func (c *Connection) SelfServiceRestore(name string, since time.Time, friendCode
 	}
 
 	return SelfServiceRestoreResult{Success: true, OldProfileID: pid, NewProfileID: newPID, GsbrCode: candidate.GsbrCode}, nil
+}
+
+// isUniqueViolation reports whether err is a Postgres unique-key violation (SQLSTATE 23505) - a race that
+// slipped past FOR UPDATE and the earlier checks, e.g. two throwaway profiles of the same console restored
+// concurrently: each locks a different users row, so neither blocks the other, and both can pass the
+// per-console "not already restored" check in the candidate query before either has committed.
+func isUniqueViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == pgerrcode.UniqueViolation
+}
+
+// rejectRestoreConflict handles a unique violation surfacing from the profile UPDATE or the final request-row
+// INSERT. The statement that hit it leaves tx aborted (any further statement on it would just fail with "current
+// transaction is aborted"), so the rejection is recorded as its own statement on a fresh connection from the
+// pool, after explicitly rolling tx back - not as another statement on the now-dead transaction.
+func (c *Connection) rejectRestoreConflict(tx pgx.Tx, newPID uint32, candidate User, ip string) (SelfServiceRestoreResult, error) {
+	_ = tx.Rollback(c.ctx)
+	const reason = "restore_conflict"
+	if _, err := c.pool.Exec(c.ctx, queryInsertRestoreRequest, 0, newPID, candidate.UserId, "rejected", reason, ip); err != nil {
+		return SelfServiceRestoreResult{}, err
+	}
+	return SelfServiceRestoreResult{NewProfileID: newPID, GsbrCode: candidate.GsbrCode, Reason: reason}, nil
 }
 
 const (
@@ -293,7 +334,10 @@ func (c *Connection) UndoRestore(id int64) (oldPID, newPID uint32, err error) {
 		return oldPID, newPID, ErrProfileIDInUse
 	}
 
-	if _, err = tx.Exec(c.ctx, UpdateUserProfileID, userID, gsbrcd, newPID); err != nil {
+	if _, err = tx.Exec(c.ctx, queryUpdateRestoredProfileID, userID, gsbrcd, newPID, oldPID); err != nil {
+		if isUniqueViolation(err) {
+			return oldPID, newPID, ErrProfileIDInUse
+		}
 		return oldPID, newPID, err
 	}
 
