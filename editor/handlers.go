@@ -439,7 +439,7 @@ func (s *Server) handleDraft(w http.ResponseWriter, r *http.Request) {
 // nextSerial: the highest serial in the live file and the mode's history, plus one.
 func (s *Server) nextSerial(mode string, lv *live) uint32 {
 	max := lv.serial
-	if h, err := ffctable.History(s.dir(), game, mode); err == nil {
+	if h, err := ffctable.HistoryHeld(s.dir(), game, mode); err == nil { // caller (install) holds ffctable.Lock
 		for _, e := range h {
 			if e.Valid && !e.Removed && e.Serial > max {
 				max = e.Serial

@@ -302,3 +302,57 @@ func TestWriterLock(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Review of 6f3e3bb: History must not show a partly written history entry. A writer creates the entry and fills it
+// under Lock (as InstallHeld does); a History / ReadHistory call made meanwhile waits for the lock and then sees the
+// complete, valid entry, never a short file.
+func TestHistoryWaitsForWriter(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "history"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	full := Build(5, 9)
+	name := fmt.Sprintf("VDEE.ffco.%d-1", time.Now().UnixNano())
+	p := filepath.Join(dir, "history", name)
+	Lock()
+	if err := os.WriteFile(p, full[:7], 0o644); err != nil { // the partial state a reader must never see
+		Unlock()
+		t.Fatal(err)
+	}
+	type res struct {
+		h   []HistoryEntry
+		b   []byte
+		err error
+	}
+	got := make(chan res, 1)
+	go func() {
+		h, err := History(dir, "VDEE", "")
+		if err != nil {
+			got <- res{err: err}
+			return
+		}
+		b, err := ReadHistory(dir, "VDEE", "", name)
+		got <- res{h: h, b: b, err: err}
+	}()
+	select {
+	case r := <-got:
+		Unlock()
+		t.Fatalf("History returned while the writer held the lock: %+v", r)
+	case <-time.After(100 * time.Millisecond):
+	}
+	if err := os.WriteFile(p, full, 0o644); err != nil {
+		Unlock()
+		t.Fatal(err)
+	}
+	Unlock()
+	r := <-got
+	if r.err != nil {
+		t.Fatal(r.err)
+	}
+	if len(r.h) != 1 || !r.h[0].Valid || r.h[0].Rows != 5 || r.h[0].Serial != 9 {
+		t.Fatalf("history after the write: %+v", r.h)
+	}
+	if string(r.b) != string(full) {
+		t.Fatal("ReadHistory returned other bytes than the complete entry")
+	}
+}

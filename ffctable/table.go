@@ -261,7 +261,19 @@ type HistoryEntry struct {
 }
 
 // History lists the mode's history entries, newest first (invalid files are listed with Valid = false).
+//
+// History takes the package writer lock (Lock): a history copy is created and then written under that lock, so a
+// reader never sees a partly written entry (review 6f3e3bb). Callers that already hold the lock use HistoryHeld.
 func History(dir, game, mode string) ([]HistoryEntry, error) {
+	Lock()
+	defer Unlock()
+	return historyHeld(dir, game, mode)
+}
+
+// HistoryHeld is History for a caller that holds Lock (the editor's publish computes the next serial inside it).
+func HistoryHeld(dir, game, mode string) ([]HistoryEntry, error) { return historyHeld(dir, game, mode) }
+
+func historyHeld(dir, game, mode string) ([]HistoryEntry, error) {
 	path, err := FileIn(dir, game, mode)
 	if err != nil {
 		return nil, err
@@ -341,8 +353,11 @@ func histSeq(name string) int {
 }
 
 // ReadHistory returns a history entry's bytes; name must be one History lists for the mode (no path tricks).
+// It takes Lock, like History.
 func ReadHistory(dir, game, mode, name string) ([]byte, error) {
-	list, err := History(dir, game, mode)
+	Lock()
+	defer Unlock()
+	list, err := historyHeld(dir, game, mode)
 	if err != nil {
 		return nil, err
 	}
