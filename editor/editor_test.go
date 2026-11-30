@@ -345,7 +345,9 @@ func TestPublishRollbackRemove(t *testing.T) {
 	if code != 200 || d["publish"].(map[string]any)["enabled"] != true || d["live"].(map[string]any)["lock"] != "none" {
 		t.Fatal(code, d["publish"], d["live"])
 	}
-	row := func(id, field, v int) map[string]int { return map[string]int{"file": 0, "id": id, "field": field, "value": v} }
+	row := func(id, field, v int) map[string]int {
+		return map[string]int{"file": 0, "id": id, "field": field, "value": v}
+	}
 	// a draft the console would refuse: problems listed per row, publish refused
 	code, out, _ := e.do("POST", "/ed/draft", map[string]any{"mode": "default", "rows": []any{row(1, 0x01, 9), row(1, 0x34, 5)}}, nil)
 	if code != 200 || len(out["problems"].([]any)) != 1 || len(out["diff"].([]any)) != 2 {
