@@ -16,16 +16,37 @@ func TestFFCRestoreFCPage(t *testing.T) {
 	if rec.Code != 200 || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/html") {
 		t.Fatal(rec.Code, rec.Header())
 	}
-	for _, want := range []string{`"/api/ffc/restore_fc"`, "textContent", "friend_code", "ingame_name"} {
+	for _, want := range []string{
+		`"/api/ffc/restore_fc"`, "textContent", "friend_code", "ingame_name",
+		"Fix error 60000 - restore your friend code", "Getting error 60000?",
+		"Your old friend code (12 digits, for example 1234-5678-9012)",
+		"Your in-game name (exactly as it appears in the game, capital letters included)",
+		"Restore my friend code", "Working...",
+		"Done! Your friend code is now ", ". Go back to the game and connect again.",
+		"That didn't work. Check that your friend code and in-game name are exactly right.",
+		"Still stuck? Ask for help in our Discord: ",
+		"Can't reach the server right now. Please try again in a minute.",
+		"https://discord.gg/Qrtjxj4", `createElement("a")`, "noopener noreferrer",
+	} {
 		if !strings.Contains(body, want) {
 			t.Fatal("missing", want)
 		}
 	}
-	// no external resources, no innerHTML
-	for _, bad := range []string{"http://", "https://", "<script src", "<link", "innerHTML"} {
+	// The failure path must never show the server's own error code/reason to the player.
+	for _, bad := range []string{"Could not restore:", "res.d.error", "res.d&&res.d.error"} {
 		if strings.Contains(body, bad) {
 			t.Fatal("has", bad)
 		}
+	}
+	// No external resources other than the one Discord link, which is a player-clicked navigation target built
+	// as a real <a> via DOM calls (never innerHTML) - not an auto-loaded resource.
+	for _, bad := range []string{"http://", "<script src", "<link", "innerHTML", "<img"} {
+		if strings.Contains(body, bad) {
+			t.Fatal("has", bad)
+		}
+	}
+	if strings.Count(body, "https://") != 1 {
+		t.Fatalf("expected exactly one https:// (the Discord link), got %d", strings.Count(body, "https://"))
 	}
 	if rec.Header().Get("X-Frame-Options") != "DENY" {
 		t.Fatal("expected X-Frame-Options: DENY on a page that takes input")

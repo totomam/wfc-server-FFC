@@ -9,9 +9,15 @@ import (
 //   GET /ffc/restore_fc   small static HTML page (no external JS/CSS/fonts) that POSTs to /api/ffc/restore_fc.
 // Values the player types are inserted with textContent only (never innerHTML), same rule as /ffc/widget.
 
+// Second independent review (page-wording follow-up): the text below is player-facing copy only, chosen by the
+// owner - no change to the request/response logic, the CSP, or the kill switch. The failure message is shown for
+// ANY non-OK response regardless of the server's actual rejection reason (R5's generic-rejection principle
+// extends to this page too: the raw error code must never reach the player) and its Discord link is built as a
+// real <a> via DOM calls (never innerHTML), per the same "values go in with textContent only" rule as the rest
+// of this page.
 const ffcRestoreFCHTML = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Restore friend code</title>
+<title>Fix error 60000 - restore your friend code</title>
 <style>
 :root{--bg:#fff;--fg:#1b1b1b;--mut:#666;--line:#ddd;--acc:#2a7a3b;--err:#b3261e}
 @media (prefers-color-scheme:dark){:root{--bg:#16181c;--fg:#eee;--mut:#9a9a9a;--line:#333;--acc:#5fc46f;--err:#ff6b60}}
@@ -25,36 +31,59 @@ button:disabled{opacity:.6;cursor:default}
 #out{margin-top:14px;font-size:13px;white-space:pre-wrap}
 #out.err{color:var(--err)}
 #out.ok{color:var(--acc)}
+#out a{color:inherit}
 </style></head><body>
-<h1>Restore your old friend code</h1>
-<p>If your save was online on another server before, your first login here may have made a brand new profile
-instead of recognizing your old one. If that profile hasn't played a match yet, you can restore your old friend
-code onto it here.</p>
+<h1>Getting error 60000?</h1>
+<p>That happens when your game save was used on another server before. Our server made you a new profile, but
+your save still remembers the old one. Enter your old friend code below and we'll switch your new profile to it.
+You keep your friend code and your friends.</p>
 <form id="f">
-<label for="fc">Your old friend code</label>
+<label for="fc">Your old friend code (12 digits, for example 1234-5678-9012)</label>
 <input id="fc" name="fc" placeholder="1234-5678-9012" autocomplete="off" required>
-<label for="sn">Your current in-game name</label>
+<label for="sn">Your in-game name (exactly as it appears in the game, capital letters included)</label>
 <input id="sn" name="sn" autocomplete="off" required>
-<button id="btn" type="submit">Restore</button>
+<button id="btn" type="submit">Restore my friend code</button>
 </form>
 <div id="out"></div>
 <script>
 (function(){
+var DISCORD_URL="https://discord.gg/Qrtjxj4";
 var form=document.getElementById("f"),btn=document.getElementById("btn"),out=document.getElementById("out");
-function show(cls,text){out.className=cls;out.textContent=text}
+function showText(cls,text){out.className=cls;out.textContent=text}
+function showFailure(){
+ out.className="err";
+ out.textContent="";
+ out.appendChild(document.createTextNode(
+  "That didn't work. Check that your friend code and in-game name are exactly right. This only works within 24 "+
+  "hours of your first connection here, and before you've played a match. If you've tried several times, wait a "+
+  "while and try again. Still stuck? Ask for help in our Discord: "
+ ));
+ var a=document.createElement("a");
+ a.href=DISCORD_URL;
+ a.textContent=DISCORD_URL;
+ a.target="_blank";
+ a.rel="noopener noreferrer";
+ out.appendChild(a);
+}
 form.addEventListener("submit",function(ev){
  ev.preventDefault();
  btn.disabled=true;
- show("","working...");
+ btn.textContent="Working...";
+ showText("","");
  fetch("/api/ffc/restore_fc",{
   method:"POST",
   headers:{"Content-Type":"application/json"},
   body:JSON.stringify({friend_code:document.getElementById("fc").value,ingame_name:document.getElementById("sn").value})
  }).then(function(r){return r.json().then(function(d){return {ok:r.ok,d:d}})}).then(function(res){
   btn.disabled=false;
-  if(!res.ok){show("err","Could not restore: "+(res.d&&res.d.error?res.d.error:"unknown error"));return}
-  show("ok","Restored! Your friend code is now "+res.d.friend_code+". You can connect again now.");
- }).catch(function(e){btn.disabled=false;show("err","Server unreachable ("+e.message+")")});
+  btn.textContent="Restore my friend code";
+  if(!res.ok){showFailure();return}
+  showText("ok","Done! Your friend code is now "+res.d.friend_code+". Go back to the game and connect again.");
+ }).catch(function(e){
+  btn.disabled=false;
+  btn.textContent="Restore my friend code";
+  showText("err","Can't reach the server right now. Please try again in a minute.");
+ });
 });
 })();
 </script></body></html>
