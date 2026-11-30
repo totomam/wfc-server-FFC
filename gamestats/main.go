@@ -206,7 +206,8 @@ func HandlePacket(index uint64, data []byte) {
 	commands, err := common.ParseGameStatsMessage(message)
 	if err != nil {
 		logging.Error(session.ModuleName, "Error parsing message:", err.Error())
-		logging.Error(session.ModuleName, "Raw data:", message)
+		// Code audit of release 2dcfbc3, tier 3 item 9: can contain auth material - see logging.RawDataForLog.
+		logging.Error(session.ModuleName, "Raw data:", logging.RawDataForLog(message))
 		session.replyError(gpcm.ErrParse)
 		return
 	}

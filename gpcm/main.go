@@ -235,7 +235,10 @@ func HandlePacket(index uint64, data []byte) {
 	for i := 0; i < length; i++ {
 		if session.ReadBuffer[i] == 0 {
 			logging.Error(session.ModuleName, "Null byte in packet")
-			logging.Error(session.ModuleName, "Raw data:", string(data))
+			// Code audit of release 2dcfbc3, tier 3 item 9: a login/auth packet's raw bytes can hold the
+			// player's auth token, challenge, response or password - redacted to a short fixed prefix since
+			// there's no reliable way to parse out just the sensitive fields from text that just failed to parse.
+			logging.Error(session.ModuleName, "Raw data:", logging.RawDataForLog(string(data)))
 			session.replyError(ErrParse)
 			session.ReadBuffer = []byte{}
 			return
@@ -250,7 +253,8 @@ func HandlePacket(index uint64, data []byte) {
 	commands, err := common.ParseGameSpyMessage(message)
 	if err != nil {
 		logging.Error(session.ModuleName, "Error parsing message:", err.Error())
-		logging.Error(session.ModuleName, "Raw data:", message)
+		// Code audit of release 2dcfbc3, tier 3 item 9: see the null-byte case above - same redaction, same reason.
+		logging.Error(session.ModuleName, "Raw data:", logging.RawDataForLog(message))
 		session.replyError(ErrParse)
 		return
 	}
