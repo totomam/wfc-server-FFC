@@ -2,6 +2,7 @@ package qr2
 
 import (
 	"net"
+	"os"
 	"testing"
 	"time"
 
@@ -132,5 +133,53 @@ func TestGetSessionServersReapsUnauthenticatedSooner(t *testing.T) {
 		if !c.wantRemoved && !stillExists {
 			t.Errorf("%s: expected the session to still exist, but it was removed", c.name)
 		}
+	}
+}
+
+// TestLoadSessionsRebuildsSessionsByIP (review of 975a919): sessions restored from state/qr2_sessions.gob must
+// count toward their IP's cap exactly like sessions created by setSessionData, and removing them must bring the
+// count back to zero (not negative).
+func TestLoadSessionsRebuildsSessionsByIP(t *testing.T) {
+	const ip = "203.0.113.51"
+	const n = 3
+	cleanupSessionsByIP(t, ip)
+	t.Chdir(t.TempDir())
+	if err := os.Mkdir("state", 0755); err != nil {
+		t.Fatal(err)
+	}
+
+	mutex.Lock()
+	defer mutex.Unlock()
+	savedSessions, savedBySearch := sessions, sessionBySearchID
+	t.Cleanup(func() { sessions, sessionBySearchID = savedSessions, savedBySearch })
+
+	sessions = map[uint64]*Session{}
+	sessionBySearchID = map[uint64]*Session{}
+	var lookups []uint64
+	for i := 0; i < n; i++ {
+		addr := net.UDPAddr{IP: net.ParseIP(ip), Port: 21000 + i}
+		lookup := makeLookupAddr(addr.String())
+		sessions[lookup] = &Session{SessionID: uint32(i), Addr: addr, SearchID: uint64(5000 + i), Data: map[string]string{}}
+		lookups = append(lookups, lookup)
+	}
+	if err := saveSessions(); err != nil {
+		t.Fatal(err)
+	}
+
+	sessions = map[uint64]*Session{}
+	sessionBySearchID = map[uint64]*Session{}
+	delete(sessionsByIP, ip)
+	if err := loadSessions(); err != nil {
+		t.Fatal(err)
+	}
+	if got := sessionsByIP[ip]; got != n {
+		t.Fatalf("after loadSessions: sessionsByIP[%q] = %d, want %d", ip, got, n)
+	}
+
+	for _, lookup := range lookups {
+		removeSession(lookup, false)
+	}
+	if got, ok := sessionsByIP[ip]; ok {
+		t.Fatalf("after removing every restored session: sessionsByIP[%q] = %d, want no entry", ip, got)
 	}
 }

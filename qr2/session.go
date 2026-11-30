@@ -403,6 +403,11 @@ func loadSessions() error {
 		if session.Authenticated {
 			markAuthenticatedSource(session.Addr, session.SessionID)
 		}
+
+		// Review of 975a919: rebuild the per-IP count too. Without it every restored session counts as zero,
+		// so removeSession drives the count negative (then deletes it) and the cap is off by the number of
+		// sessions restored for that IP.
+		sessionsByIP[strings.Split(session.Addr.String(), ":")[0]]++
 	}
 
 	return nil
