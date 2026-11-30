@@ -12,6 +12,15 @@ import (
 	"github.com/logrusorgru/aurora/v3"
 )
 
+// How long a session has to answer a QR2 challenge before it's dropped.
+// Previously 5 retries at 1s each (5s total); widened to ~15s since 9 of 53
+// removed sessions in one audit were removed at exactly the old 5s mark,
+// i.e. real clients that would have answered given a bit more time.
+const (
+	challengeRetryCount    = 15
+	challengeRetryInterval = 1 * time.Second
+)
+
 func sendChallenge(conn net.PacketConn, addr net.UDPAddr, session Session, lookupAddr uint64) {
 	challenge := session.Challenge
 	if challenge == "" {
@@ -50,10 +59,10 @@ func sendChallenge(conn net.PacketConn, addr net.UDPAddr, session Session, looku
 	response = append(response, 0)
 
 	go func() {
-		for i := 0; i < 5; i++ {
+		for i := 0; i < challengeRetryCount; i++ {
 			_, err := conn.WriteTo(response, &addr)
 
-			time.Sleep(1 * time.Second)
+			time.Sleep(challengeRetryInterval)
 
 			if err != nil {
 				continue
