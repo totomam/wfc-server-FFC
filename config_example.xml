@@ -121,6 +121,25 @@
           checking the logs for a while and confirming real players aren't hitting false mismatches. -->
      <qr2StrictIP>false</qr2StrictIP>
 
+     <!-- Balance editor: a password-protected page (its own HTTPS listener, TLS 1.3) for editing the live balance
+          overlay. Off by default; it refuses to start without certPath, keyPath and the password hash file
+          (create it with: wwfc -editor-passwd /opt/wfc/editor/passwd.hash). catalogDir holds the base catalogs
+          VDEE.base.json / VDEE.<mode>.base.json built from your own ROM (not in git); the admin table API also uses
+          them for the full overlay check. dir = where publish / rollback write the overlay and its history (empty =
+          the live table folder, i.e. players get it; a scratch folder lets you test without affecting players). -->
+     <balanceEditor>
+          <enabled>false</enabled>
+          <address>127.0.0.1</address>
+          <port>8443</port>
+          <certPath></certPath>
+          <keyPath></keyPath>
+          <passwordHashPath>/opt/wfc/editor/passwd.hash</passwordHashPath>
+          <catalogDir>/opt/wfc/balance/catalog</catalogDir>
+          <dir></dir>
+          <idleMinutes>15</idleMinutes>
+          <maxHours>8</maxHours>
+     </balanceEditor>
+
      <eventReporting>
           <!-- Enable to log events to the "events" table in the database -->
           <logToDatabase>true</logToDatabase>

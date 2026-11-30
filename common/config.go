@@ -86,6 +86,56 @@ type Config struct {
 	// behind carrier-grade NAT or a hotspot can legitimately have different UDP and TCP public addresses, so
 	// this is meant to run log-only first to gauge the false-positive rate before anyone turns on enforcement.
 	QR2StrictIP *bool `xml:"qr2StrictIP"`
+
+	// BalanceEditor: the owner's balance editor page (own HTTPS listener, password login; package editor). Disabled
+	// unless <enabled>true</enabled>. CatalogDir is also read by POST /api/ffc/admin/table for the full overlay check.
+	BalanceEditor BalanceEditorConfig `xml:"balanceEditor"`
+}
+
+// BalanceEditorConfig: every key optional; GetConfig fills the defaults below.
+type BalanceEditorConfig struct {
+	Enabled          bool   `xml:"enabled"`
+	Address          string `xml:"address"`          // default 127.0.0.1
+	Port             int    `xml:"port"`             // default 8443
+	CertPath         string `xml:"certPath"`         // TLS certificate (PEM); required to start
+	KeyPath          string `xml:"keyPath"`          // TLS key (PEM); required to start
+	PasswordHashPath string `xml:"passwordHashPath"` // argon2id PHC string (wwfc -editor-passwd FILE)
+	CatalogDir       string `xml:"catalogDir"`       // <game>[.<mode>].base.json, not in git
+	Dir              string `xml:"dir"`              // where publish writes overlays + history; empty = the live table dir
+	IdleMinutes      int    `xml:"idleMinutes"`      // session idle timeout, default 15
+	MaxHours         int    `xml:"maxHours"`         // session absolute lifetime, default 8
+}
+
+// Balance editor defaults.
+const (
+	DefaultEditorAddress      = "127.0.0.1"
+	DefaultEditorPort         = 8443
+	DefaultEditorPasswordHash = "/opt/wfc/editor/passwd.hash"
+	DefaultEditorCatalogDir   = "/opt/wfc/balance/catalog"
+	DefaultEditorIdleMinutes  = 15
+	DefaultEditorMaxHours     = 8
+)
+
+// SetDefaults fills the unset balance editor keys.
+func (b *BalanceEditorConfig) SetDefaults() {
+	if b.Address == "" {
+		b.Address = DefaultEditorAddress
+	}
+	if b.Port <= 0 {
+		b.Port = DefaultEditorPort
+	}
+	if b.PasswordHashPath == "" {
+		b.PasswordHashPath = DefaultEditorPasswordHash
+	}
+	if b.CatalogDir == "" {
+		b.CatalogDir = DefaultEditorCatalogDir
+	}
+	if b.IdleMinutes <= 0 {
+		b.IdleMinutes = DefaultEditorIdleMinutes
+	}
+	if b.MaxHours <= 0 {
+		b.MaxHours = DefaultEditorMaxHours
+	}
 }
 
 // DefaultRetentionDays is the personal-data retention period when config.xml sets none (NET-22; policy, see
@@ -179,6 +229,8 @@ func GetConfig() Config {
 		logOnly := false
 		config.QR2StrictIP = &logOnly
 	}
+
+	config.BalanceEditor.SetDefaults()
 
 	if config.LogOutput == "" {
 		config.LogOutput = "StdOutAndFile"
