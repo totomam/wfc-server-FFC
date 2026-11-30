@@ -31,6 +31,18 @@ func printHex(data []byte) string {
 func SendClientMessage(senderIP string, destSearchID uint64, message []byte) {
 	moduleName := "QR2/MSG"
 
+	// Audit fix: called via `go` from both serverbrowser (relaying a client's SendMessage) and the NATNEG
+	// cookie-push fallback - one malformed/unexpected message must never take the whole backend down. Note:
+	// a panic strictly inside one of this function's own short, non-deferred mutex.Lock()/Unlock() windows
+	// below would still leave the global qr2 session mutex held (go-deadlock will log a loud warning after its
+	// default 30s timeout rather than hang silently) - recovering here stops the process crash either way, the
+	// pre-existing non-deferred locking in this specific function is a separate, narrower residual risk.
+	defer func() {
+		if r := recover(); r != nil {
+			logging.Error(moduleName, "Recovered from panic:", r)
+		}
+	}()
+
 	var matchData common.MatchCommandData
 	var sender *Session
 	var receiver *Session
@@ -362,6 +374,15 @@ func processClientMessage(moduleName string, sender, receiver *Session, message 
 		}
 
 		if cmd == common.MatchResvOK {
+			// Audit fix: the room-deadlock-avoidance fallthrough above lets a RESV_OK through even when
+			// receiver.Reservation.Reservation is nil (no reservation recorded at all, as opposed to one that
+			// just doesn't match sender.SearchID) - processResvOK's *receiver.Reservation.Reservation would
+			// otherwise be a guaranteed nil pointer dereference. There is nothing to resolve a RESV_OK against
+			// in that case, so drop it instead; ResvDeny/ResvWait below never dereference this pointer.
+			if receiver.Reservation.Reservation == nil {
+				logging.Warn(moduleName, "Dropping RESV_OK: destination has no reservation data")
+				return
+			}
 			if !processResvOK(moduleName, matchData.Version, *receiver.Reservation.Reservation, *matchData.ResvOK, sender, receiver) {
 				return
 			}

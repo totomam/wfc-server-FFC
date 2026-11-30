@@ -164,8 +164,18 @@ func Shutdown() {
 func handleConnection(conn net.PacketConn, addr net.UDPAddr, buffer []byte, n int) {
 	defer waitGroup.Done()
 
-	packetType := buffer[0]
 	moduleName := "QR2:" + addr.String()
+
+	// Audit fix: spawned with `go` per UDP packet - one bad datagram must never take the whole backend down
+	// (same pattern as natneg.handleConnection). Registered before touching buffer at all, so it also covers
+	// an unexpectedly empty buffer, not just panics further down.
+	defer func() {
+		if r := recover(); r != nil {
+			logging.Error(moduleName, "Recovered from panic:", r)
+		}
+	}()
+
+	packetType := buffer[0]
 
 	var session *Session
 	if packetType != HeartbeatRequest && packetType != AvailableRequest {

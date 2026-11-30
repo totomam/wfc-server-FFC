@@ -216,8 +216,21 @@ func loadUuidFile() string {
 	return string(uuid)
 }
 
+// recoverRPCMethod logs and swallows a panic in an RPC method body (audit fix): net/rpc invokes every call in
+// its own goroutine with no recover of its own, so one bad packet reaching any of these - all ultimately driven
+// by untrusted client data forwarded from the frontend - would otherwise take the whole process down. The RPC
+// call itself just returns its zero-value reply, which net/rpc's caller already has to tolerate for any other
+// transport error.
+func recoverRPCMethod(method string) {
+	if r := recover(); r != nil {
+		logging.Error("RPC", "Recovered from panic in", aurora.Cyan(method), ":", r)
+	}
+}
+
 // RPCPacket.NewConnection is called by the frontend to notify the backend of a new connection
 func (r *RPCPacket) NewConnection(args RPCPacket, _ *struct{}) error {
+	defer recoverRPCMethod("RPCPacket.NewConnection")
+
 	switch args.Server {
 	case "serverbrowser":
 		serverbrowser.NewConnection(args.Index, args.Address)
@@ -234,6 +247,8 @@ func (r *RPCPacket) NewConnection(args RPCPacket, _ *struct{}) error {
 
 // RPCPacket.HandlePacket is called by the frontend to forward a packet to the backend
 func (r *RPCPacket) HandlePacket(args RPCPacket, _ *struct{}) error {
+	defer recoverRPCMethod("RPCPacket.HandlePacket")
+
 	switch args.Server {
 	case "serverbrowser":
 		serverbrowser.HandlePacket(args.Index, args.Data, args.Address)
@@ -250,6 +265,8 @@ func (r *RPCPacket) HandlePacket(args RPCPacket, _ *struct{}) error {
 
 // RPCPacket.closeConnection is called by the frontend to notify the backend of a closed connection
 func (r *RPCPacket) CloseConnection(args RPCPacket, _ *struct{}) error {
+	defer recoverRPCMethod("RPCPacket.CloseConnection")
+
 	switch args.Server {
 	case "serverbrowser":
 		serverbrowser.CloseConnection(args.Index)
@@ -266,6 +283,8 @@ func (r *RPCPacket) CloseConnection(args RPCPacket, _ *struct{}) error {
 
 // RPCPacket.Shutdown is called by the frontend to shutdown the backend
 func (r *RPCPacket) Shutdown(stateUuid string, _ *struct{}) error {
+	defer recoverRPCMethod("RPCPacket.Shutdown")
+
 	if stateUuid == "" {
 		os.Exit(0)
 		return nil
@@ -599,6 +618,8 @@ var (
 
 // RPCFrontendPacket.SendPacket is called by the backend to send a packet to a connection
 func (r *RPCFrontendPacket) SendPacket(args RPCFrontendPacket, _ *struct{}) error {
+	defer recoverRPCMethod("RPCFrontendPacket.SendPacket")
+
 	rpcMutex.Lock()
 	defer rpcMutex.Unlock()
 

@@ -80,6 +80,15 @@ func CloseConnection(index uint64) {
 
 func HandlePacket(index uint64, data []byte, address string) {
 	moduleName := "SB:" + address
+
+	// Audit fix: invoked via RPC (net/rpc runs each call in its own goroutine with no recover of its own) for
+	// every packet a client sends - one bad packet must never take the whole backend down.
+	defer func() {
+		if r := recover(); r != nil {
+			logging.Error(moduleName, "Recovered from panic:", r)
+		}
+	}()
+
 	if !ffclimit.Allow(ffclimit.SBPacket, ffclimit.IPOf(address)) {
 		_ = common.CloseConnection(ServerName, index)
 		return

@@ -3,6 +3,7 @@ package qr2
 import (
 	"encoding/binary"
 	"testing"
+	"wwfc/common"
 )
 
 // TestSendClientMessageBadRating (O1-5): a match command from a session whose
@@ -63,6 +64,53 @@ func TestSendClientMessageBadRating(t *testing.T) {
 		t.Fatal("sender got a login despite the invalid rating")
 	}
 	// The mutex must be free again.
+	mutex.Lock()
+	mutex.Unlock()
+}
+
+// TestProcessClientMessageResvOKNilReservation (audit fix): a RESV_OK from sender reaches a receiver whose own
+// Reservation.Reservation is nil - not because its ReservationID happens to match sender.SearchID, but because
+// the receiver never recorded a reservation with anyone at all. processClientMessage's "avoid a room deadlock"
+// fallthrough (sender and receiver share a group) used to let this through into
+// processResvOK(..., *receiver.Reservation.Reservation, ...), a guaranteed nil pointer dereference. It must now
+// be dropped instead - a panic here would have killed the whole backend process for every other player too.
+//
+// Calls processClientMessage directly, not through SendClientMessage: SendClientMessage now has its own
+// top-level recover (this same audit round), which would otherwise mask this exact panic and make the test
+// pass regardless of whether the nil guard below is present.
+func TestProcessClientMessageResvOKNilReservation(t *testing.T) {
+	group := &Group{}
+	receiver := &Session{
+		Data:         map[string]string{"dwc_pid": "7102"},
+		groupPointer: group,
+		// Reservation left at its zero value: Reservation.Reservation is nil, as if this receiver never
+		// recorded a reservation with anyone. Version is set to match the RESV_OK below so the version check
+		// doesn't return first and mask the bug this test guards against.
+		Reservation: common.MatchCommandData{Version: 3},
+		// Deliberately NOT sender.SearchID (0, the zero value below) - both the ID mismatch and the nil
+		// Reservation.Reservation independently trigger the vulnerable fallthrough.
+		ReservationID: 999999,
+	}
+	sender := &Session{groupPointer: group}
+
+	matchData := common.MatchCommandData{Version: 3, ResvOK: &common.MatchCommandDataResvOK{}}
+	message := []byte{0, 0, 0, 0, 0, 0, 0, 0, common.MatchResvOK}
+
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				t.Fatalf("processClientMessage panicked on a RESV_OK with no receiver reservation: %v", r)
+			}
+		}()
+		processClientMessage("TEST", sender, receiver, message, false, matchData)
+	}()
+
+	// Not treated as a match: the receiver's reservation state must be untouched.
+	if receiver.ReservationID != 999999 {
+		t.Fatalf("expected receiver.ReservationID untouched, got %d", receiver.ReservationID)
+	}
+
+	// The mutex must be free again (processClientMessage releases it via defer).
 	mutex.Lock()
 	mutex.Unlock()
 }
