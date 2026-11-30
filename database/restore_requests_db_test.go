@@ -155,11 +155,42 @@ func TestSelfServiceRestorePostgres(t *testing.T) {
 		t.Fatalf("played: %+v %v", r, err)
 	}
 
-	// Two profiles share the same name: ambiguous.
+	// Two profiles share the same name: ambiguous. Kept as a client-facing rejection (the design isn't changing -
+	// a second same-named profile within the window still blocks the legitimate restore), but second independent
+	// review: it must now be visible to the operator distinctly, not silently dropped - one rejected row per
+	// candidate, so an admin checking the list can tell this apart from every other rejection reason.
+	ambigFC := common.CalcFriendCodeString(1, "VDEE")
 	insertUser(pidAmbig1, 7700413, "Ambig")
 	insertUser(pidAmbig2, 7700414, "Ambig")
-	if r, err := db.SelfServiceRestore("Ambig", since, common.CalcFriendCodeString(1, "VDEE"), ""); err != nil || r.Reason != "ambiguous_profile" {
+	if r, err := db.SelfServiceRestore("Ambig", since, ambigFC, "203.0.113.12"); err != nil || r.Reason != "ambiguous_profile" {
 		t.Fatalf("ambiguous: %+v %v", r, err)
+	}
+	rows, err := db.pool.Query(db.ctx,
+		`SELECT new_profile_id, status, reason, ingame_name, friend_code FROM ffc_restore_requests WHERE new_profile_id IN ($1, $2)`,
+		pidAmbig1, pidAmbig2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[uint32]bool{}
+	for rows.Next() {
+		var newPID uint32
+		var status, reason, ingameName, friendCode string
+		if err := rows.Scan(&newPID, &status, &reason, &ingameName, &friendCode); err != nil {
+			rows.Close()
+			t.Fatal(err)
+		}
+		if status != "rejected" || reason != "ambiguous_profile" || ingameName != "Ambig" || friendCode != ambigFC {
+			rows.Close()
+			t.Fatalf("ambiguous audit row for %d: status=%q reason=%q ingame_name=%q friend_code=%q", newPID, status, reason, ingameName, friendCode)
+		}
+		seen[newPID] = true
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if !seen[pidAmbig1] || !seen[pidAmbig2] {
+		t.Fatalf("expected a rejected ambiguous_profile row for both candidates, got %v", seen)
 	}
 
 	// Friend code decodes to a reserved-range ID (this server's own auto-assigned range).

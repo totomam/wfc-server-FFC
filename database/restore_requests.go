@@ -18,10 +18,13 @@ import (
 // player can self-service-restore their old friend code back onto that throwaway profile without an admin, as
 // long as it's clearly the right one: freshly made, unused, and named what they say it's named.
 //
-// Every attempt - successful or rejected - that got far enough to identify a candidate profile is recorded here:
-// it enforces "one restore per profile" (a second attempt against an already-restored profile is rejected, not
-// quietly re-applied - backed by a partial unique index, not just an application-level check) and gives an admin
-// something to look at and undo if a restore turns out to be wrong.
+// Every attempt - successful, rejected against a single candidate, or ambiguous against more than one - that got
+// far enough to identify at least one candidate profile is recorded here (only a flat "no profile matches at
+// all" has nothing to key a row on): it enforces "one restore per profile" (a second attempt against an
+// already-restored profile is rejected, not quietly re-applied - backed by a partial unique index, not just an
+// application-level check) and gives an admin something to look at and undo (optionally with force, see
+// UndoRestore) if a restore turns out to be wrong, or to investigate by hand if an ambiguous name collision kept
+// blocking a legitimate player (second independent review).
 //
 // SelfServiceRestore (audit follow-up) does the whole thing - finding the candidate, the one-restore check, the
 // friend-code checksum, the reserved-range/in-use checks, the profile_id update and the request-row insert - in
@@ -202,6 +205,21 @@ func (c *Connection) SelfServiceRestore(name string, since time.Time, friendCode
 		return SelfServiceRestoreResult{Reason: "no_matching_profile"}, nil
 	}
 	if len(candidates) > 1 {
+		// Second independent review: a second profile created under the same in-game name within the window is a
+		// cheap way to force every genuine restore attempt for that name into this same rejection (the "no single
+		// candidate" case is kept exactly as it was - the design isn't changing), so this is recorded distinctly
+		// rather than just vanishing: one rejected row per candidate, all still locked from the SELECT above, so
+		// an operator checking the admin list can see the pile-up and go sort out which profile is the real one
+		// by hand. old_profile_id is 0 (as every other rejection before a single candidate is picked) since there
+		// isn't one target yet; new_profile_id is each candidate in turn.
+		for _, cand := range candidates {
+			if _, err := tx.Exec(c.ctx, queryInsertRestoreRequest, 0, cand.ProfileId, cand.UserId, "rejected", "ambiguous_profile", ip, name, friendCode); err != nil {
+				return SelfServiceRestoreResult{}, err
+			}
+		}
+		if err := tx.Commit(c.ctx); err != nil {
+			return SelfServiceRestoreResult{}, err
+		}
 		return SelfServiceRestoreResult{Reason: "ambiguous_profile"}, nil
 	}
 
