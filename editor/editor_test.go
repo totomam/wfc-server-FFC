@@ -729,3 +729,47 @@ func mustURL(s string) *url.URL {
 	}
 	return u
 }
+
+// TestParseHashBounds: a tampered hash file can't ask for more than 256 MiB, t / p over 16 or 0, or odd lengths.
+func TestParseHashBounds(t *testing.T) {
+	salt16, salt4, salt80 := b64.EncodeToString(make([]byte, 16)), b64.EncodeToString(make([]byte, 4)), b64.EncodeToString(make([]byte, 80))
+	key32, key8, key80 := b64.EncodeToString(make([]byte, 32)), b64.EncodeToString(make([]byte, 8)), b64.EncodeToString(make([]byte, 80))
+	ph := func(params, salt, key string) string { return "$argon2id$v=19$" + params + "$" + salt + "$" + key }
+	good := []string{
+		ph("m=65536,t=3,p=2", salt16, key32),
+		ph("m=262144,t=16,p=16", salt16, key32),
+		ph("m=8,t=1,p=1", b64.EncodeToString(make([]byte, 8)), b64.EncodeToString(make([]byte, 16))),
+		ph("t=3,p=2,m=65536", b64.EncodeToString(make([]byte, 64)), b64.EncodeToString(make([]byte, 64))),
+	}
+	for _, s := range good {
+		if _, err := parseHash(s); err != nil {
+			t.Error("refused", s, err)
+		}
+	}
+	bad := []string{
+		ph("m=262145,t=3,p=2", salt16, key32),
+		ph("m=1048576,t=3,p=2", salt16, key32),
+		ph("m=4294967295,t=3,p=2", salt16, key32),
+		ph("m=65536,t=17,p=2", salt16, key32),
+		ph("m=65536,t=0,p=2", salt16, key32),
+		ph("m=65536,t=3,p=0", salt16, key32),
+		ph("m=65536,t=3,p=17", salt16, key32),
+		ph("m=65536,t=3,p=255", salt16, key32),
+		ph("m=65536,t=3,p=256", salt16, key32),
+		ph("m=8,t=3,p=2", salt16, key32),
+		ph("m=65536,t=3", salt16, key32),
+		ph("m=65536,t=3,p=2,p=2", salt16, key32),
+		ph("m=65536,t=3,t=1,p=2", salt16, key32),
+		ph("m=65536,t=3,p=2,x=1", salt16, key32),
+		ph("m=65536,t=3,p=2", salt4, key32),
+		ph("m=65536,t=3,p=2", salt80, key32),
+		ph("m=65536,t=3,p=2", salt16, key8),
+		ph("m=65536,t=3,p=2", salt16, key80),
+		ph("m=65536,t=3,p=2", strings.Repeat("A", 1<<20), key32),
+	}
+	for _, s := range bad {
+		if _, err := parseHash(s); err == nil {
+			t.Error("accepted", s[:min(len(s), 80)])
+		}
+	}
+}

@@ -25,6 +25,15 @@ const (
 	argonSaltLen = 16
 	argonKeyLen  = 32
 	MinPassword  = 16
+
+	// parseHash bounds: a tampered hash file must not make one login allocate or spin without limit.
+	hashMaxMemKiB = 256 * 1024 // 256 MiB
+	hashMaxTime   = 16
+	hashMaxPar    = 16
+	hashMinSalt   = 8
+	hashMaxSalt   = 64
+	hashMinKey    = 16
+	hashMaxKey    = 64
 )
 
 var b64 = base64.RawStdEncoding
@@ -53,34 +62,42 @@ func parseHash(s string) (*argonHash, error) {
 		return nil, errors.New("password hash: not an argon2id v=19 PHC string")
 	}
 	h := &argonHash{}
+	seen := map[string]bool{}
 	for _, kv := range strings.Split(parts[3], ",") {
 		k, v, ok := strings.Cut(kv, "=")
 		n, err := strconv.ParseUint(v, 10, 32)
-		if !ok || err != nil {
+		if !ok || err != nil || seen[k] {
 			return nil, errors.New("password hash: parameters")
 		}
+		seen[k] = true
 		switch k {
 		case "m":
 			h.m = uint32(n)
 		case "t":
 			h.t = uint32(n)
 		case "p":
-			if n > 255 {
-				return nil, errors.New("password hash: parameters")
+			if n > hashMaxPar {
+				return nil, errors.New("password hash: parameters out of bounds")
 			}
 			h.p = uint8(n)
 		default:
 			return nil, errors.New("password hash: parameters")
 		}
 	}
-	if h.t < 1 || h.t > 16 || h.p < 1 || h.p > 16 || h.m < 8*uint32(h.p) || h.m > 1<<20 {
+	if len(seen) != 3 {
+		return nil, errors.New("password hash: parameters")
+	}
+	if h.t < 1 || h.t > hashMaxTime || h.p < 1 || h.p > hashMaxPar || h.m < 8*uint32(h.p) || h.m > hashMaxMemKiB {
 		return nil, errors.New("password hash: parameters out of bounds")
 	}
 	var err error
-	if h.salt, err = b64.DecodeString(parts[4]); err != nil || len(h.salt) < 8 {
+	if len(parts[4]) > 4*hashMaxSalt || len(parts[5]) > 4*hashMaxKey { // don't even decode huge fields
+		return nil, errors.New("password hash: salt / key length")
+	}
+	if h.salt, err = b64.DecodeString(parts[4]); err != nil || len(h.salt) < hashMinSalt || len(h.salt) > hashMaxSalt {
 		return nil, errors.New("password hash: salt")
 	}
-	if h.key, err = b64.DecodeString(parts[5]); err != nil || len(h.key) < 16 || len(h.key) > 64 {
+	if h.key, err = b64.DecodeString(parts[5]); err != nil || len(h.key) < hashMinKey || len(h.key) > hashMaxKey {
 		return nil, errors.New("password hash: key")
 	}
 	return h, nil
