@@ -243,3 +243,102 @@ func TestLoginUserToGPCMNameCollisionEvent(t *testing.T) {
 		t.Fatalf("expected ingamesn=%q, got %v", name, ev["ingamesn"])
 	}
 }
+
+// TestLoginUserToGPCMExistingPlayerSendsProfileID (review of 975a919, critical): an EXISTING player whose client
+// sends a non-zero \profileid\ must log in exactly as before the ON CONFLICT change - the creation-only checks
+// (reserved range, profile ID in use) never apply to an existing row - and an existing login must not consume a
+// value from users_profile_id_seq. Run with the UNIQUE (user_id, gsbrcd) constraint present and absent.
+//
+//	(a) own profile ID >= 1e9            -> logs in with it, unchanged
+//	(b) a different ID held by someone else -> logs in with its own ID (mismatch is only a warning)
+//	(c) a lower, free ID                 -> logs in; as before, UpdateProfileID moves the row to that ID
+func TestLoginUserToGPCMExistingPlayerSendsProfileID(t *testing.T) {
+	if os.Getenv("FFC_TEST_PG") != "1" {
+		t.Skip("FFC_TEST_PG != 1")
+	}
+	db := Start(common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: "127.0.0.1", DatabaseName: "wwfc"})
+	defer db.Close()
+
+	oldFlag := usersUserIDGsbrcdUnique.Load()
+	defer usersUserIDGsbrcdUnique.Store(oldFlag)
+	db.updateUsersUserIDGsbrcdConstraint()
+	if !usersUserIDGsbrcdUnique.Load() {
+		t.Fatal("the UNIQUE (user_id, gsbrcd) constraint must be present on the scratch database for this test")
+	}
+
+	const userID, gsbrcd, dev = 88812380001, "VDEK", 0x12345678
+	const otherPID, otherUserID = 900000661, 7700661
+	const lowerPID = 900000662
+
+	seq := func() int64 {
+		var v int64
+		if err := db.pool.QueryRow(db.ctx, `SELECT last_value FROM users_profile_id_seq`).Scan(&v); err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+
+	for _, unique := range []bool{true, false} {
+		usersUserIDGsbrcdUnique.Store(unique)
+		clean := func() {
+			db.pool.Exec(db.ctx, `DELETE FROM users WHERE user_id = $1 OR profile_id = ANY($2)`, userID, []uint32{otherPID, lowerPID}) //nolint:errcheck
+		}
+		clean()
+
+		// Another player already holds otherPID.
+		if _, err := db.pool.Exec(db.ctx, `INSERT INTO users (profile_id, user_id, gsbrcd, password, email, unique_nick) VALUES ($1, $2, $3, '', '', '')`,
+			otherPID, otherUserID, gsbrcd); err != nil {
+			t.Fatal(err)
+		}
+
+		// First login creates the player with a sequence-assigned ID (>= 1e9 on the production sequence).
+		first, err := db.LoginUserToGPCM(userID, gsbrcd, 0, false, dev, "203.0.113.2", "Player", false)
+		if err != nil || !first.Created {
+			t.Fatalf("unique=%v first login: created=%v err=%v", unique, first.Created, err)
+		}
+		ownPID := first.ProfileId
+		if ownPID < 1000000000 {
+			// Force the (a) case regardless of where this scratch sequence starts.
+			ownPID = 1000000000 + uint32(userID%1000000)
+			if _, err := db.pool.Exec(db.ctx, `UPDATE users SET profile_id = $1 WHERE user_id = $2 AND gsbrcd = $3`, ownPID, userID, gsbrcd); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		before := seq()
+		cases := []struct {
+			name    string
+			sent    uint32
+			wantPID uint32
+		}{
+			{"(a) own ID >= 1e9", ownPID, ownPID},
+			{"(b) different ID in use", otherPID, ownPID},
+			{"(c) lower free ID", lowerPID, lowerPID},
+		}
+		for _, c := range cases {
+			u, err := db.LoginUserToGPCM(userID, gsbrcd, c.sent, false, dev, "203.0.113.2", "Player", false)
+			if err != nil {
+				t.Fatalf("unique=%v %s: existing player rejected: %v", unique, c.name, err)
+			}
+			if u.Created {
+				t.Fatalf("unique=%v %s: an existing player must not get a new profile", unique, c.name)
+			}
+			if u.ProfileId != c.wantPID {
+				t.Fatalf("unique=%v %s: profile %d, want %d", unique, c.name, u.ProfileId, c.wantPID)
+			}
+		}
+		// Plain re-login (profileid 0) as well.
+		if u, err := db.LoginUserToGPCM(userID, gsbrcd, 0, false, dev, "203.0.113.2", "Player", false); err != nil || u.Created {
+			t.Fatalf("unique=%v re-login: created=%v err=%v", unique, u.Created, err)
+		}
+		if after := seq(); after != before {
+			t.Fatalf("unique=%v: existing logins consumed profile IDs from the sequence (%d -> %d)", unique, before, after)
+		}
+
+		var count int
+		if err := db.pool.QueryRow(db.ctx, `SELECT count(*) FROM users WHERE user_id = $1 AND gsbrcd = $2`, userID, gsbrcd).Scan(&count); err != nil || count != 1 {
+			t.Fatalf("unique=%v: expected one row, got %d (%v)", unique, count, err)
+		}
+		clean()
+	}
+}

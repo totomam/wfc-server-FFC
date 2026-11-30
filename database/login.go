@@ -81,15 +81,18 @@ func (c *Connection) tryCreateGPCMUser(user *User, profileId uint32, ngDeviceId 
 	user.UniqueNick = common.Base32Encode(user.UserId) + user.GsbrCode
 	user.Email = user.UniqueNick + "@nds"
 
-	if !usersUserIDGsbrcdUnique.Load() {
-		var exists bool
-		if err := c.pool.QueryRow(c.ctx, DoesUserExist, user.UserId, user.GsbrCode).Scan(&exists); err != nil {
-			return false, err
-		}
-		if exists {
-			return false, nil
-		}
+	// Review of 975a919 (critical): look the row up FIRST, as the original code did. An existing player is never
+	// subject to the creation-only checks below (reserved range, profile ID in use), which would otherwise reject
+	// a client sending its own profile ID (>= 1e9, or its own row found by IsProfileIDInUse) before ON CONFLICT
+	// is reached; a profile ID mismatch for an existing row stays a warning in LoginUserToGPCM. It also keeps an
+	// existing login from evaluating the INSERT's serial default, which consumes a profile ID from the sequence
+	// even when ON CONFLICT then discards the row.
+	exists, err := c.gpcmUserExists(user)
+	if err != nil || exists {
+		return false, err
+	}
 
+	if !usersUserIDGsbrcdUnique.Load() {
 		user.ProfileId = profileId
 		if err := c.CreateUser(user); err != nil {
 			return false, err
@@ -97,6 +100,8 @@ func (c *Connection) tryCreateGPCMUser(user *User, profileId uint32, ngDeviceId 
 		return true, nil
 	}
 
+	// Creating. ON CONFLICT (user_id, gsbrcd) DO NOTHING stays as the race guard: a concurrent first login for
+	// the same (user_id, gsbrcd) that inserted between the lookup above and here makes this insert a no-op.
 	if profileId == 0 {
 		err := c.pool.QueryRow(c.ctx, InsertUserOnConflict, user.UserId, user.GsbrCode, "", user.NgDeviceId, user.Email, user.UniqueNick).Scan(&user.ProfileId)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -117,11 +122,16 @@ func (c *Connection) tryCreateGPCMUser(user *User, profileId uint32, ngDeviceId 
 		return false, err
 	}
 	if inUse {
+		// The holder may be a concurrent first login for this same (user_id, gsbrcd) that just won the race
+		// with this very profile ID: that is "already exists", not a conflict with another player.
+		if exists, err := c.gpcmUserExists(user); err != nil || exists {
+			return false, err
+		}
 		return false, ErrProfileIDInUse
 	}
 
 	user.ProfileId = profileId
-	err := c.pool.QueryRow(c.ctx, InsertUserWithProfileIDOnConflict, profileId, user.UserId, user.GsbrCode, "", user.NgDeviceId, user.Email, user.UniqueNick).Scan(&user.ProfileId)
+	err = c.pool.QueryRow(c.ctx, InsertUserWithProfileIDOnConflict, profileId, user.UserId, user.GsbrCode, "", user.NgDeviceId, user.Email, user.UniqueNick).Scan(&user.ProfileId)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
@@ -129,6 +139,12 @@ func (c *Connection) tryCreateGPCMUser(user *User, profileId uint32, ngDeviceId 
 		return false, err
 	}
 	return true, nil
+}
+
+func (c *Connection) gpcmUserExists(user *User) (bool, error) {
+	var exists bool
+	err := c.pool.QueryRow(c.ctx, DoesUserExist, user.UserId, user.GsbrCode).Scan(&exists)
+	return exists, err
 }
 
 func (c *Connection) LoginUserToGPCM(userId uint64, gsbrcd string, profileId uint32, defaultKey bool, ngDeviceId uint32, ipAddress string, ingamesn string, deviceAuth bool) (User, error) {
