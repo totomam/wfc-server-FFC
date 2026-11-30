@@ -108,7 +108,10 @@ func heartbeat(moduleName string, conn net.PacketConn, addr net.UDPAddr, buffer 
 		} else if sessionPtr.login == nil {
 			profileId := unknowns[0]
 			logging.Info(moduleName, "Attempting to use unknown as profile ID", aurora.Cyan(profileId))
-			sessionPtr.setProfileID(moduleName, profileId, "")
+			// Code audit of release 2dcfbc3, tier 1 item 2: pass the real UDP source IP, not "" (which used to
+			// skip setProfileID's GP-address check entirely - any dwc_pid currently logged in could be claimed
+			// from any UDP source).
+			sessionPtr.setProfileID(moduleName, profileId, strings.Split(addr.String(), ":")[0])
 		}
 		session = *sessionPtr
 		mutex.Unlock()

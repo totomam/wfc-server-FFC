@@ -74,6 +74,13 @@ type Config struct {
 	// (/ffc/restore_fc, /api/ffc/restore_fc). Absent or false = both return 404; the owner turns it on explicitly.
 	// The admin-only /api/ffc/admin/restore_fc (and its undo/requests endpoints) are unaffected either way.
 	SelfRestoreEnabled *bool `xml:"selfRestoreEnabled"`
+
+	// QR2StrictIP (code audit of release 2dcfbc3, tier 1 item 2): when true, qr2.setProfileID rejects a dwc_pid
+	// claim whose UDP source IP doesn't match that profile's own logged-in GPPublicIP (the TCP/GP address).
+	// Absent or false (the default) only logs the mismatch and still accepts the claim, as before - players
+	// behind carrier-grade NAT or a hotspot can legitimately have different UDP and TCP public addresses, so
+	// this is meant to run log-only first to gauge the false-positive rate before anyone turns on enforcement.
+	QR2StrictIP *bool `xml:"qr2StrictIP"`
 }
 
 // DefaultRetentionDays is the personal-data retention period when config.xml sets none (NET-22; policy, see
@@ -157,6 +164,11 @@ func GetConfig() Config {
 	if config.SelfRestoreEnabled == nil {
 		disabled := false
 		config.SelfRestoreEnabled = &disabled
+	}
+
+	if config.QR2StrictIP == nil {
+		logOnly := false
+		config.QR2StrictIP = &logOnly
 	}
 
 	if config.LogOutput == "" {

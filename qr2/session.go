@@ -159,7 +159,9 @@ func setSessionData(moduleName string, addr net.Addr, sessionId uint32, payload 
 		}
 	}
 
-	if newPIDValid && !session.setProfileID(moduleName, newPID, "") {
+	// Code audit of release 2dcfbc3, tier 1 item 2: pass the real UDP source IP, not "" (which used to skip
+	// setProfileID's GP-address check entirely).
+	if newPIDValid && !session.setProfileID(moduleName, newPID, strings.Split(addr.String(), ":")[0]) {
 		return Session{}, false
 	}
 
@@ -225,10 +227,20 @@ func (session *Session) setProfileID(moduleName string, newPID string, gpcmIP st
 		return false
 	}
 
-	// TODO: Some kind of authentication
+	// Code audit of release 2dcfbc3, tier 1 item 2: every caller now passes the real UDP source IP here (it
+	// used to be "" from heartbeat.go and setSessionData, which skipped this check entirely - a session could
+	// claim any dwc_pid currently logged in over GP/TCP from any UDP source at all). qr2StrictIP (default
+	// false) controls whether a mismatch is enforced or just logged: players behind carrier-grade NAT or a
+	// hotspot can legitimately have different UDP and TCP public addresses, so this runs log-only first to
+	// gauge the false-positive rate before anyone turns on enforcement. gpcmIP == "" still skips the check
+	// entirely - defensive fallback for a caller that couldn't determine a source IP at all, not something any
+	// current caller does.
 	if gpcmIP != "" && gpcmIP != gpPublicIP {
-		logging.Error(moduleName, "TCP public IP mismatch: SB:", aurora.Cyan(gpcmIP), "GP:", aurora.Cyan(gpPublicIP))
-		return false
+		if strictIP {
+			logging.Error(moduleName, "UDP/GP public IP mismatch, rejecting (qr2StrictIP): QR2:", aurora.Cyan(gpcmIP), "GP:", aurora.Cyan(gpPublicIP))
+			return false
+		}
+		logging.Warn(moduleName, "UDP/GP public IP mismatch, allowing (qr2StrictIP is off): QR2:", aurora.Cyan(gpcmIP), "GP:", aurora.Cyan(gpPublicIP))
 	}
 
 	if ratingError := checkValidRating(moduleName, session.Data); ratingError != "ok" {

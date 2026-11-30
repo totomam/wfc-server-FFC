@@ -35,11 +35,18 @@ var (
 	masterConn net.PacketConn
 	inShutdown atomic.Bool
 	waitGroup  = sync.WaitGroup{}
+
+	// strictIP (code audit of release 2dcfbc3, tier 1 item 2): config.QR2StrictIP, read once at startup like the
+	// rest of this package's settings. false (the default) makes setProfileID's UDP-vs-GP IP mismatch check
+	// log-only; true makes it reject the claim.
+	strictIP bool
 )
 
 func StartServer(reload bool) {
 	// Get config
 	config := common.GetConfig()
+
+	strictIP = config.QR2StrictIP != nil && *config.QR2StrictIP
 
 	address := *config.GameSpyAddress + ":27900"
 	conn, err := net.ListenPacket("udp", address)
@@ -203,7 +210,14 @@ func handleConnection(conn net.PacketConn, addr net.UDPAddr, buffer []byte, n in
 
 		mutex.Lock()
 		if session.Challenge != "" {
-			// TODO: Verify the challenge
+			// TODO (code audit of release 2dcfbc3, tier 1 item 2): verify the challenge response instead of
+			// accepting any reply. Deliberately left unimplemented this round rather than guessed at: the
+			// actual GameSpy QR2 challenge/response algorithm real DWC clients use isn't documented anywhere
+			// in this codebase (GP's own login challenge, generateResponse in gpcm/login.go, is a different,
+			// unrelated MD5/GOA mechanism and doesn't apply here) - a wrong implementation would reject every
+			// real client, which is worse than today's gap. This still requires the packet to have arrived
+			// from the exact (IP, port) the session is keyed on (makeLookupAddr includes the port), which rules
+			// out a casual same-NAT neighbor; it does not rule out UDP source-address spoofing.
 			session.Authenticated = true
 			markAuthenticatedSource(addr, session.SessionID)
 			mutex.Unlock()

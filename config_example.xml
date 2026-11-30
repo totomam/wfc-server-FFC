@@ -114,6 +114,13 @@
           /api/ffc/admin/restore_fc (and its undo/requests endpoints) work either way. -->
      <selfRestoreEnabled>false</selfRestoreEnabled>
 
+     <!-- Code audit of release 2dcfbc3. QR2 sessions can claim a dwc_pid (friend-code identity) over UDP; this
+          checks that claim's UDP source IP against the same profile's own GP/TCP login address. Off (log-only)
+          by default: a mismatch is only logged, never rejected, since players behind carrier-grade NAT or a
+          hotspot can legitimately have different UDP and TCP public addresses. Turn this on only after
+          checking the logs for a while and confirming real players aren't hitting false mismatches. -->
+     <qr2StrictIP>false</qr2StrictIP>
+
      <eventReporting>
           <!-- Enable to log events to the "events" table in the database -->
           <logToDatabase>true</logToDatabase>
