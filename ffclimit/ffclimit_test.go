@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -45,6 +46,10 @@ func TestBucket(t *testing.T) {
 // also hold for the one log line Allow itself produces when a restore rule's bucket is exhausted - the rest of
 // api/ffc_restore_fc.go was already careful never to log the player's IP, but this line, from the shared
 // ffclimit package, would otherwise still have put it there.
+var ansiEscape = regexp.MustCompile(`\x1b\[[0-9;]*m`)
+
+func stripANSI(s string) string { return ansiEscape.ReplaceAllString(s, "") }
+
 func TestHideIPInLogOmitsIP(t *testing.T) {
 	Reset()
 	now := time.Unix(200, 0)
@@ -67,6 +72,11 @@ func TestHideIPInLogOmitsIP(t *testing.T) {
 	}
 	if !strings.Contains(buf.String(), "t_hidden") {
 		t.Fatalf("expected the rule name still logged: %s", buf.String())
+	}
+	// Second independent review: "log only the rule name and a count, or a hashed key" - not bare. aurora's color
+	// codes contain digits of their own (e.g. "\x1b[96m"), so strip them before checking for the literal count.
+	if plain := stripANSI(buf.String()); !strings.Contains(plain, "total refused: 1") {
+		t.Fatalf("expected a refusal count of 1 in place of the IP: %s", plain)
 	}
 
 	buf.Reset()

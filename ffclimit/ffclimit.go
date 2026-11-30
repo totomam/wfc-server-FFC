@@ -195,10 +195,14 @@ func Allow(r Rule, ip string) bool {
 	sh.mu.Unlock()
 	countsMu.Lock()
 	counts[r.Name]++
+	total := counts[r.Name]
 	countsMu.Unlock()
 	if logIt {
 		if r.HideIPInLog {
-			logging.Warn("LIMIT", aurora.Yellow(r.Name), "over the limit")
+			// Second independent review: "rule name and a count" instead of bare - total is this rule's running
+			// refused-request count (Counts(), also on the admin dashboard), not anything that identifies a
+			// player, so an operator still gets a sense of volume from this line alone.
+			logging.Warn("LIMIT", aurora.Yellow(r.Name), "over the limit, total refused:", aurora.BrightCyan(total))
 		} else {
 			logging.Warn("LIMIT", aurora.Yellow(r.Name), "over the limit for", aurora.BrightCyan(ip))
 		}
