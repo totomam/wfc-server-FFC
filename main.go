@@ -669,6 +669,14 @@ var (
 )
 
 // RPCFrontendPacket.SendPacket is called by the backend to send a packet to a connection
+// Code audit of release 2dcfbc3, tier 1 item 5: rpcMutex is held across the Write call below for every
+// connection on every one of the four game servers (handleConnection takes the same mutex for its own
+// bookkeeping) - a client that stops reading (deliberately, or just stalled) would otherwise block this Write
+// forever and, with it, every other player's connection too, since nothing else holding rpcMutex could proceed
+// either. sendPacketWriteTimeout bounds that: long enough to absorb a normal network hiccup, short enough that
+// one stuck client can only ever delay everyone else by a few seconds, not indefinitely.
+const sendPacketWriteTimeout = 5 * time.Second
+
 func (r *RPCFrontendPacket) SendPacket(args RPCFrontendPacket, _ *struct{}) error {
 	defer recoverRPCMethod("RPCFrontendPacket.SendPacket")
 
@@ -678,6 +686,10 @@ func (r *RPCFrontendPacket) SendPacket(args RPCFrontendPacket, _ *struct{}) erro
 	conn := connections[args.Server][args.Index]
 	if conn == nil {
 		return ErrBadIndex
+	}
+
+	if err := (*conn).SetWriteDeadline(time.Now().Add(sendPacketWriteTimeout)); err != nil {
+		return err
 	}
 
 	_, err := (*conn).Write(args.Data)
