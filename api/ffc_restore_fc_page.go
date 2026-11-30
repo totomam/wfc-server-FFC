@@ -63,6 +63,11 @@ form.addEventListener("submit",function(ev){
 const ffcRestoreFCCSP = "default-src 'none'; connect-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'"
 
 func HandleFFCRestoreFCPage(w http.ResponseWriter, r *http.Request) {
+	if !selfRestoreEnabled {
+		http.NotFound(w, r)
+		return
+	}
+
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
 		w.WriteHeader(http.StatusMethodNotAllowed)

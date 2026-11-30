@@ -12,6 +12,10 @@ var (
 	db database.Connection
 
 	apiSecret string
+
+	// selfRestoreEnabled is the kill switch for the public self-service friend-code restore (audit 2026-11-30):
+	// false (the default, absent config.xml <selfRestoreEnabled>) makes both its page and its endpoint 404.
+	selfRestoreEnabled bool
 )
 
 func StartServer(reload bool) {
@@ -19,6 +23,7 @@ func StartServer(reload bool) {
 	config := common.GetConfig()
 
 	apiSecret = config.APISecret
+	selfRestoreEnabled = config.SelfRestoreEnabled != nil && *config.SelfRestoreEnabled
 
 	// Start SQL
 	db = database.Start(config)

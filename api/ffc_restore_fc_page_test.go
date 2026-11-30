@@ -7,6 +7,9 @@ import (
 )
 
 func TestFFCRestoreFCPage(t *testing.T) {
+	defer func(enabled bool) { selfRestoreEnabled = enabled }(selfRestoreEnabled)
+	selfRestoreEnabled = true
+
 	rec := httptest.NewRecorder()
 	HandleFFCRestoreFCPage(rec, httptest.NewRequest("GET", "/ffc/restore_fc", nil))
 	body := rec.Body.String()
@@ -38,5 +41,24 @@ func TestFFCRestoreFCPage(t *testing.T) {
 	HandleFFCRestoreFCPage(rec, httptest.NewRequest("POST", "/ffc/restore_fc", nil))
 	if rec.Code != 405 {
 		t.Fatal("post", rec.Code)
+	}
+}
+
+// R6: off by default (the zero value of selfRestoreEnabled), the page and the endpoint both 404 - not some other
+// status that would reveal the feature exists but is disabled.
+func TestFFCRestoreFCKillSwitch(t *testing.T) {
+	defer func(enabled bool) { selfRestoreEnabled = enabled }(selfRestoreEnabled)
+	selfRestoreEnabled = false
+
+	rec := httptest.NewRecorder()
+	HandleFFCRestoreFCPage(rec, httptest.NewRequest("GET", "/ffc/restore_fc", nil))
+	if rec.Code != 404 {
+		t.Fatalf("page: expected 404 while disabled, got %d", rec.Code)
+	}
+
+	rec = httptest.NewRecorder()
+	HandleFFCSelfRestoreFC(rec, httptest.NewRequest("POST", "/api/ffc/restore_fc", strings.NewReader(`{"friend_code":"1234-5678-9012","ingame_name":"Nate"}`)))
+	if rec.Code != 404 {
+		t.Fatalf("endpoint: expected 404 while disabled, got %d", rec.Code)
 	}
 }

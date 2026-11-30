@@ -107,6 +107,13 @@
      <resultPairWindowMinutes>30</resultPairWindowMinutes>
      <resultForfeitMinutes>15</resultForfeitMinutes>
 
+     <!-- Self-service friend-code restore kill switch (audit 2026-11-30). Lets a player whose first login made a
+          fresh throwaway profile restore their own old friend code onto it (/ffc/restore_fc), with no admin,
+          as long as the profile is clearly theirs: newly made, unused for a battle, named what they say it's
+          named. Off by default - both the page and its API endpoint 404 - until you turn it on. The admin-only
+          /api/ffc/admin/restore_fc (and its undo/requests endpoints) work either way. -->
+     <selfRestoreEnabled>false</selfRestoreEnabled>
+
      <eventReporting>
           <!-- Enable to log events to the "events" table in the database -->
           <logToDatabase>true</logToDatabase>

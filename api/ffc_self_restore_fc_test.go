@@ -10,15 +10,18 @@ import (
 	"wwfc/ffclimit"
 )
 
-// restoreOverrides saves and restores every ffcRestore*/ffcSelfRestore* package var a test replaces.
+// restoreOverrides saves and restores every ffcRestore*/ffcSelfRestore* package var a test replaces, and enables
+// the feature (off by default, R6's kill switch) so these tests exercise its actual behavior rather than 404.
 func restoreOverrides(t *testing.T) {
 	t.Helper()
-	selfServiceRestore, now, undo, list := ffcSelfServiceRestore, ffcSelfRestoreNow, ffcRestoreUndo, ffcRestoreList
+	selfServiceRestore, now, undo, list, enabled := ffcSelfServiceRestore, ffcSelfRestoreNow, ffcRestoreUndo, ffcRestoreList, selfRestoreEnabled
+	selfRestoreEnabled = true
 	t.Cleanup(func() {
 		ffcSelfServiceRestore = selfServiceRestore
 		ffcSelfRestoreNow = now
 		ffcRestoreUndo = undo
 		ffcRestoreList = list
+		selfRestoreEnabled = enabled
 	})
 }
 

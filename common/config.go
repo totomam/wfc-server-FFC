@@ -69,6 +69,11 @@ type Config struct {
 	// ResultForfeitMinutes (NET-35): a match row with one report (status single) older than this counts as a loss for
 	// the side that did not report (absent = database.DefaultForfeitAfter, 15; 0 or less = never).
 	ResultForfeitMinutes *int `xml:"resultForfeitMinutes"`
+
+	// SelfRestoreEnabled (audit 2026-11-30): kill switch for the public self-service friend-code restore
+	// (/ffc/restore_fc, /api/ffc/restore_fc). Absent or false = both return 404; the owner turns it on explicitly.
+	// The admin-only /api/ffc/admin/restore_fc (and its undo/requests endpoints) are unaffected either way.
+	SelfRestoreEnabled *bool `xml:"selfRestoreEnabled"`
 }
 
 // DefaultRetentionDays is the personal-data retention period when config.xml sets none (NET-22; policy, see
@@ -147,6 +152,11 @@ func GetConfig() Config {
 	if config.PersonalDataRetentionDays == nil {
 		days := DefaultRetentionDays
 		config.PersonalDataRetentionDays = &days
+	}
+
+	if config.SelfRestoreEnabled == nil {
+		disabled := false
+		config.SelfRestoreEnabled = &disabled
 	}
 
 	if config.LogOutput == "" {

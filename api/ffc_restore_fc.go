@@ -110,6 +110,11 @@ const (
 )
 
 func HandleFFCSelfRestoreFC(w http.ResponseWriter, r *http.Request) {
+	if !selfRestoreEnabled {
+		http.NotFound(w, r)
+		return
+	}
+
 	var req ffcSelfRestoreRequest
 	if err := parsePost(r, w, &req, RoleNone); err != nil {
 		return
