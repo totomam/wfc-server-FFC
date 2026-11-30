@@ -361,11 +361,15 @@ const (
 	// gameConnPreLoginReadTimeout: a fresh connection gets this long to send its first byte at all - any real
 	// client starts talking almost immediately, so a connection opened and then left idle (deliberately, or by
 	// a dead/stalled client) ties up a goroutine and a file descriptor for no reason past this point.
-	gameConnPreLoginReadTimeout = 30 * time.Second
+	// Review of 975a919: 60 s rather than 30, headroom for a DS on a slow access point or a long NAS round
+	// trip before the first GP message.
+	gameConnPreLoginReadTimeout = 60 * time.Second
 	// gameConnReadTimeout: once a connection has sent at least one byte, its deadline is refreshed to this on
 	// every read - long enough for normal keepalive gaps, short enough that a connection that goes silent
 	// without closing still gets reaped within a bounded time.
-	gameConnReadTimeout = 5 * time.Minute
+	// Review of 975a919: 15 minutes rather than 5 - GP keepalives can be minutes apart while a player sits in a
+	// menu, and reaping a live session there drops them offline for no reason.
+	gameConnReadTimeout = 15 * time.Minute
 
 	// acceptErrorBackoff: a short pause after a failed Accept, in every Accept loop in this file - without it,
 	// a listener that starts failing every Accept (fd exhaustion is the usual cause) spins the CPU at 100% in a
