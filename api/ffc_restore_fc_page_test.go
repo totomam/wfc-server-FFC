@@ -19,7 +19,8 @@ func TestFFCRestoreFCPage(t *testing.T) {
 	for _, want := range []string{
 		`"/api/ffc/restore_fc"`, "textContent", "friend_code", "ingame_name",
 		"Fix error 60000 - restore your friend code", "Getting error 60000?",
-		"Your old friend code (12 digits, for example 1234-5678-9012)",
+		"Your old friend code (12 digits, two groups of 6, for example 123456 789012. Dashes and spaces are optional.)",
+		`placeholder="123456 789012"`, "fmtFC(res.d.friend_code)", `d.slice(0,6)+" "+d.slice(6)`,
 		"Your in-game name (exactly as it appears in the game, capital letters included)",
 		"Restore my friend code", "Working...",
 		"Done! Your friend code is now ", ". Go back to the game and connect again.",

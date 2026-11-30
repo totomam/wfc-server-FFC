@@ -46,8 +46,8 @@ button:disabled{opacity:.6;cursor:default}
 your save still remembers the old one. Enter your old friend code below and we'll switch your new profile to it.
 You keep your friend code and your friends.</p>
 <form id="f">
-<label for="fc">Your old friend code (12 digits, for example 1234-5678-9012)</label>
-<input id="fc" name="fc" placeholder="1234-5678-9012" autocomplete="off" required>
+<label for="fc">Your old friend code (12 digits, two groups of 6, for example 123456 789012. Dashes and spaces are optional.)</label>
+<input id="fc" name="fc" placeholder="123456 789012" autocomplete="off" required>
 <label for="sn">Your in-game name (exactly as it appears in the game, capital letters included)</label>
 <input id="sn" name="sn" autocomplete="off" required>
 <button id="btn" type="submit">Restore my friend code</button>
@@ -58,6 +58,9 @@ You keep your friend code and your friends.</p>
 var DISCORD_URL="https://discord.gg/Qrtjxj4";
 var form=document.getElementById("f"),btn=document.getElementById("btn"),out=document.getElementById("out");
 function showText(cls,text){out.className=cls;out.textContent=text}
+// The API returns the code as 1234-5678-9012 (kept for the admin endpoints and logs); players see it in-game as
+// two groups of 6, so show it that way. Anything that isn't exactly 12 digits is shown unchanged.
+function fmtFC(fc){var d=String(fc).replace(/[^0-9]/g,"");return d.length===12?d.slice(0,6)+" "+d.slice(6):String(fc)}
 function showFailure(){
  out.className="err";
  out.textContent="";
@@ -87,7 +90,7 @@ form.addEventListener("submit",function(ev){
   btn.disabled=false;
   btn.textContent="Restore my friend code";
   if(!res.ok){showFailure();return}
-  showText("ok","Done! Your friend code is now "+res.d.friend_code+". Go back to the game and connect again.");
+  showText("ok","Done! Your friend code is now "+fmtFC(res.d.friend_code)+". Go back to the game and connect again.");
  }).catch(function(e){
   btn.disabled=false;
   btn.textContent="Restore my friend code";
