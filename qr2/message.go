@@ -271,9 +271,20 @@ func SendClientMessage(senderIP string, destSearchID uint64, message []byte) {
 	timeWaker := sleep.Waker{}
 	s.AddWaker(&timeWaker)
 
+	// Code audit of release 2dcfbc3, tier 3 ("smaller/cheap" item): the AfterFunc below was never stopped, so
+	// every ack received before its 1-second timer fired left that timer (and the goroutine it runs on) alive
+	// for up to another second after this function had already returned. One retry-pending timer is tracked
+	// here and stopped on every exit path, including the ack-received "default" case below.
+	var timer *time.Timer
+	defer func() {
+		if timer != nil {
+			timer.Stop()
+		}
+	}()
+
 	timeOutCount := 0
 	for {
-		time.AfterFunc(1*time.Second, func() {
+		timer = time.AfterFunc(1*time.Second, func() {
 			timeWaker.Assert()
 		})
 

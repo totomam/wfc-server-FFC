@@ -15,9 +15,10 @@ import (
 type fakeFrontend struct{}
 
 var (
-	frontendOnce sync.Once
-	frontendMu   sync.Mutex
-	frontendSent = map[uint64][]string{}
+	frontendOnce   sync.Once
+	frontendMu     sync.Mutex
+	frontendSent   = map[uint64][]string{}
+	frontendClosed = map[uint64]bool{}
 )
 
 func (fakeFrontend) SendPacket(args common.RPCFrontendPacket, _ *struct{}) error {
@@ -28,6 +29,9 @@ func (fakeFrontend) SendPacket(args common.RPCFrontendPacket, _ *struct{}) error
 }
 
 func (fakeFrontend) CloseConnection(args common.RPCFrontendPacket, _ *struct{}) error {
+	frontendMu.Lock()
+	defer frontendMu.Unlock()
+	frontendClosed[args.Index] = true
 	return nil
 }
 
@@ -65,4 +69,11 @@ func takeSent(index uint64) []string {
 	s := frontendSent[index]
 	delete(frontendSent, index)
 	return s
+}
+
+// wasClosed reports whether CloseConnection was ever called for this connection index.
+func wasClosed(index uint64) bool {
+	frontendMu.Lock()
+	defer frontendMu.Unlock()
+	return frontendClosed[index]
 }

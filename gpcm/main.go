@@ -217,7 +217,11 @@ func HandlePacket(index uint64, data []byte) {
 	// Enforce maximum buffer size
 	length := len(session.ReadBuffer) + len(data)
 	if length > 0x4000 {
+		// Code audit of release 2dcfbc3, tier 3 ("smaller/cheap" item): this used to just return, leaving
+		// ReadBuffer exactly as it was - the client's next packet hits the same overflow again, forever. Close
+		// the connection instead, same as serverbrowser's own overflow check (serverbrowser/main.go) already does.
 		logging.Error(session.ModuleName, "Buffer overflow")
+		_ = common.CloseConnection(ServerName, index)
 		return
 	}
 

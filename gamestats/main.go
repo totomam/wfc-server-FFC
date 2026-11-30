@@ -172,7 +172,11 @@ func HandlePacket(index uint64, data []byte) {
 	// Enforce maximum buffer size
 	length := len(session.ReadBuffer) + len(data)
 	if length > 0x4000 {
+		// Code audit of release 2dcfbc3, tier 3 ("smaller/cheap" item): same fix as gpcm's identical overflow
+		// check (gpcm/main.go) - returning here used to leave ReadBuffer as it was, wedging the connection into
+		// hitting this same overflow forever instead of recovering. Close it, same as serverbrowser already does.
 		logging.Error(session.ModuleName, "Buffer overflow")
+		_ = common.CloseConnection(ServerName, index)
 		return
 	}
 
@@ -188,7 +192,12 @@ func HandlePacket(index uint64, data []byte) {
 	decrypted.Grow(length)
 	p := 0
 	for i := 0; i < length; i++ {
-		if string(session.ReadBuffer[i:i+7]) == `\final\` {
+		// Code audit of release 2dcfbc3, tier 3 ("smaller/cheap" item): ReadBuffer[i:i+7] without this bound can
+		// slice out of range. The suffix check above guarantees a real \final\ ends at length-7, but an internal
+		// byte sequence that happens to look like \final\ (in the still-undecrypted buffer the comparison below
+		// reads) can jump i past length-7 via the i += 6 below, after which every later i reaches here with
+		// i+7 > length.
+		if i+7 <= length && string(session.ReadBuffer[i:i+7]) == `\final\` {
 			decrypted.WriteString(`\final\`)
 
 			i += 6

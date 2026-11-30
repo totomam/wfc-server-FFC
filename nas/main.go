@@ -83,6 +83,12 @@ func StartServer(reload bool) {
 		Handler:     http.HandlerFunc(handleRequest),
 		IdleTimeout: 20 * time.Second,
 		ReadTimeout: 10 * time.Second,
+		// Code audit of release 2dcfbc3, tier 3 ("smaller/cheap" item): without this, a client that stops
+		// reading its response (same failure mode A5 fixed for RPCFrontendPacket.SendPacket) can hold the
+		// handler goroutine - and whatever it's holding, e.g. a download's open file - indefinitely. 30s is
+		// comfortably above ReadTimeout and long enough for the slowest legitimate handler (an admin dashboard
+		// doing several DB queries, or a stage1 payload download) to finish writing.
+		WriteTimeout: 30 * time.Second,
 	}
 
 	authMux.HandleFunc("/ac", handleAuthAccountEndpoint)
@@ -119,10 +125,11 @@ func StartServer(reload bool) {
 	go listenAndServe()
 	if config.EnableHTTPS {
 		tlsServer = &http.Server{
-			Addr:        *config.NASAddressHTTPS + ":" + config.NASPortHTTPS,
-			Handler:     server.Handler,
-			IdleTimeout: server.IdleTimeout,
-			ReadTimeout: server.ReadTimeout,
+			Addr:         *config.NASAddressHTTPS + ":" + config.NASPortHTTPS,
+			Handler:      server.Handler,
+			IdleTimeout:  server.IdleTimeout,
+			ReadTimeout:  server.ReadTimeout,
+			WriteTimeout: server.WriteTimeout,
 		}
 
 		go func() {
