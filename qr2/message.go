@@ -306,6 +306,7 @@ func processClientMessage(moduleName string, sender, receiver *Session, message 
 	if isNatnegPacket {
 		mutex.Unlock()
 		cookie := binary.BigEndian.Uint32(message[0x6:0xA])
+		markNatnegCookieSent(cookie)
 		logging.Notice(moduleName, "Send NN cookie", aurora.Cyan(strconv.FormatUint(uint64(cookie), 16)), "to", aurora.BrightCyan(destPid))
 		return
 	}

@@ -64,6 +64,12 @@ type NATNEGSession struct {
 	Cookie  uint32
 	mutex   sync.RWMutex
 	Clients map[byte]*NATNEGClient
+
+	// Guards against arming more than one cookie-push fallback timer (see
+	// fallback.go) per session - repeated PREINIT retransmits shouldn't
+	// stack up duplicate timers. Not persisted across a reload; that's fine,
+	// a freshly loaded session is allowed to arm it again.
+	fallbackScheduled bool
 }
 
 type NATNEGClient struct {
