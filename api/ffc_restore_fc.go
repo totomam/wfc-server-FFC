@@ -98,20 +98,16 @@ type ffcSelfRestoreRequest struct {
 	InGameName string `json:"ingame_name"`
 }
 
-// ffcRestoreStatusForReason maps a SelfServiceRestoreResult.Reason to the HTTP status/error body this endpoint
-// has always returned for it.
-func ffcRestoreStatusForReason(reason string) (int, string) {
-	switch reason {
-	case "no_matching_profile", "ambiguous_profile":
-		return http.StatusNotFound, reason
-	case "already_restored", "friend_code_in_use":
-		return http.StatusConflict, reason
-	case "invalid_friend_code", "friend_code_in_reserved_range":
-		return http.StatusBadRequest, reason
-	default:
-		return http.StatusInternalServerError, "database_error"
-	}
-}
+// The client gets exactly one rejection response, whatever the reason - no profile matched, ambiguous, already
+// restored, friend code wrong/reserved/in use, or rate limited. Distinguishing these to the client would tell an
+// attacker probing a name/friend code exactly which guess was closest (e.g. "ambiguous" vs "no match" narrows
+// down whether a name exists at all); the specific reason is still logged server-side (and kept in
+// ffc_restore_requests for anything that identified a candidate profile) for the admin to see what actually
+// happened.
+const (
+	ffcRestoreGenericErrorStatus = http.StatusBadRequest
+	ffcRestoreGenericError       = APIErrorString("restore_failed")
+)
 
 func HandleFFCSelfRestoreFC(w http.ResponseWriter, r *http.Request) {
 	var req ffcSelfRestoreRequest
@@ -129,8 +125,7 @@ func HandleFFCSelfRestoreFC(w http.ResponseWriter, r *http.Request) {
 	// per-IP limit anyway (Allow's left operand of || always ran, regardless of the right side's state).
 	if !ffclimit.Allow(ffclimit.FFCRestoreFC, ipKey) || !ffclimit.Allow(ffclimit.FFCRestoreFCDaily, ipKey) || !ffclimit.Allow(ffclimit.FFCRestoreFCGlobal, "global") {
 		logging.Warn("API", "Self-service restore rate limited")
-		w.Header().Set("Retry-After", "60")
-		replyError(w, http.StatusTooManyRequests, "rate_limited")
+		replyError(w, ffcRestoreGenericErrorStatus, ffcRestoreGenericError)
 		return
 	}
 
@@ -153,8 +148,7 @@ func HandleFFCSelfRestoreFC(w http.ResponseWriter, r *http.Request) {
 		} else {
 			logging.Notice("API", "Self-service restore rejected, reason:", aurora.Cyan(result.Reason))
 		}
-		status, errStr := ffcRestoreStatusForReason(result.Reason)
-		replyError(w, status, APIErrorString(errStr))
+		replyError(w, ffcRestoreGenericErrorStatus, ffcRestoreGenericError)
 		return
 	}
 

@@ -52,15 +52,16 @@ func TestFFCSelfRestoreFC(t *testing.T) {
 		return nextResult, nextErr
 	}
 
-	// Wrong name: no candidate profile at all.
-	if c, b := postSelfRestore(`{"friend_code":"0000-0000-0001","ingame_name":"Someone Else"}`); c != 404 {
+	// Wrong name: no candidate profile at all. The client gets the one generic rejection, same as every other
+	// rejection below - it must never learn this was specifically "no match" rather than, say, "already restored".
+	if c, b := postSelfRestore(`{"friend_code":"0000-0000-0001","ingame_name":"Someone Else"}`); c != ffcRestoreGenericErrorStatus || b != genericRestoreErrorBody {
 		t.Fatalf("wrong name: code=%d body=%s", c, b)
 	}
 
 	// Right name, wrong friend code - the DB layer is what decides this now, so the handler only has to pass the
-	// reason through.
+	// reason through. Same generic response as above.
 	nextResult = database.SelfServiceRestoreResult{NewProfileID: newPID, Reason: "invalid_friend_code"}
-	if c, b := postSelfRestore(`{"friend_code":"0000-0000-0001","ingame_name":"Nate"}`); c != 400 || !strings.Contains(b, "invalid_friend_code") {
+	if c, b := postSelfRestore(`{"friend_code":"0000-0000-0001","ingame_name":"Nate"}`); c != ffcRestoreGenericErrorStatus || b != genericRestoreErrorBody {
 		t.Fatalf("bad code: code=%d body=%s", c, b)
 	}
 
@@ -73,11 +74,78 @@ func TestFFCSelfRestoreFC(t *testing.T) {
 		t.Fatalf("expected the friend code to reach the DB layer unmodified, got %q", gotFriendCode)
 	}
 
-	// Already restored.
+	// Already restored. Same generic response yet again.
 	nextResult = database.SelfServiceRestoreResult{NewProfileID: newPID, Reason: "already_restored"}
-	if c, b := postSelfRestore(`{"friend_code":"2243-3829-9392","ingame_name":"Nate"}`); c != 409 || !strings.Contains(b, "already_restored") {
+	if c, b := postSelfRestore(`{"friend_code":"2243-3829-9392","ingame_name":"Nate"}`); c != ffcRestoreGenericErrorStatus || b != genericRestoreErrorBody {
 		t.Fatalf("already restored: code=%d body=%s", c, b)
 	}
+}
+
+// genericRestoreErrorBody is the exact body replyError produces for ffcRestoreGenericError, computed once so
+// tests can assert byte-for-byte that two different rejection reasons produced an identical client response.
+var genericRestoreErrorBody = func() string {
+	rec := httptest.NewRecorder()
+	replyError(rec, ffcRestoreGenericErrorStatus, ffcRestoreGenericError)
+	return rec.Body.String()
+}()
+
+// The whole point of the generic error: an attacker probing names/friend codes must not be able to tell, from
+// the response alone, which specific thing was wrong. Every rejection reason this endpoint can produce - plus
+// the rate limiter - must render byte-identical responses.
+func TestFFCSelfRestoreFCRejectionsAreIndistinguishable(t *testing.T) {
+	restoreOverrides(t)
+
+	reasons := []string{
+		"no_matching_profile", "ambiguous_profile", "already_restored",
+		"invalid_friend_code", "friend_code_in_reserved_range", "friend_code_in_use", "invalid_profile",
+	}
+
+	for _, reason := range reasons {
+		t.Run(reason, func(t *testing.T) {
+			ffclimit.Disabled.Store(true)
+			defer ffclimit.Disabled.Store(false)
+			ffcSelfServiceRestore = func(name string, since time.Time, friendCode, ip string) (database.SelfServiceRestoreResult, error) {
+				return database.SelfServiceRestoreResult{NewProfileID: 1000000777, Reason: reason}, nil
+			}
+			c, b := postSelfRestore(`{"friend_code":"1234-5678-9012","ingame_name":"Nate"}`)
+			if c != ffcRestoreGenericErrorStatus || b != genericRestoreErrorBody {
+				t.Fatalf("reason %q leaked through to the client: code=%d body=%s", reason, c, b)
+			}
+		})
+	}
+
+	// The rate limiter's rejection must look the same too - a distinguishable Retry-After header or body would
+	// tell an attacker this one was specifically rate-limited rather than content-rejected.
+	t.Run("rate_limited", func(t *testing.T) {
+		ffclimit.Disabled.Store(false)
+		ffclimit.Reset()
+		defer ffclimit.Reset()
+		ffcSelfServiceRestore = func(name string, since time.Time, friendCode, ip string) (database.SelfServiceRestoreResult, error) {
+			t.Fatal("should not reach the DB layer once rate limited")
+			return database.SelfServiceRestoreResult{}, nil
+		}
+		body := `{"friend_code":"1234-5678-9012","ingame_name":"Nate"}`
+		for i := 0; i < int(ffclimit.FFCRestoreFC.Burst); i++ {
+			ffcSelfServiceRestore = func(name string, since time.Time, friendCode, ip string) (database.SelfServiceRestoreResult, error) {
+				return database.SelfServiceRestoreResult{Reason: "no_matching_profile"}, nil
+			}
+			postSelfRestore(body)
+		}
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("POST", "/api/ffc/restore_fc", strings.NewReader(body))
+		req.RemoteAddr = "203.0.113.50:1234"
+		ffcSelfServiceRestore = func(name string, since time.Time, friendCode, ip string) (database.SelfServiceRestoreResult, error) {
+			t.Fatal("should not reach the DB layer once rate limited")
+			return database.SelfServiceRestoreResult{}, nil
+		}
+		HandleFFCSelfRestoreFC(rec, req)
+		if rec.Code != ffcRestoreGenericErrorStatus || rec.Body.String() != genericRestoreErrorBody {
+			t.Fatalf("rate limit leaked through: code=%d body=%s", rec.Code, rec.Body.String())
+		}
+		if rec.Header().Get("Retry-After") != "" {
+			t.Fatalf("Retry-After header distinguishes rate-limited from other rejections: %q", rec.Header().Get("Retry-After"))
+		}
+	})
 }
 
 func TestFFCSelfRestoreFCDatabaseError(t *testing.T) {
@@ -89,22 +157,9 @@ func TestFFCSelfRestoreFCDatabaseError(t *testing.T) {
 		return database.SelfServiceRestoreResult{}, errors.New("database unavailable")
 	}
 
+	// A genuine server-side fault is not a "rejection reason" about the player's input, so it stays distinct.
 	if c, b := postSelfRestore(`{"friend_code":"1234-5678-9012","ingame_name":"Nate"}`); c != 500 || !strings.Contains(b, "database_error") {
 		t.Fatalf("db error: code=%d body=%s", c, b)
-	}
-}
-
-func TestFFCSelfRestoreFCAmbiguous(t *testing.T) {
-	restoreOverrides(t)
-	ffclimit.Disabled.Store(true)
-	defer ffclimit.Disabled.Store(false)
-
-	ffcSelfServiceRestore = func(name string, since time.Time, friendCode, ip string) (database.SelfServiceRestoreResult, error) {
-		return database.SelfServiceRestoreResult{Reason: "ambiguous_profile"}, nil
-	}
-
-	if c, b := postSelfRestore(`{"friend_code":"1234-5678-9012","ingame_name":"Nate"}`); c != 404 || !strings.Contains(b, "ambiguous_profile") {
-		t.Fatalf("ambiguous: code=%d body=%s", c, b)
 	}
 }
 
@@ -120,11 +175,14 @@ func TestFFCSelfRestoreFCRateLimited(t *testing.T) {
 
 	body := `{"friend_code":"1234-5678-9012","ingame_name":"Nate"}`
 	var last int
+	var lastBody string
 	for i := 0; i < int(ffclimit.FFCRestoreFC.Burst)+1; i++ {
-		last, _ = postSelfRestore(body)
+		last, lastBody = postSelfRestore(body)
 	}
-	if last != 429 {
-		t.Fatalf("expected 429 once the per-IP burst is exhausted, got %d", last)
+	// The generic rejection response (R5), not a distinguishable 429 - see
+	// TestFFCSelfRestoreFCRejectionsAreIndistinguishable for why.
+	if last != ffcRestoreGenericErrorStatus || lastBody != genericRestoreErrorBody {
+		t.Fatalf("expected the generic rejection once the per-IP burst is exhausted, got %d %s", last, lastBody)
 	}
 }
 
@@ -137,7 +195,9 @@ func TestFFCSelfRestoreFCPerIPCheckedBeforeGlobal(t *testing.T) {
 	ffclimit.Reset()
 	defer ffclimit.Reset()
 
+	var reachedDBLayer bool
 	ffcSelfServiceRestore = func(name string, since time.Time, friendCode, ip string) (database.SelfServiceRestoreResult, error) {
+		reachedDBLayer = true
 		return database.SelfServiceRestoreResult{Reason: "no_matching_profile"}, nil
 	}
 
@@ -149,9 +209,13 @@ func TestFFCSelfRestoreFCPerIPCheckedBeforeGlobal(t *testing.T) {
 		postSelfRestoreFrom(body, "203.0.113.66:1")
 	}
 
-	// A different IP, which has never made a request before, must still get through the global bucket.
-	if c, b := postSelfRestoreFrom(body, "198.51.100.9:1"); c == 429 {
-		t.Fatalf("an unrelated IP was rate limited because another IP's excess requests drained the global bucket: %d %s", c, b)
+	// A different IP, which has never made a request before, must still get through the global bucket and reach
+	// the DB layer. The rejection response is now the same generic one either way (R5), so reachedDBLayer - not
+	// the HTTP status - is what actually distinguishes "rate limited" from "got through".
+	reachedDBLayer = false
+	postSelfRestoreFrom(body, "198.51.100.9:1")
+	if !reachedDBLayer {
+		t.Fatal("an unrelated IP was rate limited because another IP's excess requests drained the global bucket")
 	}
 }
 
