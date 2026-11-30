@@ -883,3 +883,49 @@ func TestCheckFile(t *testing.T) {
 		}
 	}
 }
+
+// Review of 6f3e3bb: the prune loop in fail compacted other keys' slices in place, so the map kept the old length over
+// a rewritten backing array (duplicates). Exact sequence: A fails at t0, t0+1s, t0+14.5min; B fails at t0+15min.
+func TestLimiterPruneKeepsOtherKeysExact(t *testing.T) {
+	l := newLimiter()
+	t0 := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	fail := func(ip string, at time.Time) bool {
+		k, _, ok := l.reserve(ip, at)
+		if !ok {
+			t.Fatalf("reserve %s at %v refused", ip, at.Sub(t0))
+		}
+		return l.fail(k, at)
+	}
+	a, b := "198.51.100.7", "203.0.113.9"
+	fail(a, t0)
+	fail(a, t0.Add(time.Second))
+	fail(a, t0.Add(14*time.Minute+30*time.Second))
+	fail(b, t0.Add(15*time.Minute))
+	ka := limitKey(a)
+	l.mu.Lock()
+	got := append([]time.Time(nil), l.fails[ka]...)
+	l.mu.Unlock()
+	want := []time.Time{t0, t0.Add(time.Second), t0.Add(14*time.Minute + 30*time.Second)}
+	if len(got) != len(want) {
+		t.Fatalf("A's stored failures = %v, want %v", got, want)
+	}
+	for i := range want {
+		if !got[i].Equal(want[i]) {
+			t.Fatalf("A's stored failure %d = %v, want %v (duplicates from in-place compaction?)", i, got[i], want[i])
+		}
+	}
+	// at t0+15m+2s only t0+14.5min is still inside the window: three more failures make 4 real ones -> no lock
+	for i := 2; i <= 4; i++ {
+		if fail(a, t0.Add(15*time.Minute+time.Duration(i)*time.Second)) {
+			t.Fatalf("A locked after %d failures inside the window (fewer than %d)", i, keyFailMax)
+		}
+	}
+	if k, _, ok := l.reserve(a, t0.Add(15*time.Minute+5*time.Second)); !ok {
+		t.Fatal("A refused with 4 real failures in the window")
+	} else {
+		l.cancel(k)
+	}
+	if !fail(a, t0.Add(15*time.Minute+6*time.Second)) {
+		t.Fatal("the 5th real failure inside the window must lock A")
+	}
+}

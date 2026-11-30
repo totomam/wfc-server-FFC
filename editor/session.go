@@ -72,8 +72,10 @@ func newLimiter() *limiter {
 	return &limiter{fails: map[string][]time.Time{}, pending: map[string]int{}, locks: map[string]time.Time{}}
 }
 
+// keepWithin returns the timestamps younger than win in a NEW slice: compacting in place (ts[:0]) would rewrite the
+// backing array that the map still holds with its old length, giving another key duplicate entries (review 6f3e3bb).
 func keepWithin(ts []time.Time, now time.Time, win time.Duration) []time.Time {
-	out := ts[:0]
+	var out []time.Time
 	for _, t := range ts {
 		if now.Sub(t) < win {
 			out = append(out, t)
@@ -134,8 +136,17 @@ func (l *limiter) fail(key string, now time.Time) bool {
 			delete(l.locks, k)
 		}
 	}
-	for k, ts := range l.fails {
-		if k != key && len(keepWithin(ts, now, keyFailWindow)) == 0 {
+	for k, ts := range l.fails { // prune other keys: count only, delete when nothing is left (never rewrite in place)
+		if k == key {
+			continue
+		}
+		live := 0
+		for _, t := range ts {
+			if now.Sub(t) < keyFailWindow {
+				live++
+			}
+		}
+		if live == 0 {
 			delete(l.fails, k)
 		}
 	}
