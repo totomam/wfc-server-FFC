@@ -115,35 +115,81 @@ func writeAtomic(path string, data []byte) error {
 	return err
 }
 
-// Install validates data and writes it atomically (+ a history copy). Empty data removes the file (= no overlay;
-// history gets a "<file>.<unix>.removed" note).
-func Install(game, mode string, data []byte) error {
-	_, err := InstallIn(Dir, game, mode, data)
-	return err
+// Result tells how an install went beyond the live file: the history copy is written first, and a failed history
+// write doesn't stop the live change (HistoryOK false, HistoryErr = the reason, without paths).
+type Result struct {
+	History    string // the history entry's name (HistoryEntry.Name); "" when its write failed
+	HistoryOK  bool
+	HistoryErr string
 }
 
-// InstallIn is Install for another directory; it returns the history entry's name (HistoryEntry.Name).
-func InstallIn(dir, game, mode string, data []byte) (string, error) {
+// Warning is the text to show / log when the history copy failed, else "".
+func (r Result) Warning() string {
+	if r.HistoryOK {
+		return ""
+	}
+	return "the live overlay was written but its history copy was not (" + r.HistoryErr + "): it cannot be rolled back to from the history"
+}
+
+// Install validates data and writes it atomically, after a history copy. Empty data removes the file (= no
+// overlay; history gets a "<file>.<time>.removed" note first).
+func Install(game, mode string, data []byte) (Result, error) {
+	return InstallIn(Dir, game, mode, data)
+}
+
+// errReason is err's text without the file paths os errors carry.
+func errReason(err error) string {
+	var pe *os.PathError
+	if errors.As(err, &pe) {
+		return pe.Op + ": " + pe.Err.Error()
+	}
+	var le *os.LinkError
+	if errors.As(err, &le) {
+		return le.Op + ": " + le.Err.Error()
+	}
+	return err.Error()
+}
+
+var afterHistory func() // tests: runs between the history write and the live write
+
+// InstallIn is Install for another directory. The history copy is written BEFORE the live file, so every overlay
+// players could have received is in the history. When the history write fails the live file is still written and
+// the Result says so (err stays nil); when the live write fails, the new history entry is removed again.
+func InstallIn(dir, game, mode string, data []byte) (Result, error) {
 	path, err := FileIn(dir, game, mode)
 	if err != nil {
-		return "", err
+		return Result{}, err
 	}
 	if len(data) > 0 {
 		if _, _, _, err := Validate(data); err != nil {
-			return "", err
+			return Result{}, err
 		}
 	}
+	var res Result
 	hist := historyName(dir, filepath.Base(path), len(data) == 0)
+	if herr := writeAtomic(hist, data); herr != nil {
+		res.HistoryErr = errReason(herr)
+	} else {
+		res.History, res.HistoryOK = filepath.Base(hist), true
+	}
+	if afterHistory != nil {
+		afterHistory()
+	}
 	if len(data) == 0 {
-		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return "", err
+		err = os.Remove(path)
+		if errors.Is(err, os.ErrNotExist) {
+			err = nil
 		}
-		return filepath.Base(hist), writeAtomic(hist, nil)
+	} else {
+		err = writeAtomic(path, data)
 	}
-	if err := writeAtomic(path, data); err != nil {
-		return "", err
+	if err != nil {
+		if res.HistoryOK {
+			_ = os.Remove(hist)
+		}
+		return Result{}, err
 	}
-	return filepath.Base(hist), writeAtomic(hist, data)
+	return res, nil
 }
 
 // historyName: <dir>/history/<file>.<unix>[-<k>][.removed], -k when that second already has an entry.
@@ -157,7 +203,7 @@ func historyName(dir, base string, removed bool) string {
 	for k := 2; ; k++ {
 		_, e1 := os.Stat(stem)
 		_, e2 := os.Stat(stem + ".removed")
-		if errors.Is(e1, os.ErrNotExist) && errors.Is(e2, os.ErrNotExist) {
+		if e1 != nil && e2 != nil { // free (or the history dir is unusable: the write reports that)
 			return p
 		}
 		stem = filepath.Join(dir, "history", base+fmt.Sprintf(".%d-%d", time.Now().Unix(), k))

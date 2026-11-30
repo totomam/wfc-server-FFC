@@ -208,7 +208,7 @@ function renderHist(v){var lock=S.d.live.lock;
   t.appendChild(el("tr",null,el("td",null,String(h.time).replace("T"," ").replace("Z","")),el("td",null,h.removed?"-":String(h.serial)),el("td",null,h.crc||"-"),el("td",null,h.removed?"-":String(h.rows)),el("td",null,h.summary),el("td",null,b)))});
  v.appendChild(t)}
 function done(r){if(!r.ok){alert(r.j.error||"Failed");if(r.j.problems){S.problems=r.j.problems;render()}return}
- alert("Done."+(r.j.serial?" Serial "+r.j.serial+", crc "+r.j.crc+".":""));load()}
+ alert("Done."+(r.j.serial?" Serial "+r.j.serial+", crc "+r.j.crc+".":"")+(r.j.warning?"\n\nWarning: "+r.j.warning:""));load()}
 $("save").addEventListener("click",function(){var rows=[];S.draft.forEach(function(v,k){var p=k.split(":");rows.push({file:+p[0],id:+p[1],field:+p[2],value:v})});
  $("save").disabled=true;api("POST","/ed/draft",{mode:S.mode,rows:rows}).then(function(r){$("save").disabled=false;
   if(!r.ok){alert(r.j.error||"Save failed");return}S.dirty=false;S.problems=r.j.problems;S.diff=r.j.diff;render()}).catch(function(){$("save").disabled=false})});

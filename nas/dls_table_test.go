@@ -39,13 +39,13 @@ func TestDlsTable(t *testing.T) {
 		t.Fatal("no file must be empty")
 	}
 	base, draft := ffcoBytes(4), ffcoBytes(7)
-	if err := ffctable.Install("VDEE", "", base); err != nil {
+	if _, err := ffctable.Install("VDEE", "", base); err != nil {
 		t.Fatal(err)
 	}
-	if err := ffctable.Install("VDEE", "draft", draft); err != nil {
+	if _, err := ffctable.Install("VDEE", "draft", draft); err != nil {
 		t.Fatal(err)
 	}
-	if err := ffctable.Install("VDEE", "unlisted", ffcoBytes(2)); err != nil {
+	if _, err := ffctable.Install("VDEE", "unlisted", ffcoBytes(2)); err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(q(""), base) || !bytes.Equal(q("default"), base) {
@@ -69,7 +69,7 @@ func TestDlsTable(t *testing.T) {
 		t.Fatal("corrupt served")
 	}
 	// removal = no overlay
-	if err := ffctable.Install("VDEE", "draft", nil); err != nil || !bytes.Equal(q("draft"), tableNone) {
+	if _, err := ffctable.Install("VDEE", "draft", nil); err != nil || !bytes.Equal(q("draft"), tableNone) {
 		t.Fatal("removed", err)
 	}
 }

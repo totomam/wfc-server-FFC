@@ -2,6 +2,8 @@ package ffctable
 
 import (
 	"encoding/binary"
+	"errors"
+	"fmt"
 	"hash/crc32"
 	"os"
 	"path/filepath"
@@ -66,13 +68,13 @@ func TestInstallListFile(t *testing.T) {
 	if _, err := File("VDEE", "../x"); err == nil {
 		t.Fatal("bad mode")
 	}
-	if err := Install("VDEE", "", Build(2, 1)); err != nil {
+	if _, err := Install("VDEE", "", Build(2, 1)); err != nil {
 		t.Fatal(err)
 	}
-	if err := Install("VDEE", "blue", Build(3, 2)); err != nil {
+	if _, err := Install("VDEE", "blue", Build(3, 2)); err != nil {
 		t.Fatal(err)
 	}
-	if err := Install("VDEE", "blue", []byte("junk")); err == nil {
+	if _, err := Install("VDEE", "blue", []byte("junk")); err == nil {
 		t.Fatal("junk")
 	}
 	l, err := List("VDEE")
@@ -82,7 +84,7 @@ func TestInstallListFile(t *testing.T) {
 	if h, _ := filepath.Glob(filepath.Join(Dir, "history", "*")); len(h) == 0 {
 		t.Fatal("history")
 	}
-	if err := Install("VDEE", "blue", nil); err != nil {
+	if _, err := Install("VDEE", "blue", nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(Dir, "VDEE.blue.ffco")); err == nil {
@@ -98,18 +100,19 @@ func TestInstallInHistory(t *testing.T) {
 	old := Dir
 	Dir = t.TempDir() // the In variants must not touch Dir
 	defer func() { Dir = old }()
-	n1, err := InstallIn(dir, "VDEE", "blue", Build(2, 5))
-	if err != nil {
-		t.Fatal(err)
+	r1, err := InstallIn(dir, "VDEE", "blue", Build(2, 5))
+	if err != nil || !r1.HistoryOK || r1.Warning() != "" {
+		t.Fatal(r1, err)
 	}
-	n2, err := InstallIn(dir, "VDEE", "blue", Build(3, 6)) // same second: gets a -2 suffix
-	if err != nil || n1 == n2 {
-		t.Fatal(n1, n2, err)
+	r2, err := InstallIn(dir, "VDEE", "blue", Build(3, 6)) // same second: gets a -2 suffix
+	if err != nil || r1.History == r2.History {
+		t.Fatal(r1, r2, err)
 	}
-	n3, err := InstallIn(dir, "VDEE", "blue", nil)
-	if err != nil || !strings.HasSuffix(n3, ".removed") {
-		t.Fatal(n3, err)
+	r3, err := InstallIn(dir, "VDEE", "blue", nil)
+	if err != nil || !strings.HasSuffix(r3.History, ".removed") {
+		t.Fatal(r3, err)
 	}
+	n1, n2, n3 := r1.History, r2.History, r3.History
 	if _, err := InstallIn(dir, "VDEE", "", Build(1, 1)); err != nil {
 		t.Fatal(err)
 	}
@@ -130,5 +133,64 @@ func TestInstallInHistory(t *testing.T) {
 	}
 	if e, _ := os.ReadDir(Dir); len(e) != 0 {
 		t.Fatal("Dir touched")
+	}
+}
+
+// TestHistoryFirst: the history copy exists before the live file changes; a failed history write still installs
+// (with a warning, no path in the reason); a failed live write leaves no history entry behind.
+func TestHistoryFirst(t *testing.T) {
+	dir := t.TempDir()
+	live := filepath.Join(dir, "VDEE.ffco")
+	var seen []string
+	afterHistory = func() {
+		h, _ := filepath.Glob(filepath.Join(dir, "history", "VDEE.ffco.*"))
+		b, _ := os.ReadFile(live)
+		seen = append(seen, fmt.Sprint(len(h), len(b)))
+	}
+	defer func() { afterHistory = nil }()
+	if _, err := InstallIn(dir, "VDEE", "", Build(2, 1)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := InstallIn(dir, "VDEE", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	if fmt.Sprint(seen) != "[1 0 2 32]" { // history entry there, live file still the old one (none / 2 rows)
+		t.Fatal(seen)
+	}
+	afterHistory = nil
+
+	// history dir unusable: the live file is still written, the result warns
+	bad := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bad, "history"), []byte("not a dir"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res, err := InstallIn(bad, "VDEE", "", Build(3, 2))
+	if err != nil || res.HistoryOK || res.History != "" || res.HistoryErr == "" || res.Warning() == "" {
+		t.Fatalf("%+v %v", res, err)
+	}
+	if strings.Contains(res.HistoryErr, bad) {
+		t.Fatal("path in the reason:", res.HistoryErr)
+	}
+	if b, _ := os.ReadFile(filepath.Join(bad, "VDEE.ffco")); len(b) != 16+24 {
+		t.Fatal("live not written", len(b))
+	}
+	res, err = InstallIn(bad, "VDEE", "", nil)
+	if err != nil || res.HistoryOK {
+		t.Fatalf("%+v %v", res, err)
+	}
+	if _, err := os.Stat(filepath.Join(bad, "VDEE.ffco")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("not removed")
+	}
+
+	// live write fails (a directory in the way): error, and the history entry is taken back
+	d2 := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(d2, "VDEE.x.ffco", "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := InstallIn(d2, "VDEE", "x", Build(1, 1)); err == nil {
+		t.Fatal("live write over a directory must fail")
+	}
+	if h, _ := History(d2, "VDEE", "x"); len(h) != 0 {
+		t.Fatal("history entry left behind", h)
 	}
 }

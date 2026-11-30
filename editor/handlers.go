@@ -471,14 +471,15 @@ func (s *Server) install(w http.ResponseWriter, r *http.Request, action, mode, l
 		return
 	}
 	var newSerial uint32
-	var newCRC, hist string
+	var newCRC string
+	var res ffctable.Result
 	var d []DiffEntry
 	if rows == nil { // remove
 		if !lv.exists {
 			errJSON(w, http.StatusBadRequest, "there is no overlay to remove")
 			return
 		}
-		hist, err = ffctable.InstallIn(s.dir(), game, mode, nil)
+		res, err = ffctable.InstallIn(s.dir(), game, mode, nil)
 		d = diff(cat, lv.rows, nil)
 	} else {
 		if errs := cat.Check(rows, false); len(errs) > 0 {
@@ -490,28 +491,42 @@ func (s *Server) install(w http.ResponseWriter, r *http.Request, action, mode, l
 		data := ffcedit.BuildFFCO(rows, newSerial)
 		_, crc := ffcedit.EncodeRows(rows)
 		newCRC = fmt.Sprintf("%08x", crc)
-		hist, err = ffctable.InstallIn(s.dir(), game, mode, data)
+		res, err = ffctable.InstallIn(s.dir(), game, mode, data)
 		d = diff(cat, lv.rows, rows)
-	}
-	if err != nil {
-		logging.Error("EDITOR", action, "failed:", err)
-		errJSON(w, http.StatusInternalServerError, "%s failed", action)
-		return
 	}
 	e := auditEntry{Time: s.opt.Now().UTC(), IP: clientIP(r), Action: action, Mode: mode, OldCRC: lv.crc, NewCRC: newCRC, Entry: entry, Rows: auditRows(d)}
 	if lv.exists && lv.invalid == "" {
 		e.OldSerial = &lv.serial
 	}
+	if err != nil {
+		logging.Error("EDITOR", action, "failed:", err)
+		e.Action, e.NewCRC, e.Rows, e.Note = action+"_failed", "", nil, "live overlay not written"
+		if aerr := s.audit.write(e); aerr != nil {
+			logging.Error("EDITOR", "audit log:", aerr)
+		}
+		errJSON(w, http.StatusInternalServerError, "%s failed", action)
+		return
+	}
 	if rows != nil {
 		e.NewSerial = &newSerial
+	}
+	hok := res.HistoryOK
+	e.HistoryOK, e.History = &hok, res.History
+	if !hok {
+		e.History = res.HistoryErr
 	}
 	if err := s.audit.write(e); err != nil {
 		logging.Error("EDITOR", "audit log:", err)
 	}
 	logging.Notice("EDITOR", action, "mode", aurora.Cyan(mode), "serial", aurora.Cyan(newSerial), "crc", aurora.Cyan(newCRC),
 		"rows", aurora.Cyan(len(rows)), "from", aurora.Cyan(clientIP(r)))
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "serial": newSerial, "crc": newCRC, "rows": len(rows), "history": hist,
-		"changed": nonNilDiff(d)})
+	reply := map[string]any{"ok": true, "serial": newSerial, "crc": newCRC, "rows": len(rows), "history": res.History,
+		"changed": nonNilDiff(d)}
+	if warn := res.Warning(); warn != "" {
+		logging.Warn("EDITOR", action, "mode", aurora.Cyan(mode), "-", warn)
+		reply["warning"] = warn
+	}
+	writeJSON(w, http.StatusOK, reply)
 }
 
 func (s *Server) handlePublish(w http.ResponseWriter, r *http.Request) {

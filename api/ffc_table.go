@@ -16,7 +16,8 @@ import (
 //   GET  /api/ffc/admin/table   -> {"tables": [{file, mode, rows, serial, crc, bytes}]}
 //   POST /api/ffc/admin/table {"secret", "mode", "table": b64}
 // mode "" / "default" = the base overlay <dir>/VDEE.ffco, else VDEE.<mode>.ffco. Format checked here only (magic,
-// version, n, length, crc, file < 2); an empty table removes the overlay. Live at once: the Nd action "table" serves it.
+// version, n, length, crc, file < 2); an empty table removes the overlay. The history copy is written first; if it
+// fails the overlay is still installed and the reply carries "warning". Live at once: the Nd action "table" serves it.
 //
 // Full check (balance editor change): when config <balanceEditor><catalogDir> has a base catalog for the mode
 // (VDEE[.<mode>].base.json) that matches the base table the server serves for that mode, the upload must also pass
@@ -80,7 +81,7 @@ func HandleFFCTable(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	err := ffctable.Install(ffcBonusGame, req.Mode, req.Table)
+	res, err := ffctable.Install(ffcBonusGame, req.Mode, req.Table)
 	switch {
 	case errors.Is(err, ffctable.ErrTable):
 		replyError(w, http.StatusBadRequest, APIErrorString(err.Error()))
@@ -91,5 +92,10 @@ func HandleFFCTable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	logging.Notice("API", "table upload", aurora.Cyan(req.Mode), "bytes", aurora.Cyan(len(req.Table)))
-	replyOK(w, map[string]any{"ok": true, "bytes": len(req.Table)})
+	reply := map[string]any{"ok": true, "bytes": len(req.Table)}
+	if warn := res.Warning(); warn != "" {
+		logging.Warn("API", "table upload", aurora.Cyan(req.Mode), "-", warn)
+		reply["warning"] = warn
+	}
+	replyOK(w, reply)
 }

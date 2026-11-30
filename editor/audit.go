@@ -30,6 +30,8 @@ type auditEntry struct {
 	NewCRC    string     `json:"new_crc,omitempty"`
 	Entry     string     `json:"entry,omitempty"` // rollback source / history entry written
 	Note      string     `json:"note,omitempty"`
+	HistoryOK *bool      `json:"history_ok,omitempty"` // publish / rollback / remove: was the history copy written
+	History   string     `json:"history,omitempty"`    // its entry name, or why it failed
 	Rows      []auditRow `json:"rows,omitempty"`
 }
 

@@ -773,3 +773,41 @@ func TestParseHashBounds(t *testing.T) {
 		}
 	}
 }
+
+// TestPublishHistoryFailure: when the history copy can't be written, publish / remove still change the live file,
+// the reply carries a warning and the audit entries say history_ok false with the reason.
+func TestPublishHistoryFailure(t *testing.T) {
+	e := newEnv(t)
+	if err := os.WriteFile(filepath.Join(e.dir, "history"), []byte("not a dir"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e.login()
+	row := map[string]int{"file": 0, "id": 2, "field": 0x02, "value": 1}
+	if code, out, _ := e.do("POST", "/ed/draft", map[string]any{"mode": "default", "rows": []any{row}}, nil); code != 200 {
+		t.Fatal(code, out)
+	}
+	code, out, _ := e.do("POST", "/ed/publish", map[string]string{"mode": "default", "lock": "none"}, nil)
+	if code != 200 || out["serial"].(float64) != 1 || !strings.Contains(fmt.Sprint(out["warning"]), "history copy was not") || liveFile(e) == nil {
+		t.Fatal("publish", code, out)
+	}
+	_, d, _ := e.do("GET", "/ed/data", nil, nil)
+	lock := d["live"].(map[string]any)["lock"].(string)
+	if code, out, _ := e.do("POST", "/ed/remove", map[string]string{"mode": "default", "lock": lock}, nil); code != 200 || out["warning"] == nil || liveFile(e) != nil {
+		t.Fatal("remove", code, out)
+	}
+	b, _ := os.ReadFile(filepath.Join(e.dir, "audit.log"))
+	var n int
+	for _, line := range bytes.Split(bytes.TrimSpace(b), []byte("\n")) {
+		var a map[string]any
+		_ = json.Unmarshal(line, &a)
+		if a["action"] == "publish" || a["action"] == "remove" {
+			n++
+			if a["history_ok"] != false || a["history"] == "" || strings.Contains(fmt.Sprint(a["history"]), e.dir) {
+				t.Fatal(string(line))
+			}
+		}
+	}
+	if n != 2 {
+		t.Fatal(string(b))
+	}
+}
