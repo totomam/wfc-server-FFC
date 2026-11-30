@@ -13,6 +13,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 	"wwfc/ffcedit"
@@ -247,40 +249,130 @@ func TestLoginSessionCSRFOrigin(t *testing.T) {
 	}
 }
 
+// failAt / allowedAt drive the limiter the way handleLogin does (reserve, then settle the slot).
+func failAt(l *limiter, ip string, now time.Time) string {
+	if !l.reserve(ip, now) {
+		return "refused"
+	}
+	return l.fail(ip, now)
+}
+
+func allowedAt(l *limiter, ip string, now time.Time) bool {
+	if !l.reserve(ip, now) {
+		return false
+	}
+	l.cancel(ip)
+	return true
+}
+
 func TestLimiter(t *testing.T) {
 	l := newLimiter()
 	t0 := time.Unix(1_000_000, 0)
 	for i := 0; i < 4; i++ {
-		if l.fail("1.1.1.1", t0.Add(time.Duration(i)*time.Minute)) != "" {
+		if failAt(l, "1.1.1.1", t0.Add(time.Duration(i)*time.Minute)) != "" {
 			t.Fatal("early lock")
 		}
 	}
-	if !l.allowed("1.1.1.1", t0.Add(5*time.Minute)) {
+	if !allowedAt(l, "1.1.1.1", t0.Add(5*time.Minute)) {
 		t.Fatal("locked after 4")
 	}
 	// the 5th failure 16 min after the first: the first left the 15 min window, no lock yet
-	if l.fail("1.1.1.1", t0.Add(16*time.Minute)) != "" {
+	if failAt(l, "1.1.1.1", t0.Add(16*time.Minute)) != "" {
 		t.Fatal("window")
 	}
 	// window at 17 min: failures at 3, 16 and these three = 5
-	l.fail("1.1.1.1", t0.Add(17*time.Minute))
-	l.fail("1.1.1.1", t0.Add(17*time.Minute))
-	if l.fail("1.1.1.1", t0.Add(17*time.Minute)) != "ip" {
+	failAt(l, "1.1.1.1", t0.Add(17*time.Minute))
+	failAt(l, "1.1.1.1", t0.Add(17*time.Minute))
+	if failAt(l, "1.1.1.1", t0.Add(17*time.Minute)) != "ip" {
 		t.Fatal("5 in 15 min must lock the IP")
 	}
-	if l.allowed("1.1.1.1", t0.Add(17*time.Minute+59*time.Minute)) || !l.allowed("2.2.2.2", t0.Add(18*time.Minute)) {
+	if allowedAt(l, "1.1.1.1", t0.Add(17*time.Minute+59*time.Minute)) || !allowedAt(l, "2.2.2.2", t0.Add(18*time.Minute)) {
 		t.Fatal("ip lock scope")
 	}
-	if !l.allowed("1.1.1.1", t0.Add(17*time.Minute+time.Hour)) {
+	if !allowedAt(l, "1.1.1.1", t0.Add(17*time.Minute+time.Hour)) {
 		t.Fatal("ip lock must end after 1 h")
 	}
 	g := newLimiter()
 	what := ""
 	for i := 0; i < 20; i++ {
-		what = g.fail(fmt.Sprintf("10.0.0.%d", i), t0.Add(time.Duration(i)*time.Minute))
+		what = failAt(g, fmt.Sprintf("10.0.0.%d", i), t0.Add(time.Duration(i)*time.Minute))
 	}
-	if what != "global" || g.allowed("9.9.9.9", t0.Add(30*time.Minute)) || !g.allowed("9.9.9.9", t0.Add(19*time.Minute+time.Hour)) {
+	if what != "global" || allowedAt(g, "9.9.9.9", t0.Add(30*time.Minute)) || !allowedAt(g, "9.9.9.9", t0.Add(19*time.Minute+time.Hour)) {
 		t.Fatal("global lock", what)
+	}
+}
+
+// TestLimiterReservesBeforeVerify: parallel wrong guesses against a fresh limiter: at most ipFailMax reach the
+// password check, the rest are refused before it (the slot is reserved under the limiter mutex).
+func TestLimiterReservesBeforeVerify(t *testing.T) {
+	l := newLimiter()
+	now := time.Unix(1_000_000, 0)
+	var wg sync.WaitGroup
+	var reached, refused atomic.Int32
+	start := make(chan struct{})
+	for i := 0; i < 50; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			if !l.reserve("1.1.1.1", now) {
+				refused.Add(1)
+				return
+			}
+			reached.Add(1)
+			time.Sleep(5 * time.Millisecond) // the "argon2" run
+			l.fail("1.1.1.1", now)
+		}()
+	}
+	close(start)
+	wg.Wait()
+	if reached.Load() != ipFailMax || refused.Load() != 50-ipFailMax {
+		t.Fatal("reached", reached.Load(), "refused", refused.Load())
+	}
+	if allowedAt(l, "1.1.1.1", now.Add(time.Minute)) {
+		t.Fatal("the key must be locked")
+	}
+	// a success refunds its slot
+	m := newLimiter()
+	for i := 0; i < 10; i++ {
+		if !m.reserve("2.2.2.2", now) {
+			t.Fatal("refused after refunds", i)
+		}
+		m.success("2.2.2.2")
+	}
+	if len(m.pending) != 0 || m.allPending != 0 {
+		t.Fatal("pending not refunded", m.pending, m.allPending)
+	}
+}
+
+// TestLoginParallelOverHTTP: the same with real requests: at most ipFailMax wrong passwords reach the hash check.
+func TestLoginParallelOverHTTP(t *testing.T) {
+	e := newEnv(t)
+	var calls atomic.Int32
+	inner := e.s.verify
+	e.s.verify = func(pw string) bool {
+		calls.Add(1)
+		time.Sleep(10 * time.Millisecond)
+		return inner(pw)
+	}
+	var wg sync.WaitGroup
+	var c401, c429 atomic.Int32
+	for i := 0; i < 30; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			code, _, _ := e.do("POST", "/ed/login", map[string]string{"password": fmt.Sprint("wrong", i)}, nil)
+			switch code {
+			case 401:
+				c401.Add(1)
+			case 429:
+				c429.Add(1)
+			}
+		}(i)
+	}
+	wg.Wait()
+	if calls.Load() > ipFailMax || c401.Load() != calls.Load() || c401.Load()+c429.Load() != 30 {
+		t.Fatal("verify calls", calls.Load(), "401", c401.Load(), "429", c429.Load())
 	}
 }
 

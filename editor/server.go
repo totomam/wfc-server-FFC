@@ -66,6 +66,7 @@ type Server struct {
 	audit    *auditLog
 	mu       sync.Mutex    // publish / rollback / remove / draft writes
 	loginSem chan struct{} // bounds concurrent argon2 runs (64 MiB each)
+	verify   func(pw string) bool
 }
 
 // New checks the options and returns a Server.
@@ -82,6 +83,7 @@ func New(opt Options) (*Server, error) {
 	}
 	s := &Server{opt: opt, hash: h, sess: newSessions(opt.Idle, opt.MaxAge), lim: newLimiter(), loginSem: make(chan struct{}, 2)}
 	s.audit = &auditLog{dir: s.dir}
+	s.verify = h.verify
 	return s, nil
 }
 
@@ -327,14 +329,15 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ip := clientIP(r)
-	if !s.lim.allowed(ip, s.opt.Now()) {
-		errJSON(w, http.StatusTooManyRequests, "too many failed logins: locked, try again later")
-		return
-	}
 	var req struct {
 		Password string `json:"password"`
 	}
 	if !readJSON(w, r, &req) {
+		return
+	}
+	// The failure slot is reserved before argon2 runs and refunded on success: parallel guesses can't all pass.
+	if !s.lim.reserve(ip, s.opt.Now()) {
+		errJSON(w, http.StatusTooManyRequests, "too many failed logins: locked, try again later")
 		return
 	}
 	ok := false
@@ -342,9 +345,10 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		select {
 		case s.loginSem <- struct{}{}:
 		case <-r.Context().Done():
+			s.lim.cancel(ip)
 			return
 		}
-		ok = s.hash.verify(req.Password)
+		ok = s.verify(req.Password)
 		<-s.loginSem
 	}
 	now := s.opt.Now()

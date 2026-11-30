@@ -20,46 +20,75 @@ const (
 )
 
 type limiter struct {
-	mu      sync.Mutex
-	fails   map[string][]time.Time // per IP, inside ipFailWindow
-	all     []time.Time            // everyone, inside allFailWindow
-	ipLock  map[string]time.Time   // IP -> locked until
-	allLock time.Time              // everyone locked until
+	mu         sync.Mutex
+	fails      map[string][]time.Time // per IP, inside ipFailWindow
+	pending    map[string]int         // per IP: reserved failure slots of attempts still being verified
+	all        []time.Time            // everyone, inside allFailWindow
+	allPending int                    // everyone: reserved failure slots in flight
+	ipLock     map[string]time.Time   // IP -> locked until
+	allLock    time.Time              // everyone locked until
 }
 
 func newLimiter() *limiter {
-	return &limiter{fails: map[string][]time.Time{}, ipLock: map[string]time.Time{}}
+	return &limiter{fails: map[string][]time.Time{}, pending: map[string]int{}, ipLock: map[string]time.Time{}}
 }
 
-// allowed: false while the IP or the whole login is locked.
-func (l *limiter) allowed(ip string, now time.Time) bool {
+func keepWithin(ts []time.Time, now time.Time, win time.Duration) []time.Time {
+	out := ts[:0]
+	for _, t := range ts {
+		if now.Sub(t) < win {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// reserve is called before a password is verified. Under the limiter mutex it counts the attempt as a failure in
+// advance (a reserved slot): it refuses (false) while the IP or the whole login is locked, or when the recorded
+// failures plus the attempts still in flight already reach a limit, so parallel guesses cannot all pass the check
+// before the first one is counted. On true the caller must settle the slot exactly once: fail, success or cancel.
+func (l *limiter) reserve(ip string, now time.Time) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return !now.Before(l.allLock) && !now.Before(l.ipLock[ip])
+	if now.Before(l.allLock) || now.Before(l.ipLock[ip]) {
+		return false
+	}
+	l.fails[ip] = keepWithin(l.fails[ip], now, ipFailWindow)
+	l.all = keepWithin(l.all, now, allFailWindow)
+	if len(l.fails[ip])+l.pending[ip] >= ipFailMax || len(l.all)+l.allPending >= allFailMax {
+		return false
+	}
+	l.pending[ip]++
+	l.allPending++
+	return true
 }
 
-// fail records a failed login; it returns "ip" / "global" when this failure starts a lockout, else "".
+// release drops one reserved slot. Caller holds l.mu.
+func (l *limiter) release(ip string) {
+	if l.pending[ip] > 0 {
+		l.pending[ip]--
+		l.allPending--
+	}
+	if l.pending[ip] == 0 {
+		delete(l.pending, ip)
+	}
+}
+
+// fail turns a reserved slot into a recorded failure; it returns "ip" / "global" when this failure starts a
+// lockout, else "".
 func (l *limiter) fail(ip string, now time.Time) string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	keep := func(ts []time.Time, win time.Duration) []time.Time {
-		out := ts[:0]
-		for _, t := range ts {
-			if now.Sub(t) < win {
-				out = append(out, t)
-			}
-		}
-		return out
-	}
-	l.fails[ip] = append(keep(l.fails[ip], ipFailWindow), now)
-	l.all = append(keep(l.all, allFailWindow), now)
+	l.release(ip)
+	l.fails[ip] = append(keepWithin(l.fails[ip], now, ipFailWindow), now)
+	l.all = append(keepWithin(l.all, now, allFailWindow), now)
 	for k, until := range l.ipLock { // drop expired locks (bounded memory)
 		if !now.Before(until) {
 			delete(l.ipLock, k)
 		}
 	}
 	for k, ts := range l.fails {
-		if k != ip && len(keep(ts, ipFailWindow)) == 0 {
+		if k != ip && len(keepWithin(ts, now, ipFailWindow)) == 0 {
 			delete(l.fails, k)
 		}
 	}
@@ -77,11 +106,19 @@ func (l *limiter) fail(ip string, now time.Time) string {
 	return what
 }
 
-// success clears the IP's failure count.
+// success refunds the reserved slot and clears the IP's failure count.
 func (l *limiter) success(ip string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.release(ip)
 	delete(l.fails, ip)
+}
+
+// cancel refunds the reserved slot of an attempt that was never verified (client gone).
+func (l *limiter) cancel(ip string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.release(ip)
 }
 
 // ---- sessions ----
