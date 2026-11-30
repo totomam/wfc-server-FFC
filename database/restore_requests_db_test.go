@@ -105,22 +105,25 @@ func TestSelfServiceRestorePostgres(t *testing.T) {
 	}
 
 	const (
-		pidNoMatch     = 900000411
-		pidPlayed      = 900000412
-		pidAmbig1      = 900000413
-		pidAmbig2      = 900000414
-		pidReserved    = 900000415
-		pidInUse       = 900000416
-		pidInUseTarget = 900000417 // the profile already sitting on the ID pidInUse's friend code decodes to
-		pidTarget      = 900000418
-		targetOldPID   = 123459999 // what pidTarget's friend code decodes to
+		pidNoMatch      = 900000411
+		pidPlayed       = 900000412
+		pidAmbig1       = 900000413
+		pidAmbig2       = 900000414
+		pidReserved     = 900000415
+		pidInUse        = 900000416
+		pidInUseTarget  = 900000417 // the profile already sitting on the ID pidInUse's friend code decodes to
+		pidTarget       = 900000418
+		targetOldPID    = 123459999 // what pidTarget's friend code decodes to
+		pidOrphan       = 900000420
+		orphanTargetPID = 123459888 // deleted from users, but still has a leftover match_results row
 	)
-	ids := []uint32{pidNoMatch, pidPlayed, pidAmbig1, pidAmbig2, pidReserved, pidInUse, pidInUseTarget, pidTarget, targetOldPID}
+	ids := []uint32{pidNoMatch, pidPlayed, pidAmbig1, pidAmbig2, pidReserved, pidInUse, pidInUseTarget, pidTarget, targetOldPID, pidOrphan, orphanTargetPID}
 	clean := func() {
 		for _, id := range ids {
 			db.pool.Exec(db.ctx, `DELETE FROM ffc_restore_requests WHERE new_profile_id = $1 OR old_profile_id = $1`, id) //nolint:errcheck
 		}
-		db.pool.Exec(db.ctx, `DELETE FROM match_results WHERE pid_a = $1 OR pid_b = $1`, pidPlayed) //nolint:errcheck
+		db.pool.Exec(db.ctx, `DELETE FROM match_results WHERE pid_a = $1 OR pid_b = $1`, pidPlayed)       //nolint:errcheck
+		db.pool.Exec(db.ctx, `DELETE FROM match_results WHERE pid_a = $1 OR pid_b = $1`, orphanTargetPID) //nolint:errcheck
 		for _, id := range ids {
 			db.pool.Exec(db.ctx, `DELETE FROM users WHERE profile_id = $1`, id) //nolint:errcheck
 		}
@@ -170,6 +173,17 @@ func TestSelfServiceRestorePostgres(t *testing.T) {
 	insertUser(pidInUseTarget, 123456780, "Other") // already sitting on the ID the friend code below decodes to
 	if r, err := db.SelfServiceRestore("InUse", since, common.CalcFriendCodeString(pidInUseTarget, "VDEE"), ""); err != nil || r.Reason != "friend_code_in_use" {
 		t.Fatalf("in use: %+v %v", r, err)
+	}
+
+	// Friend code decodes to an ID with no users row (so ProfileExists says it's free) but leftover data in
+	// another table - e.g. a deleted profile's old match_results row (S1, second review of 88fdb96).
+	insertUser(pidOrphan, 7700419, "Orphan")
+	if _, err := db.pool.Exec(db.ctx, `INSERT INTO match_results (pid_a, pid_b, team_a, team_b) VALUES ($1, $2, '{}', '{}')`,
+		orphanTargetPID, 999); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := db.SelfServiceRestore("Orphan", since, common.CalcFriendCodeString(orphanTargetPID, "VDEE"), ""); err != nil || r.Reason != "friend_code_has_leftover_data" {
+		t.Fatalf("leftover data: %+v %v", r, err)
 	}
 
 	// The real success path.

@@ -1,10 +1,13 @@
 package database
 
 import (
+	"context"
 	"errors"
 	"time"
 
 	"wwfc/common"
+
+	"github.com/jackc/pgx/v4"
 )
 
 // FFC self-service friend-code restore (audit 2026-11-30, public follow-up to the admin-only
@@ -72,7 +75,35 @@ ORDER BY profile_id FOR UPDATE`
 
 	queryInsertRestoreRequest = `INSERT INTO ffc_restore_requests (old_profile_id, new_profile_id, new_user_id, status, reason, ip)
 VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`
+
+	// Second review of 88fdb96: a profile can be deleted from users (ClearProfile) while leaving orphan rows
+	// behind in tables that aren't foreign-keyed to it - match stats, leaderboard names, player links, Team
+	// Plaza/SAKE records and ratings, gamestats, Mario Kart Wii SAKE. ProfileExists alone (users only) would let
+	// a restore target land on such a leftover ID and inherit a dead profile's old data. Checked both before a
+	// restore (SelfServiceRestore) and, since S1 guarantees zero rows here at restore time, as the "has this ID
+	// been used since" signal undoing one needs (UndoRestore) - no per-table timestamp comparison needed, mere
+	// existence is enough once that guarantee holds.
+	queryProfileHasOtherTableData = `SELECT
+	EXISTS(SELECT 1 FROM match_results WHERE pid_a = $1 OR pid_b = $1) OR
+	EXISTS(SELECT 1 FROM ffc_lb_names WHERE profile_id = $1) OR
+	EXISTS(SELECT 1 FROM ffc_player_links WHERE alias_pid = $1 OR canonical_pid = $1) OR
+	EXISTS(SELECT 1 FROM sake_records WHERE owner_id = $1) OR
+	EXISTS(SELECT 1 FROM sake_ratings WHERE rater_profile_id = $1) OR
+	EXISTS(SELECT 1 FROM gamestats_public_data WHERE profile_id = $1) OR
+	EXISTS(SELECT 1 FROM mario_kart_wii_sake WHERE pid = $1)`
 )
+
+// txQuerier is satisfied by both pgx.Tx and *pgxpool.Pool, so profileHasOtherTableData can run either inside an
+// existing transaction (SelfServiceRestore, UndoRestore) or standalone.
+type txQuerier interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+func profileHasOtherTableData(ctx context.Context, q txQuerier, pid uint32) (bool, error) {
+	var has bool
+	err := q.QueryRow(ctx, queryProfileHasOtherTableData, pid).Scan(&has)
+	return has, err
+}
 
 var (
 	ErrNoRestorableProfile        = errors.New("no profile matches that name within the last 24 hours")
@@ -184,6 +215,12 @@ func (c *Connection) SelfServiceRestore(name string, since time.Time, friendCode
 	}
 	if inUse {
 		return reject("friend_code_in_use")
+	}
+
+	if hasOrphanData, err := profileHasOtherTableData(c.ctx, tx, pid); err != nil {
+		return SelfServiceRestoreResult{}, err
+	} else if hasOrphanData {
+		return reject("friend_code_has_leftover_data")
 	}
 
 	if _, err := tx.Exec(c.ctx, UpdateUserProfileID, candidate.UserId, candidate.GsbrCode, pid); err != nil {
