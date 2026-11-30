@@ -37,8 +37,8 @@ func TestRecentPairs(t *testing.T) {
 	}
 	// The guest disconnects: remembered from this moment, still valid after the group is gone.
 	mutex.Lock()
-	guest.removeFromGroup()
-	host.removeFromGroup()
+	guest.removeFromGroup(true)
+	host.removeFromGroup(true)
 	mutex.Unlock()
 	now = now.Add(PairWindow - time.Minute)
 	if !SeenTogether(5001, 5002) {

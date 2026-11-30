@@ -15,20 +15,39 @@ var OnFirstLeave func(leaver, stayer uint32, since time.Time)
 // firstLeaveGames: the games whose 2-player groups report a first leaver (FFC only).
 var firstLeaveGames = map[string]bool{"dental2ds": true}
 
-// noteFirstLeave: s is about to leave g. Expects the qr2 mutex to be locked.
-func noteFirstLeave(s *Session, g *Group) {
-	if OnFirstLeave == nil || g == nil || !firstLeaveGames[g.GameName] || len(g.players) != 2 {
+// noteFirstLeave: s is about to leave g. abandonEligible is false for a removal that isn't really the player
+// leaving a match - a QR2 challenge timeout (the session may never have finished authenticating at all) or a
+// session replacement (the same profile reconnecting, evicting its own old session) - as opposed to an explicit
+// logout, status update, or the group simply running out of other members. Expects the qr2 mutex to be locked.
+func noteFirstLeave(s *Session, g *Group, abandonEligible bool) {
+	if OnFirstLeave == nil || g == nil || !abandonEligible || !firstLeaveGames[g.GameName] || len(g.players) != 2 {
 		return
 	}
-	var stayer uint32
+	var stayerSession *Session
 	for p := range g.players {
 		if p != s {
-			stayer = pidOf(p)
+			stayerSession = p
 		}
 	}
 	leaver := pidOf(s)
+	stayer := pidOf(stayerSession)
 	if leaver == 0 || stayer == 0 || leaver == stayer {
 		return
 	}
+	if !natnegSucceededBetween(stayerSession, s) {
+		// They were grouped but never actually connected - e.g. the cookie
+		// push that starts NATNEG never reached the host - so there's no
+		// real battle to have been abandoned.
+		return
+	}
 	go OnFirstLeave(leaver, stayer, g.CreateTime)
+}
+
+// natnegSucceededBetween reports whether a's own record of connecting to b
+// (set by ProcessNATNEGReport or processTellAddr) shows a confirmed success.
+func natnegSucceededBetween(a, b *Session) bool {
+	if a == nil || b == nil {
+		return false
+	}
+	return a.Data["+conn_"+b.Data["+joinindex"]] == "2"
 }

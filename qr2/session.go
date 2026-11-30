@@ -49,8 +49,9 @@ var (
 	mutex             = deadlock.Mutex{}
 )
 
-// Remove a session. Expects the global mutex to already be locked.
-func removeSession(addr uint64) {
+// Remove a session. Expects the global mutex to already be locked. abandonEligible is passed through to
+// removeFromGroup - see noteFirstLeave for what it means.
+func removeSession(addr uint64, abandonEligible bool) {
 	session := sessions[addr]
 	if session == nil {
 		return
@@ -59,7 +60,7 @@ func removeSession(addr uint64) {
 	session.messageAckWaker.Assert()
 
 	if session.groupPointer != nil {
-		session.removeFromGroup()
+		session.removeFromGroup(abandonEligible)
 	}
 
 	if session.login != nil {
@@ -74,14 +75,15 @@ func removeSession(addr uint64) {
 	forgetAuthenticatedLookup(addr)
 }
 
-// Remove session from group. Expects the global mutex to already be locked.
-func (session *Session) removeFromGroup() {
+// Remove session from group. Expects the global mutex to already be locked. abandonEligible is false when this
+// removal isn't really the player leaving a match (challenge timeout, session replacement) - see noteFirstLeave.
+func (session *Session) removeFromGroup(abandonEligible bool) {
 	if session.groupPointer == nil {
 		return
 	}
 
-	notePairsOf(session, session.groupPointer)    // NET-10: a disconnect after grouping still counts
-	noteFirstLeave(session, session.groupPointer) // NET-35: the first leaver of a 2-player FFC match (leave.go)
+	notePairsOf(session, session.groupPointer)                     // NET-10: a disconnect after grouping still counts
+	noteFirstLeave(session, session.groupPointer, abandonEligible) // NET-35: the first leaver of a 2-player FFC match (leave.go)
 	delete(session.groupPointer.players, session)
 
 	if len(session.groupPointer.players) == 0 {
@@ -243,7 +245,8 @@ func (session *Session) setProfileID(moduleName string, newPID string, gpcmIP st
 	// Constraint: only one session can exist with a given profile ID
 	if loginInfo.session != nil {
 		logging.Notice(moduleName, "Removing outdated session", aurora.BrightCyan(loginInfo.session.Addr.String()), "with PID", aurora.Cyan(newPID))
-		removeSession(makeLookupAddr(loginInfo.session.Addr.String()))
+		// A session replacement (the same profile reconnecting), not the player leaving a match.
+		removeSession(makeLookupAddr(loginInfo.session.Addr.String()), false)
 	}
 
 	loginInfo.session = session
@@ -298,7 +301,7 @@ func GetSessionServers() []map[string]string {
 	// Remove unreachable sessions
 	for _, sessionAddr := range unreachable {
 		logging.Notice("QR2", "Removing unreachable session", aurora.BrightCyan(sessions[sessionAddr].Addr.String()))
-		removeSession(sessionAddr)
+		removeSession(sessionAddr, true)
 	}
 
 	return servers

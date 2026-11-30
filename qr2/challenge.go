@@ -80,6 +80,8 @@ func sendChallenge(conn net.PacketConn, addr net.UDPAddr, session Session, looku
 		logging.Info("QR2", "Failed to send challenge to", aurora.Cyan(addr.String()))
 		mutex.Lock()
 		defer mutex.Unlock()
-		removeSession(lookupAddr)
+		// A challenge timeout isn't the player leaving a match - the session may
+		// never have finished authenticating at all - so it's never abandon-eligible.
+		removeSession(lookupAddr, false)
 	}()
 }

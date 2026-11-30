@@ -132,7 +132,7 @@ func processResvOK(moduleName string, matchVersion int, reservation common.Match
 	}
 
 	if destination.groupPointer != nil && destination.groupPointer != group {
-		destination.removeFromGroup()
+		destination.removeFromGroup(true)
 	}
 
 	group.players[destination] = true
@@ -265,7 +265,7 @@ func ProcessGPStatusUpdate(profileID uint32, senderIP uint64, status string) {
 			return
 		}
 
-		session.removeFromGroup()
+		session.removeFromGroup(true)
 	}
 }
 

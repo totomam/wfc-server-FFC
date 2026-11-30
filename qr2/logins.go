@@ -59,7 +59,7 @@ func Logout(profileID uint32) {
 	// Delete login's session
 	if login, exists := logins[profileID]; exists {
 		if login.session != nil {
-			removeSession(makeLookupAddr(login.session.Addr.String()))
+			removeSession(makeLookupAddr(login.session.Addr.String()), true)
 		}
 	}
 
