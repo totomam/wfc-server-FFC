@@ -5,6 +5,7 @@ import (
 	"hash/crc32"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -89,5 +90,45 @@ func TestInstallListFile(t *testing.T) {
 	}
 	if l, _ := List("VDEE"); len(l) != 1 {
 		t.Fatal(l)
+	}
+}
+
+func TestInstallInHistory(t *testing.T) {
+	dir := t.TempDir()
+	old := Dir
+	Dir = t.TempDir() // the In variants must not touch Dir
+	defer func() { Dir = old }()
+	n1, err := InstallIn(dir, "VDEE", "blue", Build(2, 5))
+	if err != nil {
+		t.Fatal(err)
+	}
+	n2, err := InstallIn(dir, "VDEE", "blue", Build(3, 6)) // same second: gets a -2 suffix
+	if err != nil || n1 == n2 {
+		t.Fatal(n1, n2, err)
+	}
+	n3, err := InstallIn(dir, "VDEE", "blue", nil)
+	if err != nil || !strings.HasSuffix(n3, ".removed") {
+		t.Fatal(n3, err)
+	}
+	if _, err := InstallIn(dir, "VDEE", "", Build(1, 1)); err != nil {
+		t.Fatal(err)
+	}
+	h, err := History(dir, "VDEE", "blue")
+	if err != nil || len(h) != 3 || h[0].Name != n3 || !h[0].Removed || h[1].Name != n2 || h[1].Serial != 6 || h[2].Rows != 2 {
+		t.Fatalf("%+v %v", h, err)
+	}
+	if b, err := ReadHistory(dir, "VDEE", "blue", n2); err != nil || len(b) != 16+24 {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"../VDEE.ffco", "VDEE.ffco." + "1", n1 + "/x"} {
+		if _, err := ReadHistory(dir, "VDEE", "blue", bad); err == nil {
+			t.Fatal("read", bad)
+		}
+	}
+	if l, _ := ListIn(dir, "VDEE"); len(l) != 1 || l[0].Mode != "default" {
+		t.Fatal(l)
+	}
+	if e, _ := os.ReadDir(Dir); len(e) != 0 {
+		t.Fatal("Dir touched")
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -69,18 +70,21 @@ func ValidMode(s string) bool {
 	return true
 }
 
-// File: "" / "default" = <dir>/<game>.ffco, else <dir>/<game>.<mode>.ffco.
-func File(game, mode string) (string, error) {
+// File: "" / "default" = <Dir>/<game>.ffco, else <Dir>/<game>.<mode>.ffco.
+func File(game, mode string) (string, error) { return FileIn(Dir, game, mode) }
+
+// FileIn is File for another directory (the balance editor can write to a scratch dir).
+func FileIn(dir, game, mode string) (string, error) {
 	if game == "" || strings.ContainsAny(game, "/\\.") {
 		return "", bad("game")
 	}
 	if mode == "" || mode == "default" {
-		return filepath.Join(Dir, game+".ffco"), nil
+		return filepath.Join(dir, game+".ffco"), nil
 	}
 	if !ValidMode(mode) {
 		return "", bad("mode name (1..32 of a-z A-Z 0-9 _ -)")
 	}
-	return filepath.Join(Dir, game+"."+mode+".ffco"), nil
+	return filepath.Join(dir, game+"."+mode+".ffco"), nil
 }
 
 func writeAtomic(path string, data []byte) error {
@@ -114,24 +118,148 @@ func writeAtomic(path string, data []byte) error {
 // Install validates data and writes it atomically (+ a history copy). Empty data removes the file (= no overlay;
 // history gets a "<file>.<unix>.removed" note).
 func Install(game, mode string, data []byte) error {
-	path, err := File(game, mode)
+	_, err := InstallIn(Dir, game, mode, data)
+	return err
+}
+
+// InstallIn is Install for another directory; it returns the history entry's name (HistoryEntry.Name).
+func InstallIn(dir, game, mode string, data []byte) (string, error) {
+	path, err := FileIn(dir, game, mode)
 	if err != nil {
-		return err
+		return "", err
 	}
-	hist := filepath.Join(Dir, "history", filepath.Base(path)+fmt.Sprintf(".%d", time.Now().Unix()))
+	if len(data) > 0 {
+		if _, _, _, err := Validate(data); err != nil {
+			return "", err
+		}
+	}
+	hist := historyName(dir, filepath.Base(path), len(data) == 0)
 	if len(data) == 0 {
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
+			return "", err
 		}
-		return writeAtomic(hist+".removed", nil)
-	}
-	if _, _, _, err := Validate(data); err != nil {
-		return err
+		return filepath.Base(hist), writeAtomic(hist, nil)
 	}
 	if err := writeAtomic(path, data); err != nil {
-		return err
+		return "", err
 	}
-	return writeAtomic(hist, data)
+	return filepath.Base(hist), writeAtomic(hist, data)
+}
+
+// historyName: <dir>/history/<file>.<unix>[-<k>][.removed], -k when that second already has an entry.
+func historyName(dir, base string, removed bool) string {
+	stem := filepath.Join(dir, "history", base+fmt.Sprintf(".%d", time.Now().Unix()))
+	suffix := ""
+	if removed {
+		suffix = ".removed"
+	}
+	p := stem + suffix
+	for k := 2; ; k++ {
+		_, e1 := os.Stat(stem)
+		_, e2 := os.Stat(stem + ".removed")
+		if errors.Is(e1, os.ErrNotExist) && errors.Is(e2, os.ErrNotExist) {
+			return p
+		}
+		stem = filepath.Join(dir, "history", base+fmt.Sprintf(".%d-%d", time.Now().Unix(), k))
+		p = stem + suffix
+	}
+}
+
+// HistoryEntry is one file in <dir>/history for a mode's overlay.
+type HistoryEntry struct {
+	Name    string    `json:"name"`
+	Time    time.Time `json:"time"`
+	Removed bool      `json:"removed"`
+	Rows    int       `json:"rows"`
+	Serial  uint32    `json:"serial"`
+	CRC     string    `json:"crc"`
+	Valid   bool      `json:"valid"`
+}
+
+// History lists the mode's history entries, newest first (invalid files are listed with Valid = false).
+func History(dir, game, mode string) ([]HistoryEntry, error) {
+	path, err := FileIn(dir, game, mode)
+	if err != nil {
+		return nil, err
+	}
+	base := filepath.Base(path) + "."
+	ents, err := os.ReadDir(filepath.Join(dir, "history"))
+	if errors.Is(err, os.ErrNotExist) {
+		return []HistoryEntry{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := []HistoryEntry{}
+	for _, e := range ents {
+		name := e.Name()
+		if e.IsDir() || !strings.HasPrefix(name, base) {
+			continue
+		}
+		rest := strings.TrimPrefix(name, base)
+		he := HistoryEntry{Name: name}
+		if strings.HasSuffix(rest, ".removed") {
+			he.Removed = true
+			rest = strings.TrimSuffix(rest, ".removed")
+		}
+		ts, seq, _ := strings.Cut(rest, "-")
+		sec, err := strconv.ParseInt(ts, 10, 64)
+		if err != nil || (seq != "" && !allDigits(seq)) {
+			continue
+		}
+		he.Time = time.Unix(sec, 0).UTC()
+		if !he.Removed {
+			if b, err := os.ReadFile(filepath.Join(dir, "history", name)); err == nil {
+				if n, s, c, err := Validate(b); err == nil {
+					he.Rows, he.Serial, he.CRC, he.Valid = n, s, fmt.Sprintf("%08x", c), true
+				}
+			}
+		} else {
+			he.Valid = true
+		}
+		out = append(out, he)
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if !out[i].Time.Equal(out[j].Time) {
+			return out[i].Time.After(out[j].Time)
+		}
+		return histSeq(out[i].Name) > histSeq(out[j].Name)
+	})
+	return out, nil
+}
+
+func allDigits(s string) bool {
+	for _, c := range s {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return s != ""
+}
+
+func histSeq(name string) int {
+	name = strings.TrimSuffix(name, ".removed")
+	i := strings.LastIndexByte(name, '.')
+	_, seq, ok := strings.Cut(name[i+1:], "-")
+	if !ok {
+		return 1
+	}
+	n, _ := strconv.Atoi(seq)
+	return n
+}
+
+// ReadHistory returns a history entry's bytes; name must be one History lists for the mode (no path tricks).
+func ReadHistory(dir, game, mode, name string) ([]byte, error) {
+	list, err := History(dir, game, mode)
+	if err != nil {
+		return nil, err
+	}
+	for _, h := range list {
+		if h.Name == name {
+			return os.ReadFile(filepath.Join(dir, "history", name))
+		}
+	}
+	return nil, bad("no such history entry")
 }
 
 type Installed struct {
@@ -144,8 +272,11 @@ type Installed struct {
 }
 
 // List the game's installed overlays (invalid files are skipped), sorted by file name.
-func List(game string) ([]Installed, error) {
-	ents, err := os.ReadDir(Dir)
+func List(game string) ([]Installed, error) { return ListIn(Dir, game) }
+
+// ListIn is List for another directory.
+func ListIn(dir, game string) ([]Installed, error) {
+	ents, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return []Installed{}, nil
 	}
@@ -166,7 +297,7 @@ func List(game string) ([]Installed, error) {
 			}
 			mode = mid[1:]
 		}
-		b, err := os.ReadFile(filepath.Join(Dir, name))
+		b, err := os.ReadFile(filepath.Join(dir, name))
 		if err != nil {
 			continue
 		}
