@@ -297,6 +297,77 @@ func TestUndoRestorePostgres(t *testing.T) {
 	}
 }
 
+// Second review of 88fdb96: a match played (or SAKE record created, etc.) under the restored ID after the
+// restore must refuse the undo outright, not move the profile back and orphan/misattribute that activity. S1
+// guarantees these tables are empty for a profile at the moment its own restore commits, so this reuses the
+// exact same profileHasOtherTableData check UndoRestore now runs - any row found is necessarily post-restore.
+func TestUndoRestoreRefusesWithActivityPostgres(t *testing.T) {
+	if os.Getenv("FFC_TEST_PG") != "1" {
+		t.Skip("FFC_TEST_PG != 1")
+	}
+	db := Start(common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: "127.0.0.1", DatabaseName: "wwfc"})
+	defer db.Close()
+	if err := db.CreateMatchResultsTable(); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CreateRestoreRequestsTable(); err != nil {
+		t.Fatal(err)
+	}
+
+	const newPID, oldPID = 900000422, 123459997
+	clean := func() {
+		db.pool.Exec(db.ctx, `DELETE FROM match_results WHERE pid_a = $1 OR pid_b = $1`, oldPID)                                  //nolint:errcheck
+		db.pool.Exec(db.ctx, `DELETE FROM ffc_restore_requests WHERE new_profile_id = $1 OR old_profile_id = $2`, newPID, oldPID) //nolint:errcheck
+		db.pool.Exec(db.ctx, `DELETE FROM users WHERE profile_id IN ($1, $2)`, newPID, oldPID)                                    //nolint:errcheck
+	}
+	clean()
+	defer clean()
+
+	if _, err := db.pool.Exec(db.ctx,
+		`INSERT INTO users (profile_id, user_id, gsbrcd, password, email, unique_nick, last_ingamesn, created_at) VALUES ($1, $2, 'VDEE', '', '', '', 'UndoAct', now())`,
+		newPID, 7700422); err != nil {
+		t.Fatal(err)
+	}
+
+	since := time.Now().Add(-time.Hour)
+	fc := common.CalcFriendCodeString(oldPID, "VDEE")
+	result, err := db.SelfServiceRestore("UndoAct", since, fc, "203.0.113.10")
+	if err != nil || !result.Success {
+		t.Fatalf("setup restore failed: %+v %v", result, err)
+	}
+
+	var id int64
+	if err := db.pool.QueryRow(db.ctx, `SELECT id FROM ffc_restore_requests WHERE new_profile_id = $1 AND status = 'success'`, newPID).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+
+	// A match played under the now-restored real profile ID, after the restore.
+	if _, err := db.pool.Exec(db.ctx,
+		`INSERT INTO match_results (pid_a, pid_b, team_a, team_b) VALUES ($1, $2, '{}', '{}')`, oldPID, 999); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, err := db.UndoRestore(id); !errors.Is(err, ErrRestoreHasActivity) {
+		t.Fatalf("expected ErrRestoreHasActivity, got %v", err)
+	}
+
+	// Refused, not partially applied: the profile must still be at oldPID and the request still not undone.
+	var currentPID uint32
+	if err := db.pool.QueryRow(db.ctx, `SELECT profile_id FROM users WHERE user_id = $1`, uint64(7700422)).Scan(&currentPID); err != nil {
+		t.Fatal(err)
+	}
+	if currentPID != oldPID {
+		t.Fatalf("expected the profile to remain at %d after a refused undo, got %d", oldPID, currentPID)
+	}
+	var undone bool
+	if err := db.pool.QueryRow(db.ctx, `SELECT undone FROM ffc_restore_requests WHERE id = $1`, id).Scan(&undone); err != nil {
+		t.Fatal(err)
+	}
+	if undone {
+		t.Fatal("expected the request row to remain not-undone after a refused undo")
+	}
+}
+
 // Live Postgres check of the SQLSTATE 23505 -> generic-rejection mapping (second review of 88fdb96): two
 // different throwaway profiles under the *same console* (user_id), restored concurrently, lock different users
 // rows so FOR UPDATE doesn't serialize them - both can pass the per-console "no success yet" check in the

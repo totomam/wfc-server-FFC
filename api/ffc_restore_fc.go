@@ -195,6 +195,8 @@ func HandleFFCRestoreFCUndo(w http.ResponseWriter, r *http.Request) {
 			replyError(w, http.StatusConflict, "already_undone")
 		case errors.Is(err, database.ErrProfileIDInUse):
 			replyError(w, http.StatusConflict, "friend_code_in_use")
+		case errors.Is(err, database.ErrRestoreHasActivity):
+			replyError(w, http.StatusConflict, "restore_has_activity")
 		default:
 			replyError(w, http.StatusInternalServerError, "database_error")
 		}

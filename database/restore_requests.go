@@ -132,6 +132,12 @@ var (
 	ErrInvalidFriendCode          = errors.New("friend code checksum did not match")
 	ErrRestoreRequestNotFound     = errors.New("restore request not found")
 	ErrRestoreAlreadyUndone       = errors.New("restore request was already undone")
+	// ErrRestoreHasActivity: second review of 88fdb96. S1 (profileHasOtherTableData) already guarantees these
+	// tables have zero rows for a profile at the moment its restore commits, so any row found later under the
+	// restored ID can only have been created since - a match played, a SAKE record, etc. - under the player's
+	// now-restored real identity. Moving that profile back to its throwaway ID would orphan that activity (or
+	// hand it to whoever ends up with the throwaway ID next), so UndoRestore refuses rather than doing it anyway.
+	ErrRestoreHasActivity = errors.New("activity exists under the restored profile since the restore")
 )
 
 // RestoreRequest is one row of ffc_restore_requests.
@@ -327,6 +333,12 @@ func (c *Connection) UndoRestore(id int64) (oldPID, newPID uint32, err error) {
 	}
 	if undone {
 		return oldPID, newPID, ErrRestoreAlreadyUndone
+	}
+
+	if hasActivity, err := profileHasOtherTableData(c.ctx, tx, oldPID); err != nil {
+		return oldPID, newPID, err
+	} else if hasActivity {
+		return oldPID, newPID, ErrRestoreHasActivity
 	}
 
 	var userID uint64

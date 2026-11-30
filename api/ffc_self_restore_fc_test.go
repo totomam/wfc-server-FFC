@@ -257,6 +257,14 @@ func TestFFCRestoreFCUndo(t *testing.T) {
 		!strings.Contains(b, `"restored_profile_id":123456789`) || !strings.Contains(b, `"throwaway_profile_id":1000000777`) {
 		t.Fatalf("expected restored_profile_id=123456789 and throwaway_profile_id=1000000777, got code=%d body=%s", c, b)
 	}
+
+	// Second review of 88fdb96: ErrRestoreHasActivity (database/restore_requests.go) must surface as its own
+	// distinct, refused response - not the generic database_error, and not a silent 200 that moved the profile
+	// back anyway.
+	ffcRestoreUndo = func(id int64) (uint32, uint32, error) { return 123456789, 1000000777, database.ErrRestoreHasActivity }
+	if c, b := post(`{"secret":"s3cret","id":1}`); c != 409 || !strings.Contains(b, "restore_has_activity") {
+		t.Fatalf("expected a refused 409 restore_has_activity, got code=%d body=%s", c, b)
+	}
 }
 
 func TestFFCRestoreFCRequestsList(t *testing.T) {
