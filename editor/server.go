@@ -31,6 +31,7 @@ import (
 	"sync"
 	"time"
 	"wwfc/common"
+	"wwfc/connlimit"
 	"wwfc/ffcboot"
 	"wwfc/ffcedit"
 	"wwfc/ffctable"
@@ -173,6 +174,7 @@ func StartServer(_ bool) {
 		fail("listen", addr, err)
 		return
 	}
+	ln = connlimit.NewListener(ln, cfg.MaxConns) // over the cap: closed at once (see connlimit.Listener)
 	srv := NewHTTPServer(addr, s.Handler(), TLSConfig(cert))
 	srvMu.Lock()
 	running = srv
@@ -186,7 +188,8 @@ func StartServer(_ bool) {
 	if cfg.Dir != "" {
 		where = cfg.Dir
 	}
-	logging.Notice("EDITOR", "Balance editor on", aurora.BrightCyan("https://"+addr), "writes to", aurora.Cyan(where))
+	logging.Notice("EDITOR", "Balance editor on", aurora.BrightCyan("https://"+addr), "writes to", aurora.Cyan(where),
+		"max connections", aurora.Cyan(cfg.MaxConns))
 }
 
 // Shutdown stops the editor listener.

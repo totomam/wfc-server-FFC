@@ -104,6 +104,7 @@ type BalanceEditorConfig struct {
 	Dir              string `xml:"dir"`              // where publish writes overlays + history; empty = the live table dir
 	IdleMinutes      int    `xml:"idleMinutes"`      // session idle timeout, default 15
 	MaxHours         int    `xml:"maxHours"`         // session absolute lifetime, default 8
+	MaxConns         int    `xml:"maxConns"`         // concurrent connections to the listener, default 32 (more: closed at once)
 }
 
 // Balance editor defaults.
@@ -114,6 +115,7 @@ const (
 	DefaultEditorCatalogDir   = "/opt/wfc/balance/catalog"
 	DefaultEditorIdleMinutes  = 15
 	DefaultEditorMaxHours     = 8
+	DefaultEditorMaxConns     = 32
 )
 
 // SetDefaults fills the unset balance editor keys.
@@ -135,6 +137,9 @@ func (b *BalanceEditorConfig) SetDefaults() {
 	}
 	if b.MaxHours <= 0 {
 		b.MaxHours = DefaultEditorMaxHours
+	}
+	if b.MaxConns <= 0 {
+		b.MaxConns = DefaultEditorMaxConns
 	}
 }
 
