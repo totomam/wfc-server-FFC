@@ -11,6 +11,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"wwfc/ffcboot"
+	"wwfc/ffcedit"
+	"wwfc/ffcedit/ffcetest"
 	"wwfc/ffctable"
 )
 
@@ -86,5 +89,50 @@ func TestFFCTableHandler(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(ffctable.Dir, "VDEE.ffco")); err == nil {
 		t.Fatal("not removed")
+	}
+}
+
+// With a catalog that matches the served base table, uploads get the console's full check; without one (or with a
+// catalog for another package) only the format check.
+func TestFFCTableFullCheck(t *testing.T) {
+	apiSecret = "s3cret"
+	ffctable.Dir = filepath.Join(t.TempDir(), "balance")
+	oldBoot, oldCat := ffcboot.Dir, ffcTableCatalogDir
+	defer func() { ffcboot.Dir, ffcTableCatalogDir = oldBoot, oldCat }()
+	ffcboot.Dir, ffcTableCatalogDir = t.TempDir(), t.TempDir()
+	sum, err := ffcetest.WritePackage(ffcboot.Dir, "VDEE", "", []byte("synthetic table"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cat map[string]any
+	_ = json.Unmarshal(ffcetest.CatalogJSON(200), &cat)
+	cat["table"].(map[string]any)["sha256"] = sum
+	cb, _ := json.Marshal(cat)
+	post := func(mode string, tbl []byte) (int, string) {
+		body, _ := json.Marshal(map[string]string{"secret": "s3cret", "mode": mode, "table": base64.StdEncoding.EncodeToString(tbl)})
+		rec := httptest.NewRecorder()
+		HandleFFCTable(rec, httptest.NewRequest("POST", "/api/ffc/admin/table", bytes.NewReader(body)))
+		return rec.Code, rec.Body.String()
+	}
+	good := ffcedit.BuildFFCO([]ffcedit.Row{{File: 0, ID: 1, Field: 1, Value: 7}}, 1)
+	bad := ffcedit.BuildFFCO([]ffcedit.Row{{File: 0, ID: 1, Field: 0x34, Value: 7}}, 1) // no enemy support
+	if c, b := post("", bad); c != 200 {
+		t.Fatal("no catalog: format only", c, b)
+	}
+	_ = os.WriteFile(filepath.Join(ffcTableCatalogDir, "VDEE.base.json"), cb, 0o600)
+	if c, b := post("", bad); c != 400 || !strings.Contains(b, "table_refused") || !strings.Contains(b, "no enemy support") {
+		t.Fatal("full check:", c, b)
+	}
+	if c, b := post("", good); c != 200 {
+		t.Fatal("good:", c, b)
+	}
+	if c, b := post("", nil); c != 200 {
+		t.Fatal("remove:", c, b)
+	}
+	cat["table"].(map[string]any)["sha256"] = strings.Repeat("0", 64)
+	cb, _ = json.Marshal(cat)
+	_ = os.WriteFile(filepath.Join(ffcTableCatalogDir, "VDEE.base.json"), cb, 0o600)
+	if c, b := post("", bad); c != 200 {
+		t.Fatal("other package: format only", c, b)
 	}
 }

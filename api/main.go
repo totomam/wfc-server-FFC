@@ -47,6 +47,7 @@ func StartServer(reload bool) {
 	apiSecret = config.APISecret
 	selfRestoreEnabled = config.SelfRestoreEnabled != nil && *config.SelfRestoreEnabled
 	ffcPatchDir = config.FFCPatchDir
+	ffcTableCatalogDir = config.BalanceEditor.CatalogDir
 
 	// Start SQL
 	db = database.Start(config)

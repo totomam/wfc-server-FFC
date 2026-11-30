@@ -1,8 +1,11 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
+	"wwfc/ffcboot"
+	"wwfc/ffcedit"
 	"wwfc/ffctable"
 	"wwfc/logging"
 
@@ -14,8 +17,36 @@ import (
 //   POST /api/ffc/admin/table {"secret", "mode", "table": b64}
 // mode "" / "default" = the base overlay <dir>/VDEE.ffco, else VDEE.<mode>.ffco. Format checked here only (magic,
 // version, n, length, crc, file < 2); an empty table removes the overlay. Live at once: the Nd action "table" serves it.
+//
+// Full check (balance editor change): when config <balanceEditor><catalogDir> has a base catalog for the mode
+// (VDEE[.<mode>].base.json) that matches the base table the server serves for that mode, the upload must also pass
+// the console's own overlay rules (ffcedit, a twin of pn_ovl.c): else 400 {"error":"table_refused","reason":...}.
+// No catalog, or a catalog for another package = the format check only, with a warning log.
 
 const ffcTableBodyMax = 64 << 10
+
+var (
+	ffcTableCatalogDir string // config balanceEditor.catalogDir (set by StartServer)
+	ffcTableCatalogs   ffcedit.Loader
+)
+
+// ffcTableFullCheck: nil = accepted (or no usable catalog: format check only), else the console's refusal.
+func ffcTableFullCheck(mode string, data []byte) *ffcedit.RowError {
+	if len(data) == 0 || ffcTableCatalogDir == "" {
+		return nil
+	}
+	cat, err := ffcTableCatalogs.Load(ffcTableCatalogDir, ffcBonusGame, mode)
+	if err != nil {
+		logging.Warn("API", "table upload: no usable catalog for mode", aurora.Cyan(mode), "("+err.Error()+"): format check only")
+		return nil
+	}
+	if err := cat.CheckServed(ffcboot.Dir, mode); err != nil {
+		logging.Warn("API", "table upload: catalog not checked for mode", aurora.Cyan(mode), "("+err.Error()+"): format check only")
+		return nil
+	}
+	_, rerr := cat.CheckFile(data)
+	return rerr
+}
 
 type ffcTableRequest struct {
 	AuthInfo
@@ -40,6 +71,14 @@ func HandleFFCTable(w http.ResponseWriter, r *http.Request) {
 	var req ffcTableRequest
 	if err := parsePost(r, w, &req, RoleModerator); err != nil {
 		return
+	}
+	if _, err := ffctable.File(ffcBonusGame, req.Mode); err == nil {
+		if rerr := ffcTableFullCheck(req.Mode, req.Table); rerr != nil {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "table_refused", "reason": rerr.Error()})
+			return
+		}
 	}
 	err := ffctable.Install(ffcBonusGame, req.Mode, req.Table)
 	switch {
