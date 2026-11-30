@@ -60,6 +60,7 @@ func RegisterHandlers(mux *http.ServeMux) {
 	mux.HandleFunc("/api/ffc/admin/restore_fc", HandleFFCRestoreFC) // ffc-decomp s144: give an old save its old friend code back
 	mux.HandleFunc("/api/ffc/restore_fc", HandleFFCSelfRestoreFC)   // self-service version: has its own rate limits, not ffcLimited
 	mux.HandleFunc("/api/ffc/admin/restore_fc/undo", HandleFFCRestoreFCUndo)
+	mux.HandleFunc("/api/ffc/admin/restore_fc/requests", HandleFFCRestoreFCRequests)
 	mux.HandleFunc("/ffc/restore_fc", HandleFFCRestoreFCPage)
 	mux.HandleFunc("/api/ffc/online", ffcLimited(HandleFFCOnline))
 	mux.HandleFunc("/api/ffc/admin/dashboard", HandleFFCDashboard)

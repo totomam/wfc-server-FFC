@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -194,4 +195,56 @@ func HandleFFCRestoreFCUndo(w http.ResponseWriter, r *http.Request) {
 	logging.Notice("API", "Undid self-service restore: profile", aurora.Cyan(oldPID), "->", aurora.Cyan(newPID))
 	logging.Event("ffc_self_restore_undo", map[string]any{"old_profile_id": oldPID, "profile_id": newPID})
 	replyOK(w, map[string]any{"old_profile_id": oldPID, "profile_id": newPID})
+}
+
+// Admin list of recent restore requests, so an admin can see what to undo. No IP is returned - see the "don't
+// log player IPs" note on the ffc_restore_requests table itself (database/restore_requests.go).
+//   GET /api/ffc/admin/restore_fc/requests[?limit=N]  (secret via the X-API-Secret header)
+
+const ffcRestoreRequestsListMax = 200
+
+var ffcRestoreList = func(limit int) ([]database.RestoreRequest, error) { return db.ListRestoreRequests(limit) }
+
+func HandleFFCRestoreFCRequests(w http.ResponseWriter, r *http.Request) {
+	query, err := parseGet(r, w, RoleAdmin)
+	if err != nil {
+		return
+	}
+
+	limit := 50
+	if v := query.Get("limit"); v != "" {
+		if n, convErr := strconv.Atoi(v); convErr == nil && n > 0 {
+			limit = n
+		}
+	}
+	if limit > ffcRestoreRequestsListMax {
+		limit = ffcRestoreRequestsListMax
+	}
+
+	requests, err := ffcRestoreList(limit)
+	if err != nil {
+		logging.Error("API", "Failed to list restore requests:", err)
+		replyError(w, http.StatusInternalServerError, "database_error")
+		return
+	}
+
+	type restoreRequestView struct {
+		ID           int64     `json:"id"`
+		OldProfileID uint32    `json:"old_profile_id"`
+		NewProfileID uint32    `json:"new_profile_id"`
+		Status       string    `json:"status"`
+		Reason       string    `json:"reason"`
+		CreatedAt    time.Time `json:"created_at"`
+		Undone       bool      `json:"undone"`
+	}
+
+	out := make([]restoreRequestView, 0, len(requests))
+	for _, req := range requests {
+		out = append(out, restoreRequestView{
+			ID: req.ID, OldProfileID: req.OldProfileID, NewProfileID: req.NewProfileID,
+			Status: req.Status, Reason: req.Reason, CreatedAt: req.CreatedAt, Undone: req.Undone,
+		})
+	}
+
+	replyOK(w, map[string]any{"requests": out})
 }

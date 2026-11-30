@@ -1,6 +1,7 @@
 package database
 
 import (
+	"errors"
 	"os"
 	"sync"
 	"testing"
@@ -177,6 +178,80 @@ func TestSelfServiceRestorePostgres(t *testing.T) {
 	r, err := db.SelfServiceRestore("Target", since, fc, "203.0.113.1")
 	if err != nil || !r.Success || r.OldProfileID != targetOldPID || r.NewProfileID != pidTarget {
 		t.Fatalf("success: %+v %v", r, err)
+	}
+}
+
+// Live Postgres check of UndoRestore against a real successful restore (f43b8b4's UndoRestore called
+// UpdateProfileID(user, newPID) where newPID is always >= 1000000000 - this server's own reserved auto-assign
+// range - which UpdateProfileID always refuses, so undo could never actually work). Drives the real
+// SelfServiceRestore to create a genuine restore first, then undoes it and checks the profile actually moves back.
+func TestUndoRestorePostgres(t *testing.T) {
+	if os.Getenv("FFC_TEST_PG") != "1" {
+		t.Skip("FFC_TEST_PG != 1")
+	}
+	db := Start(common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: "127.0.0.1", DatabaseName: "wwfc"})
+	defer db.Close()
+	if err := db.CreateMatchResultsTable(); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CreateRestoreRequestsTable(); err != nil {
+		t.Fatal(err)
+	}
+
+	const newPID, oldPID = 900000421, 123459998
+	clean := func() {
+		db.pool.Exec(db.ctx, `DELETE FROM ffc_restore_requests WHERE new_profile_id = $1 OR old_profile_id = $2`, newPID, oldPID) //nolint:errcheck
+		db.pool.Exec(db.ctx, `DELETE FROM users WHERE profile_id IN ($1, $2)`, newPID, oldPID)                                    //nolint:errcheck
+	}
+	clean()
+	defer clean()
+
+	if _, err := db.pool.Exec(db.ctx,
+		`INSERT INTO users (profile_id, user_id, gsbrcd, password, email, unique_nick, last_ingamesn, created_at) VALUES ($1, $2, 'VDEE', '', '', '', 'Undo', now())`,
+		newPID, 7700421); err != nil {
+		t.Fatal(err)
+	}
+
+	since := time.Now().Add(-time.Hour)
+	fc := common.CalcFriendCodeString(oldPID, "VDEE")
+	result, err := db.SelfServiceRestore("Undo", since, fc, "203.0.113.9")
+	if err != nil || !result.Success {
+		t.Fatalf("setup restore failed: %+v %v", result, err)
+	}
+
+	var id int64
+	if err := db.pool.QueryRow(db.ctx, `SELECT id FROM ffc_restore_requests WHERE new_profile_id = $1 AND status = 'success'`, newPID).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+
+	// This is the exact call that was broken: it must now actually move the profile back.
+	undoOldPID, undoNewPID, err := db.UndoRestore(id)
+	if err != nil {
+		t.Fatalf("UndoRestore failed: %v", err)
+	}
+	if undoOldPID != oldPID || undoNewPID != newPID {
+		t.Fatalf("UndoRestore returned (%d, %d), want (%d, %d)", undoOldPID, undoNewPID, oldPID, newPID)
+	}
+
+	var finalPID uint32
+	if err := db.pool.QueryRow(db.ctx, `SELECT profile_id FROM users WHERE user_id = $1`, uint64(7700421)).Scan(&finalPID); err != nil {
+		t.Fatal(err)
+	}
+	if finalPID != newPID {
+		t.Fatalf("expected the profile back at %d after undo, got %d", newPID, finalPID)
+	}
+
+	var undone bool
+	if err := db.pool.QueryRow(db.ctx, `SELECT undone FROM ffc_restore_requests WHERE id = $1`, id).Scan(&undone); err != nil {
+		t.Fatal(err)
+	}
+	if !undone {
+		t.Fatal("expected the request row to be marked undone")
+	}
+
+	// A second undo of the same row is refused, not silently re-applied.
+	if _, _, err := db.UndoRestore(id); !errors.Is(err, ErrRestoreAlreadyUndone) {
+		t.Fatalf("expected ErrRestoreAlreadyUndone on a second undo, got %v", err)
 	}
 }
 

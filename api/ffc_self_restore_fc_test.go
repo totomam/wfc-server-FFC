@@ -13,11 +13,12 @@ import (
 // restoreOverrides saves and restores every ffcRestore*/ffcSelfRestore* package var a test replaces.
 func restoreOverrides(t *testing.T) {
 	t.Helper()
-	selfServiceRestore, now, undo := ffcSelfServiceRestore, ffcSelfRestoreNow, ffcRestoreUndo
+	selfServiceRestore, now, undo, list := ffcSelfServiceRestore, ffcSelfRestoreNow, ffcRestoreUndo, ffcRestoreList
 	t.Cleanup(func() {
 		ffcSelfServiceRestore = selfServiceRestore
 		ffcSelfRestoreNow = now
 		ffcRestoreUndo = undo
+		ffcRestoreList = list
 	})
 }
 
@@ -145,5 +146,47 @@ func TestFFCRestoreFCUndo(t *testing.T) {
 	ffcRestoreUndo = func(id int64) (uint32, uint32, error) { return 123456789, 1000000777, nil }
 	if c, b := post(`{"secret":"s3cret","id":1}`); c != 200 || !strings.Contains(b, "1000000777") {
 		t.Fatalf("undo success: code=%d body=%s", c, b)
+	}
+}
+
+func TestFFCRestoreFCRequestsList(t *testing.T) {
+	restoreOverrides(t)
+	apiSecret = "s3cret"
+
+	rec := httptest.NewRecorder()
+	HandleFFCRestoreFCRequests(rec, httptest.NewRequest("GET", "/api/ffc/admin/restore_fc/requests", nil))
+	if rec.Code != 401 {
+		t.Fatalf("no secret: %d", rec.Code)
+	}
+
+	ffcRestoreList = func(limit int) ([]database.RestoreRequest, error) {
+		if limit != 50 {
+			t.Fatalf("expected the default limit 50, got %d", limit)
+		}
+		return []database.RestoreRequest{
+			{ID: 1, OldProfileID: 123456789, NewProfileID: 1000000777, Status: "success", CreatedAt: time.Unix(1700000000, 0)},
+			{ID: 2, NewProfileID: 1000000778, Status: "rejected", Reason: "invalid_friend_code", CreatedAt: time.Unix(1700000001, 0)},
+		}, nil
+	}
+	rec = httptest.NewRecorder()
+	HandleFFCRestoreFCRequests(rec, adminGET("/api/ffc/admin/restore_fc/requests", "s3cret"))
+	body := rec.Body.String()
+	if rec.Code != 200 || !strings.Contains(body, "123456789") || !strings.Contains(body, "invalid_friend_code") {
+		t.Fatalf("list: code=%d body=%s", rec.Code, body)
+	}
+	if strings.Contains(body, `"ip"`) {
+		t.Fatalf("the list response must never include an ip field: %s", body)
+	}
+
+	ffcRestoreList = func(limit int) ([]database.RestoreRequest, error) {
+		if limit != ffcRestoreRequestsListMax {
+			t.Fatalf("expected the limit to be capped at %d, got %d", ffcRestoreRequestsListMax, limit)
+		}
+		return nil, nil
+	}
+	rec = httptest.NewRecorder()
+	HandleFFCRestoreFCRequests(rec, adminGET("/api/ffc/admin/restore_fc/requests?limit=99999", "s3cret"))
+	if rec.Code != 200 {
+		t.Fatalf("capped limit: %d %s", rec.Code, rec.Body.String())
 	}
 }

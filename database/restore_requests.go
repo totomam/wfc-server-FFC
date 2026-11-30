@@ -191,33 +191,66 @@ func (c *Connection) SelfServiceRestore(name string, since time.Time, friendCode
 	return SelfServiceRestoreResult{Success: true, OldProfileID: pid, NewProfileID: newPID, GsbrCode: candidate.GsbrCode}, nil
 }
 
-// UndoRestore reverses a successful restore.
+const (
+	queryLockRestoreRequest = `SELECT old_profile_id, new_profile_id, status, undone FROM ffc_restore_requests WHERE id = $1 FOR UPDATE`
+
+	// No reserved-range check here, unlike UpdateUserProfileID's normal caller (UpdateProfileID): moving a profile
+	// back to new_profile_id, which is always in this server's own reserved auto-assigned range, is exactly what
+	// an undo is for. UpdateProfileID would refuse that unconditionally, which is why the previous version of
+	// this function - which called it - could never actually undo anything.
+	queryLockUserByProfileID = `SELECT user_id, gsbrcd FROM users WHERE profile_id = $1 FOR UPDATE`
+
+	queryMarkRestoreUndone = `UPDATE ffc_restore_requests SET undone = true, undone_at = CURRENT_TIMESTAMP WHERE id = $1 AND NOT undone`
+
+	queryListRestoreRequests = `SELECT id, old_profile_id, new_profile_id, status, reason, created_at, undone
+FROM ffc_restore_requests ORDER BY id DESC LIMIT $1`
+)
+
+// UndoRestore reverses a successful restore: the profile currently at old_profile_id (where SelfServiceRestore
+// left it) moves back to new_profile_id - its original, server-assigned throwaway ID - and the request is marked
+// undone. All in one transaction, with both the request row and the profile row locked, so a concurrent undo (or
+// another restore racing against this one) can't interleave with it.
 func (c *Connection) UndoRestore(id int64) (oldPID, newPID uint32, err error) {
-	var req RestoreRequest
+	tx, err := c.pool.Begin(c.ctx)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer tx.Rollback(c.ctx) //nolint:errcheck
+
+	var status string
 	var oldPIDi, newPIDi int64
-	row := c.pool.QueryRow(c.ctx, `SELECT old_profile_id, new_profile_id, status, reason, created_at, undone FROM ffc_restore_requests WHERE id = $1`, id)
-	if err = row.Scan(&oldPIDi, &newPIDi, &req.Status, &req.Reason, &req.CreatedAt, &req.Undone); err != nil {
+	var undone bool
+	if err = tx.QueryRow(c.ctx, queryLockRestoreRequest, id).Scan(&oldPIDi, &newPIDi, &status, &undone); err != nil {
 		return 0, 0, ErrRestoreRequestNotFound
 	}
 	oldPID, newPID = uint32(oldPIDi), uint32(newPIDi)
 
-	if req.Status != "success" {
+	if status != "success" {
 		return oldPID, newPID, errors.New("restore request was not a success")
 	}
-	if req.Undone {
+	if undone {
 		return oldPID, newPID, ErrRestoreAlreadyUndone
 	}
 
-	user, ok := c.GetProfile(oldPID)
-	if !ok {
+	var userID uint64
+	var gsbrcd string
+	if err = tx.QueryRow(c.ctx, queryLockUserByProfileID, oldPID).Scan(&userID, &gsbrcd); err != nil {
 		return oldPID, newPID, errors.New("the restored profile no longer exists")
 	}
 
-	if err = c.UpdateProfileID(&user, newPID); err != nil {
+	var inUse bool
+	if err = tx.QueryRow(c.ctx, queryProfileExists, newPID).Scan(&inUse); err != nil {
+		return oldPID, newPID, err
+	}
+	if inUse {
+		return oldPID, newPID, ErrProfileIDInUse
+	}
+
+	if _, err = tx.Exec(c.ctx, UpdateUserProfileID, userID, gsbrcd, newPID); err != nil {
 		return oldPID, newPID, err
 	}
 
-	tag, err := c.pool.Exec(c.ctx, `UPDATE ffc_restore_requests SET undone = true, undone_at = CURRENT_TIMESTAMP WHERE id = $1 AND NOT undone`, id)
+	tag, err := tx.Exec(c.ctx, queryMarkRestoreUndone, id)
 	if err != nil {
 		return oldPID, newPID, err
 	}
@@ -225,5 +258,25 @@ func (c *Connection) UndoRestore(id int64) (oldPID, newPID uint32, err error) {
 		return oldPID, newPID, ErrRestoreAlreadyUndone
 	}
 
-	return oldPID, newPID, nil
+	return oldPID, newPID, tx.Commit(c.ctx)
+}
+
+// ListRestoreRequests returns the most recent restore requests, newest first (api/ffc_restore_fc.go's admin list
+// endpoint). No IP is included - see the "don't log player IPs" note on the table itself.
+func (c *Connection) ListRestoreRequests(limit int) ([]RestoreRequest, error) {
+	rows, err := c.pool.Query(c.ctx, queryListRestoreRequests, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []RestoreRequest
+	for rows.Next() {
+		var req RestoreRequest
+		if err := rows.Scan(&req.ID, &req.OldProfileID, &req.NewProfileID, &req.Status, &req.Reason, &req.CreatedAt, &req.Undone); err != nil {
+			return nil, err
+		}
+		out = append(out, req)
+	}
+	return out, rows.Err()
 }
