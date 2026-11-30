@@ -158,6 +158,11 @@ func HandleFFCSelfRestoreFC(w http.ResponseWriter, r *http.Request) {
 		} else {
 			logging.Notice("API", "Self-service restore rejected, reason:", aurora.Cyan(result.Reason))
 		}
+		// Code audit of release 2dcfbc3, tier 3 item 8: every rejection, not just every success, as its own
+		// event - the reason was already in the log line above and in ffc_restore_requests (the admin list),
+		// but neither is countable/filterable without reading raw log files or paging through every row by
+		// hand. This makes "how many of each rejection reason today" a query against the events table.
+		logging.Event("ffc_self_restore_rejected", map[string]any{"throwaway_profile_id": result.NewProfileID, "reason": result.Reason})
 		replyError(w, ffcRestoreGenericErrorStatus, ffcRestoreGenericError)
 		return
 	}
@@ -272,4 +277,40 @@ func HandleFFCRestoreFCRequests(w http.ResponseWriter, r *http.Request) {
 	}
 
 	replyOK(w, map[string]any{"requests": out})
+}
+
+// Admin count of self-service restore rejections by reason, since the audit's "I can't tell why a restore was
+// rejected" complaint: every rejection is already a row in ffc_restore_requests (via SelfServiceRestore) with its
+// reason, but there was no way to see totals without paging through HandleFFCRestoreFCRequests by hand.
+//   GET /api/ffc/admin/restore_fc/rejections[?hours=N]  (secret via the X-API-Secret header; default 24h, max 30d)
+
+const ffcRestoreRejectionStatsMaxHours = 30 * 24
+
+var ffcCountRestoreRejectionReasons = func(since time.Time) (map[string]int64, error) { return db.CountRestoreRejectionReasons(since) }
+
+func HandleFFCRestoreFCRejections(w http.ResponseWriter, r *http.Request) {
+	query, err := parseGet(r, w, RoleAdmin)
+	if err != nil {
+		return
+	}
+
+	hours := 24
+	if v := query.Get("hours"); v != "" {
+		if n, convErr := strconv.Atoi(v); convErr == nil && n > 0 {
+			hours = n
+		}
+	}
+	if hours > ffcRestoreRejectionStatsMaxHours {
+		hours = ffcRestoreRejectionStatsMaxHours
+	}
+
+	since := ffcSelfRestoreNow().Add(-time.Duration(hours) * time.Hour)
+	counts, err := ffcCountRestoreRejectionReasons(since)
+	if err != nil {
+		logging.Error("API", "Failed to count restore rejection reasons:", err)
+		replyError(w, http.StatusInternalServerError, "database_error")
+		return
+	}
+
+	replyOK(w, map[string]any{"since": since, "hours": hours, "reasons": counts})
 }

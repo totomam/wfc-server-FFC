@@ -47,3 +47,21 @@ func TestFFCSelfRestoreEventsReachCallback(t *testing.T) {
 		t.Fatal("an unregistered event type reached the callback - the test's own filtering is broken")
 	}
 }
+
+// Code audit of release 2dcfbc3, tier 3 item 8: ffc_profile_id_mismatch (gpcm/login.go), ffc_new_profile_name_collision
+// (database/login.go) and ffc_self_restore_rejected (ffc_restore_fc.go) must be in registeredEventTypes, or every
+// one of those logging.Event calls is silently dropped - same bug class as R8 above.
+func TestFFCAuditObservabilityEventsAreRegistered(t *testing.T) {
+	for _, want := range []string{"ffc_profile_id_mismatch", "ffc_new_profile_name_collision", "ffc_self_restore_rejected"} {
+		found := false
+		for _, got := range registeredEventTypes {
+			if got == want {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("%q is not in registeredEventTypes, so logging.Event for it is silently dropped: %v", want, registeredEventTypes)
+		}
+	}
+}

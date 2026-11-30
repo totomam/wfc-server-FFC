@@ -29,6 +29,15 @@ var registeredEventTypes = []string{
 	// every such event was silently dropped rather than stored.
 	"ffc_self_restore",
 	"ffc_self_restore_undo",
+	// Code audit of release 2dcfbc3, tier 3 item 8: error 60000 observability. ffc_profile_id_mismatch
+	// (gpcm/login.go) and ffc_new_profile_name_collision (database/login.go) flag the two real-world login
+	// outcomes that usually mean a player's save remembers an ID this server doesn't recognize, previously
+	// visible only as a generic "DB error"/"Created new GPCM user" log line. ffc_self_restore_rejected
+	// (ffc_restore_fc.go) is every self-service restore rejection, not just successes, so rejection reasons are
+	// visible and countable without having to read the raw ffc_restore_requests table.
+	"ffc_profile_id_mismatch",
+	"ffc_new_profile_name_collision",
+	"ffc_self_restore_rejected",
 }
 
 func StartServer(reload bool) {
@@ -75,6 +84,7 @@ func RegisterHandlers(mux *http.ServeMux) {
 	mux.HandleFunc("/api/ffc/restore_fc", HandleFFCSelfRestoreFC)   // self-service version: has its own rate limits, not ffcLimited
 	mux.HandleFunc("/api/ffc/admin/restore_fc/undo", HandleFFCRestoreFCUndo)
 	mux.HandleFunc("/api/ffc/admin/restore_fc/requests", HandleFFCRestoreFCRequests)
+	mux.HandleFunc("/api/ffc/admin/restore_fc/rejections", HandleFFCRestoreFCRejections) // audit 2026-11-30 item 8: counts by reason
 	mux.HandleFunc("/ffc/restore_fc", HandleFFCRestoreFCPage)
 	mux.HandleFunc("/api/ffc/online", ffcLimited(HandleFFCOnline))
 	mux.HandleFunc("/api/ffc/admin/dashboard", HandleFFCDashboard)

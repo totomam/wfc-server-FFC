@@ -444,3 +444,29 @@ func (c *Connection) ListRestoreRequests(limit int) ([]RestoreRequest, error) {
 	}
 	return out, rows.Err()
 }
+
+// Code audit of release 2dcfbc3, tier 3 item 8: "I can't tell why a restore was rejected" - the reason was
+// already in ffc_restore_requests, but only as individual rows; this gives the operator a count per reason
+// directly, without paging through the raw admin list by hand.
+const queryCountRestoreRejectionReasons = `SELECT reason, count(*) FROM ffc_restore_requests WHERE status = 'rejected' AND created_at >= $1 GROUP BY reason ORDER BY count(*) DESC`
+
+// CountRestoreRejectionReasons returns how many rejected restore requests there have been, per reason, since
+// since (api/ffc_restore_fc.go's admin stats endpoint).
+func (c *Connection) CountRestoreRejectionReasons(since time.Time) (map[string]int64, error) {
+	rows, err := c.pool.Query(c.ctx, queryCountRestoreRejectionReasons, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := map[string]int64{}
+	for rows.Next() {
+		var reason string
+		var count int64
+		if err := rows.Scan(&reason, &count); err != nil {
+			return nil, err
+		}
+		out[reason] = count
+	}
+	return out, rows.Err()
+}

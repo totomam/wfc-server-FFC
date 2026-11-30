@@ -514,6 +514,19 @@ func (g *GameSpySession) verifyExLoginInfo(command common.GameSpyCommand, authTo
 	return
 }
 
+// ffcProfileIDMismatchReason maps a LoginUserToGPCM error to the "reason" tag on the ffc_profile_id_mismatch
+// event (audit 2026-11-30 tier 3 item 8). false means err isn't one of these two causes, so no event is logged.
+func ffcProfileIDMismatchReason(err error) (reason string, ok bool) {
+	switch err {
+	case database.ErrProfileIDInUse:
+		return "in_use", true
+	case database.ErrReservedProfileIDRange:
+		return "reserved_range", true
+	default:
+		return "", false
+	}
+}
+
 func (g *GameSpySession) performLoginWithDatabase(userId uint64, gsbrCode string, profileId uint32, defaultKey bool, deviceId uint32, deviceAuth bool) bool {
 	// Get IP address without port
 	ipAddress := g.RemoteAddr
@@ -526,6 +539,17 @@ func (g *GameSpySession) performLoginWithDatabase(userId uint64, gsbrCode string
 
 	if err != nil {
 		logging.Error(g.ModuleName, "DB error:", err)
+
+		// Code audit of release 2dcfbc3, tier 3 item 8: the client asked to log in as a specific profile ID
+		// (typically a save that remembers an ID from elsewhere) and that ID belongs to someone else, or is out
+		// of range - a real-world "error 60000" cause, previously only visible as a generic "DB error" log line
+		// above. The err->reason mapping is its own function so it can be unit-tested without a real login
+		// attempt against a database.
+		if reason, ok := ffcProfileIDMismatchReason(err); ok {
+			logging.Event("ffc_profile_id_mismatch", map[string]any{
+				"user_id": userId, "gsbrcd": gsbrCode, "requested_profile_id": profileId, "reason": reason,
+			})
+		}
 
 		switch err {
 		case database.ErrProfileIDInUse:

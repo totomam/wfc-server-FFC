@@ -4,8 +4,10 @@ import (
 	"os"
 	"sync"
 	"testing"
+	"time"
 
 	"wwfc/common"
+	"wwfc/logging"
 )
 
 // TestTryCreateGPCMUserFallback (code audit of release 2dcfbc3, tier 2 item 7): with usersUserIDGsbrcdUnique
@@ -178,5 +180,66 @@ func TestTryCreateGPCMUserConcurrentRace(t *testing.T) {
 		}
 
 		clean()
+	}
+}
+
+// TestLoginUserToGPCMNameCollisionEvent (code audit of release 2dcfbc3, tier 3 item 8): a brand new throwaway
+// profile sharing its in-game name with an existing, different profile must log an ffc_new_profile_name_collision
+// event naming both profiles - previously this case was invisible, just another "Created new GPCM user" line.
+func TestLoginUserToGPCMNameCollisionEvent(t *testing.T) {
+	if os.Getenv("FFC_TEST_PG") != "1" {
+		t.Skip("FFC_TEST_PG != 1")
+	}
+	db := Start(common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: "127.0.0.1", DatabaseName: "wwfc"})
+	defer db.Close()
+
+	const existingPID, existingUserID = 900000550, 7700550
+	const newUserID = 88812370001
+	const gsbrcd, name = "VDEK", "SameNameAsBefore"
+
+	clean := func() {
+		db.pool.Exec(db.ctx, `DELETE FROM users WHERE profile_id = $1 OR user_id = $2`, existingPID, newUserID) //nolint:errcheck
+	}
+	clean()
+	defer clean()
+
+	if _, err := db.pool.Exec(db.ctx,
+		`INSERT INTO users (profile_id, user_id, gsbrcd, password, email, unique_nick, last_ingamesn, created_at) VALUES ($1, $2, $3, '', '', '', $4, now())`,
+		existingPID, existingUserID, gsbrcd, name); err != nil {
+		t.Fatal(err)
+	}
+
+	// logging.Event dispatches callbacks via "go callback.Function(...)" (logging/event.go), so the callback
+	// must hand its result back over a channel rather than a plain variable read right after the call.
+	ch := make(chan map[string]any, 1)
+	logging.RegisterEventCallback([]string{"ffc_new_profile_name_collision"}, func(eventType string, eventData map[string]any) {
+		select {
+		case ch <- eventData:
+		default:
+		}
+	})
+
+	user, err := db.LoginUserToGPCM(newUserID, gsbrcd, 0, false, 0x12345678, "203.0.113.1", name, false)
+	if err != nil {
+		t.Fatalf("LoginUserToGPCM: %v", err)
+	}
+	if !user.Created {
+		t.Fatal("expected a brand new throwaway profile to be created")
+	}
+
+	var ev map[string]any
+	select {
+	case ev = <-ch:
+	case <-time.After(2 * time.Second):
+		t.Fatal("expected an ffc_new_profile_name_collision event")
+	}
+	if ev["new_profile_id"] != user.ProfileId {
+		t.Fatalf("expected new_profile_id=%d, got %v", user.ProfileId, ev["new_profile_id"])
+	}
+	if ev["existing_profile_id"] != uint32(existingPID) {
+		t.Fatalf("expected existing_profile_id=%d, got %v", existingPID, ev["existing_profile_id"])
+	}
+	if ev["ingamesn"] != name {
+		t.Fatalf("expected ingamesn=%q, got %v", name, ev["ingamesn"])
 	}
 }

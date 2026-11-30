@@ -15,6 +15,14 @@ import (
 // extends to this page too: the raw error code must never reach the player) and its Discord link is built as a
 // real <a> via DOM calls (never innerHTML), per the same "values go in with textContent only" rule as the rest
 // of this page.
+//
+// Code audit of release 2dcfbc3, tier 3 item 8: "no profile matches" is one of several rejection reasons the
+// server can return (database.SelfServiceRestoreResult.Reason, never sent to the client - see HandleFFCSelfRestoreFC),
+// and the most common one is simply that the player hasn't connected to the game yet, so there's no throwaway
+// profile for this page to find. The line below is added to the one generic failure message, same for every
+// reason, rather than made reason-specific: a reason-specific message here ("no profile found for that name")
+// would let a visitor learn whether a given in-game name/friend code exists by trying it, which is exactly what
+// R5's single generic rejection response exists to prevent.
 const ffcRestoreFCHTML = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Fix error 60000 - restore your friend code</title>
@@ -55,8 +63,9 @@ function showFailure(){
  out.textContent="";
  out.appendChild(document.createTextNode(
   "That didn't work. Check that your friend code and in-game name are exactly right. This only works within 24 "+
-  "hours of your first connection here, and before you've played a match. If you've tried several times, wait a "+
-  "while and try again. Still stuck? Ask for help in our Discord: "
+  "hours of your first connection here, and before you've played a match. Haven't connected to the game at all "+
+  "yet? Connect once first so our server can make your profile, then come back and try this page again. If "+
+  "you've tried several times, wait a while and try again. Still stuck? Ask for help in our Discord: "
  ));
  var a=document.createElement("a");
  a.href=DISCORD_URL;

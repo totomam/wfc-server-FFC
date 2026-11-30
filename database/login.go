@@ -148,6 +148,23 @@ func (c *Connection) LoginUserToGPCM(userId uint64, gsbrcd string, profileId uin
 	if created {
 		logging.Notice("DATABASE", "Created new GPCM user:", aurora.Cyan(userId), aurora.Cyan(gsbrcd), aurora.Cyan(user.ProfileId))
 		user.Created = true
+
+		// Code audit of release 2dcfbc3, tier 3 item 8: a brand new throwaway profile sharing its in-game name
+		// with an existing, different profile is the same signal the self-service restore's own candidate
+		// lookup (restore_requests.go) uses to find "this is probably the same player" - logged here too, as
+		// its own event, so an operator can see how many of today's "new profile" lines are likely players who
+		// just hit (or are about to hit) error 60000, versus genuinely new players with no prior history at all.
+		if ingamesn != "" {
+			var existingProfileID uint32
+			err := c.pool.QueryRow(c.ctx, SelectOtherProfileWithSameInGameName, ingamesn, user.ProfileId).Scan(&existingProfileID)
+			if err == nil {
+				logging.Event("ffc_new_profile_name_collision", map[string]any{
+					"new_profile_id": user.ProfileId, "existing_profile_id": existingProfileID, "ingamesn": ingamesn,
+				})
+			} else if !errors.Is(err, pgx.ErrNoRows) {
+				logging.Error("DATABASE", "Failed to check for an existing profile with the same in-game name:", err)
+			}
+		}
 	} else {
 		var firstName *string
 		var lastName *string

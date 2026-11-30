@@ -8,6 +8,7 @@ import (
 	"time"
 	"wwfc/database"
 	"wwfc/ffclimit"
+	"wwfc/logging"
 )
 
 // restoreOverrides saves and restores every ffcRestore*/ffcSelfRestore* package var a test replaces, and enables
@@ -15,12 +16,14 @@ import (
 func restoreOverrides(t *testing.T) {
 	t.Helper()
 	selfServiceRestore, now, undo, list, enabled := ffcSelfServiceRestore, ffcSelfRestoreNow, ffcRestoreUndo, ffcRestoreList, selfRestoreEnabled
+	countRejectionReasons := ffcCountRestoreRejectionReasons
 	selfRestoreEnabled = true
 	t.Cleanup(func() {
 		ffcSelfServiceRestore = selfServiceRestore
 		ffcSelfRestoreNow = now
 		ffcRestoreUndo = undo
 		ffcRestoreList = list
+		ffcCountRestoreRejectionReasons = countRejectionReasons
 		selfRestoreEnabled = enabled
 	})
 }
@@ -227,6 +230,44 @@ func TestFFCSelfRestoreFCPerIPCheckedBeforeGlobal(t *testing.T) {
 	}
 }
 
+// Code audit of release 2dcfbc3, tier 3 item 8: every rejection, not just every success, must produce its own
+// ffc_self_restore_rejected event carrying the real reason - server-side only, never sent to the client (see
+// TestFFCSelfRestoreFCRejectionsAreIndistinguishable) - so an operator can count rejection reasons.
+func TestFFCSelfRestoreFCRejectedEmitsEvent(t *testing.T) {
+	restoreOverrides(t)
+	ffclimit.Disabled.Store(true)
+	defer ffclimit.Disabled.Store(false)
+
+	ffcSelfServiceRestore = func(name string, since time.Time, friendCode, ip string) (database.SelfServiceRestoreResult, error) {
+		return database.SelfServiceRestoreResult{NewProfileID: 1000000777, Reason: "invalid_friend_code"}, nil
+	}
+
+	// logging.Event dispatches callbacks via "go callback.Function(...)" (logging/event.go), so the callback
+	// must hand its result back over a channel rather than a plain map the test reads right after the call.
+	ch := make(chan map[string]any, 1)
+	logging.RegisterEventCallback([]string{"ffc_self_restore_rejected"}, func(eventType string, eventData map[string]any) {
+		select {
+		case ch <- eventData:
+		default:
+		}
+	})
+
+	postSelfRestore(`{"friend_code":"0000-0000-0001","ingame_name":"Nate"}`)
+
+	var ev map[string]any
+	select {
+	case ev = <-ch:
+	case <-time.After(2 * time.Second):
+		t.Fatal("expected an ffc_self_restore_rejected event")
+	}
+	if ev["reason"] != "invalid_friend_code" {
+		t.Fatalf("expected reason=invalid_friend_code, got %v", ev["reason"])
+	}
+	if ev["throwaway_profile_id"] != uint32(1000000777) {
+		t.Fatalf("expected throwaway_profile_id=1000000777, got %v", ev["throwaway_profile_id"])
+	}
+}
+
 func TestFFCRestoreFCUndo(t *testing.T) {
 	restoreOverrides(t)
 	apiSecret = "s3cret"
@@ -347,5 +388,55 @@ func TestFFCRestoreFCRequestsList(t *testing.T) {
 	HandleFFCRestoreFCRequests(rec, adminGET("/api/ffc/admin/restore_fc/requests?limit=99999", "s3cret"))
 	if rec.Code != 200 {
 		t.Fatalf("capped limit: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// Code audit of release 2dcfbc3, tier 3 item 8: "I can't tell why a restore was rejected" - this is the admin
+// endpoint that answers "how many of each reason", without paging through HandleFFCRestoreFCRequests by hand.
+func TestFFCRestoreFCRejectionsStats(t *testing.T) {
+	restoreOverrides(t)
+	apiSecret = "s3cret"
+
+	rec := httptest.NewRecorder()
+	HandleFFCRestoreFCRejections(rec, httptest.NewRequest("GET", "/api/ffc/admin/restore_fc/rejections", nil))
+	if rec.Code != 401 {
+		t.Fatalf("no secret: %d", rec.Code)
+	}
+
+	var gotSince time.Time
+	ffcCountRestoreRejectionReasons = func(since time.Time) (map[string]int64, error) {
+		gotSince = since
+		return map[string]int64{"invalid_friend_code": 3, "no_matching_profile": 12}, nil
+	}
+
+	before := time.Now()
+	rec = httptest.NewRecorder()
+	HandleFFCRestoreFCRejections(rec, adminGET("/api/ffc/admin/restore_fc/rejections", "s3cret"))
+	after := time.Now()
+	body := rec.Body.String()
+	if rec.Code != 200 || !strings.Contains(body, `"invalid_friend_code":3`) || !strings.Contains(body, `"no_matching_profile":12`) {
+		t.Fatalf("default: code=%d body=%s", rec.Code, body)
+	}
+	if !strings.Contains(body, `"hours":24`) {
+		t.Fatalf("expected the default 24h window, got %s", body)
+	}
+	// since must be ~24h before "now", somewhere between "now" sampled just before and just after the handler ran.
+	if gotSince.Before(before.Add(-24*time.Hour)) || gotSince.After(after.Add(-24*time.Hour)) {
+		t.Fatalf("expected since to be ~24h before now, got %v (window [%v, %v])", gotSince, before.Add(-24*time.Hour), after.Add(-24*time.Hour))
+	}
+
+	rec = httptest.NewRecorder()
+	HandleFFCRestoreFCRejections(rec, adminGET("/api/ffc/admin/restore_fc/rejections?hours=999999", "s3cret"))
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"hours":720`) {
+		t.Fatalf("expected the window capped at %dh, got code=%d body=%s", ffcRestoreRejectionStatsMaxHours, rec.Code, rec.Body.String())
+	}
+
+	ffcCountRestoreRejectionReasons = func(since time.Time) (map[string]int64, error) {
+		return nil, errors.New("database unavailable")
+	}
+	rec = httptest.NewRecorder()
+	HandleFFCRestoreFCRejections(rec, adminGET("/api/ffc/admin/restore_fc/rejections", "s3cret"))
+	if rec.Code != 500 || !strings.Contains(rec.Body.String(), "database_error") {
+		t.Fatalf("db error: code=%d body=%s", rec.Code, rec.Body.String())
 	}
 }

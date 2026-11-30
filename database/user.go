@@ -29,8 +29,13 @@ ON CONFLICT (user_id, gsbrcd) DO NOTHING RETURNING profile_id`
 	DeleteUserSession       = `DELETE FROM sessions WHERE profile_id = $1`
 	GetUserProfileID        = `SELECT profile_id, ng_device_id, email, unique_nick, firstname, lastname, open_host, last_ip_address, allow_default_keys FROM users WHERE user_id = $1 AND gsbrcd = $2`
 	UpdateUserLastIPAddress = `UPDATE users SET last_ip_address = $2, last_ingamesn = $3, last_ip_at = CURRENT_TIMESTAMP WHERE profile_id = $1`
-	UpdateUserBan           = `UPDATE users SET has_ban = true, ban_issued = $2, ban_expires = $3, ban_reason = $4, ban_reason_hidden = $5, ban_moderator = $6, ban_tos = $7 WHERE profile_id = $1`
-	DisableUserBan          = `UPDATE users SET has_ban = false WHERE profile_id = $1`
+
+	// Code audit of release 2dcfbc3, tier 3 item 8: used right after a brand new throwaway profile is created,
+	// to flag the same "probably the same player, different save/ID" signal the self-service restore's own
+	// candidate lookup (restore_requests.go) uses, as its own event for the operator to see.
+	SelectOtherProfileWithSameInGameName = `SELECT profile_id FROM users WHERE last_ingamesn = $1 AND profile_id != $2 LIMIT 1`
+	UpdateUserBan                        = `UPDATE users SET has_ban = true, ban_issued = $2, ban_expires = $3, ban_reason = $4, ban_reason_hidden = $5, ban_moderator = $6, ban_tos = $7 WHERE profile_id = $1`
+	DisableUserBan                       = `UPDATE users SET has_ban = false WHERE profile_id = $1`
 )
 
 type User struct {
