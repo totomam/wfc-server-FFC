@@ -24,3 +24,6 @@ state
 
 # Editor files
 .vscode
+
+# Player patch data folder (api/ffc_patch.go, config ffcPatchDir)
+ffc_patch

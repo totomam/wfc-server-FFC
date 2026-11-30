@@ -75,6 +75,11 @@ type Config struct {
 	// The admin-only /api/ffc/admin/restore_fc (and its undo/requests endpoints) are unaffected either way.
 	SelfRestoreEnabled *bool `xml:"selfRestoreEnabled"`
 
+	// FFCPatchDir (rollout 2026-11-30): data folder (not in git) for the player patch page /ffc/patch. It holds
+	// exactly one patch file (*.xdelta, *.bps or *.ips) and an optional notes.txt shown on the page. Absent = "ffc_patch"
+	// in the server working dir. No file there = the page and download are 404.
+	FFCPatchDir string `xml:"ffcPatchDir"`
+
 	// QR2StrictIP (code audit of release 2dcfbc3, tier 1 item 2): when true, qr2.setProfileID rejects a dwc_pid
 	// claim whose UDP source IP doesn't match that profile's own logged-in GPPublicIP (the TCP/GP address).
 	// Absent or false (the default) only logs the mismatch and still accepts the claim, as before - players
@@ -164,6 +169,10 @@ func GetConfig() Config {
 	if config.SelfRestoreEnabled == nil {
 		disabled := false
 		config.SelfRestoreEnabled = &disabled
+	}
+
+	if config.FFCPatchDir == "" {
+		config.FFCPatchDir = "ffc_patch"
 	}
 
 	if config.QR2StrictIP == nil {

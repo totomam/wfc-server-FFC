@@ -67,6 +67,12 @@ var (
 	FFCRestoreFCDaily  = Rule{Name: "ffc_restore_fc_daily", Burst: 5, PerSec: 5.0 / 86400, IdleExpiry: 25 * time.Hour, HideIPInLog: true}
 	FFCRestoreFCGlobal = Rule{Name: "ffc_restore_fc_global", Burst: 20, PerSec: 1.0 / 60, IdleExpiry: 2 * time.Hour}
 
+	// Player patch download page (api/ffc_patch.go): the page per IP, the file per IP (a few, then 6 an hour) and a
+	// server-wide download trickle ("global" key) so the file can't be pulled in a loop for bandwidth.
+	FFCPatchPage     = Rule{Name: "ffc_patch_page", Burst: 30, PerSec: 1.0 / 2, HideIPInLog: true}
+	FFCPatchDownload = Rule{Name: "ffc_patch_download", Burst: 3, PerSec: 1.0 / 600, IdleExpiry: 2 * time.Hour, HideIPInLog: true}
+	FFCPatchGlobal   = Rule{Name: "ffc_patch_global", Burst: 100, PerSec: 1.0 / 6, IdleExpiry: 2 * time.Hour}
+
 	Disabled atomic.Bool // true = every Allow returns true (emergency switch, tests)
 	Now      = time.Now
 	maxKeys  = 50000

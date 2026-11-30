@@ -46,6 +46,7 @@ func StartServer(reload bool) {
 
 	apiSecret = config.APISecret
 	selfRestoreEnabled = config.SelfRestoreEnabled != nil && *config.SelfRestoreEnabled
+	ffcPatchDir = config.FFCPatchDir
 
 	// Start SQL
 	db = database.Start(config)
@@ -86,6 +87,8 @@ func RegisterHandlers(mux *http.ServeMux) {
 	mux.HandleFunc("/api/ffc/admin/restore_fc/requests", HandleFFCRestoreFCRequests)
 	mux.HandleFunc("/api/ffc/admin/restore_fc/rejections", HandleFFCRestoreFCRejections) // audit 2026-11-30 item 8: counts by reason
 	mux.HandleFunc("/ffc/restore_fc", HandleFFCRestoreFCPage)
+	mux.HandleFunc("/ffc/patch", HandleFFCPatchPage)  // player patch page (unlisted, no login; ffc_patch.go)
+	mux.HandleFunc("/ffc/patch/", HandleFFCPatchFile) // the patch file itself
 	mux.HandleFunc("/api/ffc/online", ffcLimited(HandleFFCOnline))
 	mux.HandleFunc("/api/ffc/admin/dashboard", HandleFFCDashboard)
 	mux.HandleFunc("/api/ffc/admin/bonus", HandleFFCBonus)
