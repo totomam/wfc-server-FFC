@@ -17,7 +17,8 @@ func (c *Connection) UpdateTables() {
 		ADD IF NOT EXISTS ban_tos boolean,
 		ADD IF NOT EXISTS open_host boolean DEFAULT false,
 		ADD IF NOT EXISTS allow_default_keys boolean DEFAULT false,
-		ADD IF NOT EXISTS last_ip_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP;
+		ADD IF NOT EXISTS last_ip_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
+		ADD IF NOT EXISTS created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP;
 	`)
 
 	_, _ = c.pool.Exec(c.ctx, `
@@ -90,5 +91,10 @@ func (c *Connection) UpdateTables() {
 	// FFC leaderboard names (lb_names.go, ROADMAP #52).
 	if err = c.CreateLbNamesTable(); err != nil {
 		logging.Error("DATABASE", "Failed to create the ffc_lb_names table:", err)
+	}
+
+	// FFC self-service friend-code restore attempts (restore_requests.go).
+	if err = c.CreateRestoreRequestsTable(); err != nil {
+		logging.Error("DATABASE", "Failed to create the ffc_restore_requests table:", err)
 	}
 }

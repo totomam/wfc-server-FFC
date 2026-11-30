@@ -34,9 +34,16 @@ var (
 	NATNEG      = Rule{"natneg_packet", 400, 60}    // NATNEG UDP packets per IP
 	SAKE        = Rule{"sake_request", 120, 10}     // SAKE HTTP requests per IP
 	NASRequest  = Rule{"nas_request", 120, 10}      // NAS (ac / download / FFC actions) HTTP requests per IP
-	Disabled    atomic.Bool                         // true = every Allow returns true (emergency switch, tests)
-	Now         = time.Now
-	maxKeys     = 50000
+
+	// Self-service friend-code restore (api/ffc_restore_fc.go): a sensitive, abuse-prone action, so its own
+	// deliberately tight limits - a few tries per IP, then one every 20 minutes, and a modest server-wide trickle
+	// so a botnet of IPs can't hammer it either. "global" passed as the ip argument keys one shared bucket.
+	FFCRestoreFC       = Rule{"ffc_restore_fc", 3, 1.0 / 1200}
+	FFCRestoreFCGlobal = Rule{"ffc_restore_fc_global", 20, 1.0 / 60}
+
+	Disabled atomic.Bool // true = every Allow returns true (emergency switch, tests)
+	Now      = time.Now
+	maxKeys  = 50000
 )
 
 // idleExpiry: a bucket not used for this long is full again anyway, so it is dropped.
