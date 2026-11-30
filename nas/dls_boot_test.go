@@ -54,3 +54,32 @@ func TestDlsBoot(t *testing.T) {
 		}
 	}
 }
+
+func TestBootLogHelpers(t *testing.T) {
+	if got := bootPlayerTag(map[string][]byte{}); got != "-" {
+		t.Fatal(got)
+	}
+	a := bootPlayerTag(map[string][]byte{"userid": []byte("1234567890123")})
+	b := bootPlayerTag(map[string][]byte{"userid": []byte("1234567890123")})
+	c := bootPlayerTag(map[string][]byte{"userid": []byte("1234567890124")})
+	if len(a) != 8 || a != b || a == c || bytes.Contains([]byte(a), []byte("1234")) {
+		t.Fatal(a, b, c)
+	}
+	for in, want := range map[string]string{"": "default", "default": "default", "blue": "blue", "../x": "(invalid)"} {
+		if got := bootModeName(map[string][]byte{"attr1": []byte(in)}); got != want {
+			t.Fatal(in, got)
+		}
+	}
+	// a userid in the request must not change what is served
+	dir := t.TempDir()
+	old := bootDir
+	bootDir = dir
+	defer func() { bootDir = old }()
+	man := append([]byte("FFCM"), bytes.Repeat([]byte{1}, 200)...)
+	if err := os.WriteFile(filepath.Join(dir, "VDEE.bin"), man, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := dlsBoot("test", map[string][]byte{"rhgamecd": []byte("VDEE"), "userid": []byte("42")}); !bytes.Equal(got, man) {
+		t.Fatal("served bytes changed")
+	}
+}

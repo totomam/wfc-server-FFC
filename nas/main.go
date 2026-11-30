@@ -58,6 +58,7 @@ func StartServer(reload bool) {
 	address := *config.NASAddress + ":" + config.NASPort
 	payloadServerAddress = config.PayloadServerAddress
 	SetAllowedGameCodes(config.AllowedGameCodes) // AUD-05
+	bootTagSecret = config.APISecret             // boot log player tags (dls_boot.go)
 
 	if config.EnableHTTPS {
 		go setupTLS(config)

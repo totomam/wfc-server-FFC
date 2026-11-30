@@ -1,11 +1,17 @@
 package nas
 
 import (
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"sync"
 	"time"
+	"wwfc/ffcboot"
 	"wwfc/logging"
 
 	"github.com/logrusorgru/aurora/v3"
@@ -34,9 +40,53 @@ func dlsBoot(moduleName string, fields map[string][]byte) []byte {
 		if err == nil {
 			logging.Error(moduleName, "boot manifest invalid:", aurora.Cyan(path))
 		}
+		logging.Info(moduleName, "Boot: no package for mode", aurora.Cyan(bootModeName(fields)), "player", aurora.Cyan(bootPlayerTag(fields)))
 		return []byte("NONE")
 	}
+	if m, err := ffcboot.Parse(data); err == nil {
+		logging.Info(moduleName, "Boot: served", aurora.Cyan(filepath.Base(path)), "mode", aurora.Cyan(bootModeName(fields)),
+			"counter", aurora.Cyan(m.Counter), "parts", aurora.Cyan(len(m.Parts)), "player", aurora.Cyan(bootPlayerTag(fields)))
+	} else {
+		logging.Info(moduleName, "Boot: served", aurora.Cyan(filepath.Base(path)), "mode", aurora.Cyan(bootModeName(fields)),
+			"(unparsed:", err.Error()+")", "player", aurora.Cyan(bootPlayerTag(fields)))
+	}
 	return data
+}
+
+// Log helpers (rollout 2026-11-30): one Info line per manifest request and per part (first chunk only). The player tag
+// is the first 8 hex of HMAC-SHA256(key, DWC userid): the same player gets the same tag across lines (and across
+// restarts when config.xml has an apiSecret, which is the key), but the userid can't be read back from it.
+var (
+	bootTagOnce   sync.Once
+	bootTagKey    []byte
+	bootTagSecret string // config apiSecret, set by StartServer
+)
+
+func bootPlayerTag(fields map[string][]byte) string {
+	uid := fields["userid"]
+	if len(uid) == 0 {
+		return "-"
+	}
+	bootTagOnce.Do(func() {
+		if bootTagSecret != "" {
+			bootTagKey = []byte("ffc-boot-tag|" + bootTagSecret)
+			return
+		}
+		bootTagKey = make([]byte, 32)
+		_, _ = rand.Read(bootTagKey)
+	})
+	mac := hmac.New(sha256.New, bootTagKey)
+	mac.Write(uid)
+	return hex.EncodeToString(mac.Sum(nil)[:4])
+}
+
+func bootModeName(fields map[string][]byte) string {
+	if m := string(fields["attr1"]); m != "" && validEventName(m) {
+		return m
+	} else if m != "" {
+		return "(invalid)"
+	}
+	return "default"
 }
 
 // dlsBootPart: chunk attr2 of part attr3 (hex16). Anything else -> "NONE" (wrong length = the console refuses it).
@@ -54,6 +104,9 @@ func dlsBootPart(moduleName string, fields map[string][]byte) []byte {
 	lo := chunk * bootChunk
 	if lo >= len(data) {
 		return []byte("NONE")
+	}
+	if chunk == 0 {
+		logging.Info(moduleName, "Boot: part", aurora.Cyan(name), aurora.Cyan(len(data)), "bytes, player", aurora.Cyan(bootPlayerTag(fields)))
 	}
 	hi := min(lo+bootChunk, len(data))
 	return data[lo:hi]
