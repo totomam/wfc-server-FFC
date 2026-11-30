@@ -47,7 +47,17 @@ var (
 	sessions          = map[uint64]*Session{}
 	sessionBySearchID = map[uint64]*Session{}
 	mutex             = deadlock.Mutex{}
+
+	// sessionsByIP (code audit of release 2dcfbc3, tier 1 item 6): how many sessions currently exist per client
+	// IP (not IP:port - sessions is keyed by the full address, so an attacker spamming heartbeats from many
+	// source ports on one IP would otherwise create unbounded session objects, one per port). Kept in step
+	// with sessions itself, under the same mutex, everywhere a session is created or removed.
+	sessionsByIP = map[string]int{}
 )
+
+// maxSessionsPerIP caps concurrent QR2 sessions per client IP - generous enough for several consoles sharing
+// one IP (carrier-grade NAT, a hotspot) to each have their own session at once.
+const maxSessionsPerIP = 20
 
 // Remove a session. Expects the global mutex to already be locked. abandonEligible is passed through to
 // removeFromGroup - see noteFirstLeave for what it means.
@@ -73,6 +83,12 @@ func removeSession(addr uint64, abandonEligible bool) {
 
 	delete(sessions, addr)
 	forgetAuthenticatedLookup(addr)
+
+	ip := strings.Split(session.Addr.String(), ":")[0]
+	sessionsByIP[ip]--
+	if sessionsByIP[ip] <= 0 {
+		delete(sessionsByIP, ip)
+	}
 }
 
 // Remove session from group. Expects the global mutex to already be locked. abandonEligible is false when this
@@ -142,7 +158,15 @@ func setSessionData(moduleName string, addr net.Addr, sessionId uint32, payload 
 		return Session{}, false
 	}
 
+	ip := strings.Split(addr.String(), ":")[0]
 	if !sessionExists {
+		// Code audit of release 2dcfbc3, tier 1 item 6: refuse a brand new session once this IP already has
+		// maxSessionsPerIP of them, before spending anything on it (no Session allocated, no search ID drawn).
+		if sessionsByIP[ip] >= maxSessionsPerIP {
+			logging.Warn(moduleName, "Too many QR2 sessions from", aurora.Cyan(ip), "- refusing")
+			return Session{}, false
+		}
+
 		session = &Session{
 			SessionID:       sessionId,
 			Addr:            *addr.(*net.UDPAddr),
@@ -180,6 +204,7 @@ func setSessionData(moduleName string, addr net.Addr, sessionId uint32, payload 
 		}
 
 		sessions[lookupAddr] = session
+		sessionsByIP[ip]++
 		return *session, true
 	}
 
@@ -294,8 +319,14 @@ func GetSessionServers() []map[string]string {
 	for sessionAddr, session := range sessions {
 		// If the last keep alive was over a minute ago then consider the server unreachable
 		if session.LastKeepAlive < currentTime-60 {
-			// If the last keep alive was over an hour ago then remove the server
-			if session.LastKeepAlive < currentTime-((60*60)*1) {
+			// Code audit of release 2dcfbc3, tier 1 item 6: a session that never completed the QR2 challenge
+			// has no real player waiting on it - reap it after a couple of minutes of silence rather than the
+			// full hour given to an authenticated session, which might just be between matches.
+			reapAfter := int64(60 * 60)
+			if !session.Authenticated {
+				reapAfter = int64(2 * 60)
+			}
+			if session.LastKeepAlive < currentTime-reapAfter {
 				unreachable = append(unreachable, sessionAddr)
 			}
 			continue
