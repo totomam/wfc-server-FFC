@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"net"
@@ -19,6 +20,8 @@ import (
 	"wwfc/common"
 	"wwfc/connlimit"
 	"wwfc/database"
+	"wwfc/editor"
+	"wwfc/ffcedit"
 	"wwfc/gamestats"
 	"wwfc/gpcm"
 	"wwfc/gpsp"
@@ -33,11 +36,14 @@ import (
 	"github.com/logrusorgru/aurora/v3"
 )
 
-var (
-	config = common.GetConfig()
-)
+// config is loaded in main, after the offline commands below (they need no config.xml).
+var config common.Config
 
 func main() {
+	if code, ok := cliMain(os.Args[1:], os.Stdin, os.Stdout); ok {
+		os.Exit(code)
+	}
+	config = common.GetConfig()
 	logging.SetLevel(*config.LogLevel)
 
 	args := os.Args[1:]
@@ -102,6 +108,31 @@ func purgeMain(args []string) int {
 	return 0
 }
 
+// cliMain runs the offline commands, which need no config.xml:
+//
+//	wwfc -ffco-check FILE -catalog PATH   would the console apply this overlay? ("OK n" / "REFUSED: reason", exit 0 / 1)
+//	wwfc -editor-passwd FILE              set the balance editor password (argon2id hash, 0600)
+//
+// ok = false: not an offline command (normal server start).
+func cliMain(args []string, stdin *os.File, out io.Writer) (code int, ok bool) {
+	if len(args) == 0 || (args[0] != "-ffco-check" && args[0] != "-editor-passwd") {
+		return 0, false
+	}
+	fs := flag.NewFlagSet("wwfc", flag.ContinueOnError)
+	fs.SetOutput(out)
+	check := fs.String("ffco-check", "", "FFCO overlay file to check")
+	catalog := fs.String("catalog", "", "base catalog (VDEE[.<mode>].base.json)")
+	passwd := fs.String("editor-passwd", "", "balance editor password hash file to write")
+	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
+		fmt.Fprintln(out, "usage: wwfc -ffco-check FILE -catalog PATH | wwfc -editor-passwd FILE")
+		return 2, true
+	}
+	if *passwd != "" {
+		return editor.PasswdMain(*passwd, stdin, out), true
+	}
+	return ffcedit.CheckMain(*check, *catalog, out), true
+}
+
 type RPCPacket struct {
 	Server  string
 	Index   uint64
@@ -154,7 +185,7 @@ func backendMain(noSignal, noReload bool) {
 	common.ShouldNotError(err)
 
 	wg := &sync.WaitGroup{}
-	actions := []func(bool){nas.StartServer, gpcm.StartServer, qr2.StartServer, gpsp.StartServer, serverbrowser.StartServer, race.StartServer, sake.StartServer, natneg.StartServer, api.StartServer, gamestats.StartServer}
+	actions := []func(bool){nas.StartServer, gpcm.StartServer, qr2.StartServer, gpsp.StartServer, serverbrowser.StartServer, race.StartServer, sake.StartServer, natneg.StartServer, api.StartServer, gamestats.StartServer, editor.StartServer}
 	wg.Add(len(actions))
 	for _, action := range actions {
 		go func(ac func(bool)) {
@@ -293,7 +324,7 @@ func (r *RPCPacket) Shutdown(stateUuid string, _ *struct{}) error {
 	}
 
 	wg := &sync.WaitGroup{}
-	actions := []func(){nas.Shutdown, gpcm.Shutdown, qr2.Shutdown, gpsp.Shutdown, serverbrowser.Shutdown, race.Shutdown, sake.Shutdown, natneg.Shutdown, api.Shutdown, gamestats.Shutdown}
+	actions := []func(){nas.Shutdown, gpcm.Shutdown, qr2.Shutdown, gpsp.Shutdown, serverbrowser.Shutdown, race.Shutdown, sake.Shutdown, natneg.Shutdown, api.Shutdown, gamestats.Shutdown, editor.Shutdown}
 	wg.Add(len(actions))
 	for _, action := range actions {
 		go func(ac func()) {
