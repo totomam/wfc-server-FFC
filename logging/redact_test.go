@@ -1,6 +1,7 @@
 package logging
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -9,7 +10,7 @@ import (
 // gamestats/main.go) can contain auth material - this is the one place that decides how much of the raw packet
 // ever reaches a log line.
 func TestRawDataForLog(t *testing.T) {
-	short := "short string"
+	short := "short"
 	if got := RawDataForLog(short); got != short {
 		t.Fatalf("a string at or under the limit must pass through unchanged: got %q", got)
 	}
@@ -27,6 +28,12 @@ func TestRawDataForLog(t *testing.T) {
 	if len([]rune(got)) <= rawDataLogMaxLen {
 		t.Fatalf("expected a '...(truncated)' suffix appended after cutting to the limit, got %q", got)
 	}
+	if got != `\login\\...(truncated, `+fmt.Sprint(len(fakeAuthToken))+` bytes)` {
+		t.Fatalf("expected only the 8-rune command prefix plus the length, got %q", got)
+	}
+	if strings.Contains(got, "challenge") {
+		t.Fatalf("no field name or value past the command may survive: %q", got)
+	}
 	if !strings.HasPrefix(fakeAuthToken, got[:rawDataLogMaxLen]) {
 		t.Fatalf("expected the kept prefix to be an exact prefix of the input, got %q", got)
 	}
@@ -34,10 +41,11 @@ func TestRawDataForLog(t *testing.T) {
 	// Multi-byte runes must never be split mid-rune.
 	multiByte := strings.Repeat("é", rawDataLogMaxLen+10)
 	got = RawDataForLog(multiByte)
-	if !strings.HasSuffix(got, "...(truncated)") {
-		t.Fatalf("expected the truncation suffix, got %q", got)
+	suffix := fmt.Sprintf("...(truncated, %d bytes)", len(multiByte))
+	if !strings.HasSuffix(got, suffix) {
+		t.Fatalf("expected the truncation suffix %q, got %q", suffix, got)
 	}
-	kept := strings.TrimSuffix(got, "...(truncated)")
+	kept := strings.TrimSuffix(got, suffix)
 	if len([]rune(kept)) != rawDataLogMaxLen {
 		t.Fatalf("expected exactly %d runes kept, got %d (%q)", rawDataLogMaxLen, len([]rune(kept)), kept)
 	}
