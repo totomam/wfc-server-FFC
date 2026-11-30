@@ -1,0 +1,5 @@
+Synthetic FFCO parity vectors (made-up values, no game data). catalog.json describes synthetic DCL / DAL / state
+archives; overlays.txt holds one overlay per line (name, then rows file:field:id:value in decimal); expected.txt is
+the console C code's verdict on each (mods/pkg_net/lib/pn_ovl.c PnOvlCheck, built with -DNET_BALANCE_HOST_TEST and
+run on those archives with tail_pool_bytes of pool), made by ffc-decomp tools/online/ffco_parity/ (gen.py + harness.c).
+parity_test.go checks that ffcedit gives the same verdict on every vector.
