@@ -29,6 +29,12 @@ type Rule struct {
 	// minutes", or a daily cap) - otherwise an abuser who exhausts a bucket and then waits out the default 5
 	// minutes of inactivity gets it evicted and recreated full, for free, defeating the slower cadence entirely.
 	IdleExpiry time.Duration
+
+	// HideIPInLog (second review of 88fdb96): omit the ip from this rule's own "over the limit" log line. False
+	// (log it) for every existing rule, so nothing already relying on that line changes. Set true on a rule whose
+	// key is a player's IP where that line would otherwise be the one place this feature's "no player IPs in
+	// logs" promise didn't hold.
+	HideIPInLog bool
 }
 
 func (r Rule) idleExpiry() time.Duration {
@@ -54,8 +60,11 @@ var (
 	// the ip argument keys one shared bucket. IdleExpiry is set well past each rule's own refill cadence - the
 	// package default of 5 minutes would otherwise let an abuser reset either bucket for free just by going quiet
 	// for 5 minutes between bursts.
-	FFCRestoreFC       = Rule{Name: "ffc_restore_fc", Burst: 3, PerSec: 1.0 / 1200, IdleExpiry: 2 * time.Hour}
-	FFCRestoreFCDaily  = Rule{Name: "ffc_restore_fc_daily", Burst: 5, PerSec: 5.0 / 86400, IdleExpiry: 25 * time.Hour}
+	// FFCRestoreFC and FFCRestoreFCDaily are keyed by player IP (ipKey in api/ffc_restore_fc.go), so HideIPInLog
+	// keeps that IP out of the "over the limit" log line too - FFCRestoreFCGlobal is keyed by the literal string
+	// "global", not a player IP, so it's left logging as every other rule does.
+	FFCRestoreFC       = Rule{Name: "ffc_restore_fc", Burst: 3, PerSec: 1.0 / 1200, IdleExpiry: 2 * time.Hour, HideIPInLog: true}
+	FFCRestoreFCDaily  = Rule{Name: "ffc_restore_fc_daily", Burst: 5, PerSec: 5.0 / 86400, IdleExpiry: 25 * time.Hour, HideIPInLog: true}
 	FFCRestoreFCGlobal = Rule{Name: "ffc_restore_fc_global", Burst: 20, PerSec: 1.0 / 60, IdleExpiry: 2 * time.Hour}
 
 	Disabled atomic.Bool // true = every Allow returns true (emergency switch, tests)
@@ -188,7 +197,11 @@ func Allow(r Rule, ip string) bool {
 	counts[r.Name]++
 	countsMu.Unlock()
 	if logIt {
-		logging.Warn("LIMIT", aurora.Yellow(r.Name), "over the limit for", aurora.BrightCyan(ip))
+		if r.HideIPInLog {
+			logging.Warn("LIMIT", aurora.Yellow(r.Name), "over the limit")
+		} else {
+			logging.Warn("LIMIT", aurora.Yellow(r.Name), "over the limit for", aurora.BrightCyan(ip))
+		}
 	}
 	return false
 }

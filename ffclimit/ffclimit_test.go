@@ -1,9 +1,14 @@
 package ffclimit
 
 import (
+	"bytes"
 	"fmt"
+	"log"
+	"os"
+	"strings"
 	"testing"
 	"time"
+	"wwfc/logging"
 )
 
 func TestBucket(t *testing.T) {
@@ -34,6 +39,44 @@ func TestBucket(t *testing.T) {
 		t.Fatal("disabled")
 	}
 	Disabled.Store(false)
+}
+
+// Second review of 88fdb96: "no player IPs in logs" (the same rule this feature's other rounds followed) must
+// also hold for the one log line Allow itself produces when a restore rule's bucket is exhausted - the rest of
+// api/ffc_restore_fc.go was already careful never to log the player's IP, but this line, from the shared
+// ffclimit package, would otherwise still have put it there.
+func TestHideIPInLogOmitsIP(t *testing.T) {
+	Reset()
+	now := time.Unix(200, 0)
+	Now = func() time.Time { return now }
+	defer func() { Now = time.Now }()
+
+	logging.SetLevel(3)
+	defer logging.SetLevel(0)
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	defer log.SetOutput(os.Stderr)
+
+	const ip = "203.0.113.77"
+	hidden := Rule{Name: "t_hidden", Burst: 0, PerSec: 1, HideIPInLog: true}
+	if Allow(hidden, ip) {
+		t.Fatal("expected the zero-burst rule to refuse immediately")
+	}
+	if strings.Contains(buf.String(), ip) {
+		t.Fatalf("HideIPInLog rule logged the player's IP: %s", buf.String())
+	}
+	if !strings.Contains(buf.String(), "t_hidden") {
+		t.Fatalf("expected the rule name still logged: %s", buf.String())
+	}
+
+	buf.Reset()
+	visible := Rule{Name: "t_visible", Burst: 0, PerSec: 1}
+	if Allow(visible, ip) {
+		t.Fatal("expected the zero-burst rule to refuse immediately")
+	}
+	if !strings.Contains(buf.String(), ip) {
+		t.Fatalf("expected a rule without HideIPInLog to still log the IP as before: %s", buf.String())
+	}
 }
 
 func TestIPOf(t *testing.T) {
