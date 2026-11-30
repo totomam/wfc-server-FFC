@@ -1,0 +1,4 @@
+ffc_stage0.xdelta: xdelta3 patch for your own Fossil Fighters: Champions (USA) ROM. Not a game.
+Original ROM SHA-1:  f8263e010974259a955124b5395ec00f25079c35
+Patched ROM SHA-1:   fe161b65731d484b512469deca6d0d3e9090e268
+Patch SHA-256:       c928f5d61b68f35272b69fcdf71eb1f9869a9c5eac411802280a4e8bc30be233  (980094 bytes)
