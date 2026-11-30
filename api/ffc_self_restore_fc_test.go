@@ -305,7 +305,7 @@ func TestFFCRestoreFCRequestsList(t *testing.T) {
 		}
 		return []database.RestoreRequest{
 			{ID: 1, OldProfileID: 123456789, NewProfileID: 1000000777, Status: "success", CreatedAt: time.Unix(1700000000, 0),
-				InGameName: "Nate", FriendCode: "2243-3829-9392"},
+				InGameName: "Nate", FriendCode: "2243-3829-9392", Undone: true, Forced: true},
 			{ID: 2, NewProfileID: 1000000778, Status: "rejected", Reason: "invalid_friend_code", CreatedAt: time.Unix(1700000001, 0),
 				InGameName: "Someone Else", FriendCode: "0000-0000-0001"},
 		}, nil
@@ -331,6 +331,10 @@ func TestFFCRestoreFCRequestsList(t *testing.T) {
 	}
 	if !strings.Contains(body, `"ingame_name":"Nate"`) || !strings.Contains(body, `"friend_code":"2243-3829-9392"`) {
 		t.Fatalf("expected ingame_name and friend_code in the list response: %s", body)
+	}
+	// Second independent review, forced-undo follow-up: the admin list must show which undos were forced.
+	if !strings.Contains(body, `"forced":true`) || !strings.Contains(body, `"forced":false`) {
+		t.Fatalf("expected both a forced:true and a forced:false row: %s", body)
 	}
 
 	ffcRestoreList = func(limit int) ([]database.RestoreRequest, error) {

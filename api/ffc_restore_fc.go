@@ -257,6 +257,9 @@ func HandleFFCRestoreFCRequests(w http.ResponseWriter, r *http.Request) {
 		Undone       bool      `json:"undone"`
 		InGameName   string    `json:"ingame_name"`
 		FriendCode   string    `json:"friend_code"`
+		// Forced (second independent review): true when this row's undo bypassed the ErrRestoreHasActivity
+		// refusal. See the "forced" column comment on ffcRestoreRequestsTable for what that leaves behind.
+		Forced bool `json:"forced"`
 	}
 
 	out := make([]restoreRequestView, 0, len(requests))
@@ -264,7 +267,7 @@ func HandleFFCRestoreFCRequests(w http.ResponseWriter, r *http.Request) {
 		out = append(out, restoreRequestView{
 			ID: req.ID, OldProfileID: req.OldProfileID, NewProfileID: req.NewProfileID,
 			Status: req.Status, Reason: req.Reason, CreatedAt: req.CreatedAt, Undone: req.Undone,
-			InGameName: req.InGameName, FriendCode: req.FriendCode,
+			InGameName: req.InGameName, FriendCode: req.FriendCode, Forced: req.Forced,
 		})
 	}
 

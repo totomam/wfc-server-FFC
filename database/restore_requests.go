@@ -61,7 +61,14 @@ CREATE UNIQUE INDEX IF NOT EXISTS ffc_restore_requests_user_success_idx ON publi
 -- request time: ingame_name is the name the attempt searched for; friend_code is exactly what was submitted
 -- (not a recomputed canonical one), so an admin can see what a rejected attempt actually tried, valid or not.
 ALTER TABLE public.ffc_restore_requests ADD COLUMN IF NOT EXISTS ingame_name character varying NOT NULL DEFAULT '';
-ALTER TABLE public.ffc_restore_requests ADD COLUMN IF NOT EXISTS friend_code character varying NOT NULL DEFAULT '';`
+ALTER TABLE public.ffc_restore_requests ADD COLUMN IF NOT EXISTS friend_code character varying NOT NULL DEFAULT '';
+-- Second independent review, forced-undo follow-up: true when this row's undo (see UndoRestore) was forced past
+-- the ErrRestoreHasActivity refusal. A forced undo deliberately leaves the match/sake rows it found attached to
+-- old_profile_id rather than moving them anywhere - profileHasOtherTableData will keep finding them, which (a)
+-- permanently blocks any future self-service restore targeting old_profile_id (SelfServiceRestore's own
+-- "friend_code_has_leftover_data" rejection, S1) and (b) means that friend code can only be reassigned again by
+-- an admin going through the unchecked admin path (ffcRestoreUpdatePID/UpdateProfileID), never self-service.
+ALTER TABLE public.ffc_restore_requests ADD COLUMN IF NOT EXISTS forced boolean NOT NULL DEFAULT false;`
 
 const (
 	// FOR UPDATE: the candidate row (if exactly one matches) is locked from this point until the transaction
@@ -154,6 +161,7 @@ type RestoreRequest struct {
 	Undone       bool
 	InGameName   string
 	FriendCode   string
+	Forced       bool
 }
 
 // SelfServiceRestoreResult is the outcome of one SelfServiceRestore call. Success is false for every routine
@@ -337,9 +345,11 @@ const (
 	// this function - which called it - could never actually undo anything.
 	queryLockUserByProfileID = `SELECT user_id, gsbrcd FROM users WHERE profile_id = $1 FOR UPDATE`
 
-	queryMarkRestoreUndone = `UPDATE ffc_restore_requests SET undone = true, undone_at = CURRENT_TIMESTAMP WHERE id = $1 AND NOT undone`
+	// forced is recorded here too (second independent review), not just passed in by the caller, so the admin
+	// list reflects exactly what happened to each row even if nobody remembers which undo calls used force.
+	queryMarkRestoreUndone = `UPDATE ffc_restore_requests SET undone = true, undone_at = CURRENT_TIMESTAMP, forced = $2 WHERE id = $1 AND NOT undone`
 
-	queryListRestoreRequests = `SELECT id, old_profile_id, new_profile_id, status, reason, created_at, undone, ingame_name, friend_code
+	queryListRestoreRequests = `SELECT id, old_profile_id, new_profile_id, status, reason, created_at, undone, ingame_name, friend_code, forced
 FROM ffc_restore_requests ORDER BY id DESC LIMIT $1`
 )
 
@@ -404,7 +414,7 @@ func (c *Connection) UndoRestore(id int64, force bool) (oldPID, newPID uint32, e
 		return oldPID, newPID, err
 	}
 
-	tag, err := tx.Exec(c.ctx, queryMarkRestoreUndone, id)
+	tag, err := tx.Exec(c.ctx, queryMarkRestoreUndone, id, force)
 	if err != nil {
 		return oldPID, newPID, err
 	}
@@ -427,7 +437,7 @@ func (c *Connection) ListRestoreRequests(limit int) ([]RestoreRequest, error) {
 	var out []RestoreRequest
 	for rows.Next() {
 		var req RestoreRequest
-		if err := rows.Scan(&req.ID, &req.OldProfileID, &req.NewProfileID, &req.Status, &req.Reason, &req.CreatedAt, &req.Undone, &req.InGameName, &req.FriendCode); err != nil {
+		if err := rows.Scan(&req.ID, &req.OldProfileID, &req.NewProfileID, &req.Status, &req.Reason, &req.CreatedAt, &req.Undone, &req.InGameName, &req.FriendCode, &req.Forced); err != nil {
 			return nil, err
 		}
 		out = append(out, req)

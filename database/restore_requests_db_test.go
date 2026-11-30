@@ -337,12 +337,15 @@ func TestUndoRestorePostgres(t *testing.T) {
 		t.Fatalf("expected the profile back at %d after undo, got %d", newPID, finalPID)
 	}
 
-	var undone bool
-	if err := db.pool.QueryRow(db.ctx, `SELECT undone FROM ffc_restore_requests WHERE id = $1`, id).Scan(&undone); err != nil {
+	var undone, forced bool
+	if err := db.pool.QueryRow(db.ctx, `SELECT undone, forced FROM ffc_restore_requests WHERE id = $1`, id).Scan(&undone, &forced); err != nil {
 		t.Fatal(err)
 	}
 	if !undone {
 		t.Fatal("expected the request row to be marked undone")
+	}
+	if forced {
+		t.Fatal("expected a non-forced undo to leave forced false")
 	}
 
 	// A second undo of the same row is refused, not silently re-applied.
@@ -497,6 +500,16 @@ func TestUndoRestoreForcePostgres(t *testing.T) {
 	}
 	if !undone {
 		t.Fatal("expected the request row to be marked undone after a forced undo")
+	}
+
+	// Second independent review, forced-undo follow-up: the row itself must say it was forced, independent of
+	// whoever called UndoRestore remembering to pass that along anywhere else.
+	var forced bool
+	if err := db.pool.QueryRow(db.ctx, `SELECT forced FROM ffc_restore_requests WHERE id = $1`, id).Scan(&forced); err != nil {
+		t.Fatal(err)
+	}
+	if !forced {
+		t.Fatal("expected the request row to be marked forced after a forced undo")
 	}
 
 	// force never bypasses the other checks - a second undo of the same (now-undone) row is still refused.
