@@ -8,11 +8,13 @@ import (
 	"errors"
 	"fmt"
 	"hash/crc32"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -131,8 +133,19 @@ func (r Result) Warning() string {
 	return "the live overlay was written but its history copy was not (" + r.HistoryErr + "): it cannot be rolled back to from the history"
 }
 
+// mu is the package-wide writer lock: every writer of an overlay directory (the admin table API through Install,
+// the balance editor's publish / rollback / remove through InstallHeld) holds it around its read-check-write.
+var mu sync.Mutex
+
+// Lock takes the writer lock for a caller that reads and checks the live overlay before it writes with
+// InstallHeld; Unlock releases it. Install / InstallIn take it themselves.
+func Lock()   { mu.Lock() }
+func Unlock() { mu.Unlock() }
+
+var now = time.Now // history names; tests pin it
+
 // Install validates data and writes it atomically, after a history copy. Empty data removes the file (= no
-// overlay; history gets a "<file>.<time>.removed" note first).
+// overlay; history gets a "<file>.<time>-<n>.removed" note first).
 func Install(game, mode string, data []byte) (Result, error) {
 	return InstallIn(Dir, game, mode, data)
 }
@@ -152,10 +165,17 @@ func errReason(err error) string {
 
 var afterHistory func() // tests: runs between the history write and the live write
 
-// InstallIn is Install for another directory. The history copy is written BEFORE the live file, so every overlay
+// InstallIn is Install for another directory; it takes the writer lock.
+func InstallIn(dir, game, mode string, data []byte) (Result, error) {
+	mu.Lock()
+	defer mu.Unlock()
+	return InstallHeld(dir, game, mode, data)
+}
+
+// InstallHeld is InstallIn for a caller that already holds Lock. The history copy is written BEFORE the live file, so every overlay
 // players could have received is in the history. When the history write fails the live file is still written and
 // the Result says so (err stays nil); when the live write fails, the new history entry is removed again.
-func InstallIn(dir, game, mode string, data []byte) (Result, error) {
+func InstallHeld(dir, game, mode string, data []byte) (Result, error) {
 	path, err := FileIn(dir, game, mode)
 	if err != nil {
 		return Result{}, err
@@ -166,8 +186,8 @@ func InstallIn(dir, game, mode string, data []byte) (Result, error) {
 		}
 	}
 	var res Result
-	hist := historyName(dir, filepath.Base(path), len(data) == 0)
-	if herr := writeAtomic(hist, data); herr != nil {
+	hist, herr := writeHistory(dir, filepath.Base(path), len(data) == 0, data)
+	if herr != nil {
 		res.HistoryErr = errReason(herr)
 	} else {
 		res.History, res.HistoryOK = filepath.Base(hist), true
@@ -192,23 +212,41 @@ func InstallIn(dir, game, mode string, data []byte) (Result, error) {
 	return res, nil
 }
 
-// historyName: <dir>/history/<file>.<unix>[-<k>][.removed], -k when that second already has an entry.
-func historyName(dir, base string, removed bool) string {
-	stem := filepath.Join(dir, "history", base+fmt.Sprintf(".%d", time.Now().Unix()))
+// writeHistory creates <dir>/history/<file>.<unix nanos>-<n>[.removed] with O_EXCL, n = 1, 2, ... on EEXIST, so two
+// writers never share an entry, and writes data into it. Older names (<file>.<unix seconds>[-<k>]) stay readable.
+func writeHistory(dir, base string, removed bool, data []byte) (string, error) {
+	hdir := filepath.Join(dir, "history")
+	if err := os.MkdirAll(hdir, 0o755); err != nil {
+		return "", err
+	}
 	suffix := ""
 	if removed {
 		suffix = ".removed"
 	}
-	p := stem + suffix
-	for k := 2; ; k++ {
-		_, e1 := os.Stat(stem)
-		_, e2 := os.Stat(stem + ".removed")
-		if e1 != nil && e2 != nil { // free (or the history dir is unusable: the write reports that)
-			return p
+	ns := now().UnixNano()
+	for n := 1; n <= 1000; n++ {
+		p := filepath.Join(hdir, fmt.Sprintf("%s.%d-%d%s", base, ns, n, suffix))
+		f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		if errors.Is(err, fs.ErrExist) {
+			continue
 		}
-		stem = filepath.Join(dir, "history", base+fmt.Sprintf(".%d-%d", time.Now().Unix(), k))
-		p = stem + suffix
+		if err != nil {
+			return "", err
+		}
+		_, err = f.Write(data)
+		if err == nil {
+			err = f.Sync()
+		}
+		if cerr := f.Close(); err == nil {
+			err = cerr
+		}
+		if err != nil {
+			_ = os.Remove(p)
+			return "", err
+		}
+		return p, nil
 	}
+	return "", errors.New("history: no free entry name")
 }
 
 // HistoryEntry is one file in <dir>/history for a mode's overlay.
@@ -249,11 +287,11 @@ func History(dir, game, mode string) ([]HistoryEntry, error) {
 			rest = strings.TrimSuffix(rest, ".removed")
 		}
 		ts, seq, _ := strings.Cut(rest, "-")
-		sec, err := strconv.ParseInt(ts, 10, 64)
-		if err != nil || (seq != "" && !allDigits(seq)) {
+		v, err := strconv.ParseInt(ts, 10, 64)
+		if err != nil || !allDigits(ts) || (seq != "" && !allDigits(seq)) {
 			continue
 		}
-		he.Time = time.Unix(sec, 0).UTC()
+		he.Time = histTime(ts, v)
 		if !he.Removed {
 			if b, err := os.ReadFile(filepath.Join(dir, "history", name)); err == nil {
 				if n, s, c, err := Validate(b); err == nil {
@@ -272,6 +310,14 @@ func History(dir, game, mode string) ([]HistoryEntry, error) {
 		return histSeq(out[i].Name) > histSeq(out[j].Name)
 	})
 	return out, nil
+}
+
+// histTime: entry names hold unix seconds (older entries, up to 12 digits) or unix nanoseconds (newer ones).
+func histTime(ts string, v int64) time.Time {
+	if len(ts) > 12 {
+		return time.Unix(0, v).UTC()
+	}
+	return time.Unix(v, 0).UTC()
 }
 
 func allDigits(s string) bool {

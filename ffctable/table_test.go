@@ -8,7 +8,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 // Build makes a valid FFCO v1 body with n rows.
@@ -104,7 +106,7 @@ func TestInstallInHistory(t *testing.T) {
 	if err != nil || !r1.HistoryOK || r1.Warning() != "" {
 		t.Fatal(r1, err)
 	}
-	r2, err := InstallIn(dir, "VDEE", "blue", Build(3, 6)) // same second: gets a -2 suffix
+	r2, err := InstallIn(dir, "VDEE", "blue", Build(3, 6)) // a distinct entry even within one clock tick
 	if err != nil || r1.History == r2.History {
 		t.Fatal(r1, r2, err)
 	}
@@ -192,5 +194,111 @@ func TestHistoryFirst(t *testing.T) {
 	}
 	if h, _ := History(d2, "VDEE", "x"); len(h) != 0 {
 		t.Fatal("history entry left behind", h)
+	}
+}
+
+// TestHistoryNamesCollisionProof: with the clock pinned, parallel installs all get their own history entry
+// (<file>.<nanos>-1, -2, ...), listed newest first.
+func TestHistoryNamesCollisionProof(t *testing.T) {
+	dir := t.TempDir()
+	pinned := time.Unix(1_800_000_000, 123)
+	now = func() time.Time { return pinned }
+	defer func() { now = time.Now }()
+	const n = 20
+	var wg sync.WaitGroup
+	names := make([]string, n)
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			res, err := InstallIn(dir, "VDEE", "", Build(1, uint32(i+1)))
+			if err != nil || !res.HistoryOK {
+				t.Error(err, res)
+			}
+			names[i] = res.History
+		}(i)
+	}
+	wg.Wait()
+	seen := map[string]bool{}
+	for _, s := range names {
+		if seen[s] || !strings.HasPrefix(s, "VDEE.ffco.1800000000000000123-") {
+			t.Fatal("name", s)
+		}
+		seen[s] = true
+	}
+	h, err := History(dir, "VDEE", "")
+	if err != nil || len(h) != n {
+		t.Fatal(len(h), err)
+	}
+	for i, e := range h {
+		if e.Name != fmt.Sprintf("VDEE.ffco.1800000000000000123-%d", n-i) || !e.Time.Equal(pinned) {
+			t.Fatal(i, e.Name, e.Time)
+		}
+	}
+	// the live file holds what the last writer (the one with the highest n) wrote
+	b, _ := os.ReadFile(filepath.Join(dir, "VDEE.ffco"))
+	last, _ := os.ReadFile(filepath.Join(dir, "history", h[0].Name))
+	if string(b) != string(last) {
+		t.Fatal("live file is not the newest history entry")
+	}
+}
+
+// TestHistoryOldNames: old entries (<file>.<unix>[-k]) are still listed and sort by time with the new ones.
+func TestHistoryOldNames(t *testing.T) {
+	dir := t.TempDir()
+	hd := filepath.Join(dir, "history")
+	_ = os.MkdirAll(hd, 0o755)
+	write := func(name string, b []byte) {
+		if err := os.WriteFile(filepath.Join(hd, name), b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("VDEE.ffco.1700000000", Build(1, 1))
+	write("VDEE.ffco.1700000000-2", Build(1, 2))
+	write("VDEE.ffco.1700000005.removed", nil)
+	write("VDEE.ffco.1700000003000000000-1", Build(1, 3))
+	write("VDEE.ffco.1700000003000000000-2.removed", nil)
+	write("VDEE.ffco.17x", Build(1, 9))
+	write("VDEE.ffco.1700000009-x", Build(1, 9))
+	h, err := History(dir, "VDEE", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range h {
+		got = append(got, e.Name)
+	}
+	want := []string{"VDEE.ffco.1700000005.removed", "VDEE.ffco.1700000003000000000-2.removed",
+		"VDEE.ffco.1700000003000000000-1", "VDEE.ffco.1700000000-2", "VDEE.ffco.1700000000"}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatal(got)
+	}
+	if !h[2].Time.Equal(time.Unix(1_700_000_003, 0)) || h[2].Serial != 3 {
+		t.Fatalf("%+v", h[2])
+	}
+}
+
+// TestWriterLock: Install waits while another writer holds Lock.
+func TestWriterLock(t *testing.T) {
+	dir := t.TempDir()
+	Lock()
+	done := make(chan struct{})
+	go func() {
+		_, _ = InstallIn(dir, "VDEE", "", Build(1, 1))
+		close(done)
+	}()
+	select {
+	case <-done:
+		Unlock()
+		t.Fatal("Install ran while the lock was held")
+	case <-time.After(100 * time.Millisecond):
+	}
+	if _, err := os.Stat(filepath.Join(dir, "VDEE.ffco")); err == nil {
+		t.Fatal("written under someone else's lock")
+	}
+	Unlock()
+	<-done
+	if _, err := os.Stat(filepath.Join(dir, "VDEE.ffco")); err != nil {
+		t.Fatal(err)
 	}
 }

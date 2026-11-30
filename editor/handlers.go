@@ -451,8 +451,11 @@ func auditRows(d []DiffEntry) []auditRow {
 	return out
 }
 
-// install writes rows as the mode's new live overlay after the full check. Caller holds s.mu.
+// install writes rows as the mode's new live overlay after the full check. Caller holds s.mu; install takes the
+// ffctable writer lock (shared with the admin table API) around reading the live file, the lock check and the write.
 func (s *Server) install(w http.ResponseWriter, r *http.Request, action, mode, lock string, rows []ffcedit.Row, entry string) {
+	ffctable.Lock()
+	defer ffctable.Unlock()
 	cat, servedErr, ok := s.loadMode(w, mode)
 	if !ok {
 		return
@@ -479,7 +482,7 @@ func (s *Server) install(w http.ResponseWriter, r *http.Request, action, mode, l
 			errJSON(w, http.StatusBadRequest, "there is no overlay to remove")
 			return
 		}
-		res, err = ffctable.InstallIn(s.dir(), game, mode, nil)
+		res, err = ffctable.InstallHeld(s.dir(), game, mode, nil)
 		d = diff(cat, lv.rows, nil)
 	} else {
 		if errs := cat.Check(rows, false); len(errs) > 0 {
@@ -491,7 +494,7 @@ func (s *Server) install(w http.ResponseWriter, r *http.Request, action, mode, l
 		data := ffcedit.BuildFFCO(rows, newSerial)
 		_, crc := ffcedit.EncodeRows(rows)
 		newCRC = fmt.Sprintf("%08x", crc)
-		res, err = ffctable.InstallIn(s.dir(), game, mode, data)
+		res, err = ffctable.InstallHeld(s.dir(), game, mode, data)
 		d = diff(cat, lv.rows, rows)
 	}
 	e := auditEntry{Time: s.opt.Now().UTC(), IP: clientIP(r), Action: action, Mode: mode, OldCRC: lv.crc, NewCRC: newCRC, Entry: entry, Rows: auditRows(d)}
