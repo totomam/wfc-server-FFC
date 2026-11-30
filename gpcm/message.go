@@ -371,37 +371,23 @@ func (g *GameSpySession) mungeMatchReservationResult(cmd byte, toSession *GameSp
 		return false
 	}
 
-	// A shared public IP alone doesn't mean these two consoles are on the
-	// same LAN - large-scale/carrier-grade NAT puts many unrelated consoles
-	// behind one public address, and two strangers matched that way can't
-	// reach each other's LAN address at all. Only skip NATNEG if the local
-	// addresses each side actually self-reported really do line up.
-	sameLAN := toSession.Reservation.Reservation != nil &&
-		localAddressesPlausiblySameLAN(toSession.Reservation.Reservation.LocalIP, msgMatchData.ResvOK.LocalIP)
-
-	if !sameLAN {
-		searchId := qr2.GetSearchID(g.QR2IP)
-		if searchId == 0 {
-			logging.Error(g.ModuleName, "Could not get QR2 search ID for IP", aurora.Cyan(fmt.Sprintf("%016x", g.QR2IP)))
-			g.replyError(ErrMessage)
-			return false
-		}
-
-		msgMatchData.ResvOK.PublicIP = uint32(searchId & 0xffffffff)
-		msgMatchData.ResvOK.PublicPort = uint16(searchId >> 32)
-	}
-	return true
-}
-
-// localAddressesPlausiblySameLAN reports whether two self-reported local
-// (private) IPv4 addresses, packed big-endian the same way
-// MatchCommandDataReservation/MatchCommandDataResvOK.LocalIP are, are
-// plausibly on the same LAN segment (same /24). Two distinct consoles on one
-// real LAN will have different host bits but the same network bits; a zero
-// address (no local address reported) never counts as a match.
-func localAddressesPlausiblySameLAN(ip1, ip2 uint32) bool {
-	if ip1 == 0 || ip2 == 0 {
+	// Always run NATNEG for now. There used to be a same-LAN check here that skipped it when both sides' local
+	// addresses looked like they shared a /24 - but mungeMatchReservation (the RESERVATION leg, above) already
+	// zeroes the sender's own LocalIP before g.Reservation = msgMatchData stores it (the MatchReservation case
+	// earlier in this file), so toSession.Reservation.Reservation.LocalIP was always 0 by the time this ran: the
+	// check could never see a real address on either side, and so could never trigger. Every pair always used
+	// NATNEG regardless - this was unreachable dead code, not a working shortcut, the whole time it existed.
+	// Re-enabling a real same-LAN/hairpin-NAT shortcut needs testing against two real consoles on one home
+	// network first (human decision, audit 2026-11-30); until then, mask to the search ID unconditionally, the
+	// same way mungeMatchReservation already does for the RESERVATION leg.
+	searchId := qr2.GetSearchID(g.QR2IP)
+	if searchId == 0 {
+		logging.Error(g.ModuleName, "Could not get QR2 search ID for IP", aurora.Cyan(fmt.Sprintf("%016x", g.QR2IP)))
+		g.replyError(ErrMessage)
 		return false
 	}
-	return ip1&0xffffff00 == ip2&0xffffff00
+
+	msgMatchData.ResvOK.PublicIP = uint32(searchId & 0xffffffff)
+	msgMatchData.ResvOK.PublicPort = uint16(searchId >> 32)
+	return true
 }
