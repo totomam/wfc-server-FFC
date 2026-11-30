@@ -104,8 +104,14 @@ func heartbeat(moduleName string, conn net.PacketConn, addr net.UDPAddr, buffer 
 		mutex.Lock()
 		sessionPtr, sessionExists := sessions[lookupAddr]
 		if !sessionExists {
+			// Review of 975a919: the session vanished between setSessionData's lock and this one. Falling
+			// through to *sessionPtr below dereferenced nil while holding the global mutex, and the recover in
+			// the caller then left the mutex locked for good.
+			mutex.Unlock()
 			logging.Error(moduleName, "Session not found")
-		} else if sessionPtr.login == nil {
+			return
+		}
+		if sessionPtr.login == nil {
 			profileId := unknowns[0]
 			logging.Info(moduleName, "Attempting to use unknown as profile ID", aurora.Cyan(profileId))
 			// Code audit of release 2dcfbc3, tier 1 item 2: pass the real UDP source IP, not "" (which used to
