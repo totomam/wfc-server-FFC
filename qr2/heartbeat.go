@@ -45,19 +45,20 @@ func heartbeat(moduleName string, conn net.PacketConn, addr net.UDPAddr, buffer 
 		noIP = true
 	}
 
+	// A mismatch here used to drop the whole heartbeat, which could strand a
+	// session that just has a stale/wrong self-reported address (e.g. NAT
+	// remapped mid-session) with no way to recover. The real observed
+	// address always wins below regardless, so just note the mismatch and
+	// keep going instead of discarding the heartbeat.
 	clientEndianness := common.GetExpectedUnitCode(payload["gamename"])
 	if !noIP && clientEndianness == ClientBigEndian {
 		if payload["publicip"] != realIP || payload["publicport"] != realPort {
-			// Client is mistaken about its public IP
-			logging.Error(moduleName, "Public IP mismatch")
-			return
+			logging.Warn(moduleName, "Public IP mismatch - overwriting with the real address")
 		}
 	} else if !noIP && clientEndianness == ClientLittleEndian {
 		realIPLE, realPortLE := common.IPFormatToStringLE(addr.String())
 		if payload["publicip"] != realIPLE || payload["publicport"] != realPortLE {
-			// Client is mistaken about its public IP
-			logging.Error(moduleName, "Public IP mismatch")
-			return
+			logging.Warn(moduleName, "Public IP mismatch - overwriting with the real address")
 		}
 	}
 	// Else it's a cross-compatible game and the endianness is ambiguous
