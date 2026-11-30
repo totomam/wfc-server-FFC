@@ -99,7 +99,7 @@ type BalanceEditorConfig struct {
 	Port             int    `xml:"port"`             // default 8443
 	CertPath         string `xml:"certPath"`         // TLS certificate (PEM); required to start
 	KeyPath          string `xml:"keyPath"`          // TLS key (PEM); required to start
-	PasswordHashPath string `xml:"passwordHashPath"` // argon2id PHC string (wwfc -editor-passwd FILE)
+	PasswordHashPath string `xml:"passwordHashPath"` // argon2id PHC string (sudo -u <service user> wwfc -editor-passwd FILE)
 	CatalogDir       string `xml:"catalogDir"`       // <game>[.<mode>].base.json, not in git
 	Dir              string `xml:"dir"`              // where publish writes overlays + history; empty = the live table dir
 	IdleMinutes      int    `xml:"idleMinutes"`      // session idle timeout, default 15

@@ -164,6 +164,8 @@ func passwdRun(path string, read func(prompt string) (string, error), out io.Wri
 		return 2
 	}
 	fmt.Fprintln(out, "password hash written to", path)
+	fmt.Fprintf(out, "mode 0600, owner uid %d: only that user can read it. The server must run as this user, else %s.\n",
+		os.Getuid(), runAsHint)
 	return 0
 }
 

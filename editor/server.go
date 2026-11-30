@@ -140,6 +140,42 @@ var (
 	running *http.Server
 )
 
+// runAsHint tells how to create the hash file so the service can read it.
+const runAsHint = "run wwfc -editor-passwd as the service user, e.g. sudo -u wwfc /path/wwfc -editor-passwd /opt/wfc/editor/passwd.hash"
+
+// checkFile is the start-up check of a file the editor needs: an error (fatal) when this process can't read it,
+// warnings when a private file (password hash, TLS key) is readable by group / others or owned by another user.
+func checkFile(what, path string, private bool) (warns []string, err error) {
+	f, err := os.Open(path)
+	if err != nil {
+		var pe *os.PathError
+		reason := err.Error()
+		if errors.As(err, &pe) {
+			reason = pe.Err.Error()
+		}
+		msg := fmt.Sprintf("%s %s is not readable by this process (uid %d): %s", what, path, os.Getuid(), reason)
+		if errors.Is(err, os.ErrPermission) && what == "password hash" {
+			msg += "; " + runAsHint
+		}
+		return nil, errors.New(msg)
+	}
+	st, err := f.Stat()
+	_ = f.Close()
+	if err != nil {
+		return nil, fmt.Errorf("%s %s: %v", what, path, err)
+	}
+	if st.IsDir() {
+		return nil, fmt.Errorf("%s %s is a directory", what, path)
+	}
+	if private && st.Mode().Perm()&0o077 != 0 {
+		warns = append(warns, fmt.Sprintf("%s %s is readable by group / others (mode %04o): chmod 600 it", what, path, st.Mode().Perm()))
+	}
+	if uid, ok := fileUID(st); ok && private && uid != os.Getuid() {
+		warns = append(warns, fmt.Sprintf("%s %s is owned by uid %d, the service runs as uid %d: chown it to the service user", what, path, uid, os.Getuid()))
+	}
+	return warns, nil
+}
+
 // StartServer starts the editor listener when <balanceEditor><enabled> is true. It refuses to start (error log)
 // without a certificate, key or password hash. It never blocks.
 func StartServer(_ bool) {
@@ -152,6 +188,19 @@ func StartServer(_ bool) {
 		fail("certPath and keyPath are required")
 		return
 	}
+	for _, f := range []struct {
+		what, path string
+		private    bool
+	}{{"password hash", cfg.PasswordHashPath, true}, {"TLS certificate", cfg.CertPath, false}, {"TLS key", cfg.KeyPath, true}} {
+		warns, err := checkFile(f.what, f.path, f.private)
+		for _, w := range warns {
+			logging.Warn("EDITOR", w)
+		}
+		if err != nil {
+			fail(err)
+			return
+		}
+	}
 	cert, err := tls.LoadX509KeyPair(cfg.CertPath, cfg.KeyPath)
 	if err != nil {
 		fail("certificate:", err)
@@ -159,7 +208,7 @@ func StartServer(_ bool) {
 	}
 	hb, err := os.ReadFile(cfg.PasswordHashPath)
 	if err != nil {
-		fail("password hash file missing (create it: wwfc -editor-passwd", cfg.PasswordHashPath+")")
+		fail("password hash file unreadable (create it as the service user: sudo -u <service user> /path/wwfc -editor-passwd", cfg.PasswordHashPath+")")
 		return
 	}
 	s, err := New(Options{CatalogDir: cfg.CatalogDir, Dir: cfg.Dir, PasswordHash: string(hb),

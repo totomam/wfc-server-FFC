@@ -123,7 +123,11 @@
 
      <!-- Balance editor: a password-protected page (its own HTTPS listener, TLS 1.3) for editing the live balance
           overlay. Off by default; it refuses to start without certPath, keyPath and the password hash file
-          (create it with: wwfc -editor-passwd /opt/wfc/editor/passwd.hash). catalogDir holds the base catalogs
+          (create it with: sudo -u wwfc /path/wwfc -editor-passwd /opt/wfc/editor/passwd.hash). Run that command as
+          the user the service runs as (wwfc here): the file is written 0600, so a hash created by root or your own
+          account can't be read by the service and the editor won't start. The TLS key must also be readable by the
+          service; keep the hash and the key chmod 600 (the editor logs a warning at start when they are group / other
+          readable or owned by another user). catalogDir holds the base catalogs
           VDEE.base.json / VDEE.<mode>.base.json built from your own ROM (not in git); the admin table API also uses
           them for the full overlay check. dir = where publish / rollback write the overlay and its history (empty =
           the live table folder, i.e. players get it; a scratch folder lets you test without affecting players).

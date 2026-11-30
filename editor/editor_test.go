@@ -844,3 +844,42 @@ func TestCorruptDraft(t *testing.T) {
 		t.Fatal("rollback wording")
 	}
 }
+
+// TestCheckFile: the start-up check: unreadable = error (with the run-as hint for the hash), group / other
+// readable private files = warning, a public certificate = fine.
+func TestCheckFile(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "f")
+	if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if w, err := checkFile("password hash", p, true); err != nil || len(w) != 0 {
+		t.Fatal(w, err)
+	}
+	_ = os.Chmod(p, 0o644)
+	if w, err := checkFile("TLS key", p, true); err != nil || len(w) != 1 || !strings.Contains(w[0], "group / others") {
+		t.Fatal(w, err)
+	}
+	if w, err := checkFile("TLS certificate", p, false); err != nil || len(w) != 0 {
+		t.Fatal(w, err)
+	}
+	if _, err := checkFile("password hash", filepath.Join(dir, "missing"), true); err == nil || !strings.Contains(err.Error(), "not readable") {
+		t.Fatal(err)
+	}
+	if _, err := checkFile("TLS key", dir, true); err == nil {
+		t.Fatal("directory accepted")
+	}
+	if os.Getuid() == 0 { // as root: a file of another user is flagged
+		_ = os.Chmod(p, 0o600)
+		if err := os.Chown(p, 4321, 4321); err == nil {
+			if w, err := checkFile("password hash", p, true); err != nil || len(w) != 1 || !strings.Contains(w[0], "uid 4321") {
+				t.Fatal(w, err)
+			}
+		}
+	} else { // root reads anything
+		_ = os.Chmod(p, 0o000)
+		if _, err := checkFile("password hash", p, true); err == nil || !strings.Contains(err.Error(), "sudo -u wwfc") {
+			t.Fatal(err)
+		}
+	}
+}

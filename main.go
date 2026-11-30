@@ -111,7 +111,8 @@ func purgeMain(args []string) int {
 // cliMain runs the offline commands, which need no config.xml:
 //
 //	wwfc -ffco-check FILE -catalog PATH   would the console apply this overlay? ("OK n" / "REFUSED: reason", exit 0 / 1)
-//	wwfc -editor-passwd FILE              set the balance editor password (argon2id hash, 0600)
+//	wwfc -editor-passwd FILE              set the balance editor password (argon2id hash, 0600; run it as the
+//	                                      service user, e.g. sudo -u wwfc /path/wwfc -editor-passwd FILE)
 //
 // ok = false: not an offline command (normal server start).
 func cliMain(args []string, stdin *os.File, out io.Writer) (code int, ok bool) {
