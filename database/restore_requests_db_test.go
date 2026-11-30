@@ -267,7 +267,7 @@ func TestUndoRestorePostgres(t *testing.T) {
 	}
 
 	// This is the exact call that was broken: it must now actually move the profile back.
-	undoOldPID, undoNewPID, err := db.UndoRestore(id)
+	undoOldPID, undoNewPID, err := db.UndoRestore(id, false)
 	if err != nil {
 		t.Fatalf("UndoRestore failed: %v", err)
 	}
@@ -292,7 +292,7 @@ func TestUndoRestorePostgres(t *testing.T) {
 	}
 
 	// A second undo of the same row is refused, not silently re-applied.
-	if _, _, err := db.UndoRestore(id); !errors.Is(err, ErrRestoreAlreadyUndone) {
+	if _, _, err := db.UndoRestore(id, false); !errors.Is(err, ErrRestoreAlreadyUndone) {
 		t.Fatalf("expected ErrRestoreAlreadyUndone on a second undo, got %v", err)
 	}
 }
@@ -347,7 +347,7 @@ func TestUndoRestoreRefusesWithActivityPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, _, err := db.UndoRestore(id); !errors.Is(err, ErrRestoreHasActivity) {
+	if _, _, err := db.UndoRestore(id, false); !errors.Is(err, ErrRestoreHasActivity) {
 		t.Fatalf("expected ErrRestoreHasActivity, got %v", err)
 	}
 
@@ -365,6 +365,89 @@ func TestUndoRestoreRefusesWithActivityPostgres(t *testing.T) {
 	}
 	if undone {
 		t.Fatal("expected the request row to remain not-undone after a refused undo")
+	}
+}
+
+// Second independent review: force bypasses the ErrRestoreHasActivity refusal, for an admin who has already
+// seen that error and decided to move the profile back anyway. Everything else UndoRestore checks must still
+// apply - this only proves the activity check itself is the thing force skips, not a general bypass.
+func TestUndoRestoreForcePostgres(t *testing.T) {
+	if os.Getenv("FFC_TEST_PG") != "1" {
+		t.Skip("FFC_TEST_PG != 1")
+	}
+	db := Start(common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: "127.0.0.1", DatabaseName: "wwfc"})
+	defer db.Close()
+	if err := db.CreateMatchResultsTable(); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.CreateRestoreRequestsTable(); err != nil {
+		t.Fatal(err)
+	}
+
+	const newPID, oldPID = 900000423, 123459996
+	clean := func() {
+		db.pool.Exec(db.ctx, `DELETE FROM match_results WHERE pid_a = $1 OR pid_b = $1`, oldPID)                                  //nolint:errcheck
+		db.pool.Exec(db.ctx, `DELETE FROM ffc_restore_requests WHERE new_profile_id = $1 OR old_profile_id = $2`, newPID, oldPID) //nolint:errcheck
+		db.pool.Exec(db.ctx, `DELETE FROM users WHERE profile_id IN ($1, $2)`, newPID, oldPID)                                    //nolint:errcheck
+	}
+	clean()
+	defer clean()
+
+	if _, err := db.pool.Exec(db.ctx,
+		`INSERT INTO users (profile_id, user_id, gsbrcd, password, email, unique_nick, last_ingamesn, created_at) VALUES ($1, $2, 'VDEE', '', '', '', 'UndoForce', now())`,
+		newPID, 7700423); err != nil {
+		t.Fatal(err)
+	}
+
+	since := time.Now().Add(-time.Hour)
+	fc := common.CalcFriendCodeString(oldPID, "VDEE")
+	result, err := db.SelfServiceRestore("UndoForce", since, fc, "203.0.113.11")
+	if err != nil || !result.Success {
+		t.Fatalf("setup restore failed: %+v %v", result, err)
+	}
+
+	var id int64
+	if err := db.pool.QueryRow(db.ctx, `SELECT id FROM ffc_restore_requests WHERE new_profile_id = $1 AND status = 'success'`, newPID).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := db.pool.Exec(db.ctx,
+		`INSERT INTO match_results (pid_a, pid_b, team_a, team_b) VALUES ($1, $2, '{}', '{}')`, oldPID, 999); err != nil {
+		t.Fatal(err)
+	}
+
+	// Without force, still refused - same as TestUndoRestoreRefusesWithActivityPostgres, confirming the activity
+	// is still there before force is tried.
+	if _, _, err := db.UndoRestore(id, false); !errors.Is(err, ErrRestoreHasActivity) {
+		t.Fatalf("expected ErrRestoreHasActivity without force, got %v", err)
+	}
+
+	undoOldPID, undoNewPID, err := db.UndoRestore(id, true)
+	if err != nil {
+		t.Fatalf("UndoRestore with force failed: %v", err)
+	}
+	if undoOldPID != oldPID || undoNewPID != newPID {
+		t.Fatalf("UndoRestore returned (%d, %d), want (%d, %d)", undoOldPID, undoNewPID, oldPID, newPID)
+	}
+
+	var currentPID uint32
+	if err := db.pool.QueryRow(db.ctx, `SELECT profile_id FROM users WHERE user_id = $1`, uint64(7700423)).Scan(&currentPID); err != nil {
+		t.Fatal(err)
+	}
+	if currentPID != newPID {
+		t.Fatalf("expected the profile back at %d after a forced undo, got %d", newPID, currentPID)
+	}
+	var undone bool
+	if err := db.pool.QueryRow(db.ctx, `SELECT undone FROM ffc_restore_requests WHERE id = $1`, id).Scan(&undone); err != nil {
+		t.Fatal(err)
+	}
+	if !undone {
+		t.Fatal("expected the request row to be marked undone after a forced undo")
+	}
+
+	// force never bypasses the other checks - a second undo of the same (now-undone) row is still refused.
+	if _, _, err := db.UndoRestore(id, true); !errors.Is(err, ErrRestoreAlreadyUndone) {
+		t.Fatalf("expected ErrRestoreAlreadyUndone even with force, got %v", err)
 	}
 }
 

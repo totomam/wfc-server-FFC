@@ -313,7 +313,13 @@ FROM ffc_restore_requests ORDER BY id DESC LIMIT $1`
 // left it) moves back to new_profile_id - its original, server-assigned throwaway ID - and the request is marked
 // undone. All in one transaction, with both the request row and the profile row locked, so a concurrent undo (or
 // another restore racing against this one) can't interleave with it.
-func (c *Connection) UndoRestore(id int64) (oldPID, newPID uint32, err error) {
+//
+// force (second independent review): bypasses the ErrRestoreHasActivity refusal below - the admin has seen that
+// error, decided to move the profile back anyway, and is accepting that the match/sake rows it found stay
+// attached to old_profile_id's new owner (whoever ends up with that ID next) rather than following the player
+// back to new_profile_id. It overrides nothing else here: a not-found, already-undone, or in-use target ID still
+// refuses the undo regardless of force.
+func (c *Connection) UndoRestore(id int64, force bool) (oldPID, newPID uint32, err error) {
 	tx, err := c.pool.Begin(c.ctx)
 	if err != nil {
 		return 0, 0, err
@@ -335,10 +341,12 @@ func (c *Connection) UndoRestore(id int64) (oldPID, newPID uint32, err error) {
 		return oldPID, newPID, ErrRestoreAlreadyUndone
 	}
 
-	if hasActivity, err := profileHasOtherTableData(c.ctx, tx, oldPID); err != nil {
-		return oldPID, newPID, err
-	} else if hasActivity {
-		return oldPID, newPID, ErrRestoreHasActivity
+	if !force {
+		if hasActivity, err := profileHasOtherTableData(c.ctx, tx, oldPID); err != nil {
+			return oldPID, newPID, err
+		} else if hasActivity {
+			return oldPID, newPID, ErrRestoreHasActivity
+		}
 	}
 
 	var userID uint64

@@ -170,15 +170,19 @@ func HandleFFCSelfRestoreFC(w http.ResponseWriter, r *http.Request) {
 		"friend_code": common.CalcFriendCodeString(result.OldProfileID, result.GsbrCode[:4])})
 }
 
-// Admin undo for a self-service restore that turned out to be wrong.
-//   POST /api/ffc/admin/restore_fc/undo {"secret","id":N}
+// Admin undo for a self-service restore that turned out to be wrong. Force (second independent review): bypasses
+// the ErrRestoreHasActivity refusal below, for an admin who has seen that error and decided to move the profile
+// back anyway, knowing the match/sake rows it found stay with old_profile_id's next owner rather than following
+// the player to new_profile_id.
+//   POST /api/ffc/admin/restore_fc/undo {"secret","id":N,"force":true}
 
 type ffcRestoreUndoRequest struct {
 	AuthInfo
-	ID int64 `json:"id"`
+	ID    int64 `json:"id"`
+	Force bool  `json:"force"`
 }
 
-var ffcRestoreUndo = func(id int64) (oldPID, newPID uint32, err error) { return db.UndoRestore(id) }
+var ffcRestoreUndo = func(id int64, force bool) (oldPID, newPID uint32, err error) { return db.UndoRestore(id, force) }
 
 func HandleFFCRestoreFCUndo(w http.ResponseWriter, r *http.Request) {
 	var req ffcRestoreUndoRequest
@@ -186,7 +190,7 @@ func HandleFFCRestoreFCUndo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	oldPID, newPID, err := ffcRestoreUndo(req.ID)
+	oldPID, newPID, err := ffcRestoreUndo(req.ID, req.Force)
 	if err != nil {
 		switch {
 		case errors.Is(err, database.ErrRestoreRequestNotFound):
@@ -203,8 +207,12 @@ func HandleFFCRestoreFCUndo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	logging.Notice("API", "Undid self-service restore: profile", aurora.Cyan(oldPID), "->", aurora.Cyan(newPID))
-	logging.Event("ffc_self_restore_undo", map[string]any{"restored_profile_id": oldPID, "throwaway_profile_id": newPID})
+	if req.Force {
+		logging.Warn("API", "Undid self-service restore WITH FORCE (activity check bypassed): profile", aurora.Cyan(oldPID), "->", aurora.Cyan(newPID))
+	} else {
+		logging.Notice("API", "Undid self-service restore: profile", aurora.Cyan(oldPID), "->", aurora.Cyan(newPID))
+	}
+	logging.Event("ffc_self_restore_undo", map[string]any{"restored_profile_id": oldPID, "throwaway_profile_id": newPID, "forced": req.Force})
 	replyOK(w, map[string]any{"restored_profile_id": oldPID, "throwaway_profile_id": newPID})
 }
 

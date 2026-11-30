@@ -241,12 +241,12 @@ func TestFFCRestoreFCUndo(t *testing.T) {
 		t.Fatalf("wrong secret: %d", c)
 	}
 
-	ffcRestoreUndo = func(id int64) (uint32, uint32, error) { return 0, 0, database.ErrRestoreRequestNotFound }
+	ffcRestoreUndo = func(id int64, force bool) (uint32, uint32, error) { return 0, 0, database.ErrRestoreRequestNotFound }
 	if c, b := post(`{"secret":"s3cret","id":404}`); c != 404 || !strings.Contains(b, "restore_request_not_found") {
 		t.Fatalf("not found: code=%d body=%s", c, b)
 	}
 
-	ffcRestoreUndo = func(id int64) (uint32, uint32, error) { return 123456789, 1000000777, nil }
+	ffcRestoreUndo = func(id int64, force bool) (uint32, uint32, error) { return 123456789, 1000000777, nil }
 	if c, b := post(`{"secret":"s3cret","id":1}`); c != 200 || !strings.Contains(b, "1000000777") {
 		t.Fatalf("undo success: code=%d body=%s", c, b)
 	}
@@ -261,9 +261,31 @@ func TestFFCRestoreFCUndo(t *testing.T) {
 	// Second review of 88fdb96: ErrRestoreHasActivity (database/restore_requests.go) must surface as its own
 	// distinct, refused response - not the generic database_error, and not a silent 200 that moved the profile
 	// back anyway.
-	ffcRestoreUndo = func(id int64) (uint32, uint32, error) { return 123456789, 1000000777, database.ErrRestoreHasActivity }
+	ffcRestoreUndo = func(id int64, force bool) (uint32, uint32, error) {
+		if force {
+			t.Fatal("force must not reach the DB layer unless the admin actually asked for it")
+		}
+		return 123456789, 1000000777, database.ErrRestoreHasActivity
+	}
 	if c, b := post(`{"secret":"s3cret","id":1}`); c != 409 || !strings.Contains(b, "restore_has_activity") {
 		t.Fatalf("expected a refused 409 restore_has_activity, got code=%d body=%s", c, b)
+	}
+
+	// Second independent review: an explicit "force":true must reach UndoRestore's force parameter, and only
+	// then does the same previously-refused undo succeed.
+	var gotForce bool
+	ffcRestoreUndo = func(id int64, force bool) (uint32, uint32, error) {
+		gotForce = force
+		if !force {
+			return 123456789, 1000000777, database.ErrRestoreHasActivity
+		}
+		return 123456789, 1000000777, nil
+	}
+	if c, b := post(`{"secret":"s3cret","id":1,"force":true}`); c != 200 {
+		t.Fatalf("forced undo: code=%d body=%s", c, b)
+	}
+	if !gotForce {
+		t.Fatal("expected force:true in the request body to reach ffcRestoreUndo as force=true")
 	}
 }
 
