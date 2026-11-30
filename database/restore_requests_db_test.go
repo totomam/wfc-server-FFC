@@ -247,6 +247,25 @@ func TestUndoRestorePostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Second review of 88fdb96: the in-game name and submitted friend code recorded at request time, so the
+	// admin list can show who an attempt was actually for without a live join against users.
+	requests, err := db.ListRestoreRequests(200)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, req := range requests {
+		if req.ID == id {
+			found = true
+			if req.InGameName != "Undo" || req.FriendCode != fc {
+				t.Fatalf("expected ingame_name=%q friend_code=%q, got %q %q", "Undo", fc, req.InGameName, req.FriendCode)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("request row %d not found in ListRestoreRequests", id)
+	}
+
 	// This is the exact call that was broken: it must now actually move the profile back.
 	undoOldPID, undoNewPID, err := db.UndoRestore(id)
 	if err != nil {
@@ -401,7 +420,7 @@ func TestRestoreRequestsSuccessIndexPostgres(t *testing.T) {
 
 	insert := func(oldPID, newPID uint32, userID uint64, status, reason string) error {
 		var id int64
-		return db.pool.QueryRow(db.ctx, queryInsertRestoreRequest, oldPID, newPID, userID, status, reason, "").Scan(&id)
+		return db.pool.QueryRow(db.ctx, queryInsertRestoreRequest, oldPID, newPID, userID, status, reason, "", "Nate", "2243-3829-9392").Scan(&id)
 	}
 
 	if err := insert(123456789, newPID, userID, "success", ""); err != nil {

@@ -68,10 +68,15 @@ func TestFFCSelfRestoreFC(t *testing.T) {
 		t.Fatalf("bad code: code=%d body=%s", c, b)
 	}
 
-	// Success.
+	// Success. Second review of 88fdb96: restored_profile_id/throwaway_profile_id must mean the same thing here
+	// as everywhere else this feature responds - restored_profile_id is always the decoded, old/real ID.
 	nextResult = database.SelfServiceRestoreResult{Success: true, OldProfileID: oldPID, NewProfileID: newPID, GsbrCode: "VDEE"}
-	if c, b := postSelfRestore(`{"friend_code":"2243-3829-9392","ingame_name":"Nate"}`); c != 200 || !strings.Contains(b, "123456789") {
+	c, b := postSelfRestore(`{"friend_code":"2243-3829-9392","ingame_name":"Nate"}`)
+	if c != 200 || !strings.Contains(b, "123456789") {
 		t.Fatalf("success case: code=%d body=%s", c, b)
+	}
+	if !strings.Contains(b, `"restored_profile_id":123456789`) || !strings.Contains(b, `"throwaway_profile_id":1000000777`) {
+		t.Fatalf("expected restored_profile_id=%d and throwaway_profile_id=%d, got %s", oldPID, newPID, b)
 	}
 	if gotFriendCode != "2243-3829-9392" {
 		t.Fatalf("expected the friend code to reach the DB layer unmodified, got %q", gotFriendCode)
@@ -245,6 +250,13 @@ func TestFFCRestoreFCUndo(t *testing.T) {
 	if c, b := post(`{"secret":"s3cret","id":1}`); c != 200 || !strings.Contains(b, "1000000777") {
 		t.Fatalf("undo success: code=%d body=%s", c, b)
 	}
+	// Second review of 88fdb96: this reply used to have old_profile_id/profile_id swapped relative to the
+	// self-service success reply's own old_profile_id/profile_id. restored_profile_id/throwaway_profile_id must
+	// now mean the same thing here as there: restored_profile_id is the ID UndoRestore's oldPID return holds.
+	if c, b := post(`{"secret":"s3cret","id":1}`); c != 200 ||
+		!strings.Contains(b, `"restored_profile_id":123456789`) || !strings.Contains(b, `"throwaway_profile_id":1000000777`) {
+		t.Fatalf("expected restored_profile_id=123456789 and throwaway_profile_id=1000000777, got code=%d body=%s", c, b)
+	}
 }
 
 func TestFFCRestoreFCRequestsList(t *testing.T) {
@@ -262,8 +274,10 @@ func TestFFCRestoreFCRequestsList(t *testing.T) {
 			t.Fatalf("expected the default limit 50, got %d", limit)
 		}
 		return []database.RestoreRequest{
-			{ID: 1, OldProfileID: 123456789, NewProfileID: 1000000777, Status: "success", CreatedAt: time.Unix(1700000000, 0)},
-			{ID: 2, NewProfileID: 1000000778, Status: "rejected", Reason: "invalid_friend_code", CreatedAt: time.Unix(1700000001, 0)},
+			{ID: 1, OldProfileID: 123456789, NewProfileID: 1000000777, Status: "success", CreatedAt: time.Unix(1700000000, 0),
+				InGameName: "Nate", FriendCode: "2243-3829-9392"},
+			{ID: 2, NewProfileID: 1000000778, Status: "rejected", Reason: "invalid_friend_code", CreatedAt: time.Unix(1700000001, 0),
+				InGameName: "Someone Else", FriendCode: "0000-0000-0001"},
 		}, nil
 	}
 	rec = httptest.NewRecorder()
@@ -274,6 +288,19 @@ func TestFFCRestoreFCRequestsList(t *testing.T) {
 	}
 	if strings.Contains(body, `"ip"`) {
 		t.Fatalf("the list response must never include an ip field: %s", body)
+	}
+	// Second review of 88fdb96: the admin list must show who an attempt was actually for, and its field names
+	// must mean the same thing as the self-service/undo replies' own restored_profile_id/throwaway_profile_id -
+	// not the old_profile_id/new_profile_id pair this endpoint used to use, which had restored_profile_id's old
+	// meaning but the opposite key spelling.
+	if !strings.Contains(body, `"restored_profile_id":123456789`) || !strings.Contains(body, `"throwaway_profile_id":1000000777`) {
+		t.Fatalf("expected restored_profile_id/throwaway_profile_id keys, got %s", body)
+	}
+	if strings.Contains(body, `"old_profile_id"`) || strings.Contains(body, `"new_profile_id"`) {
+		t.Fatalf("old_profile_id/new_profile_id must not appear in the renamed response: %s", body)
+	}
+	if !strings.Contains(body, `"ingame_name":"Nate"`) || !strings.Contains(body, `"friend_code":"2243-3829-9392"`) {
+		t.Fatalf("expected ingame_name and friend_code in the list response: %s", body)
 	}
 
 	ffcRestoreList = func(limit int) ([]database.RestoreRequest, error) {

@@ -51,7 +51,14 @@ CREATE UNIQUE INDEX IF NOT EXISTS ffc_restore_requests_success_idx ON public.ffc
 -- profiles (one per failed-login save), and without this it could restore every one of them.
 ALTER TABLE public.ffc_restore_requests ADD COLUMN IF NOT EXISTS new_user_id bigint NOT NULL DEFAULT 0;
 CREATE UNIQUE INDEX IF NOT EXISTS ffc_restore_requests_user_success_idx ON public.ffc_restore_requests (new_user_id)
-	WHERE status = 'success' AND NOT undone;`
+	WHERE status = 'success' AND NOT undone;
+-- Second review of 88fdb96: so the admin list (api/ffc_restore_fc.go) can show who an attempt was actually for,
+-- without a live join against users - which, after a successful restore, no longer has a row at new_profile_id
+-- to join against at all, and after an undo is back there, but may have moved again since. Recorded once, at
+-- request time: ingame_name is the name the attempt searched for; friend_code is exactly what was submitted
+-- (not a recomputed canonical one), so an admin can see what a rejected attempt actually tried, valid or not.
+ALTER TABLE public.ffc_restore_requests ADD COLUMN IF NOT EXISTS ingame_name character varying NOT NULL DEFAULT '';
+ALTER TABLE public.ffc_restore_requests ADD COLUMN IF NOT EXISTS friend_code character varying NOT NULL DEFAULT '';`
 
 const (
 	// FOR UPDATE: the candidate row (if exactly one matches) is locked from this point until the transaction
@@ -75,8 +82,8 @@ AND NOT EXISTS (SELECT 1 FROM ffc_restore_requests WHERE old_profile_id = users.
 AND NOT EXISTS (SELECT 1 FROM ffc_restore_requests WHERE new_user_id = users.user_id AND status = 'success' AND NOT undone)
 ORDER BY profile_id FOR UPDATE`
 
-	queryInsertRestoreRequest = `INSERT INTO ffc_restore_requests (old_profile_id, new_profile_id, new_user_id, status, reason, ip)
-VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`
+	queryInsertRestoreRequest = `INSERT INTO ffc_restore_requests (old_profile_id, new_profile_id, new_user_id, status, reason, ip, ingame_name, friend_code)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`
 
 	// UpdateUserProfileID (database/user.go) is keyed by (user_id, gsbrcd) only - fine for the admin restore path,
 	// where the caller already fetched a specific row by profile_id first, but not safe here: a console can have
@@ -136,6 +143,8 @@ type RestoreRequest struct {
 	Reason       string
 	CreatedAt    time.Time
 	Undone       bool
+	InGameName   string
+	FriendCode   string
 }
 
 // SelfServiceRestoreResult is the outcome of one SelfServiceRestore call. Success is false for every routine
@@ -197,7 +206,7 @@ func (c *Connection) SelfServiceRestore(name string, since time.Time, friendCode
 	// row on) and commits - nothing else was written, but committing releases the row lock promptly rather than
 	// holding it until the deferred Rollback runs.
 	reject := func(reason string) (SelfServiceRestoreResult, error) {
-		if _, err := tx.Exec(c.ctx, queryInsertRestoreRequest, 0, newPID, candidate.UserId, "rejected", reason, ip); err != nil {
+		if _, err := tx.Exec(c.ctx, queryInsertRestoreRequest, 0, newPID, candidate.UserId, "rejected", reason, ip, name, friendCode); err != nil {
 			return SelfServiceRestoreResult{}, err
 		}
 		if err := tx.Commit(c.ctx); err != nil {
@@ -238,14 +247,14 @@ func (c *Connection) SelfServiceRestore(name string, since time.Time, friendCode
 
 	if _, err := tx.Exec(c.ctx, queryUpdateRestoredProfileID, candidate.UserId, candidate.GsbrCode, pid, newPID); err != nil {
 		if isUniqueViolation(err) {
-			return c.rejectRestoreConflict(tx, newPID, candidate, ip)
+			return c.rejectRestoreConflict(tx, newPID, candidate, ip, name, friendCode)
 		}
 		return SelfServiceRestoreResult{}, err
 	}
 
-	if _, err := tx.Exec(c.ctx, queryInsertRestoreRequest, pid, newPID, candidate.UserId, "success", "", ip); err != nil {
+	if _, err := tx.Exec(c.ctx, queryInsertRestoreRequest, pid, newPID, candidate.UserId, "success", "", ip, name, friendCode); err != nil {
 		if isUniqueViolation(err) {
-			return c.rejectRestoreConflict(tx, newPID, candidate, ip)
+			return c.rejectRestoreConflict(tx, newPID, candidate, ip, name, friendCode)
 		}
 		return SelfServiceRestoreResult{}, err
 	}
@@ -270,10 +279,10 @@ func isUniqueViolation(err error) bool {
 // INSERT. The statement that hit it leaves tx aborted (any further statement on it would just fail with "current
 // transaction is aborted"), so the rejection is recorded as its own statement on a fresh connection from the
 // pool, after explicitly rolling tx back - not as another statement on the now-dead transaction.
-func (c *Connection) rejectRestoreConflict(tx pgx.Tx, newPID uint32, candidate User, ip string) (SelfServiceRestoreResult, error) {
+func (c *Connection) rejectRestoreConflict(tx pgx.Tx, newPID uint32, candidate User, ip, name, friendCode string) (SelfServiceRestoreResult, error) {
 	_ = tx.Rollback(c.ctx)
 	const reason = "restore_conflict"
-	if _, err := c.pool.Exec(c.ctx, queryInsertRestoreRequest, 0, newPID, candidate.UserId, "rejected", reason, ip); err != nil {
+	if _, err := c.pool.Exec(c.ctx, queryInsertRestoreRequest, 0, newPID, candidate.UserId, "rejected", reason, ip, name, friendCode); err != nil {
 		return SelfServiceRestoreResult{}, err
 	}
 	return SelfServiceRestoreResult{NewProfileID: newPID, GsbrCode: candidate.GsbrCode, Reason: reason}, nil
@@ -290,7 +299,7 @@ const (
 
 	queryMarkRestoreUndone = `UPDATE ffc_restore_requests SET undone = true, undone_at = CURRENT_TIMESTAMP WHERE id = $1 AND NOT undone`
 
-	queryListRestoreRequests = `SELECT id, old_profile_id, new_profile_id, status, reason, created_at, undone
+	queryListRestoreRequests = `SELECT id, old_profile_id, new_profile_id, status, reason, created_at, undone, ingame_name, friend_code
 FROM ffc_restore_requests ORDER BY id DESC LIMIT $1`
 )
 
@@ -364,7 +373,7 @@ func (c *Connection) ListRestoreRequests(limit int) ([]RestoreRequest, error) {
 	var out []RestoreRequest
 	for rows.Next() {
 		var req RestoreRequest
-		if err := rows.Scan(&req.ID, &req.OldProfileID, &req.NewProfileID, &req.Status, &req.Reason, &req.CreatedAt, &req.Undone); err != nil {
+		if err := rows.Scan(&req.ID, &req.OldProfileID, &req.NewProfileID, &req.Status, &req.Reason, &req.CreatedAt, &req.Undone, &req.InGameName, &req.FriendCode); err != nil {
 			return nil, err
 		}
 		out = append(out, req)

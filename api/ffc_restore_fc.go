@@ -69,7 +69,12 @@ func HandleFFCRestoreFC(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	logging.Notice("API", "Restored friend code: profile", aurora.Cyan(old), "->", aurora.Cyan(pid), "gsbrcd", aurora.Cyan(user.GsbrCode))
-	replyOK(w, map[string]any{"old_profile_id": old, "profile_id": pid,
+	// Second review of 88fdb96: old_profile_id/profile_id meant opposite things in different responses on this
+	// endpoint's own family (the undo reply had them swapped relative to this one, and the admin list used
+	// old_profile_id/new_profile_id with yet another meaning). restored_profile_id/throwaway_profile_id are now
+	// used the same way - restored = the decoded ID the save actually used to have, throwaway = the ID this
+	// server auto-assigned on the failed login that created the fresh profile - in every response below.
+	replyOK(w, map[string]any{"throwaway_profile_id": old, "restored_profile_id": pid,
 		"friend_code": common.CalcFriendCodeString(pid, user.GsbrCode[:4])})
 }
 
@@ -159,9 +164,9 @@ func HandleFFCSelfRestoreFC(w http.ResponseWriter, r *http.Request) {
 
 	logging.Notice("API", "Self-service restored friend code: profile", aurora.Cyan(result.NewProfileID), "->", aurora.Cyan(result.OldProfileID),
 		"gsbrcd", aurora.Cyan(result.GsbrCode))
-	logging.Event("ffc_self_restore", map[string]any{"old_profile_id": result.NewProfileID, "profile_id": result.OldProfileID})
+	logging.Event("ffc_self_restore", map[string]any{"throwaway_profile_id": result.NewProfileID, "restored_profile_id": result.OldProfileID})
 
-	replyOK(w, map[string]any{"old_profile_id": result.NewProfileID, "profile_id": result.OldProfileID,
+	replyOK(w, map[string]any{"throwaway_profile_id": result.NewProfileID, "restored_profile_id": result.OldProfileID,
 		"friend_code": common.CalcFriendCodeString(result.OldProfileID, result.GsbrCode[:4])})
 }
 
@@ -197,8 +202,8 @@ func HandleFFCRestoreFCUndo(w http.ResponseWriter, r *http.Request) {
 	}
 
 	logging.Notice("API", "Undid self-service restore: profile", aurora.Cyan(oldPID), "->", aurora.Cyan(newPID))
-	logging.Event("ffc_self_restore_undo", map[string]any{"old_profile_id": oldPID, "profile_id": newPID})
-	replyOK(w, map[string]any{"old_profile_id": oldPID, "profile_id": newPID})
+	logging.Event("ffc_self_restore_undo", map[string]any{"restored_profile_id": oldPID, "throwaway_profile_id": newPID})
+	replyOK(w, map[string]any{"restored_profile_id": oldPID, "throwaway_profile_id": newPID})
 }
 
 // Admin list of recent restore requests, so an admin can see what to undo. No IP is returned - see the "don't
@@ -234,12 +239,14 @@ func HandleFFCRestoreFCRequests(w http.ResponseWriter, r *http.Request) {
 
 	type restoreRequestView struct {
 		ID           int64     `json:"id"`
-		OldProfileID uint32    `json:"old_profile_id"`
-		NewProfileID uint32    `json:"new_profile_id"`
+		OldProfileID uint32    `json:"restored_profile_id"`
+		NewProfileID uint32    `json:"throwaway_profile_id"`
 		Status       string    `json:"status"`
 		Reason       string    `json:"reason"`
 		CreatedAt    time.Time `json:"created_at"`
 		Undone       bool      `json:"undone"`
+		InGameName   string    `json:"ingame_name"`
+		FriendCode   string    `json:"friend_code"`
 	}
 
 	out := make([]restoreRequestView, 0, len(requests))
@@ -247,6 +254,7 @@ func HandleFFCRestoreFCRequests(w http.ResponseWriter, r *http.Request) {
 		out = append(out, restoreRequestView{
 			ID: req.ID, OldProfileID: req.OldProfileID, NewProfileID: req.NewProfileID,
 			Status: req.Status, Reason: req.Reason, CreatedAt: req.CreatedAt, Undone: req.Undone,
+			InGameName: req.InGameName, FriendCode: req.FriendCode,
 		})
 	}
 

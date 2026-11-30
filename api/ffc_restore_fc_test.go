@@ -1,9 +1,12 @@
 package api
 
 import (
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"wwfc/common"
+	"wwfc/database"
 )
 
 func TestFFCFriendCodePID(t *testing.T) {
@@ -31,5 +34,42 @@ func TestFFCFriendCodePID(t *testing.T) {
 	}
 	if _, ok := ffcFriendCodePID(good, "ADAE"); ok {
 		t.Error("accepted another game's checksum")
+	}
+}
+
+// Second review of 88fdb96: the admin direct-restore endpoint's response must use the same
+// restored_profile_id/throwaway_profile_id naming as the self-service and undo endpoints - not the
+// old_profile_id/profile_id pair that, before this fix, meant the same thing here but a confusingly different
+// thing on the undo reply.
+func TestFFCRestoreFCFieldNaming(t *testing.T) {
+	getProfile, updatePID, secret := ffcRestoreGetProfile, ffcRestoreUpdatePID, apiSecret
+	t.Cleanup(func() {
+		ffcRestoreGetProfile = getProfile
+		ffcRestoreUpdatePID = updatePID
+		apiSecret = secret
+	})
+	apiSecret = "s3cret"
+
+	const throwawayPID, restoredPID = 1000000777, 123456789
+	ffcRestoreGetProfile = func(pid uint32) (database.User, bool) {
+		return database.User{ProfileId: throwawayPID, GsbrCode: "VDEE"}, true
+	}
+	ffcRestoreUpdatePID = func(u *database.User, pid uint32) error { return nil }
+
+	fc := common.CalcFriendCodeString(restoredPID, "VDEE")
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("POST", "/api/ffc/admin/restore_fc", strings.NewReader(
+		`{"secret":"s3cret","profile_id":`+"1000000777"+`,"friend_code":"`+fc+`"}`))
+	HandleFFCRestoreFC(rec, req)
+
+	body := rec.Body.String()
+	if rec.Code != 200 {
+		t.Fatalf("code=%d body=%s", rec.Code, body)
+	}
+	if !strings.Contains(body, `"throwaway_profile_id":1000000777`) || !strings.Contains(body, `"restored_profile_id":123456789`) {
+		t.Fatalf("expected throwaway_profile_id/restored_profile_id keys, got %s", body)
+	}
+	if strings.Contains(body, `"old_profile_id"`) || strings.Contains(body, `"profile_id":`) {
+		t.Fatalf("old field names must not appear in the renamed response: %s", body)
 	}
 }
