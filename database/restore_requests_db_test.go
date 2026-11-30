@@ -3,6 +3,7 @@ package database
 import (
 	"errors"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -116,8 +117,10 @@ func TestSelfServiceRestorePostgres(t *testing.T) {
 		targetOldPID    = 123459999 // what pidTarget's friend code decodes to
 		pidOrphan       = 900000420
 		orphanTargetPID = 123459888 // deleted from users, but still has a leftover match_results row
+		pidAmbigLong1   = 900000430
+		pidAmbigLong2   = 900000431
 	)
-	ids := []uint32{pidNoMatch, pidPlayed, pidAmbig1, pidAmbig2, pidReserved, pidInUse, pidInUseTarget, pidTarget, targetOldPID, pidOrphan, orphanTargetPID}
+	ids := []uint32{pidNoMatch, pidPlayed, pidAmbig1, pidAmbig2, pidReserved, pidInUse, pidInUseTarget, pidTarget, targetOldPID, pidOrphan, orphanTargetPID, pidAmbigLong1, pidAmbigLong2}
 	clean := func() {
 		for _, id := range ids {
 			db.pool.Exec(db.ctx, `DELETE FROM ffc_restore_requests WHERE new_profile_id = $1 OR old_profile_id = $1`, id) //nolint:errcheck
@@ -191,6 +194,26 @@ func TestSelfServiceRestorePostgres(t *testing.T) {
 	}
 	if !seen[pidAmbig1] || !seen[pidAmbig2] {
 		t.Fatalf("expected a rejected ambiguous_profile row for both candidates, got %v", seen)
+	}
+
+	// Second independent review, cap-stored-text follow-up: the ambiguous branch never validates the submitted
+	// friend code before storing it (there's no single candidate to check it against), so without a cap a
+	// spammer could store an arbitrarily large string there just by being the second same-named profile. The
+	// name a reached-ambiguous attempt stores is bounded by real matching against users.last_ingamesn, so this
+	// specifically exercises the one field that genuinely has no other length limit: friend_code.
+	insertUser(pidAmbigLong1, 7700430, "AmbigLong")
+	insertUser(pidAmbigLong2, 7700431, "AmbigLong")
+	longFC := strings.Repeat("9", storedTextMaxLen+500)
+	if r, err := db.SelfServiceRestore("AmbigLong", since, longFC, "203.0.113.13"); err != nil || r.Reason != "ambiguous_profile" {
+		t.Fatalf("ambiguous (long friend code): %+v %v", r, err)
+	}
+	var storedFC string
+	if err := db.pool.QueryRow(db.ctx,
+		`SELECT friend_code FROM ffc_restore_requests WHERE new_profile_id = $1`, pidAmbigLong1).Scan(&storedFC); err != nil {
+		t.Fatal(err)
+	}
+	if len([]rune(storedFC)) != storedTextMaxLen {
+		t.Fatalf("expected the stored friend_code capped at %d runes, got %d (%q)", storedTextMaxLen, len([]rune(storedFC)), storedFC)
 	}
 
 	// Friend code decodes to a reserved-range ID (this server's own auto-assigned range).

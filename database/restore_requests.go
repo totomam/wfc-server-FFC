@@ -173,6 +173,21 @@ func (c *Connection) CreateRestoreRequestsTable() error {
 	return err
 }
 
+// storedTextMaxLen caps the ingame_name/friend_code text stored in an ambiguous_profile audit row (second
+// independent review, cap-stored-text follow-up): an attacker who can't produce a valid friend code still
+// reaches that insert for every same-named candidate just by submitting the request, so this bounds how much
+// text each row can hold rather than how many rows there can be.
+const storedTextMaxLen = 64
+
+// truncateStoredText cuts s to at most storedTextMaxLen runes, never splitting a multi-byte rune.
+func truncateStoredText(s string) string {
+	r := []rune(s)
+	if len(r) <= storedTextMaxLen {
+		return s
+	}
+	return string(r[:storedTextMaxLen])
+}
+
 // SelfServiceRestore performs one self-service restore attempt atomically: see the package comment above.
 // friendCode is checked against the candidate profile's own game code, exactly like the admin path
 // (ffcRestoreUpdatePID / UpdateProfileID) - this just does it inside the same transaction as everything else.
@@ -213,7 +228,8 @@ func (c *Connection) SelfServiceRestore(name string, since time.Time, friendCode
 		// by hand. old_profile_id is 0 (as every other rejection before a single candidate is picked) since there
 		// isn't one target yet; new_profile_id is each candidate in turn.
 		for _, cand := range candidates {
-			if _, err := tx.Exec(c.ctx, queryInsertRestoreRequest, 0, cand.ProfileId, cand.UserId, "rejected", "ambiguous_profile", ip, name, friendCode); err != nil {
+			if _, err := tx.Exec(c.ctx, queryInsertRestoreRequest, 0, cand.ProfileId, cand.UserId, "rejected", "ambiguous_profile", ip,
+				truncateStoredText(name), truncateStoredText(friendCode)); err != nil {
 				return SelfServiceRestoreResult{}, err
 			}
 		}
