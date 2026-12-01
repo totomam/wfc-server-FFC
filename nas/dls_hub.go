@@ -12,6 +12,7 @@ import (
 //   top  -> 98 top players
 //   me   -> 97 your ranked stats, 196 your last matches, 99 challenges
 //   mail -> your mail (165..180) then admin news (dlc files 65..96)
+//   info -> the owner's help pages (<bonus dir>/<gamecd>.info, ffcbonus.InfoPages; package 104 "Info" button)
 // Same texts as the Bonus Data news (newsItems, dlcView); an empty section answers one "nothing yet" page.
 
 const hubMax = 2048 // client buffer (net_balance_net.c NB_HUB_MAX)
@@ -52,6 +53,9 @@ func hubPages(section string, gen []ffcbonus.NewsItem, files []dlcEntry, gamecd 
 			}
 		}
 		empty = "MAIL & NEWS\nNothing new."
+	case "info":
+		pages, _ = ffcbonus.InfoPages(gamecd)
+		empty = "INFO\nNo help pages yet."
 	default:
 		return nil
 	}
