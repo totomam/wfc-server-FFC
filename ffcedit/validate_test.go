@@ -247,3 +247,28 @@ func TestCheckServed(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Review 2026-12-01: package 100 serves the same table bytes as 103 but with the older overlay schema; a catalog for
+// 103 must not be used while 100 (or any lower counter) is served, and must be for 103 and later re-signs.
+func TestCheckServedCounter(t *testing.T) {
+	for _, tc := range []struct {
+		served uint32
+		ok     bool
+	}{{100, false}, {102, false}, {103, true}, {104, true}} {
+		boot := t.TempDir()
+		sum, err := ffcetest.WritePackageCounter(boot, "VDEE", "", []byte("synthetic table"), tc.served)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := synthCatalog(t, 1)
+		c.Table.SHA256 = sum
+		c.Package.Counter = 103
+		err = c.CheckServed(boot, "")
+		if tc.ok && err != nil {
+			t.Fatalf("served %d: %v", tc.served, err)
+		}
+		if !tc.ok && !errors.Is(err, ErrOtherPackage) {
+			t.Fatalf("served %d with a 103 catalog: want ErrOtherPackage, got %v", tc.served, err)
+		}
+	}
+}

@@ -25,6 +25,11 @@ func rec(t uint16, body []byte) []byte {
 // WritePackage writes <bootDir>/<game>[.<mode>].bin and its parts: a code part and a table part
 // (u32 4 | "FFCB" + table). It returns the table's SHA-256 (hex) as the catalog would hold it.
 func WritePackage(bootDir, game, mode string, table []byte) (string, error) {
+	return WritePackageCounter(bootDir, game, mode, table, 1)
+}
+
+// WritePackageCounter is WritePackage with the manifest's package counter.
+func WritePackageCounter(bootDir, game, mode string, table []byte, counter uint32) (string, error) {
 	tab := append([]byte("FFCB"), table...)
 	tpart := append(binary.LittleEndian.AppendUint32(nil, 4), tab...)
 	parts := [][]byte{[]byte("code part, not a table"), tpart}
@@ -47,7 +52,7 @@ func WritePackage(bootDir, game, mode string, table []byte) (string, error) {
 	h := []byte("FFCM")
 	h = append(h, 2, 0)
 	h = binary.LittleEndian.AppendUint16(h, uint16(len(parts)))
-	h = binary.LittleEndian.AppendUint32(h, 1)
+	h = binary.LittleEndian.AppendUint32(h, counter)
 	h = binary.LittleEndian.AppendUint32(h, uint32(48+len(body)+64))
 	h = append(h, game...)
 	h = append(h, make([]byte, 28)...)

@@ -322,20 +322,26 @@ var ErrOtherPackage = errors.New("catalog is for another package")
 // TableSHA256 finds the base-table part of a mode's stage-0 manifest in bootDir (<game>[.<mode>].bin, parts/<hex16>.bin)
 // and returns the SHA-256 of its table bytes. A table part is u32 off (4..8) | padding | "FFCB" table to the end.
 func TableSHA256(bootDir, game, mode string) (string, error) {
+	h, _, err := servedTable(bootDir, game, mode)
+	return h, err
+}
+
+// servedTable: TableSHA256 plus the served manifest's package counter.
+func servedTable(bootDir, game, mode string) (string, uint32, error) {
 	name := game + ".bin"
 	if mode != "" && mode != "default" {
 		if !ffctable.ValidMode(mode) {
-			return "", errors.New("mode name")
+			return "", 0, errors.New("mode name")
 		}
 		name = game + "." + mode + ".bin"
 	}
 	m, err := os.ReadFile(filepath.Join(bootDir, name))
 	if err != nil {
-		return "", fmt.Errorf("no package manifest served for this mode (%s)", name)
+		return "", 0, fmt.Errorf("no package manifest served for this mode (%s)", name)
 	}
 	man, err := ffcboot.Parse(m)
 	if err != nil {
-		return "", fmt.Errorf("package manifest %s: %v", name, err)
+		return "", 0, fmt.Errorf("package manifest %s: %v", name, err)
 	}
 	for _, p := range man.Parts {
 		d, err := os.ReadFile(filepath.Join(bootDir, "parts", p.Name()+".bin"))
@@ -347,20 +353,27 @@ func TableSHA256(bootDir, game, mode string) (string, error) {
 			continue
 		}
 		h := sha256.Sum256(d[off:])
-		return hex.EncodeToString(h[:]), nil
+		return hex.EncodeToString(h[:]), man.Counter, nil
 	}
-	return "", fmt.Errorf("package manifest %s has no base-table part", name)
+	return "", 0, fmt.Errorf("package manifest %s has no base-table part", name)
 }
 
 // CheckServed: nil when the catalog's table equals the table served for the mode, else why not
 // (wrapping ErrOtherPackage when a table is served but differs).
+// The catalog also names the package counter it was built for (its overlay schema): an older package can serve the
+// SAME table bytes with an older schema (package 100 = schema v2 vs a v3 catalog for 103), and its consoles refuse any
+// overlay that uses a newer field. So a served counter below the catalog's is refused too (review 2026-12-01).
 func (c *Catalog) CheckServed(bootDir, mode string) error {
-	h, err := TableSHA256(bootDir, c.Game, mode)
+	h, counter, err := servedTable(bootDir, c.Game, mode)
 	if err != nil {
 		return err
 	}
 	if !strings.EqualFold(h, c.Table.SHA256) {
 		return fmt.Errorf("%w (served table sha256 %.12s..., catalog %.12s...)", ErrOtherPackage, h, c.Table.SHA256)
+	}
+	if c.Package.Counter > 0 && int64(counter) < int64(c.Package.Counter) {
+		return fmt.Errorf("%w (the catalog is for package %d or later, the server serves package %d: its consoles would "+
+			"refuse rows of the newer overlay schema)", ErrOtherPackage, c.Package.Counter, counter)
 	}
 	return nil
 }
