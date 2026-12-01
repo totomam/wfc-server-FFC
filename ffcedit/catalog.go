@@ -127,6 +127,12 @@ func ParseCatalog(b []byte) (*Catalog, error) {
 	for _, s := range c.StatusIDs {
 		c.status[int64(s)] = true
 	}
+	// s204-ai: package 103 took 4 KB of the table reservation for the CPU AI; the console's tail pool is now at most
+	// MaxTailPoolBytes. A catalog made for the earlier layout (7,688 B) is capped here, so the editor never accepts an
+	// overlay the console would refuse.
+	if c.Package.TailPoolBytes > MaxTailPoolBytes {
+		c.Package.TailPoolBytes = MaxTailPoolBytes
+	}
 	c.members = map[int]map[uint32]bool{}
 	for n, fd := range c.fields[0] {
 		if fd.Kind != KMem && fd.Kind != KLook {
@@ -142,6 +148,10 @@ func ParseCatalog(b []byte) (*Catalog, error) {
 	}
 	return c, nil
 }
+
+// MaxTailPoolBytes is the console's FK_STRUCT tail pool in package 103 (ffc-decomp mods/pkg_net, table reservation
+// 42 KB: docs/online/PKG103.md "Memory budget"). Catalog tail_pool_bytes above it are capped to it.
+const MaxTailPoolBytes = 3592 // 5,280 B pool above the table part minus the 1,688 B record cache (52 species at 5 moves, 68 B each)
 
 // LoadCatalog reads and parses a catalog file.
 func LoadCatalog(path string) (*Catalog, error) {

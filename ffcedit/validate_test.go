@@ -272,3 +272,13 @@ func TestCheckServedCounter(t *testing.T) {
 		}
 	}
 }
+
+// s204-ai: a catalog made for the 46 KB layout (7,688 B tails) is capped to package 103's pool after the AI cut.
+func TestCatalogTailPoolCapped(t *testing.T) {
+	if c := synthCatalog(t, 7688); c.Package.TailPoolBytes != MaxTailPoolBytes {
+		t.Fatalf("tail pool %d, want the cap %d", c.Package.TailPoolBytes, MaxTailPoolBytes)
+	}
+	if c := synthCatalog(t, 150); c.Package.TailPoolBytes != 150 {
+		t.Fatalf("a smaller pool changed: %d", c.Package.TailPoolBytes)
+	}
+}
