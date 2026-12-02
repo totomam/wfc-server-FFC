@@ -48,6 +48,27 @@ func TestDlsBoot(t *testing.T) {
 	if got := q("2", "0123456789abcdef"); !bytes.Equal(got, part[32768:]) {
 		t.Fatal("last chunk")
 	}
+	// stage-0 v2 (item 10): attr1 "k<KB>" = the part's chunk size
+	qk := func(a1, c string) []byte {
+		return dlsBootPart("test", map[string][]byte{"rhgamecd": []byte("VDEE"), "attr1": []byte(a1), "attr2": []byte(c), "attr3": []byte("0123456789abcdef")})
+	}
+	if got := qk("k4", "1"); !bytes.Equal(got, part[4096:8192]) {
+		t.Fatal("k4 chunk 1")
+	}
+	if got := qk("k1", "39"); !bytes.Equal(got, part[39936:]) {
+		t.Fatal("k1 last chunk")
+	}
+	if got := qk("k16", "2"); !bytes.Equal(got, part[32768:]) {
+		t.Fatal("k16 last chunk")
+	}
+	for _, a := range []string{"k0", "k17", "k04", "k-1", "kx"} {
+		if got := qk(a, "0"); string(got) != "NONE" {
+			t.Fatalf("%s: %d bytes", a, len(got))
+		}
+	}
+	if got := qk("k1", "40"); string(got) != "NONE" {
+		t.Fatal("k1 past the end")
+	}
 	for _, c := range [][2]string{{"3", "0123456789abcdef"}, {"-1", "0123456789abcdef"}, {"0", "../../etc/passwd"}, {"0", "0123456789ABCDEF"}, {"x", "0123456789abcdef"}} {
 		if got := q(c[0], c[1]); string(got) != "NONE" {
 			t.Fatalf("%v: %q", c, got)

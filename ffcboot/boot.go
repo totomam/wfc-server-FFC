@@ -28,9 +28,10 @@ var (
 )
 
 const (
-	magic  = "FFCM"
-	format = 2
-	hdrLen = 48
+	magic   = "FFCM"
+	format  = 2 // stage-0 v1 (the released patch until v2 replaces it)
+	format3 = 3 // stage-0 v2 (FFC-DECOMP s206-stage0v2, docs/online/STAGE0.md "wire format 3")
+	hdrLen  = 48
 	// FFC-DECOMP NET-12 (fix03): header words @28 flags, @32 mode_tag, @36 expires, @40 floor_min are stage-0's
 	// business (signed; the server only stores them); 44..47 stay reserved = 0.
 	hdrNet12    = 44
@@ -40,6 +41,14 @@ const (
 	maxParts    = 8
 	recPart     = 1
 	recLabel    = 3
+	// format 3: 256 records, 32 parts (PART body 48: + u8 role, u8 chunk_kb, u16 0 before the hash), KEY records
+	// (body 40: u8 op 1 set / 2 revoke, u8 slot 0..3, 6 zero bytes, u8 pk[32]), key slots 0..3, flags @28 reserved = 0;
+	// a CRITICAL (flags bit 0) record of an unknown type is refused (stage-0 refuses it too).
+	maxRecords3 = 256
+	maxParts3   = 32
+	recKey      = 5
+	recCritical = 1
+	roleExt     = 2
 	modesFile   = "modes.tsv"
 	maxModes    = 4
 )
@@ -49,6 +58,10 @@ const (
 // 0x021DC000-0x021E5900 + the whole package fit; stage0.h S0_WIN_HI).
 var windows = [][2]uint32{{0x021D7E00, 0x02208C00}, {0x01FFFD40, 0x02000000}}
 
+// Format 3 (stage-0 v2): the window grew 32 KB (top 0x02210C00) and its bottom 16 KB + slack is the download staging
+// buffer, so parts start at 0x021DBF00 (stage0.h S0_PART_LO).
+var windows3 = [][2]uint32{{0x021DBF00, 0x02210C00}, {0x01FFFD40, 0x02000000}}
+
 var mu sync.Mutex
 
 var ErrBoot = errors.New("boot upload")
@@ -57,69 +70,107 @@ func bad(f string, a ...any) error { return fmt.Errorf("%w: %s", ErrBoot, fmt.Sp
 
 type Part struct {
 	Addr, Len, Bss uint32
+	Role, ChunkKB  uint8    // format 3: 0 data / 1 SITES / 2 EXT; chunk size in KB (0 = 16)
 	Hash           [32]byte // SHA-512 truncated
+}
+
+// Chunk is the "bootpart" chunk size of this part in bytes.
+func (p Part) Chunk() int {
+	if p.ChunkKB == 0 {
+		return 16 * 1024
+	}
+	return int(p.ChunkKB) * 1024
 }
 
 // Name is the server file name of the part: hex of the first 8 SHA-512 bytes.
 func (p Part) Name() string { return hex.EncodeToString(p.Hash[:8]) }
 
 type Manifest struct {
+	Format  uint8
 	Counter uint32
 	KeySlot uint8
+	KeyOps  int // format 3 KEY records
 	Label   string
 	Parts   []Part
 }
 
-// Parse checks the header and walks every record (bounds only; unknown records are skipped like stage-0 does).
+// Parse checks the header and walks every record (bounds only; unknown records are skipped like stage-0 does). Format 2
+// (stage-0 v1) and format 3 (stage-0 v2) are both accepted; the console that asks decides which one it can load.
 func Parse(m []byte) (*Manifest, error) {
 	if len(m) < hdrLen+sigLen || len(m)%4 != 0 || len(m) > ManifestMax {
 		return nil, bad("manifest length %d (48+64..16384, multiple of 4)", len(m))
 	}
-	if string(m[:4]) != magic || m[4] != format || m[5] > 1 || string(m[16:20]) != "VDEE" ||
+	f := m[4]
+	if string(m[:4]) != magic || (f != format && f != format3) || string(m[16:20]) != "VDEE" ||
 		!bytes.Equal(m[hdrNet12:hdrLen], make([]byte, hdrLen-hdrNet12)) {
-		return nil, bad("manifest header (FFCM format 2, key slot 0/1, VDEE, reserved 44..47 = 0)")
+		return nil, bad("manifest header (FFCM format 2/3, VDEE, reserved 44..47 = 0)")
 	}
 	le := binary.LittleEndian
+	recMax, partMax, partLen, wins := maxRecords, maxParts, 44, windows
+	if f == format3 {
+		recMax, partMax, partLen, wins = maxRecords3, maxParts3, 48, windows3
+		if m[5] > 3 || le.Uint32(m[28:]) != 0 {
+			return nil, bad("format 3 header (key slot 0..3, flags @28 = 0)")
+		}
+	} else if m[5] > 1 {
+		return nil, bad("manifest header (format 2: key slot 0/1)")
+	}
 	nrec, counter, total := le.Uint16(m[6:]), le.Uint32(m[8:]), le.Uint32(m[12:])
-	if int(total) != len(m) || nrec == 0 || nrec > maxRecords {
+	if int(total) != len(m) || nrec == 0 || int(nrec) > recMax {
 		return nil, bad("manifest total_len/nrec")
 	}
-	out := &Manifest{Counter: counter, KeySlot: m[5]}
+	out := &Manifest{Format: f, Counter: counter, KeySlot: m[5]}
 	off, end := hdrLen, len(m)-sigLen
 	for i := 0; i < int(nrec); i++ {
 		if off+8 > end {
 			return nil, bad("record %d bounds", i)
 		}
-		t, ln := le.Uint16(m[off:]), int(le.Uint32(m[off+4:]))
+		t, fl, ln := le.Uint16(m[off:]), le.Uint16(m[off+2:]), int(le.Uint32(m[off+4:]))
 		if ln < 0 || ln > end-off-8 {
 			return nil, bad("record %d bounds", i)
 		}
 		body := m[off+8 : off+8+ln]
-		switch t {
-		case recPart:
-			if ln != 44 {
+		switch {
+		case t == recPart:
+			if ln != partLen {
 				return nil, bad("PART record length %d", ln)
 			}
 			p := Part{Addr: le.Uint32(body), Len: le.Uint32(body[4:]), Bss: le.Uint32(body[8:])}
-			copy(p.Hash[:], body[12:44])
+			if f == format3 {
+				p.Role, p.ChunkKB = body[12], body[13]
+				if p.Role > roleExt || p.ChunkKB > 16 || le.Uint16(body[14:]) != 0 {
+					return nil, bad("PART record %d role / chunk size", i)
+				}
+			}
+			copy(p.Hash[:], body[partLen-32:partLen])
 			out.Parts = append(out.Parts, p)
-		case recLabel:
+		case t == recLabel:
 			out.Label = string(body)
+		case f == format3 && t == recKey:
+			if ln != 40 || body[0] < 1 || body[0] > 2 || body[1] > 3 || !bytes.Equal(body[2:8], make([]byte, 6)) {
+				return nil, bad("KEY record %d", i)
+			}
+			out.KeyOps++
+		case f == format3 && fl&recCritical != 0:
+			return nil, bad("record %d: unknown critical type %d", i, t)
 		}
 		off += 8 + (ln+3)&^3
 	}
 	if off != end {
 		return nil, bad("trailing bytes before the signature")
 	}
-	if len(out.Parts) == 0 || len(out.Parts) > maxParts {
-		return nil, bad("%d parts (1..%d)", len(out.Parts), maxParts)
+	if len(out.Parts) == 0 || len(out.Parts) > partMax {
+		return nil, bad("%d parts (1..%d)", len(out.Parts), partMax)
+	}
+	if out.KeyOps > 4 {
+		return nil, bad("%d KEY records (max 4)", out.KeyOps)
 	}
 	type span struct{ lo, hi uint64 }
 	var spans []span
 	for i, p := range out.Parts {
 		lo, hi := uint64(p.Addr), uint64(p.Addr)+uint64(p.Len)+uint64(p.Bss)
 		in := false
-		for _, w := range windows {
+		for _, w := range wins {
 			in = in || (lo >= uint64(w[0]) && hi <= uint64(w[1]))
 		}
 		if !in || p.Len == 0 {
