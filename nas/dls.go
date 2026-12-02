@@ -1,34 +1,111 @@
 package nas
 
 import (
+	"context"
 	"encoding/base64"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 	"wwfc/common"
+	"wwfc/database"
 	"wwfc/ffcbonus"
 	"wwfc/logging"
 
 	"github.com/logrusorgru/aurora/v3"
 )
 
-var dlsActions = map[string]func(moduleName string, fields map[string][]byte) []byte{
+// ndAction answers one Nd action. ctx carries the request's answer deadline (ndAnswerDeadline); actions that touch
+// the database or the API news source pass it on, the others only read local regular files (common.ReadRegularFile).
+type ndAction func(ctx context.Context, moduleName string, fields map[string][]byte) []byte
+
+// noCtx adapts an action that needs no context.
+func noCtx(f func(moduleName string, fields map[string][]byte) []byte) ndAction {
+	return func(_ context.Context, moduleName string, fields map[string][]byte) []byte {
+		return f(moduleName, fields)
+	}
+}
+
+var dlsActions = map[string]ndAction{
 	"count":    dlsCount,
 	"list":     dlsList,
 	"contents": dlsContents,
 	"result":   dlsResult,
-	"motd":     dlsMotd,
-	"modes":    dlsModes,
+	"motd":     noCtx(dlsMotd),
+	"modes":    noCtx(dlsModes),
 	"lbname":   dlsLbName,
 	"hub":      dlsHub,
-	"boot":     dlsBoot,
-	"bootpart": dlsBootPart,
-	"table":    dlsTable,
+	"boot":     noCtx(dlsBoot),
+	"bootpart": noCtx(dlsBootPart),
+	"table":    noCtx(dlsTable),
+}
+
+// Nd time limits (owner 2026-12-02, FFC-DECOMP SEC-144): the stage-0 loader cancels an unanswered Nd request after
+// 30 s, and a cancel during the game's own disconnect freezes the console, so every Nd action answers or closes within
+// 10 s (20 s ceiling from accept: the server's ReadTimeout, 10 s, bounds the request read before the handler starts).
+//   - ndAnswerDeadline: the action's context deadline. Past it the handler answers the action's own error reply
+//     (ndTimeoutReply) and the action finishes in the background (its database calls are cut by the same context and
+//     by the NAS pool's statement_timeout, ndDBBounds).
+//   - ndWriteDeadline: from the handler start to the last byte written; a client that stops reading is closed then.
+//     Nd only: the other NAS handlers (patch page, payload) keep the server's WriteTimeout.
+var (
+	ndAnswerDeadline = 9 * time.Second
+	ndWriteDeadline  = 10 * time.Second
+)
+
+// ndDBBounds: the NAS database pool (Nd result / lbname, abandon store). A stalled query or lock wait ends with an error
+// before ndAnswerDeadline, so the action answers its own error reply ("err db", "err").
+var ndDBBounds = database.Bounds{
+	Statement: 8 * time.Second,
+	Lock:      3 * time.Second,
+	IdleInTx:  10 * time.Second,
+	Connect:   5 * time.Second,
+}
+
+// ndTimeoutReply: what each action already answers when its data can't be read (the client handles all of these).
+var ndTimeoutReply = map[string][]byte{
+	"count":    {'0', 0},
+	"list":     {},
+	"contents": {},
+	"result":   []byte("err db"),
+	"motd":     {},
+	"modes":    {},
+	"lbname":   []byte("err"),
+	"hub":      []byte("err"),
+	"boot":     []byte("NONE"),
+	"bootpart": []byte("NONE"),
+	"table":    tableNone,
+}
+
+// runNdAction runs f under ctx; if ctx ends first it returns the action's timeout reply at once.
+func runNdAction(ctx context.Context, moduleName, action string, f ndAction, fields map[string][]byte) []byte {
+	done := make(chan []byte, 1)
+	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				logging.Error(moduleName, "Nd action", aurora.Cyan(action), "panic:", r)
+				done <- ndTimeoutReply[action]
+			}
+		}()
+		done <- f(ctx, moduleName, fields)
+	}()
+	select {
+	case reply := <-done:
+		return reply
+	case <-ctx.Done():
+		logging.Error(moduleName, "Nd action", aurora.Cyan(action), "timed out:", ctx.Err(), "-> error reply")
+		return ndTimeoutReply[action]
+	}
 }
 
 func handleDownloadEndpoint(w http.ResponseWriter, r *http.Request) {
+	start := time.Now()
+	// Last byte by start+ndWriteDeadline, else the connection is closed (also bounds the error replies below).
+	if err := http.NewResponseController(w).SetWriteDeadline(start.Add(ndWriteDeadline)); err != nil {
+		logging.Error("NAS", "Nd write deadline:", err)
+	}
 	moduleName := getModuleName(r)
 
 	fields, err := parseAuthRequest(r)
@@ -51,8 +128,11 @@ func handleDownloadEndpoint(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if actionFunc, exists := dlsActions[strings.ToLower(action)]; exists {
-		reply := actionFunc(moduleName, fields)
+	action = strings.ToLower(action)
+	if actionFunc, exists := dlsActions[action]; exists {
+		ctx, cancel := context.WithDeadline(r.Context(), start.Add(ndAnswerDeadline))
+		reply := runNdAction(ctx, moduleName, action, actionFunc, fields)
+		cancel()
 		w.Header().Set("Content-Type", "text/plain")
 		w.Header().Set("Content-Length", strconv.Itoa(len(reply)))
 		_, err := w.Write(reply)
@@ -85,14 +165,14 @@ func dlcFiles(rhgamecd string) []os.DirEntry {
 	return files
 }
 
-func dlsCount(moduleName string, fields map[string][]byte) []byte {
-	return append([]byte(strconv.Itoa(len(dlcView(fields)))), 0)
+func dlsCount(ctx context.Context, moduleName string, fields map[string][]byte) []byte {
+	return append([]byte(strconv.Itoa(len(dlcView(ctx, fields)))), 0)
 }
 
 // dlsList answers action=list (offset, num): one line per file, "name\tB64(desc)\tattr1\tattr2\tattr3\tsize\r\n".
 // The client requires size == the byte length it later gets from action=contents.
-func dlsList(moduleName string, fields map[string][]byte) []byte {
-	files := dlcView(fields)
+func dlsList(ctx context.Context, moduleName string, fields map[string][]byte) []byte {
+	files := dlcView(ctx, fields)
 	offset, _ := strconv.Atoi(string(fields["offset"]))
 	num, err := strconv.Atoi(string(fields["num"]))
 	if offset < 0 || (err == nil && num < 0) {
@@ -120,10 +200,10 @@ func dlsList(moduleName string, fields map[string][]byte) []byte {
 
 // dlsContents answers action=contents (contents = file name): the raw file bytes. Only names that dlcView lists are
 // served (no path separators, no traversal).
-func dlsContents(moduleName string, fields map[string][]byte) []byte {
+func dlsContents(ctx context.Context, moduleName string, fields map[string][]byte) []byte {
 	rhgamecd := string(fields["rhgamecd"])
 	want := string(fields["contents"])
-	for _, e := range dlcView(fields) {
+	for _, e := range dlcView(ctx, fields) {
 		if e.name == want {
 			data, err := e.read(rhgamecd)
 			if err != nil {
@@ -152,4 +232,20 @@ func isValidRHGameCode(rhgamecd string) bool {
 	}
 
 	return common.IsUppercaseAlphanumeric(rhgamecd)
+}
+
+// ctxBinder is *database.Connection: WithContext gives a copy whose calls use the request context. Test fakes don't
+// implement it and are used as they are.
+type ctxBinder interface {
+	WithContext(ctx context.Context) *database.Connection
+}
+
+// bindStore returns s bound to ctx when s is the database (resultDB, lbNameDB), else s.
+func bindStore[T any](ctx context.Context, s T) T {
+	if b, ok := any(s).(ctxBinder); ok {
+		if t, ok := any(b.WithContext(ctx)).(T); ok {
+			return t
+		}
+	}
+	return s
 }

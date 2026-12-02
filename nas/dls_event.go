@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"wwfc/common"
 )
 
 // Dated package overrides (ffc-decomp ROADMAP #82 holiday / event reskins, s106-online). package/events.tsv lists
@@ -46,7 +47,7 @@ func validEventName(s string) bool {
 }
 
 func readPkgEvents(dir string) []pkgEvent {
-	f, err := os.Open(filepath.Join(dir, eventsFile))
+	f, err := common.OpenRegular(filepath.Join(dir, eventsFile))
 	if err != nil {
 		return nil
 	}

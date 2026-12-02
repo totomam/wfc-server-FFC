@@ -1,6 +1,7 @@
 package nas
 
 import (
+	"context"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -170,7 +171,8 @@ func queueFromGroups(groups []qr2.GroupInfo, a, b uint32) string {
 	return ""
 }
 
-func dlsResult(moduleName string, fields map[string][]byte) []byte {
+func dlsResult(ctx context.Context, moduleName string, fields map[string][]byte) []byte {
+	db := bindStore(ctx, resultDB)
 	raw := append(append([]byte{}, fields["attr1"]...), fields["attr2"]...)
 	r, err := parseResultReport(raw)
 	if err != nil {
@@ -186,11 +188,11 @@ func dlsResult(moduleName string, fields map[string][]byte) []byte {
 		logging.Error(moduleName, "result: no database")
 		return []byte("err db")
 	}
-	if ok, err := resultDB.UserOwnsProfile(userID, r.MyPID); err != nil || !ok {
+	if ok, err := db.UserOwnsProfile(userID, r.MyPID); err != nil || !ok {
 		logging.Error(moduleName, "result: profile", aurora.Cyan(r.MyPID), "is not user", aurora.Cyan(userID))
 		return []byte("err owner")
 	}
-	if ok, err := resultDB.ProfileExists(r.OppPID); err != nil || !ok {
+	if ok, err := db.ProfileExists(r.OppPID); err != nil || !ok {
 		logging.Error(moduleName, "result: unknown opponent", aurora.Cyan(r.OppPID))
 		return []byte("err opponent")
 	}
@@ -201,7 +203,7 @@ func dlsResult(moduleName string, fields map[string][]byte) []byte {
 	m := r.toMatchReport(raw)
 	m.PairSeen = true
 	m.Queue = matchQueueOf(m.PidA, m.PidB)
-	res, err := resultDB.StoreMatchReportDetail(m)
+	res, err := db.StoreMatchReportDetail(m)
 	if errors.Is(err, database.ErrPairCap) { // NET-11: one pair cannot post rows forever
 		logging.Warn(moduleName, "result: pair", aurora.Cyan(m.PidA), aurora.Cyan(m.PidB), "over", database.MatchPairCapPerHour, "rows/hour")
 		return []byte("err cap")

@@ -1,6 +1,7 @@
 package nas
 
 import (
+	"context"
 	"strconv"
 	"strings"
 	"testing"
@@ -47,15 +48,15 @@ func TestDlsGuessedUseridRejected(t *testing.T) {
 		for k, v := range b {
 			r[k] = v
 		}
-		if got := string(dlsResult("t", r)); got != "err token" {
+		if got := string(dlsResult(context.Background(), "t", r)); got != "err token" {
 			t.Errorf("%s: result = %q", name, got)
 		}
 		r["attr1"] = []byte("Rex")
-		if got := string(dlsLbName("t", r)); got != "err" {
+		if got := string(dlsLbName(context.Background(), "t", r)); got != "err" {
 			t.Errorf("%s: lbname = %q", name, got)
 		}
 		r["attr1"] = []byte("mail")
-		if got := string(dlsHub("t", r)); strings.Contains(got, "SECRET") {
+		if got := string(dlsHub(context.Background(), "t", r)); strings.Contains(got, "SECRET") {
 			t.Errorf("%s: hub mail leaked: %q", name, got)
 		}
 	}
@@ -66,10 +67,10 @@ func TestDlsGuessedUseridRejected(t *testing.T) {
 	for _, tk := range [][]byte{[]byte(good), mustDwcDecode(t, good)} {
 		r := goldenFields(t)
 		r["token"] = tk
-		if got := string(dlsResult("t", r)); !strings.HasPrefix(got, "ok ") {
+		if got := string(dlsResult(context.Background(), "t", r)); !strings.HasPrefix(got, "ok ") {
 			t.Fatalf("valid token: %q", got)
 		}
-		if got := string(dlsHub("t", map[string][]byte{"userid": []byte("4242"), "token": tk, "rhgamecd": []byte("VDEE"), "attr1": []byte("mail")})); !strings.Contains(got, "SECRET") {
+		if got := string(dlsHub(context.Background(), "t", map[string][]byte{"userid": []byte("4242"), "token": tk, "rhgamecd": []byte("VDEE"), "attr1": []byte("mail")})); !strings.Contains(got, "SECRET") {
 			t.Fatalf("valid token: hub = %q", got)
 		}
 	}

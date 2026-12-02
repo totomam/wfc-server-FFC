@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"wwfc/common"
 )
 
 // Login MOTD (ffc-decomp ROADMAP #54, s105-online): one admin text per game, shown by the modded loader
@@ -23,7 +24,7 @@ func Motd(gamecd string) (string, error) {
 	if !validCode(gamecd) {
 		return "", ErrCode
 	}
-	b, err := os.ReadFile(motdPath(gamecd))
+	b, err := common.ReadRegularFile(motdPath(gamecd), 0)
 	if errors.Is(err, os.ErrNotExist) {
 		return "", nil
 	}

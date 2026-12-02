@@ -5,12 +5,13 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
-	"os"
+	"errors"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"sync"
 	"time"
+	"wwfc/common"
 	"wwfc/ffcboot"
 	"wwfc/logging"
 
@@ -35,9 +36,9 @@ var bootPartName = regexp.MustCompile(`^[0-9a-f]{16}$`)
 // stays stock).
 func dlsBoot(moduleName string, fields map[string][]byte) []byte {
 	path := modeFile(bootDir, string(fields["rhgamecd"]), fields, time.Now())
-	data, err := os.ReadFile(path)
-	if err != nil || len(data) > bootManifestMax || len(data) < 4 || string(data[:4]) != "FFCM" {
-		if err == nil {
+	data, err := common.ReadRegularFile(path, bootManifestMax)
+	if err != nil || len(data) < 4 || string(data[:4]) != "FFCM" {
+		if err == nil || errors.Is(err, common.ErrTooLarge) || errors.Is(err, common.ErrNotRegular) {
 			logging.Error(moduleName, "boot manifest invalid:", aurora.Cyan(path))
 		}
 		logging.Info(moduleName, "Boot: no package for mode", aurora.Cyan(bootModeName(fields)), "player", aurora.Cyan(bootPlayerTag(fields)))
@@ -96,7 +97,7 @@ func dlsBootPart(moduleName string, fields map[string][]byte) []byte {
 	if !bootPartName.MatchString(name) || err != nil || chunk < 0 || chunk > 4096 {
 		return []byte("NONE")
 	}
-	data, err := os.ReadFile(filepath.Join(bootDir, "parts", name+".bin"))
+	data, err := common.ReadRegularFile(filepath.Join(bootDir, "parts", name+".bin"), 0)
 	if err != nil {
 		logging.Error(moduleName, "boot part missing:", aurora.Cyan(name))
 		return []byte("NONE")

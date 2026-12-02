@@ -1,12 +1,14 @@
 package nas
 
 import (
-	"os"
+	"context"
 	"path/filepath"
 	"strconv"
 	"sync"
 	"time"
+	"wwfc/common"
 	"wwfc/ffcbonus"
+	"wwfc/logging"
 )
 
 // In-game news (ffc-decomp ROADMAP #76/#73/#79/#41, s103-online; docs/online/NEWS.md in ffc-decomp). The game's Bonus
@@ -28,10 +30,21 @@ var (
 	newsMu    sync.Mutex
 	newsCache = map[string]newsEntry{}
 	newsNow   = time.Now
+	newsCalls = map[string]*newsCall{} // NewsSource calls in flight, one per key (guarded by newsMu)
 )
 
-func newsItems(gamecd string, fields map[string][]byte) []ffcbonus.NewsItem {
-	if ffcbonus.NewsSource == nil {
+// newsCall: one NewsSource call. NewsSource runs on the API database pool (no statement_timeout there: admin queries
+// can be long) and behind the API's shared match cache, so a request never waits on it past its own deadline: it gets
+// no generated items instead (the Nd answer stays valid). The call itself finishes in the background, at most one per
+// console, and fills the cache for the next request.
+type newsCall struct {
+	done  chan struct{}
+	items []ffcbonus.NewsItem
+}
+
+func newsItems(ctx context.Context, gamecd string, fields map[string][]byte) []ffcbonus.NewsItem {
+	src := ffcbonus.NewsSource
+	if src == nil {
 		return nil
 	}
 	userID, ok := dlsUser(fields) // NET-10: no per-user news/mail for a userid without its SVCLOC token
@@ -50,18 +63,45 @@ func newsItems(gamecd string, fields map[string][]byte) []ffcbonus.NewsItem {
 			delete(newsCache, k)
 		}
 	}
-	newsMu.Unlock()
-	var items []ffcbonus.NewsItem
-	for _, it := range ffcbonus.NewsSource(gamecd, userID) {
-		if n, err := strconv.Atoi(it.Name); err != nil || (n < 97 || n > 99) && n != 196 && !ffcbonus.IsMailName(it.Name) || len(it.Body) == 0 || len(it.Body) > 0x3ff {
-			continue
-		}
-		items = append(items, it)
+	c, ok := newsCalls[key]
+	if !ok {
+		c = &newsCall{done: make(chan struct{})}
+		newsCalls[key] = c
+		go func() {
+			var items []ffcbonus.NewsItem
+			defer func() {
+				if r := recover(); r != nil {
+					logging.Error("NAS", "news: NewsSource panic:", r)
+					items = nil
+				}
+				newsMu.Lock()
+				newsCache[key] = newsEntry{now, items}
+				delete(newsCalls, key)
+				newsMu.Unlock()
+				c.items = items
+				close(c.done)
+			}()
+			for _, it := range src(gamecd, userID) {
+				if n, err := strconv.Atoi(it.Name); err != nil || (n < 97 || n > 99) && n != 196 && !ffcbonus.IsMailName(it.Name) || len(it.Body) == 0 || len(it.Body) > 0x3ff {
+					continue
+				}
+				items = append(items, it)
+			}
+		}()
 	}
-	newsMu.Lock()
-	newsCache[key] = newsEntry{now, items}
 	newsMu.Unlock()
-	return items
+	// Wait at most 3/4 of the time left, so the action can still build its answer (hub pages, list) without news.
+	if dl, ok := ctx.Deadline(); ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, time.Until(dl)*3/4)
+		defer cancel()
+	}
+	select {
+	case <-c.done:
+		return c.items
+	case <-ctx.Done():
+		return nil
+	}
 }
 
 // dlcEntry is one servable Bonus Data file (on disk or generated).
@@ -74,11 +114,11 @@ type dlcEntry struct {
 // dlcView is what count, list and contents all see for one request: generated news FIRST (the client handles at most
 // 64 list entries, so news is never cut by many messages), then the files of dlc/<gamecd>/ (dlcFiles). A file named
 // like a generated item is hidden while that item exists.
-func dlcView(fields map[string][]byte) []dlcEntry {
+func dlcView(ctx context.Context, fields map[string][]byte) []dlcEntry {
 	gamecd := string(fields["rhgamecd"])
 	var out []dlcEntry
 	gen := map[string]bool{}
-	for _, it := range newsItems(gamecd, fields) {
+	for _, it := range newsItems(ctx, gamecd, fields) {
 		out = append(out, dlcEntry{it.Name, int64(len(it.Body)), it.Body})
 		gen[it.Name] = true
 	}
@@ -99,5 +139,5 @@ func (e dlcEntry) read(gamecd string) ([]byte, error) {
 	if e.data != nil {
 		return e.data, nil
 	}
-	return os.ReadFile(filepath.Join(dlcDir, gamecd, e.name))
+	return common.ReadRegularFile(filepath.Join(dlcDir, gamecd, e.name), 0)
 }

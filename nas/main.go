@@ -64,11 +64,15 @@ func StartServer(reload bool) {
 		go setupTLS(config)
 	}
 
-	// PvP result reports (dls action "result", dls_result.go) need the users table + match_results.
-	db := database.Start(config)
-	if err := db.CreateMatchResultsTable(); err != nil {
+	// PvP result reports (dls action "result", dls_result.go) need the users table + match_results. The schema step
+	// runs on its own unbounded pool (it may wait on a lock held by wwfc purge); the Nd actions (result, lbname) and
+	// the abandon store use the bounded pool (ndDBBounds, dls.go).
+	setupDB := database.Start(config)
+	if err := setupDB.CreateMatchResultsTable(); err != nil {
 		logging.Error("NAS", "match_results table:", err)
 	}
+	setupDB.Close()
+	db := database.StartBounded(config, ndDBBounds)
 	resultDB = &db
 	lbNameDB = &db
 	database.SetForfeitMinutes(config.ResultForfeitMinutes) // NET-35
@@ -79,18 +83,7 @@ func StartServer(reload bool) {
 		logging.Info("NAS", err)
 	}
 
-	server = &http.Server{
-		Addr:        address,
-		Handler:     http.HandlerFunc(handleRequest),
-		IdleTimeout: 20 * time.Second,
-		ReadTimeout: 10 * time.Second,
-		// Code audit of release 2dcfbc3, tier 3 ("smaller/cheap" item): without this, a client that stops
-		// reading its response (same failure mode A5 fixed for RPCFrontendPacket.SendPacket) can hold the
-		// handler goroutine - and whatever it's holding, e.g. a download's open file - indefinitely. 30s is
-		// comfortably above ReadTimeout and long enough for the slowest legitimate handler (an admin dashboard
-		// doing several DB queries, or a stage1 payload download) to finish writing.
-		WriteTimeout: 30 * time.Second,
-	}
+	server = newNASServer(address, http.HandlerFunc(handleRequest))
 
 	authMux.HandleFunc("/ac", handleAuthAccountEndpoint)
 	authMux.HandleFunc("/pr", handleAuthProfanityEndpoint)
@@ -187,6 +180,30 @@ func handleRequest(w http.ResponseWriter, r *http.Request) {
 	}
 
 	http.DefaultServeMux.ServeHTTP(w, r)
+}
+
+// NAS listener limits. ReadTimeout bounds the request read from accept (a client that dribbles its request is closed
+// then), so an Nd answer (ndWriteDeadline from the handler start, dls.go) ends at most 20 s after accept.
+var (
+	nasReadTimeout  = 10 * time.Second
+	nasIdleTimeout  = 20 * time.Second
+	nasWriteTimeout = 30 * time.Second
+)
+
+func newNASServer(address string, h http.Handler) *http.Server {
+	return &http.Server{
+		Addr:        address,
+		Handler:     h,
+		IdleTimeout: nasIdleTimeout,
+		ReadTimeout: nasReadTimeout,
+		// Code audit of release 2dcfbc3, tier 3 ("smaller/cheap" item): without this, a client that stops
+		// reading its response (same failure mode A5 fixed for RPCFrontendPacket.SendPacket) can hold the
+		// handler goroutine - and whatever it's holding, e.g. a download's open file - indefinitely. 30s is
+		// comfortably above ReadTimeout and long enough for the slowest legitimate handler (an admin dashboard
+		// doing several DB queries, or a stage1 payload download) to finish writing. The Nd actions set their own,
+		// shorter deadline per request (ndWriteDeadline); the 980 KB patch page keeps this one.
+		WriteTimeout: nasWriteTimeout,
+	}
 }
 
 func getModuleName(r *http.Request) string {

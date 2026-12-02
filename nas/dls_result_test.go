@@ -1,6 +1,7 @@
 package nas
 
 import (
+	"context"
 	"encoding/binary"
 	"encoding/hex"
 	"hash/crc32"
@@ -85,22 +86,22 @@ func TestDlsResultValidation(t *testing.T) {
 	resultDB = fake
 	defer func() { resultDB = old }()
 
-	if got := string(dlsResult("t", goldenFields(t))); got != "ok 1 single" || len(fake.stored) != 1 {
+	if got := string(dlsResult(context.Background(), "t", goldenFields(t))); got != "ok 1 single" || len(fake.stored) != 1 {
 		t.Fatalf("valid report: %q", got)
 	}
 	f := goldenFields(t)
 	f["userid"] = []byte("777") // someone else's user id claiming pid 1000000101
 	f["token"] = []byte(dlsIssueToken(777))
-	if got := string(dlsResult("t", f)); got != "err owner" {
+	if got := string(dlsResult(context.Background(), "t", f)); got != "err owner" {
 		t.Fatalf("owner check: %q", got)
 	}
 	f = goldenFields(t)
 	f["attr2"][10] ^= 1 // corrupt -> crc
-	if got := string(dlsResult("t", f)); got != "err report" {
+	if got := string(dlsResult(context.Background(), "t", f)); got != "err report" {
 		t.Fatalf("crc check: %q", got)
 	}
 	delete(fake.owners, 1000000202)
-	if got := string(dlsResult("t", goldenFields(t))); got != "err opponent" {
+	if got := string(dlsResult(context.Background(), "t", goldenFields(t))); got != "err opponent" {
 		t.Fatalf("opponent check: %q", got)
 	}
 }
@@ -114,11 +115,11 @@ func TestResultPairRequired(t *testing.T) {
 	defer func() { resultDB = old }()
 	f := goldenFields(t)
 	qr2.ForgetPairs()
-	if got := string(dlsResult("t", f)); got != "err pair" || len(fake.stored) != 0 {
+	if got := string(dlsResult(context.Background(), "t", f)); got != "err pair" || len(fake.stored) != 0 {
 		t.Fatalf("unpaired report: %q, stored %d", got, len(fake.stored))
 	}
 	qr2.RememberPair(1000000202, 1000000101) // order does not matter
-	if got := string(dlsResult("t", f)); got != "ok 1 single" || len(fake.stored) != 1 || !fake.stored[0].PairSeen {
+	if got := string(dlsResult(context.Background(), "t", f)); got != "ok 1 single" || len(fake.stored) != 1 || !fake.stored[0].PairSeen {
 		t.Fatalf("paired report: %q, stored %+v", got, fake.stored)
 	}
 }

@@ -1,6 +1,7 @@
 package nas
 
 import (
+	"context"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -53,19 +54,20 @@ func cleanLbName(raw []byte) string {
 	return s
 }
 
-func dlsLbName(moduleName string, fields map[string][]byte) []byte {
+func dlsLbName(ctx context.Context, moduleName string, fields map[string][]byte) []byte {
+	db := bindStore(ctx, lbNameDB)
 	userID, ok := dlsUser(fields) // NET-10: userid + its SVCLOC token
 	if !ok || lbNameDB == nil {
 		return []byte("err")
 	}
-	pids, err := lbNameDB.ProfilesOfUser(userID, string(fields["rhgamecd"]))
+	pids, err := db.ProfilesOfUser(userID, string(fields["rhgamecd"]))
 	if err != nil || len(pids) == 0 {
 		logging.Error(moduleName, "lbname: no profile for user", aurora.Cyan(userID))
 		return []byte("err")
 	}
 	raw, set := fields["attr1"]
 	if !set || len(raw) == 0 {
-		name, missing, err := lbNameDB.LbNameOf(pids)
+		name, missing, err := db.LbNameOf(pids)
 		if err != nil {
 			return []byte("err")
 		}
@@ -73,7 +75,7 @@ func dlsLbName(moduleName string, fields map[string][]byte) []byte {
 			return []byte("0")
 		}
 		if len(missing) > 0 { // a new save / profile on a named console: same name
-			if err := lbNameDB.SetLbName(missing, name); err != nil {
+			if err := db.SetLbName(missing, name); err != nil {
 				logging.Error(moduleName, "lbname:", err)
 			}
 		}
@@ -84,7 +86,7 @@ func dlsLbName(moduleName string, fields map[string][]byte) []byte {
 		logging.Notice(moduleName, "lbname: refused name from user", aurora.Cyan(userID))
 		return []byte("bad")
 	}
-	if err := lbNameDB.SetLbName(pids, name); err != nil {
+	if err := db.SetLbName(pids, name); err != nil {
 		logging.Error(moduleName, "lbname:", err)
 		return []byte("err")
 	}

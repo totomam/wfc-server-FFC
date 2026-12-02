@@ -1,7 +1,7 @@
 package nas
 
 import (
-	"os"
+	"wwfc/common"
 	"wwfc/ffctable"
 	"wwfc/logging"
 
@@ -33,7 +33,7 @@ func dlsTable(moduleName string, fields map[string][]byte) []byte {
 	if err != nil {
 		return tableNone
 	}
-	data, err := os.ReadFile(path)
+	data, err := common.ReadRegularFile(path, 0)
 	if err != nil {
 		return tableNone
 	}

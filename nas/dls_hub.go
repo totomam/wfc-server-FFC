@@ -1,6 +1,7 @@
 package nas
 
 import (
+	"context"
 	"strconv"
 	"strings"
 	"wwfc/ffcbonus"
@@ -60,9 +61,9 @@ func hubPages(section string, gen []ffcbonus.NewsItem, files []dlcEntry, gamecd 
 	return pages
 }
 
-func dlsHub(moduleName string, fields map[string][]byte) []byte {
+func dlsHub(ctx context.Context, moduleName string, fields map[string][]byte) []byte {
 	gamecd := string(fields["rhgamecd"])
-	pages := hubPages(string(fields["attr1"]), newsItems(gamecd, fields), dlcView(fields), gamecd)
+	pages := hubPages(string(fields["attr1"]), newsItems(ctx, gamecd, fields), dlcView(ctx, fields), gamecd)
 	if pages == nil {
 		return []byte("err")
 	}

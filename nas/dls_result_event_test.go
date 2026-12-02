@@ -1,6 +1,7 @@
 package nas
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -29,14 +30,14 @@ func TestResultEvents(t *testing.T) {
 			return "", nil
 		}
 	}
-	if r := string(dlsResult("t", goldenFields(t))); r != "ok 1 single" {
+	if r := string(dlsResult(context.Background(), "t", goldenFields(t))); r != "ok 1 single" {
 		t.Fatal(r)
 	}
 	if e, _ := wait(); e != "" {
 		t.Fatalf("single report sent event %q", e)
 	}
 	fake.status = "confirmed"
-	if r := string(dlsResult("t", goldenFields(t))); r != "ok 2 confirmed" {
+	if r := string(dlsResult(context.Background(), "t", goldenFields(t))); r != "ok 2 confirmed" {
 		t.Fatal(r)
 	}
 	e, d := wait()
@@ -48,7 +49,7 @@ func TestResultEvents(t *testing.T) {
 		t.Fatal("confirmed event carries Mismatch")
 	}
 	fake.status, fake.mismatch = "mismatch", "winner"
-	_ = dlsResult("t", goldenFields(t))
+	_ = dlsResult(context.Background(), "t", goldenFields(t))
 	e, d = wait()
 	if e != "match_mismatch" || d["Mismatch"] != "winner" || d["Second reporter"] != uint32(1000000101) {
 		t.Fatalf("mismatch: %q %v", e, d)

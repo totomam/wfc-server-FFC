@@ -1,6 +1,7 @@
 package nas
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,25 +26,25 @@ func TestDlsListContents(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := map[string][]byte{"rhgamecd": []byte("VDEE")}
-	if got := string(dlsCount("t", f)); got != "2\x00" {
+	if got := string(dlsCount(context.Background(), "t", f)); got != "2\x00" {
 		t.Fatalf("count %q", got)
 	}
 	f["offset"], f["num"] = []byte("0"), []byte("2")
-	l := string(dlsList("t", f))
+	l := string(dlsList(context.Background(), "t", f))
 	if l != "1\tQm9udXMgRGF0YSAx\t\t\t\t9\r\n3\tQm9udXMgRGF0YSAz\t\t\t\t11\r\n" {
 		t.Fatalf("list %q", l)
 	}
 	f["offset"], f["num"] = []byte("1"), []byte("5")
-	if l := string(dlsList("t", f)); !strings.HasPrefix(l, "3\t") || strings.Count(l, "\r\n") != 1 {
+	if l := string(dlsList(context.Background(), "t", f)); !strings.HasPrefix(l, "3\t") || strings.Count(l, "\r\n") != 1 {
 		t.Fatalf("list offset %q", l)
 	}
 	f["contents"] = []byte("3")
-	if c := string(dlsContents("t", f)); c != "Rock three!" {
+	if c := string(dlsContents(context.Background(), "t", f)); c != "Rock three!" {
 		t.Fatalf("contents %q", c)
 	}
 	for _, bad := range []string{"../VDEE/1", "sub", ".hidden", "2"} {
 		f["contents"] = []byte(bad)
-		if c := dlsContents("t", f); c != nil {
+		if c := dlsContents(context.Background(), "t", f); c != nil {
 			t.Fatalf("served %q", bad)
 		}
 	}
@@ -84,7 +85,7 @@ func TestDlsListOverflow(t *testing.T) {
 	}
 	for _, c := range cases {
 		f := map[string][]byte{"rhgamecd": []byte("VDEE"), "offset": []byte(c.offset), "num": []byte(c.num)}
-		got := string(dlsList("t", f))
+		got := string(dlsList(context.Background(), "t", f))
 		if n := strings.Count(got, "\r\n"); n != c.lines {
 			t.Errorf("offset=%s num=%s: %d lines (%q), want %d", c.offset, c.num, n, got, c.lines)
 		}

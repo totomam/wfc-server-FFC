@@ -1,6 +1,9 @@
 package nas
 
-import "testing"
+import (
+	"context"
+	"testing"
+)
 
 type fakeLbNames struct {
 	pids  []uint32
@@ -39,7 +42,7 @@ func TestDlsLbName(t *testing.T) {
 		if set {
 			fl["attr1"] = []byte(attr1)
 		}
-		return string(dlsLbName("T", fl))
+		return string(dlsLbName(context.Background(), "T", fl))
 	}
 	if got := req("", false); got != "0" {
 		t.Fatalf("get before set = %q", got)
@@ -59,7 +62,7 @@ func TestDlsLbName(t *testing.T) {
 	if got := req("", false); got != "1" || f.names[13] != "Rex Fan" {
 		t.Fatalf("new profile: %q %v", got, f.names)
 	}
-	if got := string(dlsLbName("T", map[string][]byte{"rhgamecd": []byte("VDEE")})); got != "err" {
+	if got := string(dlsLbName(context.Background(), "T", map[string][]byte{"rhgamecd": []byte("VDEE")})); got != "err" {
 		t.Fatalf("no userid = %q", got)
 	}
 	if _, ok := dlsActions["lbname"]; !ok {

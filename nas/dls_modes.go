@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"wwfc/common"
 )
 
 // Rule-set modes (ffc-decomp ROADMAP #44, s106-online). package/modes.tsv lists "<mode>\t<display name>" (<= 4
@@ -31,7 +32,7 @@ func validDisplay(s string) bool {
 }
 
 func readModes() []ruleMode {
-	f, err := os.Open(filepath.Join(packageDir, modesFile))
+	f, err := common.OpenRegular(filepath.Join(packageDir, modesFile))
 	if err != nil {
 		return nil
 	}
