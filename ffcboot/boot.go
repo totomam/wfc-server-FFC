@@ -49,8 +49,21 @@ const (
 	recKey      = 5
 	recCritical = 1
 	roleExt     = 2
-	modesFile   = "modes.tsv"
-	maxModes    = 4
+	// stage-0 v2 items 20-21 (FFC-DECOMP s206-stage0v2 session 2): role 3 EARLY = an offline early set (or an erase
+	// request) the console caches in its save flash ("FFCE" blob, 16 B .. 36 KB, no bss); at most one SITES / EXT /
+	// EARLY part each (stage-0 refuses more). Self-repair sites travel inside the SITES part (module 0xFFFE): the server
+	// does not parse parts.
+	roleEarly = 3
+	earlyMax  = 0x74000 - 0x6B000
+	// format 3 = stage0.c S0Check exactly (review 2026-12-02: differential test parity_test.go against the C parser's
+	// own verdicts): abi_min <= 2, primary class (even key slot) signs an expiry and no floor_min, floor_min <=
+	// counter, record flags = bit 0 only, LABEL <= 64, KEY set only slots 2/3, parts word-aligned, non-data parts
+	// (SITES / EXT / EARLY) no bss, >= 4 bytes, above the staging; an entry point is thumb code inside a data part;
+	// a manifest without parts (key records only) is valid.
+	abi3      = 2
+	labelMax3 = 64
+	modesFile = "modes.tsv"
+	maxModes  = 4
 )
 
 // Package windows (mods/net_stage0, tools/online_boot.py WIN): every part (len + bss) lies inside one.
@@ -112,6 +125,11 @@ func Parse(m []byte) (*Manifest, error) {
 		if m[5] > 3 || le.Uint32(m[28:]) != 0 {
 			return nil, bad("format 3 header (key slot 0..3, flags @28 = 0)")
 		}
+		recovery, fmin := m[5]&1 == 1, le.Uint32(m[40:])
+		if le.Uint32(m[20:]) > abi3 || (!recovery && fmin != 0) || fmin > le.Uint32(m[8:]) ||
+			(!recovery && le.Uint32(m[36:]) == 0) {
+			return nil, bad("format 3 header (abi_min <= 2; primary class: expiry, no floor_min; floor_min <= counter)")
+		}
 	} else if m[5] > 1 {
 		return nil, bad("manifest header (format 2: key slot 0/1)")
 	}
@@ -121,6 +139,7 @@ func Parse(m []byte) (*Manifest, error) {
 	}
 	out := &Manifest{Format: f, Counter: counter, KeySlot: m[5]}
 	off, end := hdrLen, len(m)-sigLen
+	roles := map[uint8]bool{}
 	for i := 0; i < int(nrec); i++ {
 		if off+8 > end {
 			return nil, bad("record %d bounds", i)
@@ -130,6 +149,9 @@ func Parse(m []byte) (*Manifest, error) {
 			return nil, bad("record %d bounds", i)
 		}
 		body := m[off+8 : off+8+ln]
+		if f == format3 && fl&^recCritical != 0 {
+			return nil, bad("record %d flags 0x%x", i, fl)
+		}
 		switch {
 		case t == recPart:
 			if ln != partLen {
@@ -138,16 +160,32 @@ func Parse(m []byte) (*Manifest, error) {
 			p := Part{Addr: le.Uint32(body), Len: le.Uint32(body[4:]), Bss: le.Uint32(body[8:])}
 			if f == format3 {
 				p.Role, p.ChunkKB = body[12], body[13]
-				if p.Role > roleExt || p.ChunkKB > 16 || le.Uint16(body[14:]) != 0 {
+				if p.Role > roleEarly || p.ChunkKB > 16 || le.Uint16(body[14:]) != 0 {
 					return nil, bad("PART record %d role / chunk size", i)
+				}
+				if p.Role != 0 {
+					if roles[p.Role] {
+						return nil, bad("PART record %d: a second part of role %d", i, p.Role)
+					}
+					roles[p.Role] = true
+				}
+				if p.Role == roleEarly && (p.Bss != 0 || p.Len < 16 || p.Len > earlyMax) {
+					return nil, bad("PART record %d: EARLY part length / bss", i)
+				}
+				if p.Addr&3 != 0 || (p.Role != 0 && (p.Bss != 0 || p.Len < 4 || p.Addr < windows3[0][0])) {
+					return nil, bad("PART record %d: alignment / non-data part (no bss, >= 4 bytes, main window)", i)
 				}
 			}
 			copy(p.Hash[:], body[partLen-32:partLen])
 			out.Parts = append(out.Parts, p)
 		case t == recLabel:
+			if f == format3 && ln > labelMax3 {
+				return nil, bad("LABEL record %d longer than %d", i, labelMax3)
+			}
 			out.Label = string(body)
 		case f == format3 && t == recKey:
-			if ln != 40 || body[0] < 1 || body[0] > 2 || body[1] > 3 || !bytes.Equal(body[2:8], make([]byte, 6)) {
+			if ln != 40 || body[0] < 1 || body[0] > 2 || body[1] > 3 || !bytes.Equal(body[2:8], make([]byte, 6)) ||
+				(body[0] == 1 && body[1] < 2) {
 				return nil, bad("KEY record %d", i)
 			}
 			out.KeyOps++
@@ -159,8 +197,8 @@ func Parse(m []byte) (*Manifest, error) {
 	if off != end {
 		return nil, bad("trailing bytes before the signature")
 	}
-	if len(out.Parts) == 0 || len(out.Parts) > partMax {
-		return nil, bad("%d parts (1..%d)", len(out.Parts), partMax)
+	if (f != format3 && len(out.Parts) == 0) || len(out.Parts) > partMax {
+		return nil, bad("%d parts (format 2: 1..%d, format 3: 0..%d)", len(out.Parts), maxParts, maxParts3)
 	}
 	if out.KeyOps > 4 {
 		return nil, bad("%d KEY records (max 4)", out.KeyOps)
@@ -173,7 +211,7 @@ func Parse(m []byte) (*Manifest, error) {
 		for _, w := range wins {
 			in = in || (lo >= uint64(w[0]) && hi <= uint64(w[1]))
 		}
-		if !in || p.Len == 0 {
+		if !in || (p.Len == 0 && f != format3) {
 			return nil, bad("part %d 0x%08x+%d+%d outside the package windows", i, p.Addr, p.Len, p.Bss)
 		}
 		for _, s := range spans {
@@ -182,6 +220,16 @@ func Parse(m []byte) (*Manifest, error) {
 			}
 		}
 		spans = append(spans, span{lo, hi})
+	}
+	if entry := le.Uint32(m[24:]); f == format3 && entry != 0 {
+		ok := entry&1 == 1
+		in := false
+		for _, p := range out.Parts {
+			in = in || (p.Role == 0 && entry&^1 >= p.Addr && uint64(entry&^1) < uint64(p.Addr)+uint64(p.Len))
+		}
+		if !ok || !in {
+			return nil, bad("entry 0x%08x: not thumb code inside a data part", entry)
+		}
 	}
 	return out, nil
 }

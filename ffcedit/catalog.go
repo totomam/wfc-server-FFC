@@ -344,6 +344,9 @@ func servedTable(bootDir, game, mode string) (string, uint32, error) {
 		return "", 0, fmt.Errorf("package manifest %s: %v", name, err)
 	}
 	for _, p := range man.Parts {
+		if p.Role != 0 { // format 3: SITES / EXT / EARLY parts never hold the base table
+			continue
+		}
 		d, err := os.ReadFile(filepath.Join(bootDir, "parts", p.Name()+".bin"))
 		if err != nil || len(d) < 8 {
 			continue

@@ -68,12 +68,13 @@ func mk3(ks byte, flags uint32, recs ...[]byte) []byte {
 func TestParseV3(t *testing.T) {
 	good := part3(0x021DBF00, 100, 0, 0, 0, 0)
 	ok := map[string][]byte{
-		"basic":            mk3(0, 0, good),
-		"key slot 3":       mk3(3, 0, good),
-		"window top":       mk3(0, 0, part3(0x02210C00-200, 100, 100, 0, 16, 0)),
-		"layout record 4":  mk3(0, 0, good, rec(4, make([]byte, 8))),
-		"unknown non-crit": mk3(0, 0, good, rec(77, []byte("x"))),
-		"4 key ops":        mk3(1, 0, good, keyRec(2, 0, 0), keyRec(2, 2, 0), keyRec(1, 2, 0), keyRec(1, 3, 0)),
+		"basic":              mk3(0, 0, good),
+		"key slot 3":         mk3(3, 0, good),
+		"window top":         mk3(0, 0, part3(0x02210C00-200, 100, 100, 0, 16, 0)),
+		"layout record 4":    mk3(0, 0, good, rec(4, make([]byte, 8))),
+		"unknown non-crit":   mk3(0, 0, good, rec(77, []byte("x"))),
+		"4 key ops":          mk3(1, 0, good, keyRec(2, 0, 0), keyRec(2, 2, 0), keyRec(1, 2, 0), keyRec(1, 3, 0)),
+		"no parts (S0Check)": mk3(0, 0, rec(3, []byte("l"))), // stage-0 v2 accepts it (parity_test.go)
 	}
 	for n, m := range ok {
 		if _, err := Parse(m); err != nil {
@@ -104,7 +105,13 @@ func TestParseV3(t *testing.T) {
 		"staging overlap":     mk3(0, 0, part3(0x021DBF00-4, 100, 0, 0, 0, 0)),
 		"above window":        mk3(0, 0, part3(0x02210C00-50, 100, 0, 0, 0, 0)),
 		"v1 PART length":      mk3(0, 0, partRec(0x021DBF00, make([]byte, 10))),
-		"role 3":              mk3(0, 0, part3(0x021DBF00, 100, 0, 3, 0, 0)),
+		"role 4":              mk3(0, 0, part3(0x021DBF00, 100, 0, 4, 0, 0)),
+		"EARLY bss":           mk3(0, 0, good, part3(0x021E0000, 100, 4, 3, 0, 0)),
+		"EARLY short":         mk3(0, 0, good, part3(0x021E0000, 12, 0, 3, 0, 0)),
+		"EARLY > 36 KB":       mk3(0, 0, good, part3(0x021E0000, 0x9001, 0, 3, 0, 0)),
+		"2 EARLY parts":       mk3(0, 0, good, part3(0x021E0000, 100, 0, 3, 0, 0), part3(0x021F0000, 100, 0, 3, 0, 0)),
+		"2 SITES parts":       mk3(0, 0, good, part3(0x021E0000, 100, 0, 1, 0, 0), part3(0x021F0000, 100, 0, 1, 0, 0)),
+		"2 EXT parts":         mk3(0, 0, good, part3(0x021E0000, 100, 0, 2, 0, 0), part3(0x021F0000, 100, 0, 2, 0, 0)),
 		"chunk 17":            mk3(0, 0, part3(0x021DBF00, 100, 0, 0, 17, 0)),
 		"pad":                 mk3(0, 0, part3(0x021DBF00, 100, 0, 0, 0, 1)),
 		"KEY op 3":            mk3(1, 0, good, keyRec(3, 2, 0)),
@@ -114,7 +121,6 @@ func TestParseV3(t *testing.T) {
 		"5 key ops":           mk3(1, 0, good, keyRec(2, 0, 0), keyRec(2, 2, 0), keyRec(1, 2, 0), keyRec(1, 3, 0), keyRec(1, 3, 0)),
 		"critical unknown":    mk3(0, 0, good, critRec(77, []byte("x"))),
 		"overlap":             mk3(0, 0, good, part3(0x021DBF00+50, 100, 0, 0, 0, 0)),
-		"no parts":            mk3(0, 0, rec(3, []byte("l"))),
 		"format 4":            func() []byte { m := mk3(0, 0, good); m[4] = 4; return m }(),
 		"format 2 key slot 2": func() []byte { m := mkManifest(1, partRec(0x021D7E00, make([]byte, 8))); m[5] = 2; return m }(),
 	}
@@ -126,5 +132,26 @@ func TestParseV3(t *testing.T) {
 	// format 2 keeps its own rules (v1 consoles): v1 window bottom still allowed, 9 parts refused
 	if _, err := Parse(mkManifest(1, partRec(0x021D7E00, make([]byte, 8)))); err != nil {
 		t.Fatal("format 2:", err)
+	}
+}
+
+// Items 20-21 (FFC-DECOMP s206-stage0v2 session 2): testdata/v3_early_fixture.hex = tools/online_boot.py build output
+// (zero signature): data part, SITES part with a self-repair site (module 0xFFFE), EARLY part (a 4 KB early set).
+func TestParseV3EarlyFixture(t *testing.T) {
+	h, err := os.ReadFile("testdata/v3_early_fixture.hex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := hex.DecodeString(strings.TrimSpace(string(h)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	man, err := Parse(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if man.Counter != 8 || man.Label != "early fixture" || len(man.Parts) != 3 || man.Parts[1].Role != 1 ||
+		man.Parts[2].Role != 3 || man.Parts[2].Len != 4280 {
+		t.Fatalf("%+v", man)
 	}
 }
