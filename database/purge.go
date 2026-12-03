@@ -18,20 +18,28 @@ var purgeEventKeys = []string{"ip_address", "ng_device_id", "wii_number", "Frien
 
 const (
 	purgeMatchReports = `UPDATE public.match_results SET report_a = NULL, report_b = NULL
-		WHERE created_at < now() - make_interval(days => $1) AND (report_a IS NOT NULL OR report_b IS NOT NULL)`
+		WHERE id IN (SELECT id FROM public.match_results
+		WHERE created_at < now() - make_interval(days => $1) AND (report_a IS NOT NULL OR report_b IS NOT NULL)
+		LIMIT ` + purgeBatchSQL + `)`
 	purgeUserIPs = `UPDATE public.users SET last_ip_address = '', last_ingamesn = ''
+		WHERE profile_id IN (SELECT profile_id FROM public.users
 		WHERE last_ip_at < now() - make_interval(days => $1) AND (last_ip_address <> '' OR last_ingamesn <> '')
-		AND NOT (COALESCE(has_ban, false) AND (ban_expires IS NULL OR ban_expires > now()))`
+		AND NOT (COALESCE(has_ban, false) AND (ban_expires IS NULL OR ban_expires > now()))
+		LIMIT ` + purgeBatchSQL + `)`
 	purgeEvents = `UPDATE public.events SET event_data = CASE
 			WHEN jsonb_typeof(event_data->'peers') = 'array' THEN jsonb_set(event_data - $2::text[], '{peers}',
 				(SELECT COALESCE(jsonb_agg(CASE WHEN jsonb_typeof(p) = 'object' THEN p - $2::text[] ELSE p END), '[]'::jsonb)
 				 FROM jsonb_array_elements(event_data->'peers') p))
 			ELSE event_data - $2::text[] END
+		WHERE id IN (SELECT id FROM public.events
 		WHERE event_time < now() - make_interval(days => $1)
 		AND (event_data ?| $2::text[] OR (jsonb_typeof(event_data->'peers') = 'array' AND EXISTS (
-			SELECT 1 FROM jsonb_array_elements(event_data->'peers') p WHERE jsonb_typeof(p) = 'object' AND p ?| $2::text[])))`
+			SELECT 1 FROM jsonb_array_elements(event_data->'peers') p WHERE jsonb_typeof(p) = 'object' AND p ?| $2::text[])))
+		LIMIT ` + purgeBatchSQL + `)`
 	purgeRestoreRequestIPs = `UPDATE public.ffc_restore_requests SET ip = ''
-		WHERE created_at < now() - make_interval(days => $1) AND ip <> ''`
+		WHERE id IN (SELECT id FROM public.ffc_restore_requests
+		WHERE created_at < now() - make_interval(days => $1) AND ip <> ''
+		LIMIT ` + purgeBatchSQL + `)`
 )
 
 // PurgeResult counts the rows changed per table.
@@ -39,35 +47,46 @@ type PurgeResult struct {
 	MatchResults, Users, Events, RestoreRequests int64
 }
 
-// PurgePersonalData clears personal data older than days (> 0) in one transaction.
+// purgeBatch: rows changed per statement. Each batch is its own short statement (autocommit): the database role
+// has statement_timeout 8 s and lock_timeout 4 s (ops 2026-12-02), and a batch holds its row locks for well under a
+// second, so logins / reports that touch the same rows wait briefly instead of failing. A rerun continues where an
+// interrupted purge stopped (the WHERE clauses only match rows still holding personal data).
+const (
+	purgeBatch    = 2000
+	purgeBatchSQL = "2000"
+	purgeMaxLoops = 100000 // safety stop: 200 M rows per table
+)
+
+// PurgePersonalData clears personal data older than days (> 0), table by table in batches of purgeBatch rows.
 func (c *Connection) PurgePersonalData(days int) (PurgeResult, error) {
-	ctx, cancel := c.callCtx()
-	defer cancel()
 	var r PurgeResult
 	if days <= 0 {
 		return r, fmt.Errorf("retention days must be > 0, got %d", days)
 	}
-	tx, err := c.pool.Begin(ctx)
-	if err != nil {
-		return r, err
+	steps := []struct {
+		name string
+		q    string
+		args []any
+		n    *int64
+	}{
+		{"match_results", purgeMatchReports, []any{days}, &r.MatchResults},
+		{"users", purgeUserIPs, []any{days}, &r.Users},
+		{"events", purgeEvents, []any{days, purgeEventKeys}, &r.Events},
+		{"ffc_restore_requests", purgeRestoreRequestIPs, []any{days}, &r.RestoreRequests},
 	}
-	defer tx.Rollback(ctx)
-	tag, err := tx.Exec(ctx, purgeMatchReports, days)
-	if err != nil {
-		return r, fmt.Errorf("match_results: %w", err)
+	for _, st := range steps {
+		for i := 0; i < purgeMaxLoops; i++ {
+			ctx, cancel := c.callCtx()
+			tag, err := c.pool.Exec(ctx, st.q, st.args...)
+			cancel()
+			if err != nil {
+				return r, fmt.Errorf("%s: %w", st.name, err)
+			}
+			*st.n += tag.RowsAffected()
+			if tag.RowsAffected() < purgeBatch {
+				break
+			}
+		}
 	}
-	r.MatchResults = tag.RowsAffected()
-	if tag, err = tx.Exec(ctx, purgeUserIPs, days); err != nil {
-		return r, fmt.Errorf("users: %w", err)
-	}
-	r.Users = tag.RowsAffected()
-	if tag, err = tx.Exec(ctx, purgeEvents, days, purgeEventKeys); err != nil {
-		return r, fmt.Errorf("events: %w", err)
-	}
-	r.Events = tag.RowsAffected()
-	if tag, err = tx.Exec(ctx, purgeRestoreRequestIPs, days); err != nil {
-		return r, fmt.Errorf("ffc_restore_requests: %w", err)
-	}
-	r.RestoreRequests = tag.RowsAffected()
-	return r, tx.Commit(ctx)
+	return r, nil
 }
