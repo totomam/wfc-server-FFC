@@ -183,7 +183,7 @@ func handleRequest(w http.ResponseWriter, r *http.Request) {
 var (
 	nasReadTimeout  = 10 * time.Second
 	nasIdleTimeout  = 20 * time.Second
-	nasWriteTimeout = 30 * time.Second
+	nasWriteTimeout = 10 * time.Second
 )
 
 func newNASServer(address string, h http.Handler) *http.Server {
@@ -192,12 +192,11 @@ func newNASServer(address string, h http.Handler) *http.Server {
 		Handler:     h,
 		IdleTimeout: nasIdleTimeout,
 		ReadTimeout: nasReadTimeout,
-		// Code audit of release 2dcfbc3, tier 3 ("smaller/cheap" item): without this, a client that stops
-		// reading its response (same failure mode A5 fixed for RPCFrontendPacket.SendPacket) can hold the
-		// handler goroutine - and whatever it's holding, e.g. a download's open file - indefinitely. 30s is
-		// comfortably above ReadTimeout and long enough for the slowest legitimate handler (an admin dashboard
-		// doing several DB queries, or a stage1 payload download) to finish writing. The Nd actions set their own,
-		// shorter deadline per request (ndWriteDeadline); the 980 KB patch page keeps this one.
+		// Every request answers or is closed within 10 s of its read (ops audit 2026-12-02, SEC-144 server side;
+		// was 30 s): a client that stops reading can't hold a handler, and a slow handler can't hold a console.
+		// Handlers stay inside it: database calls are bounded by database.DefaultCallTimeout (9 s), the Nd
+		// actions answer within 9 s of the handler start (ndWriteDeadline, dls.go). The one long transfer, the
+		// 980 KB /ffc/patch download, sets its own per-request deadline (api/ffc_patch.go ffcPatchWriteTimeout).
 		WriteTimeout: nasWriteTimeout,
 	}
 }
@@ -224,7 +223,7 @@ func replyHTTPError(w http.ResponseWriter, errorCode int, errorString string) {
 }
 
 func handleUnknown(w http.ResponseWriter, r *http.Request) {
-	logging.Info(getModuleName(r), "Unknown request:", aurora.Yellow(r.Method), aurora.Cyan(r.Host+r.URL.Path))
+	logging.Debug(getModuleName(r), "Unknown request:", aurora.Yellow(r.Method), aurora.Cyan(r.Host+r.URL.Path))
 	replyHTTPError(w, http.StatusNotFound, "404 Not Found")
 }
 
