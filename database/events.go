@@ -28,9 +28,10 @@ func (c *Connection) RegisterEvents(config common.Config, eventTypes []string) {
 		return
 	}
 	logging.RegisterEventCallback(eventTypes, func(eventType string, eventData map[string]any) {
-		_, err := c.InsertEvent(eventType, eventData)
-		if err != nil {
-			panic(err)
+		// Ops review 2026-12-03: this runs in the event goroutine; a panic here took the whole backend down on any
+		// insert error (now also a pool-acquire wait or a timeout). An event is best effort: log and drop it.
+		if _, err := c.InsertEvent(eventType, eventData); err != nil {
+			logging.Error("DATABASE", "event", eventType, "not stored (dropped):", err)
 		}
 	})
 }
