@@ -272,7 +272,8 @@ func HandleFFCPatchFile(w http.ResponseWriter, r *http.Request) {
 	h.Set("Content-Type", "application/octet-stream")
 	if r.Method != http.MethodHead {
 		ip := ffclimit.IPv6KeyBy64(ffcClientIP(r))
-		if !ffclimit.Allow(ffclimit.FFCPatchDownload, ip) || !ffclimit.Allow(ffclimit.FFCPatchGlobal, "global") {
+		charge := ffcPatchChargeable(r, `"`+p.sum+`"`, p.mtime, len(p.data))
+		if charge && (!ffclimit.Allow(ffclimit.FFCPatchDownload, ip) || !ffclimit.Allow(ffclimit.FFCPatchGlobal, "global")) {
 			ffcPatchLimited(w)
 			return
 		}
@@ -317,3 +318,47 @@ func (c *ffcCountWriter) Write(b []byte) (int, error) {
 
 // Unwrap lets http.ResponseController reach the real writer.
 func (c *ffcCountWriter) Unwrap() http.ResponseWriter { return c.ResponseWriter }
+
+// ffcPatchChargeable (ops review 2026-12-03): only a full download costs a limiter token. Free: a conditional request
+// answered 304 (If-None-Match = the ETag, or If-Modified-Since not older than the file) and a resume (Range starting
+// past byte 0, honoured: no If-Range or If-Range = the ETag). A Range from byte 0 or a suffix range of half the file
+// or more is charged, so "bytes=0-" can't be used to fetch the whole file for free.
+func ffcPatchChargeable(r *http.Request, etag string, mtime time.Time, size int) bool {
+	if inm := r.Header.Get("If-None-Match"); inm != "" {
+		for _, t := range strings.Split(inm, ",") {
+			if t = strings.TrimSpace(t); t == etag || t == "*" || t == "W/"+etag {
+				return false // 304
+			}
+		}
+	} else if ims := r.Header.Get("If-Modified-Since"); ims != "" {
+		if t, err := http.ParseTime(ims); err == nil && !mtime.Truncate(time.Second).After(t) {
+			return false // 304
+		}
+	}
+	rg := r.Header.Get("Range")
+	if rg == "" || !strings.HasPrefix(rg, "bytes=") {
+		return true
+	}
+	if ir := r.Header.Get("If-Range"); ir != "" && ir != etag {
+		return true // stale If-Range: the full file is sent
+	}
+	for _, spec := range strings.Split(strings.TrimPrefix(rg, "bytes="), ",") {
+		spec = strings.TrimSpace(spec)
+		a, b, ok := strings.Cut(spec, "-")
+		if !ok {
+			return true
+		}
+		if a == "" { // suffix range: the last b bytes
+			n, err := strconv.Atoi(b)
+			if err != nil || n*2 >= size {
+				return true
+			}
+			continue
+		}
+		start, err := strconv.Atoi(a)
+		if err != nil || start <= 0 {
+			return true
+		}
+	}
+	return false
+}
