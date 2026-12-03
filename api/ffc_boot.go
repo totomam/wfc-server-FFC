@@ -18,7 +18,11 @@ import (
 // manifest; display = the Game Mode list name (modes.tsv row added/updated). Parts already on the server may be left
 // out. A counter <= the installed manifest's is refused unless force (consoles holding it would refuse: REPLAY).
 
-const ffcBootBodyMax = 1 << 20 // 175.5 KB window + manifest, base64 + JSON
+// ffcBootBodyMax: the parts of one manifest never overlap and lie inside the package windows (ffcboot.Parse), so an
+// upload holds at most: format 3 (stage-0 v2) main window 0x021DBF00..0x02210C00 (211.25 KB, the EARLY part included)
+// + ITCM tail 704 B, format 2 (v1) 0x021D7E00..0x02208C00 (195.5 KB) + 704 B; plus the 16 KB manifest. Base64 (x4/3)
+// + JSON: about 304 KB for format 3. 1 MB leaves room without letting a request grow unbounded.
+const ffcBootBodyMax = 1 << 20
 
 type ffcBootRequest struct {
 	AuthInfo
