@@ -93,11 +93,9 @@ func purgeMain(args []string) int {
 	}
 	db := database.Start(config)
 	defer db.Close()
-	db.UpdateTables() // last_ip_at must exist even if the server has not started since the upgrade
-	if err := db.CreateMatchResultsTable(); err != nil {
-		fmt.Fprintln(os.Stderr, "purge:", err)
-		return 1
-	}
+	// No schema DDL here (ops review 2026-12-03): under the role's lock_timeout 4 s it could fail and stop the purge.
+	// The server's own start-up migration creates the columns; until the server has run once after an upgrade, a
+	// missing column makes that table's step fail with a clear error.
 	r, err := db.PurgePersonalData(days)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "purge:", err)

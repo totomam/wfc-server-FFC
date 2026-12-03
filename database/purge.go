@@ -16,30 +16,34 @@ import "fmt"
 
 var purgeEventKeys = []string{"ip_address", "ng_device_id", "wii_number", "Friend code", "friend_code"}
 
+// Retention conditions. Each appears twice in its batch UPDATE: in the subquery that picks the batch, and again in
+// the outer WHERE, which Postgres re-checks on the locked row (READ COMMITTED) - so a row a concurrent login just
+// refreshed (new last_ip_at, new IP) is skipped instead of wiped (ops review 2026-12-03).
 const (
+	condMatchReports = `created_at < now() - make_interval(days => $1) AND (report_a IS NOT NULL OR report_b IS NOT NULL)`
+	condUserIPs      = `last_ip_at < now() - make_interval(days => $1) AND (last_ip_address <> '' OR last_ingamesn <> '')
+		AND NOT (COALESCE(has_ban, false) AND (ban_expires IS NULL OR ban_expires > now()))`
+	condEvents = `event_time < now() - make_interval(days => $1)
+		AND (event_data ?| $2::text[] OR (jsonb_typeof(event_data->'peers') = 'array' AND EXISTS (
+			SELECT 1 FROM jsonb_array_elements(event_data->'peers') p WHERE jsonb_typeof(p) = 'object' AND p ?| $2::text[])))`
+	condRestoreRequestIPs = `created_at < now() - make_interval(days => $1) AND ip <> ''`
+
 	purgeMatchReports = `UPDATE public.match_results SET report_a = NULL, report_b = NULL
-		WHERE id IN (SELECT id FROM public.match_results
-		WHERE created_at < now() - make_interval(days => $1) AND (report_a IS NOT NULL OR report_b IS NOT NULL)
-		LIMIT ` + purgeBatchSQL + `)`
+		WHERE id IN (SELECT id FROM public.match_results WHERE ` + condMatchReports + ` LIMIT ` + purgeBatchSQL + `)
+		AND ` + condMatchReports
 	purgeUserIPs = `UPDATE public.users SET last_ip_address = '', last_ingamesn = ''
-		WHERE profile_id IN (SELECT profile_id FROM public.users
-		WHERE last_ip_at < now() - make_interval(days => $1) AND (last_ip_address <> '' OR last_ingamesn <> '')
-		AND NOT (COALESCE(has_ban, false) AND (ban_expires IS NULL OR ban_expires > now()))
-		LIMIT ` + purgeBatchSQL + `)`
+		WHERE profile_id IN (SELECT profile_id FROM public.users WHERE ` + condUserIPs + ` LIMIT ` + purgeBatchSQL + `)
+		AND ` + condUserIPs
 	purgeEvents = `UPDATE public.events SET event_data = CASE
 			WHEN jsonb_typeof(event_data->'peers') = 'array' THEN jsonb_set(event_data - $2::text[], '{peers}',
 				(SELECT COALESCE(jsonb_agg(CASE WHEN jsonb_typeof(p) = 'object' THEN p - $2::text[] ELSE p END), '[]'::jsonb)
 				 FROM jsonb_array_elements(event_data->'peers') p))
 			ELSE event_data - $2::text[] END
-		WHERE id IN (SELECT id FROM public.events
-		WHERE event_time < now() - make_interval(days => $1)
-		AND (event_data ?| $2::text[] OR (jsonb_typeof(event_data->'peers') = 'array' AND EXISTS (
-			SELECT 1 FROM jsonb_array_elements(event_data->'peers') p WHERE jsonb_typeof(p) = 'object' AND p ?| $2::text[])))
-		LIMIT ` + purgeBatchSQL + `)`
+		WHERE id IN (SELECT id FROM public.events WHERE ` + condEvents + ` LIMIT ` + purgeBatchSQL + `)
+		AND ` + condEvents
 	purgeRestoreRequestIPs = `UPDATE public.ffc_restore_requests SET ip = ''
-		WHERE id IN (SELECT id FROM public.ffc_restore_requests
-		WHERE created_at < now() - make_interval(days => $1) AND ip <> ''
-		LIMIT ` + purgeBatchSQL + `)`
+		WHERE id IN (SELECT id FROM public.ffc_restore_requests WHERE ` + condRestoreRequestIPs + ` LIMIT ` + purgeBatchSQL + `)
+		AND ` + condRestoreRequestIPs
 )
 
 // PurgeResult counts the rows changed per table.
