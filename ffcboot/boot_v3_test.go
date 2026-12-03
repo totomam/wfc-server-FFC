@@ -155,3 +155,18 @@ func TestParseV3EarlyFixture(t *testing.T) {
 		t.Fatalf("%+v", man)
 	}
 }
+
+// Ops re-review 2026-12-03: a format-3 upload says that v1 consoles can't load it; a format-2 one does not.
+func TestInstallFormat3Warns(t *testing.T) {
+	setup(t)
+	m := mk3(0, 0, part3(0x021DBF00, 1024, 0, 0, 0, 0))
+	res, err := Install("VDEE", "", "", m, [][]byte{make([]byte, 1024)}, false)
+	if err != nil || res.Format != 3 || res.Warning != WarnFormat3 {
+		t.Fatalf("%+v %v", res, err)
+	}
+	code := []byte(strings.Repeat("c", 1000))
+	res, err = Install("VDEE", "two", "", mkManifest(1, partRec(0x021D7E00, code)), [][]byte{code}, false)
+	if err != nil || res.Format != 2 || res.Warning != "" {
+		t.Fatalf("format 2: %+v %v", res, err)
+	}
+}

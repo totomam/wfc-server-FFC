@@ -655,10 +655,10 @@ func stuckLoginReason(u database.User, err error) (string, bool) {
 
 // logStuckLogin: one Warn line, grep "STUCK-LOGIN". Profile ids, user id and game code only (no IP, no friend code).
 func logStuckLogin(module, reason string, requested, got, prior uint32, userID uint64, gamecd string) {
-	hint := ""
+	args := []any{"STUCK-LOGIN:", reason, "requested_profile_id=", requested, "profile_id=", got,
+		"prior_profile_id=", prior, "user_id=", userID, "gamecd=", gamecd}
 	if reason == "new_profile_on_console_with_profile" {
-		hint = "(hint only: a genuine new save on a shared DS logs this too)"
+		args = append(args, "(hint only: a genuine new save on a shared DS logs this too)")
 	}
-	logging.Warn(module, "STUCK-LOGIN:", reason, "requested_profile_id=", requested, "profile_id=", got,
-		"prior_profile_id=", prior, "user_id=", userID, "gamecd=", gamecd, hint)
+	logging.Warn(module, args...)
 }

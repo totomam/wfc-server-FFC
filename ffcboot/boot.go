@@ -48,7 +48,6 @@ const (
 	maxParts3   = 32
 	recKey      = 5
 	recCritical = 1
-	roleExt     = 2
 	// stage-0 v2 items 20-21 (FFC-DECOMP s206-stage0v2 session 2): role 3 EARLY = an offline early set (or an erase
 	// request) the console caches in its save flash ("FFCE" blob, 16 B .. 36 KB, no bss); at most one SITES / EXT /
 	// EARLY part each (stage-0 refuses more). Self-repair sites travel inside the SITES part (module 0xFFFE): the server
@@ -83,7 +82,7 @@ func bad(f string, a ...any) error { return fmt.Errorf("%w: %s", ErrBoot, fmt.Sp
 
 type Part struct {
 	Addr, Len, Bss uint32
-	Role, ChunkKB  uint8    // format 3: 0 data / 1 SITES / 2 EXT; chunk size in KB (0 = 16)
+	Role, ChunkKB  uint8    // format 3: 0 data / 1 SITES / 2 EXT / 3 EARLY; chunk size in KB (0 = 16)
 	Hash           [32]byte // SHA-512 truncated
 }
 
@@ -312,7 +311,15 @@ type Result struct {
 	PartsWritten int      `json:"parts_written"`
 	Bytes        int      `json:"bytes"`  // manifest + parts
 	Listed       bool     `json:"listed"` // mode is in modes.tsv (served to Game Mode); always true for default
+	Format       uint8    `json:"format"`
+	// Warning (ops re-review 2026-12-03): set for a format-3 (stage-0 v2) manifest: v1 consoles see every listed mode
+	// but cannot load format 3.
+	Warning string `json:"warning,omitempty"`
 }
+
+// WarnFormat3 is Result.Warning for a format-3 upload.
+const WarnFormat3 = "format 3 (stage-0 v2) manifest: stage-0 v1 consoles still see every listed mode but cannot load " +
+	"this one (they refuse it and stay stock); serve it only once the players have the v2 patch"
 
 // Install checks manifest + parts and writes them (parts first, manifest last). parts may be given in any order;
 // a part the manifest names may be omitted when boot/parts already holds it with the right hash. Extra parts are
@@ -348,7 +355,10 @@ func Install(game, mode, display string, manifest []byte, parts [][]byte, force 
 				man.Counter, om.Counter)
 		}
 	}
-	res := &Result{File: filepath.Base(path), Counter: man.Counter, Label: man.Label, Bytes: len(manifest)}
+	res := &Result{File: filepath.Base(path), Counter: man.Counter, Label: man.Label, Bytes: len(manifest), Format: man.Format}
+	if man.Format == format3 {
+		res.Warning = WarnFormat3
+	}
 	write := map[string][]byte{}
 	for i, p := range man.Parts {
 		n := p.Name()

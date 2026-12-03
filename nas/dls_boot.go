@@ -32,7 +32,7 @@ const (
 	bootChunk       = 16 * 1024 // S0_CHUNK (stage-0 v1; v2 default)
 )
 
-// bootChunkSize: stage-0 v2 (FFC-DECOMP s206-stage0v2, item 10) sends attr1 = "k<KB>" (1..16) = the part's chunk size;
+// bootChunkSize: stage-0 v2 (FFC-DECOMP s206-stage0v2, item 10) sends attr1 = "k<KB>" (1..16; k0 = 16) = the part's chunk size;
 // v1 sent the part index (digits) and always used 16 KB chunks.
 func bootChunkSize(attr1 []byte) (int, bool) {
 	s := string(attr1)
@@ -40,8 +40,11 @@ func bootChunkSize(attr1 []byte) (int, bool) {
 		return bootChunk, true
 	}
 	kb, err := strconv.Atoi(s[1:])
-	if err != nil || kb < 1 || kb > 16 || strconv.Itoa(kb) != s[1:] {
+	if err != nil || kb < 0 || kb > 16 || strconv.Itoa(kb) != s[1:] {
 		return 0, false
+	}
+	if kb == 0 { // manifest chunk_kb 0 = 16 KB (ffcboot Part.Chunk); stage-0 itself sends k16 for it
+		return bootChunk, true
 	}
 	return kb * 1024, true
 }
@@ -69,7 +72,7 @@ func dlsBoot(moduleName string, fields map[string][]byte) []byte {
 	}
 	if n := bootRepeatCount(bootRepeatKey(path, tag, data), time.Now()); n > bootRepeatQuiet {
 		if n == bootRepeatQuiet+1 {
-			logging.Warn(moduleName, "Boot: player", aurora.Cyan(tag), "asks", aurora.Cyan(filepath.Base(path)), "repeatedly (answers unchanged; further repeats are not logged)")
+			logging.Warn(moduleName, "Boot: player", aurora.Cyan(tag), "asks", aurora.Cyan(filepath.Base(path)), "repeatedly (same manifest, full or SAME answers; further repeats are not logged)")
 		}
 		return answer
 	}

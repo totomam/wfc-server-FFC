@@ -66,5 +66,8 @@ func HandleFFCBoot(w http.ResponseWriter, r *http.Request) {
 	}
 	logging.Notice("API", "boot upload", aurora.Cyan(res.File), "counter", aurora.Cyan(res.Counter),
 		"parts written", aurora.Cyan(res.PartsWritten))
+	if res.Warning != "" {
+		logging.Warn("API", "boot upload", aurora.Cyan(res.File).String()+":", res.Warning)
+	}
 	replyOK(w, res)
 }

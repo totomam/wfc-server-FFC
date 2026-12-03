@@ -83,7 +83,10 @@ func TestDlsBoot(t *testing.T) {
 	if got := qk("k16", "2"); !bytes.Equal(got, part[32768:]) {
 		t.Fatal("k16 last chunk")
 	}
-	for _, a := range []string{"k0", "k17", "k04", "k-1", "kx"} {
+	if got := qk("k0", "2"); !bytes.Equal(got, part[32768:]) { // chunk_kb 0 = 16 KB (ops re-review)
+		t.Fatal("k0 last chunk")
+	}
+	for _, a := range []string{"k17", "k04", "k-1", "kx"} {
 		if got := qk(a, "0"); string(got) != "NONE" {
 			t.Fatalf("%s: %d bytes", a, len(got))
 		}
@@ -124,5 +127,69 @@ func TestBootLogHelpers(t *testing.T) {
 	}
 	if got := dlsBoot("test", map[string][]byte{"rhgamecd": []byte("VDEE"), "userid": []byte("42")}); !bytes.Equal(got, man) {
 		t.Fatal("served bytes changed")
+	}
+}
+
+// Ops re-review 2026-12-03: SAME only for the manifest this request's mode gets, and never for a replaced file.
+func TestDlsBootSameCrossModeAndReplaced(t *testing.T) {
+	dir, pdir := t.TempDir(), t.TempDir()
+	oldB, oldP := bootDir, packageDir
+	bootDir, packageDir = dir, pdir
+	defer func() { bootDir, packageDir = oldB, oldP }()
+	if err := os.WriteFile(filepath.Join(pdir, modesFile), []byte("default\tBase\nblue\tBlue\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	man := func(b byte) []byte { return append([]byte("FFCM"), bytes.Repeat([]byte{b}, 200)...) }
+	hash := func(m []byte) string { h := sha512.Sum512(m); return hex.EncodeToString(h[:8]) }
+	put := func(name string, m []byte) { // atomic replace, as uploads do
+		tmp := filepath.Join(dir, name+".tmp")
+		if err := os.WriteFile(tmp, m, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(tmp, filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a, b, c := man(1), man(2), man(3)
+	put("VDEE.bin", a)
+	put("VDEE.blue.bin", b)
+	ask := func(mode string, have []byte) []byte {
+		f := map[string][]byte{"rhgamecd": []byte("VDEE"), "attr2": []byte(hash(have))}
+		if mode != "" {
+			f["attr1"] = []byte(mode)
+		}
+		return dlsBoot("test", f)
+	}
+	if got := ask("", a); string(got) != "SAME" {
+		t.Fatalf("default, have A: %q", got)
+	}
+	if got := ask("blue", a); !bytes.Equal(got, b) {
+		t.Fatalf("blue, have A (default's): want manifest B, got %q", got)
+	}
+	if got := ask("blue", b); string(got) != "SAME" {
+		t.Fatalf("blue, have B: %q", got)
+	}
+	if got := ask("", b); !bytes.Equal(got, a) {
+		t.Fatalf("default, have B (blue's): want manifest A, got %q", got)
+	}
+	put("VDEE.bin", c) // new upload
+	if got := ask("", a); !bytes.Equal(got, c) {
+		t.Fatalf("default replaced, have old A: want manifest C, got %q", got)
+	}
+	if got := ask("", c); string(got) != "SAME" {
+		t.Fatalf("default replaced, have C: %q", got)
+	}
+}
+
+func TestBootChunkSizeK0(t *testing.T) {
+	for in, want := range map[string]int{"k0": 16384, "k1": 1024, "k16": 16384, "0": 16384, "": 16384} {
+		if got, ok := bootChunkSize([]byte(in)); !ok || got != want {
+			t.Errorf("%q: %d %v, want %d", in, got, ok, want)
+		}
+	}
+	for _, in := range []string{"k17", "k-1", "k01", "kx"} {
+		if _, ok := bootChunkSize([]byte(in)); ok {
+			t.Errorf("%q accepted", in)
+		}
 	}
 }
