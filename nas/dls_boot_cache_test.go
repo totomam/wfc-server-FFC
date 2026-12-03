@@ -3,6 +3,7 @@ package nas
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -66,6 +67,9 @@ func TestBootRepeatKeyCounterChange(t *testing.T) {
 
 // A file rewritten in place with its old size and mtime restored still misses the cache (ctime moves).
 func TestBootCacheCtime(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("ctime is checked on Linux only")
+	}
 	p := filepath.Join(t.TempDir(), "m.bin")
 	if err := os.WriteFile(p, []byte("AAAA"), 0o644); err != nil {
 		t.Fatal(err)
