@@ -2,8 +2,11 @@ package nas
 
 import (
 	"bytes"
+	"crypto/sha512"
+	"encoding/hex"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -22,6 +25,25 @@ func TestDlsBoot(t *testing.T) {
 	}
 	if got := dlsBoot("test", f); !bytes.Equal(got, man) {
 		t.Fatalf("manifest: %d bytes", len(got))
+	}
+	// Stage-0 v2 item 3: attr2 = hex of the first 8 SHA-512 bytes of the manifest this request gets -> "SAME".
+	h := sha512.Sum512(man)
+	have := hex.EncodeToString(h[:8])
+	f2 := map[string][]byte{"rhgamecd": []byte("VDEE"), "attr2": []byte(have)}
+	if got := dlsBoot("test", f2); string(got) != "SAME" {
+		t.Fatalf("matching attr2: %q", got)
+	}
+	for _, a2 := range []string{"0000000000000000", strings.ToUpper(have), have[:15], have + "0", ""} {
+		f2["attr2"] = []byte(a2)
+		if got := dlsBoot("test", f2); !bytes.Equal(got, man) {
+			t.Fatalf("attr2 %q: want the manifest, got %d bytes", a2, len(got))
+		}
+	}
+	for i := 0; i < bootRepeatQuiet+3; i++ { // repeats past the quiet threshold still answer SAME
+		f2["attr2"] = []byte(have)
+		if got := dlsBoot("test", f2); string(got) != "SAME" {
+			t.Fatalf("repeat %d: %q", i, got)
+		}
 	}
 	if err := os.WriteFile(filepath.Join(dir, "VDEE.bin"), []byte("FFCPxxxx"), 0o644); err != nil {
 		t.Fatal(err)

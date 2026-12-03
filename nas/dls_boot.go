@@ -4,6 +4,7 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/hex"
 	"errors"
 	"hash/crc32"
@@ -34,7 +35,9 @@ const (
 var bootPartName = regexp.MustCompile(`^[0-9a-f]{16}$`)
 
 // dlsBoot: manifest for the request's mode (attr1, modes.tsv) / dated event / base file, else "NONE" (= the console
-// stays stock).
+// stays stock). Stage-0 v2 item 3 (owner 2026-12-03): a console with an active package sends attr2 = 16 hex of its
+// manifest's first 8 SHA-512 bytes; when that is the manifest this request would get, the answer is "SAME" (4 bytes)
+// instead of the manifest. Older loaders send no attr2 and get the manifest as before.
 func dlsBoot(moduleName string, fields map[string][]byte) []byte {
 	path := modeFile(bootDir, string(fields["rhgamecd"]), fields, time.Now())
 	data, err := readBootFile(path, bootManifestMax)
@@ -46,20 +49,24 @@ func dlsBoot(moduleName string, fields map[string][]byte) []byte {
 		return []byte("NONE")
 	}
 	tag := bootPlayerTag(fields)
+	answer, how := data, "full"
+	if bootSameAs(fields["attr2"], data) {
+		answer, how = []byte("SAME"), "SAME"
+	}
 	if n := bootRepeatCount(bootRepeatKey(path, tag, data), time.Now()); n > bootRepeatQuiet {
 		if n == bootRepeatQuiet+1 {
 			logging.Warn(moduleName, "Boot: player", aurora.Cyan(tag), "asks", aurora.Cyan(filepath.Base(path)), "repeatedly (answers unchanged; further repeats are not logged)")
 		}
-		return data
+		return answer
 	}
 	if m, err := ffcboot.Parse(data); err == nil {
 		logging.Info(moduleName, "Boot: served", aurora.Cyan(filepath.Base(path)), "mode", aurora.Cyan(bootModeName(fields)),
-			"counter", aurora.Cyan(m.Counter), "parts", aurora.Cyan(len(m.Parts)), "player", aurora.Cyan(bootPlayerTag(fields)))
+			"counter", aurora.Cyan(m.Counter), "parts", aurora.Cyan(len(m.Parts)), "answer", aurora.Cyan(how), "player", aurora.Cyan(tag))
 	} else {
 		logging.Info(moduleName, "Boot: served", aurora.Cyan(filepath.Base(path)), "mode", aurora.Cyan(bootModeName(fields)),
-			"(unparsed:", err.Error()+")", "player", aurora.Cyan(bootPlayerTag(fields)))
+			"(unparsed:", err.Error()+")", "answer", aurora.Cyan(how), "player", aurora.Cyan(tag))
 	}
-	return data
+	return answer
 }
 
 // Log helpers (rollout 2026-11-30): one Info line per manifest request and per part (first chunk only). The player tag
@@ -125,4 +132,13 @@ func dlsBootPart(moduleName string, fields map[string][]byte) []byte {
 // at once instead of staying quiet for the rest of the window.
 func bootRepeatKey(path, tag string, data []byte) string {
 	return filepath.Base(path) + "|" + tag + "|" + strconv.FormatUint(uint64(crc32.ChecksumIEEE(data)), 16)
+}
+
+// bootSameAs: attr2 is exactly the 16 lowercase hex digits of the first 8 SHA-512 bytes of data.
+func bootSameAs(attr2, data []byte) bool {
+	if len(attr2) != 16 {
+		return false
+	}
+	h := sha512.Sum512(data)
+	return hmac.Equal(attr2, []byte(hex.EncodeToString(h[:8])))
 }
