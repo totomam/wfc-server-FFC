@@ -69,6 +69,13 @@ func setupTLS(config common.Config) {
 func setupRealTLS(privKeyPath string, certsPath string) {
 	// Read server key and certs
 
+	for _, p := range []string{privKeyPath, certsPath} {
+		if _, errS := os.Stat(p); errors.Is(errS, os.ErrNotExist) {
+			logging.Info("NAS-TLS", "No server key/cert file "+p+": regular HTTPS is off")
+			return
+		}
+	}
+
 	serverKey, err := os.ReadFile(privKeyPath)
 	if err != nil {
 		logging.Error("NAS-TLS", "Failed to read server key:", err)
@@ -491,7 +498,9 @@ func handleWiiTLSHandshake(moduleName string, conn io.ReadWriter) (macFn macFunc
 		var n int
 		n, err = conn.Read(buf[index:])
 		if err != nil {
-			logging.Error(moduleName, "Failed to read client key exchange:", err)
+			// Usually the stock game's Team Plaza TLS client giving up after the handshake start (it does not
+			// trust our certificate); not a server fault.
+			logging.Warn(moduleName, "DS TLS client left before its key exchange (typically the stock game's Team Plaza TLS client giving up):", err)
 			return
 		}
 

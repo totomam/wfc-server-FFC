@@ -60,10 +60,6 @@ func StartServer(reload bool) {
 	SetAllowedGameCodes(config.AllowedGameCodes) // AUD-05
 	bootTagSecret = config.APISecret             // boot log player tags (dls_boot.go)
 
-	if config.EnableHTTPS {
-		go setupTLS(config)
-	}
-
 	// PvP result reports (dls action "result", dls_result.go) need the users table + match_results. The schema step
 	// runs on its own unbounded pool (it may wait on a lock held by wwfc purge); the Nd actions (result, lbname) and
 	// the abandon store use the bounded pool (ndDBBounds, dls.go).
@@ -127,7 +123,7 @@ func StartServer(reload bool) {
 		}
 
 		go func() {
-			setupTLS(config)
+			setupTLS(config) // once: it also starts the 24 h key re-read loop
 			listenAndServeTLS()
 		}()
 	}

@@ -478,7 +478,12 @@ func frontendMain(noSignal, noBackend bool) {
 
 	logging.Notice("FRONTEND", "Sending RPCPacket.Shutdown")
 	if err := rpcClient.Call("RPCPacket.Shutdown", "", nil); err != nil {
-		logging.Error("FRONTEND", "Error during backend shutdown:", err.Error())
+		if backendGoneOnShutdown(err) {
+			// The backend exits as soon as it takes the Shutdown call, so the reply is often cut off.
+			logging.Notice("FRONTEND", "Backend closed the connection on shutdown")
+		} else {
+			logging.Error("FRONTEND", "Error during backend shutdown:", err.Error())
+		}
 	}
 	_ = rpcClient.Close()
 }
@@ -830,4 +835,11 @@ func (r *RPCFrontendPacket) Ready(_ struct{}, _ *struct{}) error {
 	close(backendReady)
 
 	return nil
+}
+
+// backendGoneOnShutdown: the backend quits while answering RPCPacket.Shutdown, so the call ends with EOF /
+// closed connection / rpc.ErrShutdown on every normal restart.
+func backendGoneOnShutdown(err error) bool {
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, rpc.ErrShutdown) ||
+		errors.Is(err, net.ErrClosed) || errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.EPIPE)
 }

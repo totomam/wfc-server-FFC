@@ -94,7 +94,7 @@ if ! systemctl restart dnsmasq; then
   journalctl -u dnsmasq -n 15 --no-pager || true
 fi
 
-# systemd service
+# systemd service (the same sandbox as a reviewable file: deploy/wwfc.service, with a root-owned binary under /usr/local/bin)
 cat > /etc/systemd/system/wwfc.service <<UNIT
 [Unit]
 Description=FFC WFC server
