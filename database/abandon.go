@@ -49,7 +49,7 @@ func (c *Connection) StoreAbandon(leaver, stayer uint32, since time.Time) (int64
 	if leaver == 0 || stayer == 0 || leaver == stayer {
 		return 0, nil
 	}
-	if err := c.ensureMatchCols(); err != nil {
+	if err := c.ensureMatchCols(ctx); err != nil {
 		return 0, err
 	}
 	a, b := leaver, stayer

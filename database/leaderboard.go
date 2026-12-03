@@ -18,7 +18,7 @@ ORDER BY created_at, id LIMIT $3`
 func (c *Connection) LoadMatches(from, to time.Time, limit int) ([]ffcstats.Match, error) {
 	ctx, cancel := c.callCtx()
 	defer cancel()
-	if err := c.ensureMatchCols(); err != nil { // source / void_prev columns
+	if err := c.ensureMatchCols(ctx); err != nil { // source / void_prev columns
 		return nil, err
 	}
 	if from.IsZero() {

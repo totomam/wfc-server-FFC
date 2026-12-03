@@ -135,3 +135,24 @@ reporter_pid, pair_seen, source) VALUES ($1, $2, $2, '[]'::jsonb, '[]'::jsonb, '
 		t.Fatal("admin list keeps both rows", len(rows), err)
 	}
 }
+
+// Ops review 2026-12-03: with the start-up migration not marked done, the first call reads the catalog (no lock) and,
+// the columns being there, marks it done without any DDL.
+func TestEnsureMatchColsCatalog(t *testing.T) {
+	if os.Getenv("FFC_TEST_PG") != "1" {
+		t.Skip("FFC_TEST_PG != 1")
+	}
+	db := Start(common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: "127.0.0.1", DatabaseName: "wwfc"})
+	defer db.Close()
+	if err := db.CreateMatchResultsTable(); err != nil {
+		t.Fatal(err)
+	}
+	matchColsReady.Store(false)
+	matchColsTried.Store(0)
+	if err := db.ensureMatchCols(db.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !matchColsReady.Load() || matchColsTried.Load() != 0 {
+		t.Fatal("catalog check should mark the migration done without running it", matchColsReady.Load(), matchColsTried.Load())
+	}
+}

@@ -2,10 +2,12 @@ package database
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"sync/atomic"
+	"time"
 
 	"github.com/jackc/pgx/v4"
 )
@@ -107,14 +109,51 @@ func (c *Connection) CreateMatchResultsTable() error {
 // database role has lock_timeout 4 s: a busy table made those requests fail).
 var matchColsReady atomic.Bool
 
-// ensureMatchCols: the abandon / admin columns exist (once per process; a module that did not run
-// CreateMatchResultsTable at start, or a start that failed, gets it on first use).
-func (c *Connection) ensureMatchCols() error {
+// ensureMatchCols: the abandon / admin columns and indexes exist. Normally the start-up migration did it
+// (matchColsReady). Otherwise (ops review 2026-12-03) the catalog is read first - no lock - and only when something
+// is missing does this run the migration, under the caller's ctx and at most once per matchColsBackoff, so a
+// failing migration is not retried by every request.
+func (c *Connection) ensureMatchCols(ctx context.Context) error {
 	if matchColsReady.Load() {
 		return nil
 	}
-	return c.CreateMatchResultsTable()
+	var n int
+	if err := c.pool.QueryRow(ctx, queryMatchColsPresent).Scan(&n); err != nil {
+		return err
+	}
+	if n == matchColsWanted {
+		matchColsReady.Store(true)
+		return nil
+	}
+	now := time.Now().UnixNano()
+	last := matchColsTried.Load()
+	if last != 0 && now-last < int64(matchColsBackoff) {
+		return errMatchColsMissing
+	}
+	if !matchColsTried.CompareAndSwap(last, now) {
+		return errMatchColsMissing // another request is migrating right now
+	}
+	if _, err := c.pool.Exec(ctx, createMatchResults); err != nil {
+		return err
+	}
+	matchColsReady.Store(true)
+	return nil
 }
+
+const (
+	matchColsBackoff      = time.Minute
+	matchColsWanted       = 5 // 3 columns + 2 indexes below
+	queryMatchColsPresent = `SELECT
+(SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'match_results'
+ AND column_name IN ('source', 'void_prev', 'void_note'))
++ (SELECT count(*) FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'match_results'
+ AND indexname IN ('match_results_reporter_idx', 'match_results_pid_b_idx'))`
+)
+
+var (
+	matchColsTried      atomic.Int64
+	errMatchColsMissing = errors.New("match_results migration pending (columns missing; retried once a minute)")
+)
 
 func (c *Connection) UserOwnsProfile(userID uint64, profileID uint32) (bool, error) {
 	ctx, cancel := c.callCtx()

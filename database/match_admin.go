@@ -50,7 +50,7 @@ var (
 func (c *Connection) LoadAdminMatches(pid uint32, limit int) ([]AdminMatch, error) {
 	ctx, cancel := c.callCtx()
 	defer cancel()
-	if err := c.ensureMatchCols(); err != nil {
+	if err := c.ensureMatchCols(ctx); err != nil {
 		return nil, err
 	}
 	rows, err := c.pool.Query(ctx, queryAdminMatches, int64(pid), limit)
@@ -105,7 +105,7 @@ func (c *Connection) UnvoidMatch(id int64) (string, error) {
 func (c *Connection) voidOp(q string, id int64, args ...any) (string, error) {
 	ctx, cancel := c.callCtx()
 	defer cancel()
-	if err := c.ensureMatchCols(); err != nil {
+	if err := c.ensureMatchCols(ctx); err != nil {
 		return "", err
 	}
 	var s string
