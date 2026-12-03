@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"html"
@@ -268,21 +269,51 @@ func HandleFFCPatchFile(w http.ResponseWriter, r *http.Request) {
 	h.Set("X-Robots-Tag", "noindex, nofollow")
 	h.Set("Cache-Control", "no-cache")
 	h.Set("ETag", `"`+p.sum+`"`)
-	if r.Method == http.MethodHead {
-		h.Set("Content-Type", "application/octet-stream")
-		h.Set("Content-Length", strconv.Itoa(len(p.data)))
-		return
-	}
-	ip := ffclimit.IPv6KeyBy64(ffcClientIP(r))
-	if !ffclimit.Allow(ffclimit.FFCPatchDownload, ip) || !ffclimit.Allow(ffclimit.FFCPatchGlobal, "global") {
-		ffcPatchLimited(w)
-		return
-	}
 	h.Set("Content-Type", "application/octet-stream")
-	h.Set("Content-Disposition", `attachment; filename="`+p.name+`"`)
-	h.Set("Content-Length", strconv.Itoa(len(p.data)))
-	_, err := w.Write(p.data)
-	if err == nil {
+	if r.Method != http.MethodHead {
+		ip := ffclimit.IPv6KeyBy64(ffcClientIP(r))
+		if !ffclimit.Allow(ffclimit.FFCPatchDownload, ip) || !ffclimit.Allow(ffclimit.FFCPatchGlobal, "global") {
+			ffcPatchLimited(w)
+			return
+		}
+		h.Set("Content-Disposition", `attachment; filename="`+p.name+`"`)
+		// The file is ~1 MB: a slow link needs more than the server-wide WriteTimeout. Only this response gets the
+		// longer deadline; an unsupported writer (tests) is fine without it.
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(ffcPatchWriteTimeout))
+	}
+	// ServeContent: Range, If-Range, If-None-Match (the ETag above) and If-Modified-Since for free.
+	cw := &ffcCountWriter{ResponseWriter: w}
+	http.ServeContent(cw, r, p.name, p.mtime, bytes.NewReader(p.data))
+	if r.Method == http.MethodGet && cw.status == http.StatusOK && cw.err == nil {
 		logging.Info("API", "FFC patch downloaded:", aurora.Cyan(p.name))
 	}
 }
+
+// ffcPatchWriteTimeout replaces the server WriteTimeout for the patch download.
+const ffcPatchWriteTimeout = 5 * time.Minute
+
+// ffcCountWriter records the status and the first write error of a response (to log full downloads only).
+type ffcCountWriter struct {
+	http.ResponseWriter
+	status int
+	err    error
+}
+
+func (c *ffcCountWriter) WriteHeader(code int) {
+	c.status = code
+	c.ResponseWriter.WriteHeader(code)
+}
+
+func (c *ffcCountWriter) Write(b []byte) (int, error) {
+	if c.status == 0 {
+		c.status = http.StatusOK
+	}
+	n, err := c.ResponseWriter.Write(b)
+	if err != nil && c.err == nil {
+		c.err = err
+	}
+	return n, err
+}
+
+// Unwrap lets http.ResponseController reach the real writer.
+func (c *ffcCountWriter) Unwrap() http.ResponseWriter { return c.ResponseWriter }

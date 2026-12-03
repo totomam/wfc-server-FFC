@@ -36,13 +36,20 @@ var bootPartName = regexp.MustCompile(`^[0-9a-f]{16}$`)
 // stays stock).
 func dlsBoot(moduleName string, fields map[string][]byte) []byte {
 	path := modeFile(bootDir, string(fields["rhgamecd"]), fields, time.Now())
-	data, err := common.ReadRegularFile(path, bootManifestMax)
+	data, err := readBootFile(path, bootManifestMax)
 	if err != nil || len(data) < 4 || string(data[:4]) != "FFCM" {
 		if err == nil || errors.Is(err, common.ErrTooLarge) || errors.Is(err, common.ErrNotRegular) {
 			logging.Error(moduleName, "boot manifest invalid:", aurora.Cyan(path))
 		}
 		logging.Info(moduleName, "Boot: no package for mode", aurora.Cyan(bootModeName(fields)), "player", aurora.Cyan(bootPlayerTag(fields)))
 		return []byte("NONE")
+	}
+	tag := bootPlayerTag(fields)
+	if n := bootRepeatCount(filepath.Base(path)+"|"+tag, time.Now()); n > bootRepeatQuiet {
+		if n == bootRepeatQuiet+1 {
+			logging.Warn(moduleName, "Boot: player", aurora.Cyan(tag), "asks", aurora.Cyan(filepath.Base(path)), "repeatedly (answers unchanged; further repeats are not logged)")
+		}
+		return data
 	}
 	if m, err := ffcboot.Parse(data); err == nil {
 		logging.Info(moduleName, "Boot: served", aurora.Cyan(filepath.Base(path)), "mode", aurora.Cyan(bootModeName(fields)),
@@ -97,7 +104,7 @@ func dlsBootPart(moduleName string, fields map[string][]byte) []byte {
 	if !bootPartName.MatchString(name) || err != nil || chunk < 0 || chunk > 4096 {
 		return []byte("NONE")
 	}
-	data, err := common.ReadRegularFile(filepath.Join(bootDir, "parts", name+".bin"), 0)
+	data, err := readBootFile(filepath.Join(bootDir, "parts", name+".bin"), 0)
 	if err != nil {
 		logging.Error(moduleName, "boot part missing:", aurora.Cyan(name))
 		return []byte("NONE")
