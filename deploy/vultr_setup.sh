@@ -94,7 +94,7 @@ if ! systemctl restart dnsmasq; then
   journalctl -u dnsmasq -n 15 --no-pager || true
 fi
 
-# systemd service (the same sandbox as a reviewable file: deploy/wwfc.service, with a root-owned binary under /usr/local/bin)
+# systemd service (the same sandbox as a reviewable file: deploy/wwfc.service; binary $DIR/wwfc)
 cat > /etc/systemd/system/wwfc.service <<UNIT
 [Unit]
 Description=FFC WFC server
@@ -121,7 +121,6 @@ ProtectControlGroups=yes
 ProtectClock=yes
 ProtectHostname=yes
 ProtectProc=invisible
-ProcSubset=pid
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 RestrictNamespaces=yes
 RestrictRealtime=yes
@@ -134,7 +133,6 @@ SystemCallFilter=~@privileged
 LimitNOFILE=65536
 SystemCallErrorNumber=EPERM
 RemoveIPC=yes
-UMask=0027
 [Install]
 WantedBy=multi-user.target
 UNIT

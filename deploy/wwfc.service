@@ -1,12 +1,17 @@
 # Sandboxed systemd unit for the FFC WFC server (ops audit 2026-12-02). Same hardening as the unit that
 # vultr_setup.sh writes (NET-34), kept here as a file to review, diff and install by hand:
-#   install -o root -g root -m 0755 wwfc /usr/local/bin/wwfc      # root-owned binary: the service user cannot replace it
+#   install -o root -g root -m 0755 wwfc /opt/wfc/wwfc            # root-owned binary (update.sh, ffc-update / ffc-rollback
+#                                                                  # and the purge cron all use /opt/wfc/wwfc); /opt/wfc is
+#                                                                  # read-only for the service (ProtectSystem=strict)
 #   install -m 0644 deploy/wwfc.service /etc/systemd/system/wwfc.service
 #   systemctl daemon-reload && systemctl enable --now wwfc
 # Layout assumed: run dir /opt/wfc (config.xml, balance/ boot/ package/ dlc/ state/ logs/ ffc_patch/ ...), service user wwfc
 # (useradd -r -m -d /var/lib/wwfc -s /usr/sbin/nologin wwfc). config.xml is read relative to WorkingDirectory.
 # Edit ReadWritePaths= when you add a data folder the server writes (ffc_patch/ is read-only for it).
 # Check the result with: systemd-analyze security wwfc
+# Not set on purpose (ops review 2026-12-03): ProcSubset=pid hides /proc/sys, so Go cannot read net.core.somaxconn and
+# the listen backlog falls back to 128; UMask=0027 would make new files unreadable to the ops user. Test this unit on a
+# quiet server before installing it.
 [Unit]
 Description=FFC WFC server
 After=network-online.target postgresql.service
@@ -16,11 +21,10 @@ Wants=network-online.target
 User=wwfc
 Group=wwfc
 WorkingDirectory=/opt/wfc
-ExecStart=/usr/local/bin/wwfc
+ExecStart=/opt/wfc/wwfc
 Restart=on-failure
 RestartSec=3
 LimitNOFILE=65536
-UMask=0027
 
 # Ports below 1024 (80, 443, 53 is dnsmasq's) without root
 AmbientCapabilities=CAP_NET_BIND_SERVICE
@@ -40,7 +44,6 @@ ProtectControlGroups=yes
 ProtectClock=yes
 ProtectHostname=yes
 ProtectProc=invisible
-ProcSubset=pid
 RemoveIPC=yes
 
 # Network: IPv4/IPv6 sockets and the local RPC socket only
