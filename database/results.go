@@ -48,7 +48,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS match_results_open_pair_idx ON public.match_re
 ALTER TABLE public.match_results ADD COLUMN IF NOT EXISTS reporter_pid bigint NOT NULL DEFAULT 0;
 ALTER TABLE public.match_results ADD COLUMN IF NOT EXISTS pair_seen boolean NOT NULL DEFAULT false;
 -- NET-35 abandon rows + admin void (abandon.go, match_admin.go); was run before every abandon store / admin list
-` + queryAddVoidCols
+` + queryAddVoidCols + `;
+-- reporting-client lookups (abandon.go reportingPidSQL)
+CREATE INDEX IF NOT EXISTS match_results_reporter_idx ON public.match_results (reporter_pid);
+CREATE INDEX IF NOT EXISTS match_results_pid_b_idx ON public.match_results (pid_b)`
 
 	queryUserOwnsProfile = `SELECT EXISTS(SELECT 1 FROM users WHERE profile_id = $1 AND user_id = $2)`
 	queryProfileExists   = `SELECT EXISTS(SELECT 1 FROM users WHERE profile_id = $1)`

@@ -8,14 +8,19 @@ import (
 )
 
 // FFC leaderboard source (ffc-decomp ROADMAP #21-#27, #32): match_results rows in a time window, any status
-// (ffcstats.Filter picks the statuses). Stats are computed on read; at FFC's scale a full replay is cheap.
-const queryMatchRows = `SELECT id, pid_a, pid_b, COALESCE(winner_pid, 0), draw, time_up, modded, match_ver, name_a, name_b,
+// (ffcstats.Filter picks the statuses), except abandon rows of two non-reporting (stock) clients (abandon.go). Stats are computed on read; at FFC's scale a full replay is cheap.
+var queryMatchRows = `SELECT id, pid_a, pid_b, COALESCE(winner_pid, 0), draw, time_up, modded, match_ver, name_a, name_b,
 team_a, team_b, status, queue, created_at, reporter_pid, pair_seen FROM match_results
-WHERE created_at >= $1 AND created_at < $2 ORDER BY created_at, id LIMIT $3`
+WHERE created_at >= $1 AND created_at < $2
+AND NOT (source = 'abandon' AND NOT ` + reportingPidSQL("match_results.pid_a") + ` AND NOT ` + reportingPidSQL("match_results.pid_b") + `)
+ORDER BY created_at, id LIMIT $3`
 
 func (c *Connection) LoadMatches(from, to time.Time, limit int) ([]ffcstats.Match, error) {
 	ctx, cancel := c.callCtx()
 	defer cancel()
+	if err := c.ensureMatchCols(); err != nil { // source / void_prev columns
+		return nil, err
+	}
 	if from.IsZero() {
 		from = time.Unix(0, 0).UTC()
 	}

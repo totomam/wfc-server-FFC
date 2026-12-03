@@ -27,6 +27,7 @@ func TestAdminVoidMatch(t *testing.T) {
 	}
 	clean()
 	defer clean()
+	defer seedReporter(t, &db, b)()
 	id, err := db.StoreAbandon(b, a, time.Now().Add(-time.Minute))
 	if err != nil || id == 0 {
 		t.Fatal("abandon", id, err)
