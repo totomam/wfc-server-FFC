@@ -40,6 +40,9 @@ func TestBootFileCache(t *testing.T) {
 
 func TestBootRepeatCount(t *testing.T) {
 	now := time.Now()
+	bootRepeat.Lock()
+	delete(bootRepeat.m, "k") // the counter is process-wide: start clean on every -count run
+	bootRepeat.Unlock()
 	for i := 1; i <= 5; i++ {
 		if n := bootRepeatCount("k", now); n != i {
 			t.Fatal(i, n)
