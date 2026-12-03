@@ -61,7 +61,7 @@ func StartServer(reload bool) {
 	bootTagSecret = config.APISecret             // boot log player tags (dls_boot.go)
 
 	// PvP result reports (dls action "result", dls_result.go) need the users table + match_results. The schema step
-	// runs on its own unbounded pool (it may wait on a lock held by wwfc purge); the Nd actions (result, lbname) and
+	// runs once on its own pool (MigrateTimeout; lock_timeout 4 s from the role); the Nd actions (result, lbname) and
 	// the abandon store use the bounded pool (ndDBBounds, dls.go).
 	setupDB := database.Start(config)
 	if err := setupDB.CreateMatchResultsTable(); err != nil {

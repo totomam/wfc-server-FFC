@@ -49,7 +49,8 @@ var dlsActions = map[string]ndAction{
 //     (ndTimeoutReply) and the action finishes in the background (its database calls are cut by the same context and
 //     by the NAS pool's statement_timeout, ndDBBounds).
 //   - ndWriteDeadline: from the handler start to the last byte written; a client that stops reading is closed then.
-//     Nd only: the other NAS handlers (patch page, payload) keep the server's WriteTimeout.
+//     Nd only: the other NAS handlers keep the server's WriteTimeout (nasWriteTimeout, 10 s); the /ffc/patch
+//     download sets its own (api/ffc_patch.go ffcPatchWriteTimeout).
 var (
 	ndAnswerDeadline = 9 * time.Second
 	ndWriteDeadline  = 10 * time.Second

@@ -33,8 +33,8 @@ var (
 	newsCalls = map[string]*newsCall{} // NewsSource calls in flight, one per key (guarded by newsMu)
 )
 
-// newsCall: one NewsSource call. NewsSource runs on the API database pool (no statement_timeout there: admin queries
-// can be long) and behind the API's shared match cache, so a request never waits on it past its own deadline: it gets
+// newsCall: one NewsSource call. NewsSource runs on the API database pool (the role's 8 s statement_timeout and the
+// 9 s per-call budget, callCtx; longer than an Nd answer may wait) and behind the API's shared match cache, so a request never waits on it past its own deadline: it gets
 // no generated items instead (the Nd answer stays valid). The call itself finishes in the background, at most one per
 // console, and fills the cache for the next request.
 type newsCall struct {

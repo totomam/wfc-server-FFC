@@ -56,11 +56,12 @@ func Start(config common.Config) Connection {
 	return StartBounded(config, Bounds{})
 }
 
-// Bounds limits every connection of a pool (zero field = no limit). For request paths that must answer quickly (the
-// NAS Nd actions: the stage-0 loader cancels a request after 30 s, so the server answers or closes within 10 s):
-// Statement and Lock are the Postgres statement_timeout / lock_timeout (the server ends the statement with an error),
-// IdleInTx is idle_in_transaction_session_timeout (a transaction left open never holds locks for long), Connect bounds
-// opening a connection. Long jobs (wwfc purge, the API / admin pool, schema setup) use Start: no limits.
+// Bounds tightens every connection of a pool below the role's own limits (zero field = the role setting). For request
+// paths that must answer quickly (the NAS Nd actions: the stage-0 loader cancels a request after 30 s, so the server
+// answers or closes within 10 s): Statement and Lock are the Postgres statement_timeout / lock_timeout (the server ends
+// the statement with an error), IdleInTx is idle_in_transaction_session_timeout, Connect bounds opening a connection.
+// Start sets no session limits, but no pool is unbounded: the role's 8 s / 4 s / 30 s apply everywhere, every call is
+// cut at DefaultCallTimeout (callCtx) and migrations at MigrateTimeout. wwfc purge works in batches that fit 8 s.
 type Bounds struct {
 	Statement, Lock, IdleInTx, Connect time.Duration
 	// MaxConns: pool size (0 = DefaultMaxConns).

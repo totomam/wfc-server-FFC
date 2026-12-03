@@ -49,7 +49,7 @@ func parseAuthRequest(r *http.Request) (map[string][]byte, error) {
 	fields := map[string][]byte{}
 	for key, values := range r.PostForm {
 		if len(values) != 1 {
-			logging.Warn(moduleName, "Ignoring none or multiple POST form values:", aurora.Cyan(key).String()+":", aurora.Cyan(values))
+			logging.Warn(moduleName, "Ignoring none or multiple POST form values:", aurora.Cyan(key).String()+":", aurora.Cyan(len(values)), "values (not logged)")
 			continue
 		}
 
@@ -60,7 +60,7 @@ func parseAuthRequest(r *http.Request) (map[string][]byte, error) {
 
 		parsed, err := common.Base64DwcEncoding.DecodeString(values[0])
 		if err != nil {
-			logging.Error(moduleName, "Invalid POST form value:", aurora.Cyan(key).String()+":", aurora.Cyan(values[0]))
+			logging.Error(moduleName, "Invalid POST form value:", aurora.Cyan(key).String()+":", logging.RawDataForLog(values[0]))
 			return nil, errors.New("invalid POST form value: " + key)
 		}
 

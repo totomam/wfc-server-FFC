@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"hash/crc32"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -45,7 +46,7 @@ func dlsBoot(moduleName string, fields map[string][]byte) []byte {
 		return []byte("NONE")
 	}
 	tag := bootPlayerTag(fields)
-	if n := bootRepeatCount(filepath.Base(path)+"|"+tag, time.Now()); n > bootRepeatQuiet {
+	if n := bootRepeatCount(bootRepeatKey(path, tag, data), time.Now()); n > bootRepeatQuiet {
 		if n == bootRepeatQuiet+1 {
 			logging.Warn(moduleName, "Boot: player", aurora.Cyan(tag), "asks", aurora.Cyan(filepath.Base(path)), "repeatedly (answers unchanged; further repeats are not logged)")
 		}
@@ -118,4 +119,10 @@ func dlsBootPart(moduleName string, fields map[string][]byte) []byte {
 	}
 	hi := min(lo+bootChunk, len(data))
 	return data[lo:hi]
+}
+
+// bootRepeatKey: manifest file, player and a checksum of the answer, so a new upload (counter change) is logged again
+// at once instead of staying quiet for the rest of the window.
+func bootRepeatKey(path, tag string, data []byte) string {
+	return filepath.Base(path) + "|" + tag + "|" + strconv.FormatUint(uint64(crc32.ChecksumIEEE(data)), 16)
 }

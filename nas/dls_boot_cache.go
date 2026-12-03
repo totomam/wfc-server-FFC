@@ -3,6 +3,7 @@ package nas
 import (
 	"os"
 	"sync"
+	"syscall"
 	"time"
 	"wwfc/common"
 )
@@ -42,7 +43,7 @@ func readBootFile(path string, max int64) ([]byte, error) {
 	bootCache.Lock()
 	e, ok := bootCache.m[path]
 	bootCache.Unlock()
-	if ok && os.SameFile(e.fi, fi) && e.fi.Size() == fi.Size() && e.fi.ModTime().Equal(fi.ModTime()) {
+	if ok && os.SameFile(e.fi, fi) && e.fi.Size() == fi.Size() && e.fi.ModTime().Equal(fi.ModTime()) && ctimeOf(e.fi) == ctimeOf(fi) {
 		return e.data, nil
 	}
 	data, err := common.ReadRegularFile(path, max)
@@ -117,4 +118,12 @@ func bootRepeatCount(key string, now time.Time) int {
 	}
 	s.n++
 	return s.n
+}
+
+// ctimeOf: the inode change time (an in-place write that restores the mtime, e.g. touch -r or cp -p, still moves it).
+func ctimeOf(fi os.FileInfo) int64 {
+	if st, ok := fi.Sys().(*syscall.Stat_t); ok {
+		return st.Ctim.Nano()
+	}
+	return 0
 }

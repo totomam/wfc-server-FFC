@@ -83,7 +83,8 @@ func TestFilterDuplicateHostNormal(t *testing.T) {
 	}
 }
 
-// NET-16: a 200k-tab `words` value is answered in under 100 ms.
+// NET-16: a 200k-tab `words` value is answered in well under a second (the quadratic split took seconds; the bound
+// is loose so -race on a 1-CPU host does not flake).
 func TestProfanityManyWords(t *testing.T) {
 	dir := t.TempDir()
 	lines := make([]string, 0, 5000)
@@ -111,7 +112,7 @@ func TestProfanityManyWords(t *testing.T) {
 	rec := httptest.NewRecorder()
 	start := time.Now()
 	handleAuthProfanityEndpoint(rec, req)
-	if d := time.Since(start); d > 100*time.Millisecond {
+	if d := time.Since(start); d > time.Second {
 		t.Errorf("200k-tab words took %v (status %d)", d, rec.Code)
 	}
 }

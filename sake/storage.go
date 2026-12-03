@@ -285,7 +285,7 @@ func getRequestIdentity(moduleName string, request StorageRequestCommon) (uint32
 	}
 
 	if gameInfo.SecretKey != request.SecretKey {
-		logging.Error(moduleName, "Mismatch", aurora.BrightCyan(gameInfo.Name), "secret key:", aurora.Cyan(request.SecretKey), "!=", aurora.BrightCyan(gameInfo.SecretKey))
+		logging.Error(moduleName, "Mismatch", aurora.BrightCyan(gameInfo.Name), "secret key (values not logged), length", aurora.Cyan(len(request.SecretKey)))
 		return 0, common.GameInfo{}, ResultSecretKeyInvalid
 	}
 
