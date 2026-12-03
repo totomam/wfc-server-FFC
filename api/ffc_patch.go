@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"html"
 	"io"
 	"net/http"
@@ -270,12 +271,15 @@ func HandleFFCPatchFile(w http.ResponseWriter, r *http.Request) {
 	h.Set("Cache-Control", "no-cache")
 	h.Set("ETag", `"`+p.sum+`"`)
 	h.Set("Content-Type", "application/octet-stream")
+	cw := &ffcCountWriter{ResponseWriter: w}
 	if r.Method != http.MethodHead {
+		// Ops re-review 2026-12-03: the token is taken on the status ServeContent actually sends (WriteHeader), so only
+		// a real 304 is free; guessing from the request headers missed cases ServeContent answers 200 (If-None-Match
+		// "foo, <etag>", "W/x, *", an If-Modified-Since against an epoch mtime).
 		ip := ffclimit.IPv6KeyBy64(ffcClientIP(r))
-		charge := ffcPatchChargeable(r, `"`+p.sum+`"`, p.mtime)
-		if charge && (!ffclimit.Allow(ffclimit.FFCPatchDownload, ip) || !ffclimit.Allow(ffclimit.FFCPatchGlobal, "global")) {
-			ffcPatchLimited(w)
-			return
+		cw.gate = func(code int) bool {
+			return code == http.StatusNotModified ||
+				(ffclimit.Allow(ffclimit.FFCPatchDownload, ip) && ffclimit.Allow(ffclimit.FFCPatchGlobal, "global"))
 		}
 		h.Set("Content-Disposition", `attachment; filename="`+p.name+`"`)
 		// The file is ~1 MB: a slow link needs more than the server-wide WriteTimeout. Only this response gets the
@@ -283,7 +287,6 @@ func HandleFFCPatchFile(w http.ResponseWriter, r *http.Request) {
 		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(ffcPatchWriteTimeout))
 	}
 	// ServeContent: Range, If-Range, If-None-Match (the ETag above) and If-Modified-Since for free.
-	cw := &ffcCountWriter{ResponseWriter: w}
 	http.ServeContent(cw, r, p.name, p.mtime, bytes.NewReader(p.data))
 	if r.Method == http.MethodGet && cw.status == http.StatusOK && cw.err == nil {
 		logging.Info("API", "FFC patch downloaded:", aurora.Cyan(p.name))
@@ -293,21 +296,42 @@ func HandleFFCPatchFile(w http.ResponseWriter, r *http.Request) {
 // ffcPatchWriteTimeout replaces the server WriteTimeout for the patch download.
 const ffcPatchWriteTimeout = 5 * time.Minute
 
-// ffcCountWriter records the status and the first write error of a response (to log full downloads only).
+// ffcCountWriter records the status and the first write error of a response (to log full downloads only). gate, when
+// set, is asked once with the status about to be sent; false = the limiter refused: a 429 goes out instead and the
+// body is dropped (Write fails, so ServeContent stops copying).
 type ffcCountWriter struct {
 	http.ResponseWriter
-	status int
-	err    error
+	gate    func(code int) bool
+	status  int
+	err     error
+	limited bool
 }
 
+var errFFCPatchLimited = errors.New("ffc patch: rate limited")
+
 func (c *ffcCountWriter) WriteHeader(code int) {
+	if c.status != 0 {
+		return
+	}
+	if c.gate != nil && !c.gate(code) {
+		c.status, c.limited = http.StatusTooManyRequests, true
+		h := c.ResponseWriter.Header()
+		for _, k := range []string{"Content-Disposition", "Content-Range", "Content-Length", "Accept-Ranges", "Last-Modified", "ETag"} {
+			h.Del(k)
+		}
+		ffcPatchLimited(c.ResponseWriter)
+		return
+	}
 	c.status = code
 	c.ResponseWriter.WriteHeader(code)
 }
 
 func (c *ffcCountWriter) Write(b []byte) (int, error) {
 	if c.status == 0 {
-		c.status = http.StatusOK
+		c.WriteHeader(http.StatusOK)
+	}
+	if c.limited {
+		return 0, errFFCPatchLimited
 	}
 	n, err := c.ResponseWriter.Write(b)
 	if err != nil && c.err == nil {
@@ -318,22 +342,3 @@ func (c *ffcCountWriter) Write(b []byte) (int, error) {
 
 // Unwrap lets http.ResponseController reach the real writer.
 func (c *ffcCountWriter) Unwrap() http.ResponseWriter { return c.ResponseWriter }
-
-// ffcPatchChargeable (ops re-review 2026-12-03): every GET costs a limiter token except one answered 304
-// (If-None-Match = the ETag, or If-Modified-Since not older than the file). Ranges are charged too: free ranges could
-// be combined to fetch the whole file (bytes=1- repeatedly, bytes=1-,1- which ServeContent turns into a full 200,
-// bytes=-1,1- as a multipart of every byte). A resume costs one token, like a fresh download.
-func ffcPatchChargeable(r *http.Request, etag string, mtime time.Time) bool {
-	if inm := r.Header.Get("If-None-Match"); inm != "" {
-		for _, t := range strings.Split(inm, ",") {
-			if t = strings.TrimSpace(t); t == etag || t == "*" || t == "W/"+etag {
-				return false // 304
-			}
-		}
-	} else if ims := r.Header.Get("If-Modified-Since"); ims != "" {
-		if t, err := http.ParseTime(ims); err == nil && !mtime.Truncate(time.Second).After(t) {
-			return false // 304
-		}
-	}
-	return true
-}
