@@ -74,8 +74,12 @@ func TestFFCPatchServes(t *testing.T) {
 			t.Fatal("missing", want)
 		}
 	}
+	noFooter := strings.Replace(body, sourceFooterHTML(), "", 1)
+	if noFooter == body {
+		t.Fatal("no source footer")
+	}
 	for _, bad := range []string{"<script", "<b>x", "http://", "https://", "<img", "<link"} {
-		if strings.Contains(body, bad) {
+		if strings.Contains(noFooter, bad) {
 			t.Fatal("has", bad)
 		}
 	}

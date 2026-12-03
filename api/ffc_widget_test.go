@@ -19,6 +19,10 @@ func TestFFCWidget(t *testing.T) {
 		}
 	}
 	// no external resources, no innerHTML
+	if !strings.Contains(body, sourceFooterHTML()) {
+		t.Fatal("no source footer")
+	}
+	body = strings.Replace(body, sourceFooterHTML(), "", 1)
 	for _, bad := range []string{"http://", "https://", "<script src", "<link", "innerHTML", "__TOP__"} {
 		if strings.Contains(body, bad) {
 			t.Fatal("has", bad)

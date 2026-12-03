@@ -46,8 +46,11 @@ func TestFFCRestoreFCPage(t *testing.T) {
 			t.Fatal("has", bad)
 		}
 	}
-	if strings.Count(body, "https://") != 1 {
-		t.Fatalf("expected exactly one https:// (the Discord link), got %d", strings.Count(body, "https://"))
+	if !strings.Contains(body, sourceFooterHTML()) {
+		t.Fatal("no source footer")
+	}
+	if n := strings.Count(strings.Replace(body, sourceFooterHTML(), "", 1), "https://"); n != 1 {
+		t.Fatalf("expected exactly one https:// (the Discord link), got %d", n)
 	}
 	if rec.Header().Get("X-Frame-Options") != "DENY" {
 		t.Fatal("expected X-Frame-Options: DENY on a page that takes input")

@@ -114,7 +114,7 @@ func HandleFFCRestoreFCPage(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	body := []byte(ffcRestoreFCHTML)
+	body := []byte(withSourceFooter(ffcRestoreFCHTML))
 	h := w.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	h.Set("Content-Security-Policy", ffcRestoreFCCSP)

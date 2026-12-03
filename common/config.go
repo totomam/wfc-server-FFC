@@ -85,6 +85,10 @@ type Config struct {
 	// Absent or false keeps the old behavior (reachable on the public HTTP port with the API secret).
 	AdminLoopbackOnly bool `xml:"adminLoopbackOnly"`
 
+	// SourceURL (AGPL-3.0 section 13): repository linked from the footer of the served HTML pages. Absent = the
+	// default below. The running commit is appended automatically (build info or -ldflags).
+	SourceURL string `xml:"sourceURL"`
+
 	// QR2StrictIP (code audit of release 2dcfbc3, tier 1 item 2): when true, qr2.setProfileID rejects a dwc_pid
 	// claim whose UDP source IP doesn't match that profile's own logged-in GPPublicIP (the TCP/GP address).
 	// Absent or false (the default) only logs the mismatch and still accepts the claim, as before - players

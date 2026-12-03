@@ -80,7 +80,7 @@ func HandleFFCWidget(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	top, _ := strconv.Atoi(r.URL.Query().Get("top"))
-	body := ffcWidgetPage(top)
+	body := []byte(withSourceFooter(string(ffcWidgetPage(top))))
 	h := w.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	h.Set("Content-Security-Policy", ffcWidgetCSP)

@@ -97,6 +97,10 @@
           host unless the proxy itself blocks those paths: every request would look like loopback. -->
      <adminLoopbackOnly>false</adminLoopbackOnly>
 
+     <!-- Source code link (AGPL-3.0 section 13) shown in the footer of the HTML pages (/ffc/restore_fc, /ffc/patch,
+          /ffc/widget) together with the running commit. Point it at your fork's public repository. -->
+     <sourceURL>https://github.com/totomam/wfc-server-FFC</sourceURL>
+
      <!-- FFC-DECOMP AUD-05: comma list of 3-letter game code prefixes allowed to log in
           (e.g. VDE = Fossil Fighters: Champions). Empty = every game.
       -->

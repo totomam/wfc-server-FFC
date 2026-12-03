@@ -48,6 +48,7 @@ func StartServer(reload bool) {
 	selfRestoreEnabled = config.SelfRestoreEnabled != nil && *config.SelfRestoreEnabled
 	ffcPatchDir = config.FFCPatchDir
 	adminLoopbackOnly = config.AdminLoopbackOnly
+	sourceRepoURL = config.SourceURL
 	ffcTableCatalogDir = config.BalanceEditor.CatalogDir
 
 	// Start SQL
