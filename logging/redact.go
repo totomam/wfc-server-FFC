@@ -19,7 +19,7 @@ import (
 // instead, which is what actually helps tell a truncated packet from a malformed one.
 const rawDataLogMaxLen = 8
 
-// RawDataForLog is what every "Raw data:" log line (gpcm, gamestats, gpsp, nas form values) must pass raw packet text through first.
+// RawDataForLog is what every "Raw data:" log line (gpcm, gamestats, gpsp) must pass raw packet text through first.
 func RawDataForLog(s string) string {
 	r := []rune(s)
 	if len(r) <= rawDataLogMaxLen {

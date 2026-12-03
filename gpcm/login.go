@@ -639,7 +639,8 @@ func IsLoggedIn(profileID uint32) bool {
 // stuckLoginReason (ops audit 2026-12-02, review 2026-12-03): a login that leaves a returning player stuck (DS error
 // 60000 shapes): the client asked for a profile id that belongs to someone else or is out of range (login refused),
 // or the login created a new profile on a console that already has an older one (save presented profile id 0 or an
-// unseen game code: a throwaway profile).
+// unseen game code: a throwaway profile). new_profile_on_console_with_profile is a HINT only: a genuine second player
+// (new save) on the same DS logs it too; the log line says so.
 func stuckLoginReason(u database.User, err error) (string, bool) {
 	switch {
 	case err == database.ErrProfileIDInUse:
@@ -654,6 +655,10 @@ func stuckLoginReason(u database.User, err error) (string, bool) {
 
 // logStuckLogin: one Warn line, grep "STUCK-LOGIN". Profile ids, user id and game code only (no IP, no friend code).
 func logStuckLogin(module, reason string, requested, got, prior uint32, userID uint64, gamecd string) {
+	hint := ""
+	if reason == "new_profile_on_console_with_profile" {
+		hint = "(hint only: a genuine new save on a shared DS logs this too)"
+	}
 	logging.Warn(module, "STUCK-LOGIN:", reason, "requested_profile_id=", requested, "profile_id=", got,
-		"prior_profile_id=", prior, "user_id=", userID, "gamecd=", gamecd)
+		"prior_profile_id=", prior, "user_id=", userID, "gamecd=", gamecd, hint)
 }

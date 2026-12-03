@@ -1,8 +1,8 @@
 # Sandboxed systemd unit for the FFC WFC server (ops audit 2026-12-02). Same hardening as the unit that
 # vultr_setup.sh writes (NET-34), kept here as a file to review, diff and install by hand:
-#   install -o root -g root -m 0755 wwfc /opt/wfc/wwfc            # root-owned binary (update.sh, ffc-update / ffc-rollback
-#                                                                  # and the purge cron all use /opt/wfc/wwfc); /opt/wfc is
-#                                                                  # read-only for the service (ProtectSystem=strict)
+#   binary: /opt/wfc/wwfc (update.sh, ffc-update / ffc-rollback and the purge cron all use it). update.sh and
+#   ffc-rollback leave it owned by wwfc today; the service still can't replace it (ProtectSystem=strict: /opt/wfc is
+#   read-only to it outside ReadWritePaths). For a root-owned binary: chown root:root /opt/wfc/wwfc after each update.
 #   install -m 0644 deploy/wwfc.service /etc/systemd/system/wwfc.service
 #   systemctl daemon-reload && systemctl enable --now wwfc
 # Layout assumed: run dir /opt/wfc (config.xml, balance/ boot/ package/ dlc/ state/ logs/ ffc_patch/ ...), service user wwfc

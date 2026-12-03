@@ -1,6 +1,9 @@
 package database
 
-import "fmt"
+import (
+	"errors"
+	"fmt"
+)
 
 // Personal-data purge (NET-22, ffc-decomp issue #196). Rows older than the retention period lose what identifies a
 // person or a device; the rows themselves (match results, events, profiles) stay for stats and moderation.
@@ -78,13 +81,17 @@ func (c *Connection) PurgePersonalData(days int) (PurgeResult, error) {
 		{"events", purgeEvents, []any{days, purgeEventKeys}, &r.Events},
 		{"ffc_restore_requests", purgeRestoreRequestIPs, []any{days}, &r.RestoreRequests},
 	}
+	// A step that stops below purgeBatch rows ends that table for tonight; rows a concurrent writer refreshes meanwhile
+	// are picked up by the next run (ops re-review 2026-12-03: fine).
+	var errs []error
 	for _, st := range steps {
 		for i := 0; i < purgeMaxLoops; i++ {
 			ctx, cancel := c.callCtx()
 			tag, err := c.pool.Exec(ctx, st.q, st.args...)
 			cancel()
-			if err != nil {
-				return r, fmt.Errorf("%s: %w", st.name, err)
+			if err != nil { // only this table's step fails; the other tables are still purged
+				errs = append(errs, fmt.Errorf("%s: %w", st.name, err))
+				break
 			}
 			*st.n += tag.RowsAffected()
 			if tag.RowsAffected() < purgeBatch {
@@ -92,5 +99,5 @@ func (c *Connection) PurgePersonalData(days int) (PurgeResult, error) {
 			}
 		}
 	}
-	return r, nil
+	return r, errors.Join(errs...)
 }

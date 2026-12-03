@@ -97,12 +97,14 @@ func purgeMain(args []string) int {
 	// The server's own start-up migration creates the columns; until the server has run once after an upgrade, a
 	// missing column makes that table's step fail with a clear error.
 	r, err := db.PurgePersonalData(days)
-	if err != nil {
+	if err != nil { // the other tables were still purged (counts below)
 		fmt.Fprintln(os.Stderr, "purge:", err)
-		return 1
 	}
 	fmt.Printf("purge: older than %d days: match_results %d, users %d, events %d, ffc_restore_requests %d rows cleared\n",
 		days, r.MatchResults, r.Users, r.Events, r.RestoreRequests)
+	if err != nil {
+		return 1
+	}
 	return 0
 }
 
