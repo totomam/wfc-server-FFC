@@ -323,12 +323,8 @@ func (g *GameSpySession) login(command common.GameSpyCommand) {
 		return
 	}
 
-	if isStuckLogin(g.User.Created, cmdProfileId, g.User.ProfileId) {
-		// Ops audit 2026-12-02: grep "STUCK-LOGIN" to list players whose returning save was handed a throwaway
-		// profile (usual cause of DS error 60000 on first login). No IP and no friend code on purpose.
-		logging.Warn(g.ModuleName, "STUCK-LOGIN: returning save got a throwaway profile:",
-			"requested_profile_id=", cmdProfileId, "profile_id=", g.User.ProfileId, "user_id=", g.User.UserId,
-			"gamecd=", g.GameCode)
+	if reason, ok := stuckLoginReason(g.User, nil); ok {
+		logStuckLogin(g.ModuleName, reason, cmdProfileId, g.User.ProfileId, g.User.PriorProfileId, g.User.UserId, g.GameCode)
 	}
 
 	if g.User.Created {
@@ -558,6 +554,9 @@ func (g *GameSpySession) performLoginWithDatabase(userId uint64, gsbrCode string
 				"user_id": userId, "gsbrcd": gsbrCode, "requested_profile_id": profileId, "reason": reason,
 			})
 		}
+		if reason, ok := stuckLoginReason(user, err); ok {
+			logStuckLogin(g.ModuleName, reason, profileId, 0, 0, userId, g.GameCode)
+		}
 
 		switch err {
 		case database.ErrProfileIDInUse:
@@ -637,8 +636,24 @@ func IsLoggedIn(profileID uint32) bool {
 	return exists && session.LoggedIn
 }
 
-// isStuckLogin reports whether a login looks like a returning save that the server could not match: the client
-// presented a profile ID (requestedProfileId != 0) but the database created a brand-new profile with a different ID.
-func isStuckLogin(created bool, requestedProfileId, gotProfileId uint32) bool {
-	return created && requestedProfileId != 0 && requestedProfileId != gotProfileId
+// stuckLoginReason (ops audit 2026-12-02, review 2026-12-03): a login that leaves a returning player stuck (DS error
+// 60000 shapes): the client asked for a profile id that belongs to someone else or is out of range (login refused),
+// or the login created a new profile on a console that already has an older one (save presented profile id 0 or an
+// unseen game code: a throwaway profile).
+func stuckLoginReason(u database.User, err error) (string, bool) {
+	switch {
+	case err == database.ErrProfileIDInUse:
+		return "requested_profile_id_in_use", true
+	case err == database.ErrReservedProfileIDRange:
+		return "requested_profile_id_reserved", true
+	case err == nil && u.Created && u.PriorProfileId != 0:
+		return "new_profile_on_console_with_profile", true
+	}
+	return "", false
+}
+
+// logStuckLogin: one Warn line, grep "STUCK-LOGIN". Profile ids, user id and game code only (no IP, no friend code).
+func logStuckLogin(module, reason string, requested, got, prior uint32, userID uint64, gamecd string) {
+	logging.Warn(module, "STUCK-LOGIN:", reason, "requested_profile_id=", requested, "profile_id=", got,
+		"prior_profile_id=", prior, "user_id=", userID, "gamecd=", gamecd)
 }

@@ -33,6 +33,8 @@ ON CONFLICT (user_id, gsbrcd) DO NOTHING RETURNING profile_id`
 	// Code audit of release 2dcfbc3, tier 3 item 8: used right after a brand new throwaway profile is created,
 	// to flag the same "probably the same player, different save/ID" signal the self-service restore's own
 	// candidate lookup (restore_requests.go) uses, as its own event for the operator to see.
+	SelectPriorProfileOfConsole = `SELECT profile_id FROM users WHERE profile_id <> $2
+AND (user_id = $1 OR ($3::bigint <> 0 AND ng_device_id && ARRAY[$3::bigint])) ORDER BY profile_id LIMIT 1`
 	SelectOtherProfileWithSameInGameName = `SELECT profile_id FROM users WHERE last_ingamesn = $1 AND profile_id != $2 LIMIT 1`
 	UpdateUserBan                        = `UPDATE users SET has_ban = true, ban_issued = $2, ban_expires = $3, ban_reason = $4, ban_reason_hidden = $5, ban_moderator = $6, ban_tos = $7 WHERE profile_id = $1`
 	DisableUserBan                       = `UPDATE users SET has_ban = false WHERE profile_id = $1`
@@ -55,6 +57,9 @@ type User struct {
 	LastIPAddress      string
 	Created            bool
 	CreatedAt          time.Time
+	// PriorProfileId (ops review 2026-12-03): when this login created a profile, another, older profile of the same
+	// console (user_id, or a shared ng_device_id) - a returning save handed a throwaway profile (DS error 60000).
+	PriorProfileId uint32
 }
 
 var (
@@ -201,4 +206,16 @@ func (c *Connection) SearchUserBan(profileId uint32, ngDeviceId uint32, ipAddres
 		gsbrCode = gsbrCode[:4]
 	}
 	return tos, issued, expires, reason, bannedProfileId, gsbrCode, inGameName, err
+}
+
+// DeleteUsersForTest removes the rows of the given user ids (live-database tests of other packages only).
+func (c *Connection) DeleteUsersForTest(userIDs ...uint64) error {
+	ctx, cancel := c.callCtx()
+	defer cancel()
+	for _, id := range userIDs {
+		if _, err := c.pool.Exec(ctx, `DELETE FROM users WHERE user_id = $1`, int64(id)); err != nil {
+			return err
+		}
+	}
+	return nil
 }

@@ -154,6 +154,7 @@ func (c *Connection) gpcmUserExists(user *User) (bool, error) {
 func (c *Connection) LoginUserToGPCM(userId uint64, gsbrcd string, profileId uint32, defaultKey bool, ngDeviceId uint32, ipAddress string, ingamesn string, deviceAuth bool) (User, error) {
 	ctx, cancel := c.callCtx()
 	defer cancel()
+	c = c.WithContext(ctx) // one 9 s budget for the whole login, sub-calls included (ops review 2026-12-03)
 	user := User{
 		UserId:   userId,
 		GsbrCode: gsbrcd,
@@ -170,6 +171,16 @@ func (c *Connection) LoginUserToGPCM(userId uint64, gsbrcd string, profileId uin
 	if created {
 		logging.Notice("DATABASE", "Created new GPCM user:", aurora.Cyan(userId), aurora.Cyan(gsbrcd), aurora.Cyan(user.ProfileId))
 		user.Created = true
+
+		// A new profile on a console that already has one: the save presented profile id 0 or a game code the
+		// server has not seen for this console (ops review 2026-12-03: the real error 60000 shape).
+		var prior uint32
+		err := c.pool.QueryRow(ctx, SelectPriorProfileOfConsole, userId, user.ProfileId, int64(ngDeviceId)).Scan(&prior)
+		if err == nil {
+			user.PriorProfileId = prior
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			logging.Error("DATABASE", "Failed to look up an older profile of this console:", err)
+		}
 
 		// Code audit of release 2dcfbc3, tier 3 item 8: a brand new throwaway profile sharing its in-game name
 		// with an existing, different profile is the same signal the self-service restore's own candidate
