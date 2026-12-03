@@ -61,17 +61,19 @@ func TestFFCPatchChargeable(t *testing.T) {
 		{req("If-None-Match", `"old"`), true},
 		{req("If-Modified-Since", mt.Format(http.TimeFormat)), false},
 		{req("If-Modified-Since", mt.Add(-time.Hour).Format(http.TimeFormat)), true},
-		{req("Range", "bytes=500000-"), false},
-		{req("Range", "bytes=500000-", "If-Range", etag), false},
-		{req("Range", "bytes=500000-", "If-Range", `"old"`), true},
+		// ops re-review: every Range is charged (these three fetched the whole file for free before)
+		{req("Range", "bytes=1-"), true},
+		{req("Range", "bytes=1-,1-"), true},
+		{req("Range", "bytes=-1,1-"), true},
+		{req("Range", "bytes=500000-"), true},
+		{req("Range", "bytes=500000-", "If-Range", etag), true},
 		{req("Range", "bytes=0-"), true},
-		{req("Range", "bytes=0-1000"), true},
-		{req("Range", "bytes=-100"), false},
-		{req("Range", "bytes=-600000"), true},
+		{req("Range", "bytes=-100"), true},
 		{req("Range", "bytes=x"), true},
+		{req("Range", "bytes=1-", "If-None-Match", etag), false}, // 304 wins over Range
 	}
 	for i, c := range cases {
-		if got := ffcPatchChargeable(c.r, etag, mt, 1000000); got != c.want {
+		if got := ffcPatchChargeable(c.r, etag, mt); got != c.want {
 			t.Errorf("case %d %v: %v, want %v", i, c.r.Header, got, c.want)
 		}
 	}
