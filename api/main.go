@@ -47,6 +47,7 @@ func StartServer(reload bool) {
 	apiSecret = config.APISecret
 	selfRestoreEnabled = config.SelfRestoreEnabled != nil && *config.SelfRestoreEnabled
 	ffcPatchDir = config.FFCPatchDir
+	adminLoopbackOnly = config.AdminLoopbackOnly
 	ffcTableCatalogDir = config.BalanceEditor.CatalogDir
 
 	// Start SQL
@@ -66,9 +67,9 @@ func RegisterHandlers(mux *http.ServeMux) {
 	// FFC-DECOMP AUD-05 SEC-135: the public upstream read routes share the FFC per-IP limit
 	mux.HandleFunc("/api/groups", ffcLimited(HandleGroups))
 	mux.HandleFunc("/api/stats", ffcLimited(HandleStats))
-	mux.HandleFunc("/api/ban", HandleBan)
-	mux.HandleFunc("/api/unban", HandleUnban)
-	mux.HandleFunc("/api/kick", HandleKick)
+	mux.HandleFunc("/api/ban", adminGuard(HandleBan))
+	mux.HandleFunc("/api/unban", adminGuard(HandleUnban))
+	mux.HandleFunc("/api/kick", adminGuard(HandleKick))
 	mux.HandleFunc("/api/baninfo", ffcLimited(HandleBanInfo))
 	mux.HandleFunc("/api/ffc/leaderboard", ffcLimited(HandleFFCLeaderboard))
 	mux.HandleFunc("/api/ffc/vivosaurs", ffcLimited(HandleFFCVivosaurs))
@@ -80,29 +81,29 @@ func RegisterHandlers(mux *http.ServeMux) {
 	mux.HandleFunc("/api/ffc/tournaments", ffcLimited(HandleFFCTournaments))
 	mux.HandleFunc("/api/ffc/rewards", ffcLimited(HandleFFCRewards))
 	mux.HandleFunc("/api/ffc/challenges", ffcLimited(HandleFFCChallenges))
-	mux.HandleFunc("/api/ffc/admin/flagged", HandleFFCFlagged)
-	mux.HandleFunc("/api/ffc/admin/matches", HandleFFCAdminMatches)
-	mux.HandleFunc("/api/ffc/admin/restore_fc", HandleFFCRestoreFC) // ffc-decomp s144: give an old save its old friend code back
-	mux.HandleFunc("/api/ffc/restore_fc", HandleFFCSelfRestoreFC)   // self-service version: has its own rate limits, not ffcLimited
-	mux.HandleFunc("/api/ffc/admin/restore_fc/undo", HandleFFCRestoreFCUndo)
-	mux.HandleFunc("/api/ffc/admin/restore_fc/requests", HandleFFCRestoreFCRequests)
-	mux.HandleFunc("/api/ffc/admin/restore_fc/rejections", HandleFFCRestoreFCRejections) // audit 2026-11-30 item 8: counts by reason
+	mux.HandleFunc("/api/ffc/admin/flagged", adminGuard(HandleFFCFlagged))
+	mux.HandleFunc("/api/ffc/admin/matches", adminGuard(HandleFFCAdminMatches))
+	mux.HandleFunc("/api/ffc/admin/restore_fc", adminGuard(HandleFFCRestoreFC)) // ffc-decomp s144: give an old save its old friend code back
+	mux.HandleFunc("/api/ffc/restore_fc", HandleFFCSelfRestoreFC)               // self-service version: has its own rate limits, not ffcLimited
+	mux.HandleFunc("/api/ffc/admin/restore_fc/undo", adminGuard(HandleFFCRestoreFCUndo))
+	mux.HandleFunc("/api/ffc/admin/restore_fc/requests", adminGuard(HandleFFCRestoreFCRequests))
+	mux.HandleFunc("/api/ffc/admin/restore_fc/rejections", adminGuard(HandleFFCRestoreFCRejections)) // audit 2026-11-30 item 8: counts by reason
 	mux.HandleFunc("/ffc/restore_fc", HandleFFCRestoreFCPage)
 	mux.HandleFunc("/ffc/patch", HandleFFCPatchPage)  // player patch page (unlisted, no login; ffc_patch.go)
 	mux.HandleFunc("/ffc/patch/", HandleFFCPatchFile) // the patch file itself
 	mux.HandleFunc("/api/ffc/online", ffcLimited(HandleFFCOnline))
-	mux.HandleFunc("/api/ffc/admin/dashboard", HandleFFCDashboard)
-	mux.HandleFunc("/api/ffc/admin/bonus", HandleFFCBonus)
-	mux.HandleFunc("/api/ffc/admin/mail", HandleFFCMail)
-	mux.HandleFunc("/api/ffc/admin/motd", HandleFFCMotd)
-	mux.HandleFunc("/api/ffc/admin/boot", HandleFFCBoot)
-	mux.HandleFunc("/api/ffc/admin/table", HandleFFCTable)
-	mux.HandleFunc("/api/ffc/admin/events", HandleFFCEvents)
+	mux.HandleFunc("/api/ffc/admin/dashboard", adminGuard(HandleFFCDashboard))
+	mux.HandleFunc("/api/ffc/admin/bonus", adminGuard(HandleFFCBonus))
+	mux.HandleFunc("/api/ffc/admin/mail", adminGuard(HandleFFCMail))
+	mux.HandleFunc("/api/ffc/admin/motd", adminGuard(HandleFFCMotd))
+	mux.HandleFunc("/api/ffc/admin/boot", adminGuard(HandleFFCBoot))
+	mux.HandleFunc("/api/ffc/admin/table", adminGuard(HandleFFCTable))
+	mux.HandleFunc("/api/ffc/admin/events", adminGuard(HandleFFCEvents))
 	mux.HandleFunc("/api/ffc/plaza", ffcLimited(HandleFFCPlaza))
-	mux.HandleFunc("/api/ffc/admin/ratings", HandleFFCRatings)
-	mux.HandleFunc("/api/ffc/admin/links", HandleFFCLinks)
-	mux.HandleFunc("/api/ffc/admin/names", HandleFFCNames)
-	mux.HandleFunc("/api/ffc/admin/banned", HandleFFCBanned)
+	mux.HandleFunc("/api/ffc/admin/ratings", adminGuard(HandleFFCRatings))
+	mux.HandleFunc("/api/ffc/admin/links", adminGuard(HandleFFCLinks))
+	mux.HandleFunc("/api/ffc/admin/names", adminGuard(HandleFFCNames))
+	mux.HandleFunc("/api/ffc/admin/banned", adminGuard(HandleFFCBanned))
 	mux.HandleFunc("/api/ffc/banned", ffcLimited(HandleFFCBannedPublic))
 	mux.HandleFunc("/ffc/widget", HandleFFCWidget)
 }

@@ -80,6 +80,11 @@ type Config struct {
 	// in the server working dir. No file there = the page and download are 404.
 	FFCPatchDir string `xml:"ffcPatchDir"`
 
+	// AdminLoopbackOnly (ops audit 2026-12-02): true = the admin routes (/api/ban, /api/unban, /api/kick,
+	// /api/ffc/admin/...) answer 404 unless the TCP peer is loopback (RemoteAddr only; X-Forwarded-For is ignored).
+	// Absent or false keeps the old behavior (reachable on the public HTTP port with the API secret).
+	AdminLoopbackOnly bool `xml:"adminLoopbackOnly"`
+
 	// QR2StrictIP (code audit of release 2dcfbc3, tier 1 item 2): when true, qr2.setProfileID rejects a dwc_pid
 	// claim whose UDP source IP doesn't match that profile's own logged-in GPPublicIP (the TCP/GP address).
 	// Absent or false (the default) only logs the mismatch and still accepts the claim, as before - players

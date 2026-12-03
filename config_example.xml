@@ -90,6 +90,13 @@
       -->
      <apiSecret>CHANGE_ME_API_SECRET</apiSecret>
 
+     <!-- Admin API on loopback only (ops audit 2026-12-02). true = /api/ban, /api/unban, /api/kick and every
+          /api/ffc/admin/... route answer 404 unless the connection comes from 127.0.0.1 / ::1 (checked on the TCP
+          peer address only; X-Forwarded-For is ignored). Use an SSH tunnel to reach it. Default false = reachable
+          from anywhere with the API secret (the old behavior). Do not enable it behind a reverse proxy on the same
+          host unless the proxy itself blocks those paths: every request would look like loopback. -->
+     <adminLoopbackOnly>false</adminLoopbackOnly>
+
      <!-- FFC-DECOMP AUD-05: comma list of 3-letter game code prefixes allowed to log in
           (e.g. VDE = Fossil Fighters: Champions). Empty = every game.
       -->
