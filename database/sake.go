@@ -102,7 +102,9 @@ var (
 
 // DeleteSakeRecord deletes a record owned by ownerId. Returns ErrSakeNotOwned if no such record owned by ownerId exists.
 func (c *Connection) DeleteSakeRecord(gameId int, tableId string, recordId int32, ownerId int32) error {
-	tag, err := c.pool.Exec(c.ctx, deleteSakeRecordQuery, gameId, tableId, recordId, ownerId)
+	ctx, cancel := c.callCtx()
+	defer cancel()
+	tag, err := c.pool.Exec(ctx, deleteSakeRecordQuery, gameId, tableId, recordId, ownerId)
 	if err != nil {
 		return err
 	}
@@ -116,8 +118,10 @@ func (c *Connection) DeleteSakeRecord(gameId int, tableId string, recordId int32
 // concurrent duplicate ratings from one profile collapse into a single row.
 // Returns pgx.ErrNoRows if the record does not exist, ErrSakeOwnRecord or ErrSakeAlreadyRated.
 func (c *Connection) RateSakeRecord(gameId int, tableId string, recordId int32, raterId int32, rating byte) (numRatings int64, sumRatings int64, err error) {
+	ctx, cancel := c.callCtx()
+	defer cancel()
 	var ownerId int32
-	err = c.pool.QueryRow(c.ctx, `SELECT owner_id FROM sake_records WHERE game_id = $1 AND table_id = $2 AND record_id = $3`,
+	err = c.pool.QueryRow(ctx, `SELECT owner_id FROM sake_records WHERE game_id = $1 AND table_id = $2 AND record_id = $3`,
 		gameId, tableId, recordId).Scan(&ownerId)
 	if err != nil {
 		return 0, 0, err
@@ -126,7 +130,7 @@ func (c *Connection) RateSakeRecord(gameId int, tableId string, recordId int32, 
 		return 0, 0, ErrSakeOwnRecord
 	}
 
-	tag, err := c.pool.Exec(c.ctx, `INSERT INTO sake_ratings (game_id, table_id, record_id, rater_profile_id, rating) VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING`,
+	tag, err := c.pool.Exec(ctx, `INSERT INTO sake_ratings (game_id, table_id, record_id, rater_profile_id, rating) VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING`,
 		gameId, tableId, recordId, raterId, int16(rating))
 	if err != nil {
 		var pgErr *pgconn.PgError
@@ -137,7 +141,7 @@ func (c *Connection) RateSakeRecord(gameId int, tableId string, recordId int32, 
 		return 0, 0, err
 	}
 
-	err = c.pool.QueryRow(c.ctx, `SELECT COUNT(*), COALESCE(SUM(rating), 0) FROM sake_ratings WHERE game_id = $1 AND table_id = $2 AND record_id = $3`,
+	err = c.pool.QueryRow(ctx, `SELECT COUNT(*), COALESCE(SUM(rating), 0) FROM sake_ratings WHERE game_id = $1 AND table_id = $2 AND record_id = $3`,
 		gameId, tableId, recordId).Scan(&numRatings, &sumRatings)
 	if err != nil {
 		return 0, 0, err
@@ -150,7 +154,9 @@ func (c *Connection) RateSakeRecord(gameId int, tableId string, recordId int32, 
 
 // GetSakeMyRatings returns the ratings a profile gave to the given records (record ID -> rating).
 func (c *Connection) GetSakeMyRatings(gameId int, tableId string, raterId int32, recordIds []int32) (map[int32]int64, error) {
-	rows, err := c.pool.Query(c.ctx, `SELECT record_id, rating FROM sake_ratings WHERE game_id = $1 AND table_id = $2 AND rater_profile_id = $3 AND record_id = ANY($4::integer[])`,
+	ctx, cancel := c.callCtx()
+	defer cancel()
+	rows, err := c.pool.Query(ctx, `SELECT record_id, rating FROM sake_ratings WHERE game_id = $1 AND table_id = $2 AND rater_profile_id = $3 AND record_id = ANY($4::integer[])`,
 		gameId, tableId, raterId, recordIds)
 	if err != nil {
 		return nil, err
@@ -171,8 +177,10 @@ func (c *Connection) GetSakeMyRatings(gameId int, tableId string, raterId int32,
 
 // CountSakeRecordsOwned returns how many records of a table a profile owns.
 func (c *Connection) CountSakeRecordsOwned(gameId int, tableId string, ownerId int32) (int, error) {
+	ctx, cancel := c.callCtx()
+	defer cancel()
 	var n int
-	err := c.pool.QueryRow(c.ctx, `SELECT COUNT(*) FROM sake_records WHERE game_id = $1 AND table_id = $2 AND owner_id = $3`,
+	err := c.pool.QueryRow(ctx, `SELECT COUNT(*) FROM sake_records WHERE game_id = $1 AND table_id = $2 AND owner_id = $3`,
 		gameId, tableId, ownerId).Scan(&n)
 	return n, err
 }
@@ -198,20 +206,22 @@ func (c *Connection) InsertSakeRecordLimited(record SakeRecord, limit int) (reco
 }
 
 func (c *Connection) insertSakeRecordLimitedOnce(record SakeRecord, fieldsJson []byte, limit int) (recordId int32, err error) {
-	tx, err := c.pool.Begin(c.ctx)
+	ctx, cancel := c.callCtx()
+	defer cancel()
+	tx, err := c.pool.Begin(ctx)
 	if err != nil {
 		return 0, err
 	}
-	defer func() { _ = tx.Rollback(c.ctx) }()
+	defer func() { _ = tx.Rollback(ctx) }()
 
-	_, err = tx.Exec(c.ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`,
+	_, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`,
 		strconv.Itoa(record.GameId)+"/"+record.TableId+"/"+strconv.Itoa(int(record.OwnerId)))
 	if err != nil {
 		return 0, err
 	}
 
 	var count int
-	err = tx.QueryRow(c.ctx, `SELECT COUNT(*) FROM sake_records WHERE game_id = $1 AND table_id = $2 AND owner_id = $3`,
+	err = tx.QueryRow(ctx, `SELECT COUNT(*) FROM sake_records WHERE game_id = $1 AND table_id = $2 AND owner_id = $3`,
 		record.GameId, record.TableId, record.OwnerId).Scan(&count)
 	if err != nil {
 		return 0, err
@@ -220,11 +230,11 @@ func (c *Connection) insertSakeRecordLimitedOnce(record SakeRecord, fieldsJson [
 		return 0, ErrSakeRecordLimit
 	}
 
-	err = tx.QueryRow(c.ctx, insertSakeRecordQuery, record.GameId, record.TableId, record.OwnerId, fieldsJson).Scan(&recordId)
+	err = tx.QueryRow(ctx, insertSakeRecordQuery, record.GameId, record.TableId, record.OwnerId, fieldsJson).Scan(&recordId)
 	if err != nil {
 		return 0, err
 	}
-	return recordId, tx.Commit(c.ctx)
+	return recordId, tx.Commit(ctx)
 }
 
 func parseSakeFieldsFromJson(fieldsJson []byte) (map[string]SakeField, error) {
@@ -238,6 +248,8 @@ func parseSakeFieldsFromJson(fieldsJson []byte) (map[string]SakeField, error) {
 }
 
 func (c *Connection) GetSakeRecords(gameId int, ownerIds []int32, tableId string, recordIds []int32, fields []string, filterExpr string) ([]SakeRecord, error) {
+	ctx, cancel := c.callCtx()
+	defer cancel()
 	if fields == nil {
 		fields = []string{}
 	}
@@ -257,7 +269,7 @@ func (c *Connection) GetSakeRecords(gameId int, ownerIds []int32, tableId string
 		}
 
 		var filterQuery string
-		err = c.pool.AcquireFunc(c.ctx, func(conn *pgxpool.Conn) error {
+		err = c.pool.AcquireFunc(ctx, func(conn *pgxpool.Conn) error {
 			filterQuery, err = createSqlFilter(conn.Conn().PgConn(), tree)
 			return err
 		})
@@ -270,7 +282,7 @@ func (c *Connection) GetSakeRecords(gameId int, ownerIds []int32, tableId string
 		query += " AND (" + filterQuery + ")"
 	}
 
-	rows, err := c.pool.Query(c.ctx, query, gameId, tableId, ownerIds, recordIds)
+	rows, err := c.pool.Query(ctx, query, gameId, tableId, ownerIds, recordIds)
 	if err != nil {
 		return nil, err
 	}
@@ -299,12 +311,14 @@ func (c *Connection) GetSakeRecords(gameId int, ownerIds []int32, tableId string
 }
 
 func (c *Connection) UpdateSakeRecord(record SakeRecord, ownerId int32) error {
+	ctx, cancel := c.callCtx()
+	defer cancel()
 	fieldsJson, err := json.Marshal(record.Fields)
 	if err != nil {
 		return err
 	}
 	var existingOwnerId int32
-	err = c.pool.QueryRow(c.ctx, updateSakeRecordQuery, record.GameId, record.TableId, record.RecordId, ownerId, fieldsJson).Scan(&existingOwnerId)
+	err = c.pool.QueryRow(ctx, updateSakeRecordQuery, record.GameId, record.TableId, record.RecordId, ownerId, fieldsJson).Scan(&existingOwnerId)
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == pgerrcode.CheckViolation {
@@ -320,13 +334,15 @@ func (c *Connection) UpdateSakeRecord(record SakeRecord, ownerId int32) error {
 }
 
 func (c *Connection) InsertSakeRecord(record SakeRecord) (recordId int32, err error) {
+	ctx, cancel := c.callCtx()
+	defer cancel()
 	fieldsJson, err := json.Marshal(record.Fields)
 	if err != nil {
 		return 0, err
 	}
 
 	for i := 0; i < 10; i++ {
-		err = c.pool.QueryRow(c.ctx, insertSakeRecordQuery, record.GameId, record.TableId, record.OwnerId, fieldsJson).Scan(&recordId)
+		err = c.pool.QueryRow(ctx, insertSakeRecordQuery, record.GameId, record.TableId, record.OwnerId, fieldsJson).Scan(&recordId)
 		if err == nil {
 			break
 		}
@@ -343,8 +359,10 @@ func (c *Connection) InsertSakeRecord(record SakeRecord) (recordId int32, err er
 }
 
 func (c *Connection) IsMaxSakeRecordsReached(profileId uint32, maxRecords int) (bool, error) {
+	ctx, cancel := c.callCtx()
+	defer cancel()
 	var count int
-	err := c.pool.QueryRow(c.ctx, checkMaxSakeRecordsQuery, profileId).Scan(&count)
+	err := c.pool.QueryRow(ctx, checkMaxSakeRecordsQuery, profileId).Scan(&count)
 	if err != nil {
 		return false, err
 	}

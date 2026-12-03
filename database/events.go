@@ -13,8 +13,10 @@ const (
 )
 
 func (c *Connection) InsertEvent(eventType string, eventData map[string]any) (int, error) {
+	ctx, cancel := c.callCtx()
+	defer cancel()
 	var eventId int
-	err := c.pool.QueryRow(c.ctx, insertEventQuery, eventType, eventData).Scan(&eventId)
+	err := c.pool.QueryRow(ctx, insertEventQuery, eventType, eventData).Scan(&eventId)
 	if err != nil {
 		return 0, err
 	}

@@ -29,6 +29,8 @@ const usersUserIDGsbrcdConstraint = "users_user_id_gsbrcd_key"
 // every ban lookup already filters on it first); and a plain index on last_ingamesn (the self-service restore
 // lookup in restore_requests.go filters on exactly this column).
 func (c *Connection) updateUsersUserIDGsbrcdConstraint() {
+	ctx, cancel := c.migrateCtx()
+	defer cancel()
 	for _, stmt := range []string{
 		`CREATE INDEX IF NOT EXISTS users_user_id_gsbrcd_idx ON public.users (user_id, gsbrcd);`,
 		`CREATE INDEX IF NOT EXISTS users_ng_device_id_gin_idx ON public.users USING GIN (ng_device_id);`,
@@ -36,13 +38,13 @@ func (c *Connection) updateUsersUserIDGsbrcdConstraint() {
 		`CREATE INDEX IF NOT EXISTS users_has_ban_profile_id_idx ON public.users (profile_id) WHERE has_ban = true;`,
 		`CREATE INDEX IF NOT EXISTS users_last_ingamesn_idx ON public.users (last_ingamesn);`,
 	} {
-		if _, err := c.pool.Exec(c.ctx, stmt); err != nil {
+		if _, err := c.pool.Exec(ctx, stmt); err != nil {
 			logging.Error("DATABASE", "Failed to run migration:", stmt, "error:", err)
 		}
 	}
 
 	var alreadyExists bool
-	if err := c.pool.QueryRow(c.ctx,
+	if err := c.pool.QueryRow(ctx,
 		`SELECT EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid = 'public.users'::regclass AND conname = $1)`,
 		usersUserIDGsbrcdConstraint).Scan(&alreadyExists); err != nil {
 		logging.Error("DATABASE", "Failed to check for the users (user_id, gsbrcd) unique constraint:", err)
@@ -61,7 +63,7 @@ func (c *Connection) updateUsersUserIDGsbrcdConstraint() {
 	}
 
 	var duplicateGroups int
-	if err := c.pool.QueryRow(c.ctx,
+	if err := c.pool.QueryRow(ctx,
 		`SELECT count(*) FROM (SELECT 1 FROM public.users GROUP BY user_id, gsbrcd HAVING count(*) > 1) d`,
 	).Scan(&duplicateGroups); err != nil {
 		logging.Error("DATABASE", "Failed to check for duplicate (user_id, gsbrcd) rows in users:", err)
@@ -77,7 +79,7 @@ func (c *Connection) updateUsersUserIDGsbrcdConstraint() {
 		return
 	}
 
-	if _, err := c.pool.Exec(c.ctx,
+	if _, err := c.pool.Exec(ctx,
 		`ALTER TABLE public.users ADD CONSTRAINT `+usersUserIDGsbrcdConstraint+` UNIQUE (user_id, gsbrcd)`,
 	); err != nil {
 		logging.Error("DATABASE", "Failed to add the users (user_id, gsbrcd) unique constraint:", err)
@@ -88,7 +90,9 @@ func (c *Connection) updateUsersUserIDGsbrcdConstraint() {
 }
 
 func (c *Connection) UpdateTables() {
-	_, _ = c.pool.Exec(c.ctx, `
+	ctx, cancel := c.migrateCtx()
+	defer cancel()
+	_, _ = c.pool.Exec(ctx, `
 
 	ALTER TABLE ONLY public.users
 		ADD IF NOT EXISTS last_ip_address character varying DEFAULT ''::character varying,
@@ -111,7 +115,7 @@ func (c *Connection) UpdateTables() {
 	// all of them look brand new (and therefore restorable) for the next 24 hours. Idempotent: on a later run the
 	// column already exists, the UPDATE only touches rows still NULL (none, after the first run), and the DEFAULT
 	// is simply set again.
-	_, _ = c.pool.Exec(c.ctx, `
+	_, _ = c.pool.Exec(ctx, `
 
 	ALTER TABLE ONLY public.users ADD COLUMN IF NOT EXISTS created_at timestamp without time zone;
 	UPDATE public.users SET created_at = '1970-01-01 00:00:00' WHERE created_at IS NULL;
@@ -119,7 +123,7 @@ func (c *Connection) UpdateTables() {
 
 	`)
 
-	_, _ = c.pool.Exec(c.ctx, `
+	_, _ = c.pool.Exec(ctx, `
 
 	DO $$
 	BEGIN
@@ -131,7 +135,7 @@ func (c *Connection) UpdateTables() {
 
 	`)
 
-	_, _ = c.pool.Exec(c.ctx, `
+	_, _ = c.pool.Exec(ctx, `
 
 	ALTER TABLE ONLY public.mario_kart_wii_sake
         ADD IF NOT EXISTS id serial PRIMARY KEY,
@@ -140,7 +144,7 @@ func (c *Connection) UpdateTables() {
 	`)
 
 	// Sake records may hold up to 128 fields (Fossil Fighters: Champions Team Plaza stores ~85)
-	_, err := c.pool.Exec(c.ctx, `
+	_, err := c.pool.Exec(ctx, `
 	DO $$
 	DECLARE r record;
 	BEGIN
@@ -160,7 +164,7 @@ func (c *Connection) UpdateTables() {
 	}
 
 	// Ratings live in their own table so clients can never read or forge them through record fields.
-	_, err = c.pool.Exec(c.ctx, `
+	_, err = c.pool.Exec(ctx, `
 	CREATE TABLE IF NOT EXISTS public.sake_ratings (
 		game_id integer NOT NULL,
 		table_id character varying NOT NULL,
@@ -177,7 +181,7 @@ func (c *Connection) UpdateTables() {
 	}
 
 	// FFC event / boss Plaza team windows (plaza_events.go); must exist before GetSakeRecords runs.
-	if _, err = c.pool.Exec(c.ctx, ffcPlazaEventsTable); err != nil {
+	if _, err = c.pool.Exec(ctx, ffcPlazaEventsTable); err != nil {
 		logging.Error("DATABASE", "Failed to create the ffc_plaza_events table:", err)
 	}
 

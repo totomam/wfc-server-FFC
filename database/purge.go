@@ -41,31 +41,33 @@ type PurgeResult struct {
 
 // PurgePersonalData clears personal data older than days (> 0) in one transaction.
 func (c *Connection) PurgePersonalData(days int) (PurgeResult, error) {
+	ctx, cancel := c.callCtx()
+	defer cancel()
 	var r PurgeResult
 	if days <= 0 {
 		return r, fmt.Errorf("retention days must be > 0, got %d", days)
 	}
-	tx, err := c.pool.Begin(c.ctx)
+	tx, err := c.pool.Begin(ctx)
 	if err != nil {
 		return r, err
 	}
-	defer tx.Rollback(c.ctx)
-	tag, err := tx.Exec(c.ctx, purgeMatchReports, days)
+	defer tx.Rollback(ctx)
+	tag, err := tx.Exec(ctx, purgeMatchReports, days)
 	if err != nil {
 		return r, fmt.Errorf("match_results: %w", err)
 	}
 	r.MatchResults = tag.RowsAffected()
-	if tag, err = tx.Exec(c.ctx, purgeUserIPs, days); err != nil {
+	if tag, err = tx.Exec(ctx, purgeUserIPs, days); err != nil {
 		return r, fmt.Errorf("users: %w", err)
 	}
 	r.Users = tag.RowsAffected()
-	if tag, err = tx.Exec(c.ctx, purgeEvents, days, purgeEventKeys); err != nil {
+	if tag, err = tx.Exec(ctx, purgeEvents, days, purgeEventKeys); err != nil {
 		return r, fmt.Errorf("events: %w", err)
 	}
 	r.Events = tag.RowsAffected()
-	if tag, err = tx.Exec(c.ctx, purgeRestoreRequestIPs, days); err != nil {
+	if tag, err = tx.Exec(ctx, purgeRestoreRequestIPs, days); err != nil {
 		return r, fmt.Errorf("ffc_restore_requests: %w", err)
 	}
 	r.RestoreRequests = tag.RowsAffected()
-	return r, tx.Commit(c.ctx)
+	return r, tx.Commit(ctx)
 }

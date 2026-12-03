@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sync/atomic"
 
 	"github.com/jackc/pgx/v4"
 )
@@ -45,7 +46,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS match_results_open_pair_idx ON public.match_re
 -- NET-35: who sent the first report, and whether the pair had been seen in one QR2 group (NET-10) when it was stored;
 -- a single row with pair_seen counts as a loss for the other side after the forfeit timeout (ffcstats.ApplyForfeits).
 ALTER TABLE public.match_results ADD COLUMN IF NOT EXISTS reporter_pid bigint NOT NULL DEFAULT 0;
-ALTER TABLE public.match_results ADD COLUMN IF NOT EXISTS pair_seen boolean NOT NULL DEFAULT false`
+ALTER TABLE public.match_results ADD COLUMN IF NOT EXISTS pair_seen boolean NOT NULL DEFAULT false;
+-- NET-35 abandon rows + admin void (abandon.go, match_admin.go); was run before every abandon store / admin list
+` + queryAddVoidCols
 
 	queryUserOwnsProfile = `SELECT EXISTS(SELECT 1 FROM users WHERE profile_id = $1 AND user_id = $2)`
 	queryProfileExists   = `SELECT EXISTS(SELECT 1 FROM users WHERE profile_id = $1)`
@@ -87,19 +90,42 @@ type MatchReport struct {
 }
 
 func (c *Connection) CreateMatchResultsTable() error {
-	_, err := c.pool.Exec(c.ctx, createMatchResults)
+	ctx, cancel := c.migrateCtx()
+	defer cancel()
+	_, err := c.pool.Exec(ctx, createMatchResults)
+	if err == nil {
+		matchColsReady.Store(true)
+	}
 	return err
 }
 
+// matchColsReady: this process has run the match_results migration (CreateMatchResultsTable / ensureMatchCols).
+// ALTER TABLE takes an ACCESS EXCLUSIVE lock even when the column exists, so it never runs per request (the
+// database role has lock_timeout 4 s: a busy table made those requests fail).
+var matchColsReady atomic.Bool
+
+// ensureMatchCols: the abandon / admin columns exist (once per process; a module that did not run
+// CreateMatchResultsTable at start, or a start that failed, gets it on first use).
+func (c *Connection) ensureMatchCols() error {
+	if matchColsReady.Load() {
+		return nil
+	}
+	return c.CreateMatchResultsTable()
+}
+
 func (c *Connection) UserOwnsProfile(userID uint64, profileID uint32) (bool, error) {
+	ctx, cancel := c.callCtx()
+	defer cancel()
 	var ok bool
-	err := c.pool.QueryRow(c.ctx, queryUserOwnsProfile, profileID, userID).Scan(&ok)
+	err := c.pool.QueryRow(ctx, queryUserOwnsProfile, profileID, userID).Scan(&ok)
 	return ok, err
 }
 
 func (c *Connection) ProfileExists(profileID uint32) (bool, error) {
+	ctx, cancel := c.callCtx()
+	defer cancel()
 	var ok bool
-	err := c.pool.QueryRow(c.ctx, queryProfileExists, profileID).Scan(&ok)
+	err := c.pool.QueryRow(ctx, queryProfileExists, profileID).Scan(&ok)
 	return ok, err
 }
 
@@ -147,11 +173,13 @@ func (c *Connection) StoreMatchReportDetail(r MatchReport) (StoreResult, error) 
 
 // storeMatchReportOnce: retry = the open row the insert conflicted with was closed before it could be read.
 func (c *Connection) storeMatchReportOnce(r MatchReport) (StoreResult, bool, error) {
-	tx, err := c.pool.Begin(c.ctx)
+	ctx, cancel := c.callCtx()
+	defer cancel()
+	tx, err := c.pool.Begin(ctx)
 	if err != nil {
 		return StoreResult{}, false, err
 	}
-	defer func() { _ = tx.Rollback(c.ctx) }()
+	defer func() { _ = tx.Rollback(ctx) }()
 
 	var (
 		id           int64
@@ -169,28 +197,28 @@ func (c *Connection) storeMatchReportOnce(r MatchReport) (StoreResult, bool, err
 		repB = r.Raw
 	}
 	pa, pb := int64(r.PidA), int64(r.PidB)
-	if _, err = tx.Exec(c.ctx, queryCloseStaleOpen, pa, pb); err != nil {
+	if _, err = tx.Exec(ctx, queryCloseStaleOpen, pa, pb); err != nil {
 		return StoreResult{}, false, err
 	}
-	err = tx.QueryRow(c.ctx, queryFindOpenMatch, pa, pb).Scan(&id, &winner, &draw, &timeUp, &matchVer, &teamA, &teamB, &hasA, &hasB)
+	err = tx.QueryRow(ctx, queryFindOpenMatch, pa, pb).Scan(&id, &winner, &draw, &timeUp, &matchVer, &teamA, &teamB, &hasA, &hasB)
 	if errors.Is(err, pgx.ErrNoRows) {
 		var n int
-		if err = tx.QueryRow(c.ctx, queryCountPairRows, pa, pb).Scan(&n); err != nil {
+		if err = tx.QueryRow(ctx, queryCountPairRows, pa, pb).Scan(&n); err != nil {
 			return StoreResult{}, false, err
 		}
 		if n >= MatchPairCapPerHour {
 			return StoreResult{}, false, ErrPairCap
 		}
-		err = tx.QueryRow(c.ctx, queryInsertMatch, pa, pb, nullPid(r.WinnerPid), r.Draw, r.TimeUp, r.Modded, int64(r.MatchVer),
+		err = tx.QueryRow(ctx, queryInsertMatch, pa, pb, nullPid(r.WinnerPid), r.Draw, r.TimeUp, r.Modded, int64(r.MatchVer),
 			r.NameA, r.NameB, []byte(r.TeamA), []byte(r.TeamB), repA, repB, r.Queue, int64(r.reporterPid()), r.PairSeen).Scan(&id)
 		if err == nil {
-			return StoreResult{ID: id, Status: "single"}, false, tx.Commit(c.ctx)
+			return StoreResult{ID: id, Status: "single"}, false, tx.Commit(ctx)
 		}
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return StoreResult{}, false, err
 		}
 		// Lost the insert race: the other console's row committed meanwhile (READ COMMITTED: a new statement sees it).
-		err = tx.QueryRow(c.ctx, queryFindOpenMatch, pa, pb).Scan(&id, &winner, &draw, &timeUp, &matchVer, &teamA, &teamB, &hasA, &hasB)
+		err = tx.QueryRow(ctx, queryFindOpenMatch, pa, pb).Scan(&id, &winner, &draw, &timeUp, &matchVer, &teamA, &teamB, &hasA, &hasB)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return StoreResult{}, true, nil
 		}
@@ -206,10 +234,10 @@ func (c *Connection) storeMatchReportOnce(r MatchReport) (StoreResult, bool, err
 	if mismatch != "" {
 		status = "mismatch"
 	}
-	if _, err = tx.Exec(c.ctx, queryCompleteMatch, id, repA, repB, status, mismatch, r.Queue, r.TimeUp); err != nil {
+	if _, err = tx.Exec(ctx, queryCompleteMatch, id, repA, repB, status, mismatch, r.Queue, r.TimeUp); err != nil {
 		return StoreResult{}, false, err
 	}
-	return StoreResult{ID: id, Status: status, Mismatch: mismatch}, false, tx.Commit(c.ctx)
+	return StoreResult{ID: id, Status: status, Mismatch: mismatch}, false, tx.Commit(ctx)
 }
 
 func (r MatchReport) reporterPid() uint32 {
@@ -253,7 +281,9 @@ func jsonEqual(a, b []byte) bool {
 // ProfilesOfUser: the profiles of one NAS user id (console) whose gsbrcd starts with gamecd (FFC "VDEE"), oldest
 // first (#76 news: the Bonus Data request carries only the userid).
 func (c *Connection) ProfilesOfUser(userID uint64, gamecd string) ([]uint32, error) {
-	rows, err := c.pool.Query(c.ctx, `SELECT profile_id FROM users WHERE user_id = $1 AND gsbrcd LIKE $2 || '%' ORDER BY profile_id`, userID, gamecd)
+	ctx, cancel := c.callCtx()
+	defer cancel()
+	rows, err := c.pool.Query(ctx, `SELECT profile_id FROM users WHERE user_id = $1 AND gsbrcd LIKE $2 || '%' ORDER BY profile_id`, userID, gamecd)
 	if err != nil {
 		return nil, err
 	}

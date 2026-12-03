@@ -28,12 +28,29 @@ func TestBoundsPostgres(t *testing.T) {
 		t.Fatalf("pg_sleep(30) on the bounded pool: err %v after %v", err, time.Since(start))
 	}
 
-	u := Start(cfg) // unbounded (purge, API): no server-side limit, the caller's context still applies
+	u := Start(cfg) // no client-side Bounds (purge, API): the role's own settings apply, the caller's context too
 	defer u.Close()
-	var st string
-	if err := u.pool.QueryRow(u.ctx, "SHOW statement_timeout").Scan(&st); err != nil || st != "0" {
-		t.Fatalf("unbounded pool statement_timeout = %q (%v), want 0", st, err)
+	var st, role string
+	if err := u.pool.QueryRow(u.ctx, "SHOW statement_timeout").Scan(&st); err != nil {
+		t.Fatal(err)
 	}
+	// ops 2026-12-02: the production role carries statement_timeout 8 s; a local role may carry none ("0").
+	if err := u.pool.QueryRow(u.ctx, `SELECT COALESCE((SELECT substr(s, 19) FROM pg_db_role_setting, unnest(setconfig) s
+		WHERE setrole = (SELECT oid FROM pg_roles WHERE rolname = current_user) AND s LIKE 'statement_timeout=%'), '0')`).Scan(&role); err != nil {
+		t.Fatal(err)
+	}
+	if st != role {
+		t.Fatalf("pool without Bounds: statement_timeout = %q, want the role's %q", st, role)
+	}
+
+	// callCtx: every method call is bounded by the per-call budget even when the caller's context has none.
+	short := &Connection{pool: u.pool, ctx: context.Background(), call: 300 * time.Millisecond}
+	cctx, ccancel := short.callCtx()
+	start = time.Now()
+	if _, err := short.pool.Exec(cctx, "SELECT pg_sleep(30)"); err == nil || time.Since(start) > 3*time.Second {
+		t.Fatalf("pg_sleep(30) under a 300 ms call budget: err %v after %v", err, time.Since(start))
+	}
+	ccancel()
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancel()
 	w := u.WithContext(ctx)

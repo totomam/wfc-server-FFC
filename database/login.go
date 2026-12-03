@@ -74,6 +74,8 @@ var (
 // UpdateTables skipped adding it rather than fail the whole migration over it - this falls back to the
 // original check-then-insert behaviour, which is no worse than before.
 func (c *Connection) tryCreateGPCMUser(user *User, profileId uint32, ngDeviceId uint32) (bool, error) {
+	ctx, cancel := c.callCtx()
+	defer cancel()
 	user.NgDeviceId = []uint32{ngDeviceId}
 	if ngDeviceId == 0 {
 		user.NgDeviceId = []uint32{}
@@ -103,7 +105,7 @@ func (c *Connection) tryCreateGPCMUser(user *User, profileId uint32, ngDeviceId 
 	// Creating. ON CONFLICT (user_id, gsbrcd) DO NOTHING stays as the race guard: a concurrent first login for
 	// the same (user_id, gsbrcd) that inserted between the lookup above and here makes this insert a no-op.
 	if profileId == 0 {
-		err := c.pool.QueryRow(c.ctx, InsertUserOnConflict, user.UserId, user.GsbrCode, "", user.NgDeviceId, user.Email, user.UniqueNick).Scan(&user.ProfileId)
+		err := c.pool.QueryRow(ctx, InsertUserOnConflict, user.UserId, user.GsbrCode, "", user.NgDeviceId, user.Email, user.UniqueNick).Scan(&user.ProfileId)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return false, nil
 		}
@@ -118,7 +120,7 @@ func (c *Connection) tryCreateGPCMUser(user *User, profileId uint32, ngDeviceId 
 	}
 
 	var inUse bool
-	if err := c.pool.QueryRow(c.ctx, IsProfileIDInUse, profileId).Scan(&inUse); err != nil {
+	if err := c.pool.QueryRow(ctx, IsProfileIDInUse, profileId).Scan(&inUse); err != nil {
 		return false, err
 	}
 	if inUse {
@@ -131,7 +133,7 @@ func (c *Connection) tryCreateGPCMUser(user *User, profileId uint32, ngDeviceId 
 	}
 
 	user.ProfileId = profileId
-	err = c.pool.QueryRow(c.ctx, InsertUserWithProfileIDOnConflict, profileId, user.UserId, user.GsbrCode, "", user.NgDeviceId, user.Email, user.UniqueNick).Scan(&user.ProfileId)
+	err = c.pool.QueryRow(ctx, InsertUserWithProfileIDOnConflict, profileId, user.UserId, user.GsbrCode, "", user.NgDeviceId, user.Email, user.UniqueNick).Scan(&user.ProfileId)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
@@ -142,12 +144,16 @@ func (c *Connection) tryCreateGPCMUser(user *User, profileId uint32, ngDeviceId 
 }
 
 func (c *Connection) gpcmUserExists(user *User) (bool, error) {
+	ctx, cancel := c.callCtx()
+	defer cancel()
 	var exists bool
-	err := c.pool.QueryRow(c.ctx, DoesUserExist, user.UserId, user.GsbrCode).Scan(&exists)
+	err := c.pool.QueryRow(ctx, DoesUserExist, user.UserId, user.GsbrCode).Scan(&exists)
 	return exists, err
 }
 
 func (c *Connection) LoginUserToGPCM(userId uint64, gsbrcd string, profileId uint32, defaultKey bool, ngDeviceId uint32, ipAddress string, ingamesn string, deviceAuth bool) (User, error) {
+	ctx, cancel := c.callCtx()
+	defer cancel()
 	user := User{
 		UserId:   userId,
 		GsbrCode: gsbrcd,
@@ -172,7 +178,7 @@ func (c *Connection) LoginUserToGPCM(userId uint64, gsbrcd string, profileId uin
 		// just hit (or are about to hit) error 60000, versus genuinely new players with no prior history at all.
 		if ingamesn != "" {
 			var existingProfileID uint32
-			err := c.pool.QueryRow(c.ctx, SelectOtherProfileWithSameInGameName, ingamesn, user.ProfileId).Scan(&existingProfileID)
+			err := c.pool.QueryRow(ctx, SelectOtherProfileWithSameInGameName, ingamesn, user.ProfileId).Scan(&existingProfileID)
 			if err == nil {
 				logging.Event("ffc_new_profile_name_collision", map[string]any{
 					"new_profile_id": user.ProfileId, "existing_profile_id": existingProfileID, "ingamesn": ingamesn,
@@ -186,7 +192,7 @@ func (c *Connection) LoginUserToGPCM(userId uint64, gsbrcd string, profileId uin
 		var lastName *string
 		var allowDefaultKeys bool
 
-		err := c.pool.QueryRow(c.ctx, GetUserProfileID, userId, gsbrcd).Scan(&user.ProfileId, &user.NgDeviceId, &user.Email, &user.UniqueNick, &firstName, &lastName, &user.OpenHost, &lastIPAddress, &allowDefaultKeys)
+		err := c.pool.QueryRow(ctx, GetUserProfileID, userId, gsbrcd).Scan(&user.ProfileId, &user.NgDeviceId, &user.Email, &user.UniqueNick, &firstName, &lastName, &user.OpenHost, &lastIPAddress, &allowDefaultKeys)
 		if err != nil {
 			return User{}, err
 		}
@@ -213,7 +219,7 @@ func (c *Connection) LoginUserToGPCM(userId uint64, gsbrcd string, profileId uin
 			if !validDeviceId && id == 0 {
 				// Replace the 0 with the actual device ID
 				user.NgDeviceId[index] = ngDeviceId
-				_, err = c.pool.Exec(c.ctx, UpdateUserNGDeviceID, user.ProfileId, user.NgDeviceId)
+				_, err = c.pool.Exec(ctx, UpdateUserNGDeviceID, user.ProfileId, user.NgDeviceId)
 				validDeviceId = true
 			}
 
@@ -233,7 +239,7 @@ func (c *Connection) LoginUserToGPCM(userId uint64, gsbrcd string, profileId uin
 			}
 
 			user.NgDeviceId = append(user.NgDeviceId, ngDeviceId)
-			_, err = c.pool.Exec(c.ctx, UpdateUserNGDeviceID, user.ProfileId, user.NgDeviceId)
+			_, err = c.pool.Exec(ctx, UpdateUserNGDeviceID, user.ProfileId, user.NgDeviceId)
 		} else if deviceAuth && !validDeviceId && ngDeviceId == 0 {
 			if len(user.NgDeviceId) > 0 && !common.GetConfig().AllowConnectWithoutDeviceID {
 				logging.Error("DATABASE", "NG device ID not provided for profile", aurora.Cyan(user.ProfileId), "- expected one of {", deviceIdList[:len(deviceIdList)-2], "} but got", aurora.Cyan("00000000"))
@@ -266,7 +272,7 @@ func (c *Connection) LoginUserToGPCM(userId uint64, gsbrcd string, profileId uin
 
 	// Update the user's last IP address and ingamesn
 	if deviceAuth {
-		_, err = c.pool.Exec(c.ctx, UpdateUserLastIPAddress, user.ProfileId, ipAddress, ingamesn)
+		_, err = c.pool.Exec(ctx, UpdateUserLastIPAddress, user.ProfileId, ipAddress, ingamesn)
 		if err != nil {
 			return User{}, err
 		}
@@ -283,7 +289,7 @@ func (c *Connection) LoginUserToGPCM(userId uint64, gsbrcd string, profileId uin
 	var bannedDeviceIdList []uint32
 	var banReason string
 	timeNow := time.Now().UTC()
-	err = c.pool.QueryRow(c.ctx, SearchUserBan, user.NgDeviceId, user.ProfileId, ipAddress, *lastIPAddress, timeNow).Scan(&banExists, &banTOS, &bannedDeviceIdList, &banReason)
+	err = c.pool.QueryRow(ctx, SearchUserBan, user.NgDeviceId, user.ProfileId, ipAddress, *lastIPAddress, timeNow).Scan(&banExists, &banTOS, &bannedDeviceIdList, &banReason)
 
 	if err != nil {
 		if err != pgx.ErrNoRows {
@@ -328,6 +334,8 @@ func (c *Connection) LoginUserToGPCM(userId uint64, gsbrcd string, profileId uin
 }
 
 func (c *Connection) LoginUserToGameStats(userId uint64, gsbrcd string) (User, error) {
+	ctx, cancel := c.callCtx()
+	defer cancel()
 	user := User{
 		UserId:   userId,
 		GsbrCode: gsbrcd,
@@ -338,7 +346,7 @@ func (c *Connection) LoginUserToGameStats(userId uint64, gsbrcd string) (User, e
 	var lastIPAddress *string
 	var allowDefaultKeys bool
 
-	err := c.pool.QueryRow(c.ctx, GetUserProfileID, userId, gsbrcd).Scan(&user.ProfileId, &user.NgDeviceId, &user.Email, &user.UniqueNick, &firstName, &lastName, &user.OpenHost, &lastIPAddress, &allowDefaultKeys)
+	err := c.pool.QueryRow(ctx, GetUserProfileID, userId, gsbrcd).Scan(&user.ProfileId, &user.NgDeviceId, &user.Email, &user.UniqueNick, &firstName, &lastName, &user.OpenHost, &lastIPAddress, &allowDefaultKeys)
 	if err != nil {
 		return User{}, err
 	}

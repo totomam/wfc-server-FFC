@@ -177,7 +177,9 @@ type SelfServiceRestoreResult struct {
 }
 
 func (c *Connection) CreateRestoreRequestsTable() error {
-	_, err := c.pool.Exec(c.ctx, ffcRestoreRequestsTable)
+	ctx, cancel := c.migrateCtx()
+	defer cancel()
+	_, err := c.pool.Exec(ctx, ffcRestoreRequestsTable)
 	return err
 }
 
@@ -200,13 +202,15 @@ func truncateStoredText(s string) string {
 // friendCode is checked against the candidate profile's own game code, exactly like the admin path
 // (ffcRestoreUpdatePID / UpdateProfileID) - this just does it inside the same transaction as everything else.
 func (c *Connection) SelfServiceRestore(name string, since time.Time, friendCode string, ip string) (SelfServiceRestoreResult, error) {
-	tx, err := c.pool.Begin(c.ctx)
+	ctx, cancel := c.callCtx()
+	defer cancel()
+	tx, err := c.pool.Begin(ctx)
 	if err != nil {
 		return SelfServiceRestoreResult{}, err
 	}
-	defer tx.Rollback(c.ctx) //nolint:errcheck // no-op once committed; the error path already returns its own err
+	defer tx.Rollback(ctx) //nolint:errcheck // no-op once committed; the error path already returns its own err
 
-	rows, err := tx.Query(c.ctx, queryFindAndLockRestorableProfile, name, since)
+	rows, err := tx.Query(ctx, queryFindAndLockRestorableProfile, name, since)
 	if err != nil {
 		return SelfServiceRestoreResult{}, err
 	}
@@ -236,12 +240,12 @@ func (c *Connection) SelfServiceRestore(name string, since time.Time, friendCode
 		// by hand. old_profile_id is 0 (as every other rejection before a single candidate is picked) since there
 		// isn't one target yet; new_profile_id is each candidate in turn.
 		for _, cand := range candidates {
-			if _, err := tx.Exec(c.ctx, queryInsertRestoreRequest, 0, cand.ProfileId, cand.UserId, "rejected", "ambiguous_profile", ip,
+			if _, err := tx.Exec(ctx, queryInsertRestoreRequest, 0, cand.ProfileId, cand.UserId, "rejected", "ambiguous_profile", ip,
 				truncateStoredText(name), truncateStoredText(friendCode)); err != nil {
 				return SelfServiceRestoreResult{}, err
 			}
 		}
-		if err := tx.Commit(c.ctx); err != nil {
+		if err := tx.Commit(ctx); err != nil {
 			return SelfServiceRestoreResult{}, err
 		}
 		return SelfServiceRestoreResult{Reason: "ambiguous_profile"}, nil
@@ -254,10 +258,10 @@ func (c *Connection) SelfServiceRestore(name string, since time.Time, friendCode
 	// row on) and commits - nothing else was written, but committing releases the row lock promptly rather than
 	// holding it until the deferred Rollback runs.
 	reject := func(reason string) (SelfServiceRestoreResult, error) {
-		if _, err := tx.Exec(c.ctx, queryInsertRestoreRequest, 0, newPID, candidate.UserId, "rejected", reason, ip, name, friendCode); err != nil {
+		if _, err := tx.Exec(ctx, queryInsertRestoreRequest, 0, newPID, candidate.UserId, "rejected", reason, ip, name, friendCode); err != nil {
 			return SelfServiceRestoreResult{}, err
 		}
-		if err := tx.Commit(c.ctx); err != nil {
+		if err := tx.Commit(ctx); err != nil {
 			return SelfServiceRestoreResult{}, err
 		}
 		return SelfServiceRestoreResult{NewProfileID: newPID, GsbrCode: candidate.GsbrCode, Reason: reason}, nil
@@ -280,34 +284,34 @@ func (c *Connection) SelfServiceRestore(name string, since time.Time, friendCode
 	}
 
 	var inUse bool
-	if err := tx.QueryRow(c.ctx, queryProfileExists, pid).Scan(&inUse); err != nil {
+	if err := tx.QueryRow(ctx, queryProfileExists, pid).Scan(&inUse); err != nil {
 		return SelfServiceRestoreResult{}, err
 	}
 	if inUse {
 		return reject("friend_code_in_use")
 	}
 
-	if hasOrphanData, err := profileHasOtherTableData(c.ctx, tx, pid); err != nil {
+	if hasOrphanData, err := profileHasOtherTableData(ctx, tx, pid); err != nil {
 		return SelfServiceRestoreResult{}, err
 	} else if hasOrphanData {
 		return reject("friend_code_has_leftover_data")
 	}
 
-	if _, err := tx.Exec(c.ctx, queryUpdateRestoredProfileID, candidate.UserId, candidate.GsbrCode, pid, newPID); err != nil {
+	if _, err := tx.Exec(ctx, queryUpdateRestoredProfileID, candidate.UserId, candidate.GsbrCode, pid, newPID); err != nil {
 		if isUniqueViolation(err) {
 			return c.rejectRestoreConflict(tx, newPID, candidate, ip, name, friendCode)
 		}
 		return SelfServiceRestoreResult{}, err
 	}
 
-	if _, err := tx.Exec(c.ctx, queryInsertRestoreRequest, pid, newPID, candidate.UserId, "success", "", ip, name, friendCode); err != nil {
+	if _, err := tx.Exec(ctx, queryInsertRestoreRequest, pid, newPID, candidate.UserId, "success", "", ip, name, friendCode); err != nil {
 		if isUniqueViolation(err) {
 			return c.rejectRestoreConflict(tx, newPID, candidate, ip, name, friendCode)
 		}
 		return SelfServiceRestoreResult{}, err
 	}
 
-	if err := tx.Commit(c.ctx); err != nil {
+	if err := tx.Commit(ctx); err != nil {
 		return SelfServiceRestoreResult{}, err
 	}
 
@@ -328,9 +332,11 @@ func isUniqueViolation(err error) bool {
 // transaction is aborted"), so the rejection is recorded as its own statement on a fresh connection from the
 // pool, after explicitly rolling tx back - not as another statement on the now-dead transaction.
 func (c *Connection) rejectRestoreConflict(tx pgx.Tx, newPID uint32, candidate User, ip, name, friendCode string) (SelfServiceRestoreResult, error) {
-	_ = tx.Rollback(c.ctx)
+	ctx, cancel := c.callCtx()
+	defer cancel()
+	_ = tx.Rollback(ctx)
 	const reason = "restore_conflict"
-	if _, err := c.pool.Exec(c.ctx, queryInsertRestoreRequest, 0, newPID, candidate.UserId, "rejected", reason, ip, name, friendCode); err != nil {
+	if _, err := c.pool.Exec(ctx, queryInsertRestoreRequest, 0, newPID, candidate.UserId, "rejected", reason, ip, name, friendCode); err != nil {
 		return SelfServiceRestoreResult{}, err
 	}
 	return SelfServiceRestoreResult{NewProfileID: newPID, GsbrCode: candidate.GsbrCode, Reason: reason}, nil
@@ -364,16 +370,18 @@ FROM ffc_restore_requests ORDER BY id DESC LIMIT $1`
 // back to new_profile_id. It overrides nothing else here: a not-found, already-undone, or in-use target ID still
 // refuses the undo regardless of force.
 func (c *Connection) UndoRestore(id int64, force bool) (oldPID, newPID uint32, err error) {
-	tx, err := c.pool.Begin(c.ctx)
+	ctx, cancel := c.callCtx()
+	defer cancel()
+	tx, err := c.pool.Begin(ctx)
 	if err != nil {
 		return 0, 0, err
 	}
-	defer tx.Rollback(c.ctx) //nolint:errcheck
+	defer tx.Rollback(ctx) //nolint:errcheck
 
 	var status string
 	var oldPIDi, newPIDi int64
 	var undone bool
-	if err = tx.QueryRow(c.ctx, queryLockRestoreRequest, id).Scan(&oldPIDi, &newPIDi, &status, &undone); err != nil {
+	if err = tx.QueryRow(ctx, queryLockRestoreRequest, id).Scan(&oldPIDi, &newPIDi, &status, &undone); err != nil {
 		return 0, 0, ErrRestoreRequestNotFound
 	}
 	oldPID, newPID = uint32(oldPIDi), uint32(newPIDi)
@@ -386,7 +394,7 @@ func (c *Connection) UndoRestore(id int64, force bool) (oldPID, newPID uint32, e
 	}
 
 	if !force {
-		if hasActivity, err := profileHasOtherTableData(c.ctx, tx, oldPID); err != nil {
+		if hasActivity, err := profileHasOtherTableData(ctx, tx, oldPID); err != nil {
 			return oldPID, newPID, err
 		} else if hasActivity {
 			return oldPID, newPID, ErrRestoreHasActivity
@@ -395,26 +403,26 @@ func (c *Connection) UndoRestore(id int64, force bool) (oldPID, newPID uint32, e
 
 	var userID uint64
 	var gsbrcd string
-	if err = tx.QueryRow(c.ctx, queryLockUserByProfileID, oldPID).Scan(&userID, &gsbrcd); err != nil {
+	if err = tx.QueryRow(ctx, queryLockUserByProfileID, oldPID).Scan(&userID, &gsbrcd); err != nil {
 		return oldPID, newPID, errors.New("the restored profile no longer exists")
 	}
 
 	var inUse bool
-	if err = tx.QueryRow(c.ctx, queryProfileExists, newPID).Scan(&inUse); err != nil {
+	if err = tx.QueryRow(ctx, queryProfileExists, newPID).Scan(&inUse); err != nil {
 		return oldPID, newPID, err
 	}
 	if inUse {
 		return oldPID, newPID, ErrProfileIDInUse
 	}
 
-	if _, err = tx.Exec(c.ctx, queryUpdateRestoredProfileID, userID, gsbrcd, newPID, oldPID); err != nil {
+	if _, err = tx.Exec(ctx, queryUpdateRestoredProfileID, userID, gsbrcd, newPID, oldPID); err != nil {
 		if isUniqueViolation(err) {
 			return oldPID, newPID, ErrProfileIDInUse
 		}
 		return oldPID, newPID, err
 	}
 
-	tag, err := tx.Exec(c.ctx, queryMarkRestoreUndone, id, force)
+	tag, err := tx.Exec(ctx, queryMarkRestoreUndone, id, force)
 	if err != nil {
 		return oldPID, newPID, err
 	}
@@ -422,13 +430,15 @@ func (c *Connection) UndoRestore(id int64, force bool) (oldPID, newPID uint32, e
 		return oldPID, newPID, ErrRestoreAlreadyUndone
 	}
 
-	return oldPID, newPID, tx.Commit(c.ctx)
+	return oldPID, newPID, tx.Commit(ctx)
 }
 
 // ListRestoreRequests returns the most recent restore requests, newest first (api/ffc_restore_fc.go's admin list
 // endpoint). No IP is included - see the "don't log player IPs" note on the table itself.
 func (c *Connection) ListRestoreRequests(limit int) ([]RestoreRequest, error) {
-	rows, err := c.pool.Query(c.ctx, queryListRestoreRequests, limit)
+	ctx, cancel := c.callCtx()
+	defer cancel()
+	rows, err := c.pool.Query(ctx, queryListRestoreRequests, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -453,7 +463,9 @@ const queryCountRestoreRejectionReasons = `SELECT reason, count(*) FROM ffc_rest
 // CountRestoreRejectionReasons returns how many rejected restore requests there have been, per reason, since
 // since (api/ffc_restore_fc.go's admin stats endpoint).
 func (c *Connection) CountRestoreRejectionReasons(since time.Time) (map[string]int64, error) {
-	rows, err := c.pool.Query(c.ctx, queryCountRestoreRejectionReasons, since)
+	ctx, cancel := c.callCtx()
+	defer cancel()
+	rows, err := c.pool.Query(ctx, queryCountRestoreRejectionReasons, since)
 	if err != nil {
 		return nil, err
 	}

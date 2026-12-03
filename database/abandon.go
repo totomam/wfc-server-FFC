@@ -14,7 +14,6 @@ import (
 // loss for the leaver (human decision 2026-11-10: a quit counts as a loss), exactly as a lone report would.
 
 const (
-	queryAddSource = `ALTER TABLE public.match_results ADD COLUMN IF NOT EXISTS source character varying NOT NULL DEFAULT ''`
 	// One statement: no row of the pair since the group formed (any status, either reporter) -> insert, else nothing.
 	queryInsertAbandon = `INSERT INTO match_results (pid_a, pid_b, winner_pid, team_a, team_b, status, pair_open, reporter_pid,
 pair_seen, source)
@@ -28,10 +27,12 @@ RETURNING id`
 // Returns the new row id, or 0 when the pair already has a row since the group formed (a normal battle end: both
 // consoles reported before leaving) or a leaver/stayer is 0.
 func (c *Connection) StoreAbandon(leaver, stayer uint32, since time.Time) (int64, error) {
+	ctx, cancel := c.callCtx()
+	defer cancel()
 	if leaver == 0 || stayer == 0 || leaver == stayer {
 		return 0, nil
 	}
-	if _, err := c.pool.Exec(c.ctx, queryAddSource); err != nil {
+	if err := c.ensureMatchCols(); err != nil {
 		return 0, err
 	}
 	a, b := leaver, stayer
@@ -40,7 +41,7 @@ func (c *Connection) StoreAbandon(leaver, stayer uint32, since time.Time) (int64
 	}
 	secs := time.Since(since).Seconds() + 1
 	var id int64
-	err := c.pool.QueryRow(c.ctx, queryInsertAbandon, int64(a), int64(b), int64(stayer), secs).Scan(&id)
+	err := c.pool.QueryRow(ctx, queryInsertAbandon, int64(a), int64(b), int64(stayer), secs).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, nil
 	}

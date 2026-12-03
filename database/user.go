@@ -63,8 +63,10 @@ var (
 )
 
 func (c *Connection) CreateUser(user *User) error {
+	ctx, cancel := c.callCtx()
+	defer cancel()
 	if user.ProfileId == 0 {
-		return c.pool.QueryRow(c.ctx, InsertUser, user.UserId, user.GsbrCode, "", user.NgDeviceId, user.Email, user.UniqueNick).Scan(&user.ProfileId)
+		return c.pool.QueryRow(ctx, InsertUser, user.UserId, user.GsbrCode, "", user.NgDeviceId, user.Email, user.UniqueNick).Scan(&user.ProfileId)
 	}
 
 	if user.ProfileId >= 1000000000 {
@@ -72,7 +74,7 @@ func (c *Connection) CreateUser(user *User) error {
 	}
 
 	var exists bool
-	err := c.pool.QueryRow(c.ctx, IsProfileIDInUse, user.ProfileId).Scan(&exists)
+	err := c.pool.QueryRow(ctx, IsProfileIDInUse, user.ProfileId).Scan(&exists)
 	if err != nil {
 		return err
 	}
@@ -81,17 +83,19 @@ func (c *Connection) CreateUser(user *User) error {
 		return ErrProfileIDInUse
 	}
 
-	_, err = c.pool.Exec(c.ctx, InsertUserWithProfileID, user.ProfileId, user.UserId, user.GsbrCode, "", user.NgDeviceId, user.Email, user.UniqueNick)
+	_, err = c.pool.Exec(ctx, InsertUserWithProfileID, user.ProfileId, user.UserId, user.GsbrCode, "", user.NgDeviceId, user.Email, user.UniqueNick)
 	return err
 }
 
 func (c *Connection) UpdateProfileID(user *User, newProfileId uint32) error {
+	ctx, cancel := c.callCtx()
+	defer cancel()
 	if newProfileId >= 1000000000 {
 		return ErrReservedProfileIDRange
 	}
 
 	var exists bool
-	err := c.pool.QueryRow(c.ctx, IsProfileIDInUse, newProfileId).Scan(&exists)
+	err := c.pool.QueryRow(ctx, IsProfileIDInUse, newProfileId).Scan(&exists)
 	if err != nil {
 		return err
 	}
@@ -100,7 +104,7 @@ func (c *Connection) UpdateProfileID(user *User, newProfileId uint32) error {
 		return ErrProfileIDInUse
 	}
 
-	_, err = c.pool.Exec(c.ctx, UpdateUserProfileID, user.UserId, user.GsbrCode, newProfileId)
+	_, err = c.pool.Exec(ctx, UpdateUserProfileID, user.UserId, user.GsbrCode, newProfileId)
 	if err == nil {
 		user.ProfileId = newProfileId
 	}
@@ -114,12 +118,14 @@ func GetUniqueUserID() uint64 {
 }
 
 func (c *Connection) UpdateProfile(user *User, data map[string]string) {
+	ctx, cancel := c.callCtx()
+	defer cancel()
 	firstName, firstNameExists := data["firstname"]
 	lastName, lastNameExists := data["lastname"]
 	openHost, openHostExists := data["wl:oh"]
 	openHostBool := openHostExists && openHost != "0"
 
-	_, err := c.pool.Exec(c.ctx, UpdateUserTable, user.ProfileId, firstName, firstNameExists, lastName, lastNameExists, openHostBool, openHostExists)
+	_, err := c.pool.Exec(ctx, UpdateUserTable, user.ProfileId, firstName, firstNameExists, lastName, lastNameExists, openHostBool, openHostExists)
 	if err != nil {
 		panic(err)
 	}
@@ -138,8 +144,10 @@ func (c *Connection) UpdateProfile(user *User, data map[string]string) {
 }
 
 func (c *Connection) GetProfile(profileId uint32) (User, bool) {
+	ctx, cancel := c.callCtx()
+	defer cancel()
 	user := User{}
-	row := c.pool.QueryRow(c.ctx, GetUser, profileId)
+	row := c.pool.QueryRow(ctx, GetUser, profileId)
 	err := row.Scan(&user.UserId, &user.GsbrCode, &user.Email, &user.UniqueNick, &user.FirstName, &user.LastName, &user.OpenHost, &user.LastIPAddress, &user.LastInGameSn, &user.CreatedAt)
 	if err != nil {
 		return User{}, false
@@ -150,8 +158,10 @@ func (c *Connection) GetProfile(profileId uint32) (User, bool) {
 }
 
 func (c *Connection) ClearProfile(profileId uint32) (User, bool) {
+	ctx, cancel := c.callCtx()
+	defer cancel()
 	user := User{}
-	row := c.pool.QueryRow(c.ctx, ClearProfileQuery, profileId)
+	row := c.pool.QueryRow(ctx, ClearProfileQuery, profileId)
 	err := row.Scan(&user.UserId, &user.GsbrCode, &user.Email, &user.UniqueNick, &user.FirstName, &user.LastName, &user.OpenHost, &user.LastIPAddress, &user.LastInGameSn)
 
 	if err != nil {
@@ -163,18 +173,24 @@ func (c *Connection) ClearProfile(profileId uint32) (User, bool) {
 }
 
 func (c *Connection) BanUser(profileId uint32, tos bool, length time.Duration, reason string, reasonHidden string, moderator string) bool {
-	_, err := c.pool.Exec(c.ctx, UpdateUserBan, profileId, time.Now().UTC(), time.Now().UTC().Add(length), reason, reasonHidden, moderator, tos)
+	ctx, cancel := c.callCtx()
+	defer cancel()
+	_, err := c.pool.Exec(ctx, UpdateUserBan, profileId, time.Now().UTC(), time.Now().UTC().Add(length), reason, reasonHidden, moderator, tos)
 	return err == nil
 }
 
 func (c *Connection) UnbanUser(profileId uint32) bool {
-	_, err := c.pool.Exec(c.ctx, DisableUserBan, profileId)
+	ctx, cancel := c.callCtx()
+	defer cancel()
+	_, err := c.pool.Exec(ctx, DisableUserBan, profileId)
 	return err == nil
 }
 
 func (c *Connection) SearchUserBan(profileId uint32, ngDeviceId uint32, ipAddress string, lastIpAddress string) (
 	tos bool, issued time.Time, expires time.Time, reason string, bannedProfileId uint32, gsbrCode string, inGameName string, err error) {
-	row := c.pool.QueryRow(c.ctx, SearchUserBanInfo, ngDeviceId, profileId, ipAddress, lastIpAddress)
+	ctx, cancel := c.callCtx()
+	defer cancel()
+	row := c.pool.QueryRow(ctx, SearchUserBanInfo, ngDeviceId, profileId, ipAddress, lastIpAddress)
 	var hasBan bool
 	var bannedNgDeviceId []uint32
 	err = row.Scan(&hasBan, &tos, &issued, &expires, &reason, &bannedNgDeviceId, &bannedProfileId, &gsbrCode, &inGameName)

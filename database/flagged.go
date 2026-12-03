@@ -29,10 +29,12 @@ type FlaggedMatch struct {
 }
 
 func (c *Connection) LoadFlaggedMatches(statuses []string, since time.Time, limit int) ([]FlaggedMatch, error) {
+	ctx, cancel := c.callCtx()
+	defer cancel()
 	if since.IsZero() {
 		since = time.Unix(0, 0).UTC()
 	}
-	rows, err := c.pool.Query(c.ctx, queryFlaggedRows, statuses, since, limit)
+	rows, err := c.pool.Query(ctx, queryFlaggedRows, statuses, since, limit)
 	if err != nil {
 		return nil, err
 	}

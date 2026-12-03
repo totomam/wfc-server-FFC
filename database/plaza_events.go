@@ -45,24 +45,30 @@ type PlazaEvent struct {
 }
 
 func (c *Connection) AddPlazaEvent(gameId int, tableId string, recordId int32, name string, start, end time.Time) (int64, error) {
+	ctx, cancel := c.callCtx()
+	defer cancel()
 	if !end.After(start) || len(name) > 64 {
 		return 0, ErrPlazaEventInvalid
 	}
 	var id int64
-	err := c.pool.QueryRow(c.ctx, `INSERT INTO ffc_plaza_events (game_id, table_id, record_id, name, start_at, end_at)
+	err := c.pool.QueryRow(ctx, `INSERT INTO ffc_plaza_events (game_id, table_id, record_id, name, start_at, end_at)
 		VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`, gameId, tableId, recordId, name, start.UTC(), end.UTC()).Scan(&id)
 	return id, err
 }
 
 func (c *Connection) DeletePlazaEvent(id int64) (bool, error) {
-	tag, err := c.pool.Exec(c.ctx, `DELETE FROM ffc_plaza_events WHERE id = $1`, id)
+	ctx, cancel := c.callCtx()
+	defer cancel()
+	tag, err := c.pool.Exec(ctx, `DELETE FROM ffc_plaza_events WHERE id = $1`, id)
 	return tag.RowsAffected() > 0, err
 }
 
 // ListPlazaEvents: windows ending after `since` (zero = all), soonest start first, with the record's owner and
 // team_name (the admin's view; ignores the visibility filter).
 func (c *Connection) ListPlazaEvents(gameId int, tableId string, since time.Time) ([]PlazaEvent, error) {
-	rows, err := c.pool.Query(c.ctx, `SELECT e.id, e.record_id, e.name, e.start_at, e.end_at,
+	ctx, cancel := c.callCtx()
+	defer cancel()
+	rows, err := c.pool.Query(ctx, `SELECT e.id, e.record_id, e.name, e.start_at, e.end_at,
 		(now() AT TIME ZONE 'UTC') >= e.start_at AND (now() AT TIME ZONE 'UTC') < e.end_at, r.owner_id,
 		COALESCE(r.fields->'team_name'->>'value', '')
 		FROM ffc_plaza_events e JOIN sake_records r USING (game_id, table_id, record_id)

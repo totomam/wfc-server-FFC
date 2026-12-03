@@ -56,7 +56,9 @@ const (
 
 func (c *Connection) GetMarioKartWiiTopTenRankings(regionId common.MarioKartWiiLeaderboardRegionId,
 	courseId common.MarioKartWiiCourseId) ([]MarioKartWiiTopTenRanking, error) {
-	rows, err := c.pool.Query(c.ctx, getTopTenRankingsQuery, regionId, courseId)
+	ctx, cancel := c.callCtx()
+	defer cancel()
+	rows, err := c.pool.Query(ctx, getTopTenRankingsQuery, regionId, courseId)
 	if err != nil {
 		return nil, err
 	}
@@ -80,7 +82,9 @@ func (c *Connection) GetMarioKartWiiTopTenRankings(regionId common.MarioKartWiiL
 }
 
 func (c *Connection) GetMarioKartWiiGhostData(courseId common.MarioKartWiiCourseId, time int) (int, error) {
-	row := c.pool.QueryRow(c.ctx, getGhostDataQuery, courseId, time)
+	ctx, cancel := c.callCtx()
+	defer cancel()
+	row := c.pool.QueryRow(ctx, getGhostDataQuery, courseId, time)
 
 	var fileId int
 	if err := row.Scan(&fileId); err != nil {
@@ -92,7 +96,9 @@ func (c *Connection) GetMarioKartWiiGhostData(courseId common.MarioKartWiiCourse
 
 func (c *Connection) GetMarioKartWiiStoredGhostData(regionId common.MarioKartWiiLeaderboardRegionId,
 	courseId common.MarioKartWiiCourseId) (int, int, error) {
-	row := c.pool.QueryRow(c.ctx, getStoredGhostDataQuery, regionId, courseId)
+	ctx, cancel := c.callCtx()
+	defer cancel()
+	row := c.pool.QueryRow(ctx, getStoredGhostDataQuery, regionId, courseId)
 
 	var pid int
 	var fileId int
@@ -104,7 +110,9 @@ func (c *Connection) GetMarioKartWiiStoredGhostData(regionId common.MarioKartWii
 }
 
 func (c *Connection) GetMarioKartWiiFile(fileId int) ([]byte, error) {
-	row := c.pool.QueryRow(c.ctx, getFileQuery, fileId)
+	ctx, cancel := c.callCtx()
+	defer cancel()
+	row := c.pool.QueryRow(ctx, getFileQuery, fileId)
 
 	var file []byte
 	if err := row.Scan(&file); err != nil {
@@ -115,7 +123,9 @@ func (c *Connection) GetMarioKartWiiFile(fileId int) ([]byte, error) {
 }
 
 func (c *Connection) GetMarioKartWiiGhostFile(courseId common.MarioKartWiiCourseId, time int, pid int) ([]byte, error) {
-	row := c.pool.QueryRow(c.ctx, getGhostFileQuery, courseId, time, pid)
+	ctx, cancel := c.callCtx()
+	defer cancel()
+	row := c.pool.QueryRow(ctx, getGhostFileQuery, courseId, time, pid)
 
 	var ghost []byte
 	if err := row.Scan(&ghost); err != nil {
@@ -127,7 +137,9 @@ func (c *Connection) GetMarioKartWiiGhostFile(courseId common.MarioKartWiiCourse
 
 func (c *Connection) InsertMarioKartWiiGhostFile(regionId common.MarioKartWiiLeaderboardRegionId,
 	courseId common.MarioKartWiiCourseId, score int, pid int, playerInfo string, ghost []byte) error {
-	_, err := c.pool.Exec(c.ctx, insertGhostFileStatement, regionId, courseId, score, pid, playerInfo, ghost)
+	ctx, cancel := c.callCtx()
+	defer cancel()
+	_, err := c.pool.Exec(ctx, insertGhostFileStatement, regionId, courseId, score, pid, playerInfo, ghost)
 
 	return err
 }

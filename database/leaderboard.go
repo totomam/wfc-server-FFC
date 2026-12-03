@@ -14,13 +14,15 @@ team_a, team_b, status, queue, created_at, reporter_pid, pair_seen FROM match_re
 WHERE created_at >= $1 AND created_at < $2 ORDER BY created_at, id LIMIT $3`
 
 func (c *Connection) LoadMatches(from, to time.Time, limit int) ([]ffcstats.Match, error) {
+	ctx, cancel := c.callCtx()
+	defer cancel()
 	if from.IsZero() {
 		from = time.Unix(0, 0).UTC()
 	}
 	if to.IsZero() {
 		to = time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
 	}
-	rows, err := c.pool.Query(c.ctx, queryMatchRows, from, to, limit)
+	rows, err := c.pool.Query(ctx, queryMatchRows, from, to, limit)
 	if err != nil {
 		return nil, err
 	}

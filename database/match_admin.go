@@ -46,17 +46,14 @@ var (
 	ErrMatchState = errors.New("row already in that state")
 )
 
-func (c *Connection) ensureVoidCols() error {
-	_, err := c.pool.Exec(c.ctx, queryAddVoidCols)
-	return err
-}
-
 // LoadAdminMatches: the newest limit rows (of pid, 0 = all), every status, with the read-time forfeit status.
 func (c *Connection) LoadAdminMatches(pid uint32, limit int) ([]AdminMatch, error) {
-	if err := c.ensureVoidCols(); err != nil {
+	ctx, cancel := c.callCtx()
+	defer cancel()
+	if err := c.ensureMatchCols(); err != nil {
 		return nil, err
 	}
-	rows, err := c.pool.Query(c.ctx, queryAdminMatches, int64(pid), limit)
+	rows, err := c.pool.Query(ctx, queryAdminMatches, int64(pid), limit)
 	if err != nil {
 		return nil, err
 	}
@@ -106,14 +103,16 @@ func (c *Connection) UnvoidMatch(id int64) (string, error) {
 }
 
 func (c *Connection) voidOp(q string, id int64, args ...any) (string, error) {
-	if err := c.ensureVoidCols(); err != nil {
+	ctx, cancel := c.callCtx()
+	defer cancel()
+	if err := c.ensureMatchCols(); err != nil {
 		return "", err
 	}
 	var s string
-	err := c.pool.QueryRow(c.ctx, q, append([]any{id}, args...)...).Scan(&s)
+	err := c.pool.QueryRow(ctx, q, append([]any{id}, args...)...).Scan(&s)
 	if errors.Is(err, pgx.ErrNoRows) {
 		var n int
-		if c.pool.QueryRow(c.ctx, `SELECT count(*) FROM match_results WHERE id = $1`, id).Scan(&n); n == 0 {
+		if c.pool.QueryRow(ctx, `SELECT count(*) FROM match_results WHERE id = $1`, id).Scan(&n); n == 0 {
 			return "", ErrNoMatch
 		}
 		return "", ErrMatchState

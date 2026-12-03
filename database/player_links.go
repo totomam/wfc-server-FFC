@@ -38,13 +38,17 @@ type PlayerLink struct {
 }
 
 func (c *Connection) CreatePlayerLinksTable() error {
-	_, err := c.pool.Exec(c.ctx, ffcPlayerLinksTable)
+	ctx, cancel := c.migrateCtx()
+	defer cancel()
+	_, err := c.pool.Exec(ctx, ffcPlayerLinksTable)
 	return err
 }
 
 // PlayerLinks: alias -> canonical, for ffcstats.ApplyLinks.
 func (c *Connection) PlayerLinks() (map[uint32]uint32, error) {
-	rows, err := c.pool.Query(c.ctx, `SELECT alias_pid, canonical_pid FROM ffc_player_links`)
+	ctx, cancel := c.callCtx()
+	defer cancel()
+	rows, err := c.pool.Query(ctx, `SELECT alias_pid, canonical_pid FROM ffc_player_links`)
 	if err != nil {
 		return nil, err
 	}
@@ -61,7 +65,9 @@ func (c *Connection) PlayerLinks() (map[uint32]uint32, error) {
 }
 
 func (c *Connection) ListPlayerLinks() ([]PlayerLink, error) {
-	rows, err := c.pool.Query(c.ctx, `SELECT alias_pid, canonical_pid, note, created_at FROM ffc_player_links ORDER BY canonical_pid, alias_pid`)
+	ctx, cancel := c.callCtx()
+	defer cancel()
+	rows, err := c.pool.Query(ctx, `SELECT alias_pid, canonical_pid, note, created_at FROM ffc_player_links ORDER BY canonical_pid, alias_pid`)
 	if err != nil {
 		return nil, err
 	}
@@ -82,17 +88,19 @@ func (c *Connection) ListPlayerLinks() ([]PlayerLink, error) {
 // AddPlayerLink links alias to canonical (both must be known profiles) and returns the canonical actually used.
 // Re-linking an alias replaces its old link.
 func (c *Connection) AddPlayerLink(alias, canonical uint32, note string) (uint32, error) {
+	ctx, cancel := c.callCtx()
+	defer cancel()
 	if alias == 0 || canonical == 0 || len(note) > 64 {
 		return 0, ErrPlayerLinkInvalid
 	}
-	tx, err := c.pool.Begin(c.ctx)
+	tx, err := c.pool.Begin(ctx)
 	if err != nil {
 		return 0, err
 	}
-	defer tx.Rollback(c.ctx) //nolint:errcheck
+	defer tx.Rollback(ctx) //nolint:errcheck
 	for _, pid := range []uint32{alias, canonical} {
 		var ok bool
-		if err := tx.QueryRow(c.ctx, queryProfileExists, pid).Scan(&ok); err != nil {
+		if err := tx.QueryRow(ctx, queryProfileExists, pid).Scan(&ok); err != nil {
 			return 0, err
 		}
 		if !ok {
@@ -100,7 +108,7 @@ func (c *Connection) AddPlayerLink(alias, canonical uint32, note string) (uint32
 		}
 	}
 	var up int64
-	switch err := tx.QueryRow(c.ctx, `SELECT canonical_pid FROM ffc_player_links WHERE alias_pid = $1`, canonical).Scan(&up); {
+	switch err := tx.QueryRow(ctx, `SELECT canonical_pid FROM ffc_player_links WHERE alias_pid = $1`, canonical).Scan(&up); {
 	case err == nil:
 		canonical = uint32(up)
 	case !errors.Is(err, pgx.ErrNoRows):
@@ -109,18 +117,20 @@ func (c *Connection) AddPlayerLink(alias, canonical uint32, note string) (uint32
 	if canonical == alias {
 		return 0, ErrPlayerLinkInvalid
 	}
-	if _, err := tx.Exec(c.ctx, `UPDATE ffc_player_links SET canonical_pid = $2 WHERE canonical_pid = $1`, alias, canonical); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE ffc_player_links SET canonical_pid = $2 WHERE canonical_pid = $1`, alias, canonical); err != nil {
 		return 0, err
 	}
-	if _, err := tx.Exec(c.ctx, `INSERT INTO ffc_player_links (alias_pid, canonical_pid, note) VALUES ($1, $2, $3)
+	if _, err := tx.Exec(ctx, `INSERT INTO ffc_player_links (alias_pid, canonical_pid, note) VALUES ($1, $2, $3)
 		ON CONFLICT (alias_pid) DO UPDATE SET canonical_pid = EXCLUDED.canonical_pid, note = EXCLUDED.note, created_at = now() AT TIME ZONE 'UTC'`,
 		alias, canonical, note); err != nil {
 		return 0, err
 	}
-	return canonical, tx.Commit(c.ctx)
+	return canonical, tx.Commit(ctx)
 }
 
 func (c *Connection) DeletePlayerLink(alias uint32) (bool, error) {
-	tag, err := c.pool.Exec(c.ctx, `DELETE FROM ffc_player_links WHERE alias_pid = $1`, alias)
+	ctx, cancel := c.callCtx()
+	defer cancel()
+	tag, err := c.pool.Exec(ctx, `DELETE FROM ffc_player_links WHERE alias_pid = $1`, alias)
 	return tag.RowsAffected() > 0, err
 }
