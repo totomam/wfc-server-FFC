@@ -12,7 +12,7 @@ import (
 var queryMatchRows = `SELECT id, pid_a, pid_b, COALESCE(winner_pid, 0), draw, time_up, modded, match_ver, name_a, name_b,
 team_a, team_b, status, queue, created_at, reporter_pid, pair_seen FROM match_results
 WHERE created_at >= $1 AND created_at < $2
-AND NOT (source = 'abandon' AND NOT ` + reportingPidSQL("match_results.pid_a") + ` AND NOT ` + reportingPidSQL("match_results.pid_b") + `)
+AND NOT (source = 'abandon' AND NOT ` + reportingPidSQL("match_results.pid_a", "match_results.created_at") + ` AND NOT ` + reportingPidSQL("match_results.pid_b", "match_results.created_at") + `)
 ORDER BY created_at, id LIMIT $3`
 
 func (c *Connection) LoadMatches(from, to time.Time, limit int) ([]ffcstats.Match, error) {

@@ -113,8 +113,12 @@ reporter_pid, pair_seen, source) VALUES ($1, $2, $2, '[]'::jsonb, '[]'::jsonb, '
 	}
 	defer db.pool.Exec(db.ctx, `DELETE FROM match_results WHERE pid_a = $1 AND pid_b IN ($2, $3)`, int64(a), int64(b), int64(c))
 	stock := ins(a, b)
+	defer seedReporter(t, &db, c)() // c had reported before its abandon row below
+	if _, err := db.pool.Exec(db.ctx, `UPDATE match_results SET created_at = created_at - interval '1 hour' WHERE pid_a = $1 AND pid_b = 930009999`, int64(c)); err != nil {
+		t.Fatal(err)
+	}
 	modded := ins(a, c)
-	defer seedReporter(t, &db, c)()
+	defer seedReporter(t, &db, b)() // b reports only AFTER the stock-era row: that row stays hidden
 	ms, err := db.LoadMatches(time.Time{}, time.Time{}, 100000)
 	if err != nil {
 		t.Fatal(err)
