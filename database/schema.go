@@ -1,6 +1,7 @@
 package database
 
 import (
+	"context"
 	"sync/atomic"
 	"wwfc/logging"
 )
@@ -32,7 +33,6 @@ func (c *Connection) updateUsersUserIDGsbrcdConstraint() {
 	ctx, cancel := c.migrateCtx()
 	defer cancel()
 	for _, stmt := range []string{
-		`CREATE INDEX IF NOT EXISTS users_user_id_gsbrcd_idx ON public.users (user_id, gsbrcd);`,
 		`CREATE INDEX IF NOT EXISTS users_ng_device_id_gin_idx ON public.users USING GIN (ng_device_id);`,
 		`CREATE INDEX IF NOT EXISTS users_last_ip_address_idx ON public.users (last_ip_address);`,
 		`CREATE INDEX IF NOT EXISTS users_has_ban_profile_id_idx ON public.users (profile_id) WHERE has_ban = true;`,
@@ -59,6 +59,7 @@ func (c *Connection) updateUsersUserIDGsbrcdConstraint() {
 	}
 	if alreadyExists {
 		usersUserIDGsbrcdUnique.Store(true)
+		c.dropPlainUserIDGsbrcdIndex(ctx)
 		return
 	}
 
@@ -76,6 +77,10 @@ func (c *Connection) updateUsersUserIDGsbrcdConstraint() {
 			"check-then-insert behaviour meanwhile). To find them: SELECT user_id, gsbrcd, array_agg(profile_id) "+
 			"FROM users GROUP BY user_id, gsbrcd HAVING count(*) > 1;")
 		usersUserIDGsbrcdUnique.Store(false)
+		// Logins still need an index on these columns until the duplicates are resolved.
+		if _, err := c.pool.Exec(ctx, `CREATE INDEX IF NOT EXISTS `+usersUserIDGsbrcdPlainIndex+` ON public.users (user_id, gsbrcd)`); err != nil {
+			logging.Error("DATABASE", "Failed to create the plain (user_id, gsbrcd) index:", err)
+		}
 		return
 	}
 
@@ -87,6 +92,17 @@ func (c *Connection) updateUsersUserIDGsbrcdConstraint() {
 		return
 	}
 	usersUserIDGsbrcdUnique.Store(true)
+	c.dropPlainUserIDGsbrcdIndex(ctx)
+}
+
+// usersUserIDGsbrcdPlainIndex duplicates the index behind the UNIQUE (user_id, gsbrcd) constraint (ops audit
+// 2026-12-02): it exists only while duplicate rows block the constraint, and is dropped once the constraint is there.
+const usersUserIDGsbrcdPlainIndex = "users_user_id_gsbrcd_idx"
+
+func (c *Connection) dropPlainUserIDGsbrcdIndex(ctx context.Context) {
+	if _, err := c.pool.Exec(ctx, `DROP INDEX IF EXISTS public.`+usersUserIDGsbrcdPlainIndex); err != nil {
+		logging.Error("DATABASE", "Failed to drop the duplicate", usersUserIDGsbrcdPlainIndex, "index:", err)
+	}
 }
 
 func (c *Connection) UpdateTables() {

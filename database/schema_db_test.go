@@ -104,8 +104,18 @@ func TestUpdateUsersUserIDGsbrcdConstraintAddedWhenClean(t *testing.T) {
 		t.Fatal("expected the UNIQUE (user_id, gsbrcd) constraint to be present")
 	}
 
+	// The plain (user_id, gsbrcd) index duplicates the constraint's own index: dropped once the constraint exists.
+	var plain bool
+	if err := db.pool.QueryRow(db.ctx,
+		`SELECT EXISTS(SELECT 1 FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'users' AND indexname = $1)`,
+		usersUserIDGsbrcdPlainIndex).Scan(&plain); err != nil {
+		t.Fatal(err)
+	}
+	if plain {
+		t.Errorf("duplicate index %s still present next to the UNIQUE constraint", usersUserIDGsbrcdPlainIndex)
+	}
+
 	for _, indexName := range []string{
-		"users_user_id_gsbrcd_idx",
 		"users_ng_device_id_gin_idx",
 		"users_last_ip_address_idx",
 		"users_has_ban_profile_id_idx",
