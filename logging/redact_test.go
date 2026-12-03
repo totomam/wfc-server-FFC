@@ -55,3 +55,11 @@ func TestRawDataForLog(t *testing.T) {
 		}
 	}
 }
+
+func TestRedactSakeSecrets(t *testing.T) {
+	in := `<a><loginTicket>abc123</loginTicket><ns:secretKey>k</ns:secretKey><gameid>1</gameid></a>`
+	want := `<a><loginTicket><redacted></loginTicket><ns:secretKey><redacted></ns:secretKey><gameid>1</gameid></a>`
+	if got := RedactSakeSecrets(in); got != want {
+		t.Fatalf("got %s", got)
+	}
+}

@@ -323,6 +323,14 @@ func (g *GameSpySession) login(command common.GameSpyCommand) {
 		return
 	}
 
+	if isStuckLogin(g.User.Created, cmdProfileId, g.User.ProfileId) {
+		// Ops audit 2026-12-02: grep "STUCK-LOGIN" to list players whose returning save was handed a throwaway
+		// profile (usual cause of DS error 60000 on first login). No IP and no friend code on purpose.
+		logging.Warn(g.ModuleName, "STUCK-LOGIN: returning save got a throwaway profile:",
+			"requested_profile_id=", cmdProfileId, "profile_id=", g.User.ProfileId, "user_id=", g.User.UserId,
+			"gamecd=", g.GameCode)
+	}
+
 	if g.User.Created {
 		logging.Event(
 			"profile_created",
@@ -337,7 +345,6 @@ func (g *GameSpySession) login(command common.GameSpyCommand) {
 	}
 
 	g.ModuleName = "GPCM:" + strconv.FormatInt(int64(g.User.ProfileId), 10) + "*"
-	g.ModuleName += "/" + common.CalcFriendCodeString(g.User.ProfileId, g.User.GsbrCode[:4]) + "*"
 
 	// Check to see if a session is already open with this profile ID
 	mutex.Lock()
@@ -374,7 +381,8 @@ func (g *GameSpySession) login(command common.GameSpyCommand) {
 	g.LoggedIn = true
 
 	g.ModuleName = "GPCM:" + strconv.FormatInt(int64(g.User.ProfileId), 10)
-	g.ModuleName += "/" + common.CalcFriendCodeString(g.User.ProfileId, g.User.GsbrCode[:4])
+	// Full friend codes are not put in every log tag any more (ops audit 2026-12-02); log it once here.
+	logging.Info(g.ModuleName, "Friend code:", common.CalcFriendCodeString(g.User.ProfileId, g.User.GsbrCode[:4]))
 
 	// Notify QR2 of the login
 	qr2.Login(g.User.ProfileId, g.GameCode, g.InGameName, g.ConsoleFriendCode, g.User.GsbrCode[:4], g.RemoteAddr, g.NeedsExploit, g.DeviceAuthenticated, g.User.Restricted)
@@ -627,4 +635,10 @@ func IsLoggedIn(profileID uint32) bool {
 
 	session, exists := sessions[profileID]
 	return exists && session.LoggedIn
+}
+
+// isStuckLogin reports whether a login looks like a returning save that the server could not match: the client
+// presented a profile ID (requestedProfileId != 0) but the database created a brand-new profile with a different ID.
+func isStuckLogin(created bool, requestedProfileId, gotProfileId uint32) bool {
+	return created && requestedProfileId != 0 && requestedProfileId != gotProfileId
 }

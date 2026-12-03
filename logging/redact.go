@@ -1,6 +1,9 @@
 package logging
 
-import "strconv"
+import (
+	"regexp"
+	"strconv"
+)
 
 // Code audit of release 2dcfbc3, tier 3 item 9: a GameSpy/GameStats packet that fails to parse (gpcm/main.go,
 // gamestats/main.go) gets logged in full under "Raw data:" - but the reason it failed to parse is exactly why
@@ -23,4 +26,11 @@ func RawDataForLog(s string) string {
 		return s
 	}
 	return string(r[:rawDataLogMaxLen]) + "...(truncated, " + strconv.Itoa(len(s)) + " bytes)"
+}
+
+var sakeSecretRe = regexp.MustCompile(`(<(?:\w+:)?(?:loginTicket|secretKey)>)[^<]*(</)`)
+
+// RedactSakeSecrets blanks the loginTicket and secretKey element contents of a SAKE SOAP body before it is logged.
+func RedactSakeSecrets(s string) string {
+	return sakeSecretRe.ReplaceAllString(s, "${1}<redacted>${2}")
 }

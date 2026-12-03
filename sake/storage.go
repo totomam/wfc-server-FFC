@@ -202,10 +202,12 @@ func handleStorageRequest(w http.ResponseWriter, r *http.Request) {
 
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
-		panic(err)
+		logging.Error(moduleName, "Failed to read request body:", err)
+		http.Error(w, "Bad Request", http.StatusBadRequest)
+		return
 	}
 
-	logging.Info("SAKE", "Received storage request with SOAPAction:", aurora.Yellow(headerAction), "and body:", aurora.Cyan(string(body)))
+	logging.Info("SAKE", "Received storage request with SOAPAction:", aurora.Yellow(headerAction), "and body:", aurora.Cyan(logging.RedactSakeSecrets(string(body))))
 
 	// Parse the SOAP request XML
 	soap := StorageRequestEnvelope{}
@@ -246,10 +248,12 @@ func handleStorageRequest(w http.ResponseWriter, r *http.Request) {
 
 	out, err := xml.Marshal(response)
 	if err != nil {
-		panic(err)
+		logging.Error(moduleName, "Failed to marshal response:", err)
+		http.Error(w, "Bad Request", http.StatusBadRequest)
+		return
 	}
 
-	logging.Info(moduleName, "Responding with body:", aurora.Cyan(string(out)))
+	logging.Info(moduleName, "Responding with body:", aurora.Cyan(logging.RedactSakeSecrets(string(out))))
 
 	payload := append([]byte(xml.Header), out...)
 

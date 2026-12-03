@@ -31,11 +31,11 @@ func heartbeat(moduleName string, conn net.PacketConn, addr net.UDPAddr, buffer 
 	}
 
 	if payload["dwc_mtype"] != "" {
-		logging.Info(moduleName, "Match type:", aurora.Cyan(payload["dwc_mtype"]))
+		logging.Debug(moduleName, "Match type:", aurora.Cyan(payload["dwc_mtype"]))
 	}
 
 	if payload["dwc_hoststate"] != "" {
-		logging.Info(moduleName, "Host state:", aurora.Cyan(payload["dwc_hoststate"]))
+		logging.Debug(moduleName, "Host state:", aurora.Cyan(payload["dwc_hoststate"]))
 	}
 
 	realIP, realPort := common.IPFormatToString(addr.String())
