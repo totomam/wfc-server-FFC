@@ -56,6 +56,8 @@ func StartServer(reload bool) {
 }
 
 func Shutdown() {
+	stopHolds()
+
 	// Save connection state
 	file, err := os.OpenFile("state/sb_connections.gob", os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
 	common.ShouldNotError(err)

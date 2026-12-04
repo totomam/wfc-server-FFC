@@ -7,5 +7,6 @@
   "rematch_memory_sec": 600,
   "open_after_sec": 60,
   "default_rank": 10,
-  "widen_hoststate": true
+  "widen_hoststate": true,
+  "hold_empty_ms": 8000
 }

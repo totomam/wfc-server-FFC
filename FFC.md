@@ -151,6 +151,9 @@ Read-only JSON on the NAS HTTP port, no auth, CORS `*`; computed on read from `m
   A pause > 30 s between queries starts a new search. Friend battles and self lookups untouched.
   `widen_hoststate` (default true): the first query's `dwc_hoststate = 2` also lists players still waiting
   (hoststate 0), so a joiner finds them on its first query instead of the second (~4 s later).
+  `hold_empty_ms` (default 8000, max 20000, 0 = stock): an empty answer is held until a compatible host registers
+  (re-checked every 250 ms), instead of the client asking again 4 s / 12 s later; two held searchers are never
+  given each other in the same instant (3 s pair guard). Log: `FFC hold: <pid> answered after ...` / `still empty`.
 - Settings: built-in defaults (`ffc_match.example.json`); copy to `ffc_match.json` in the server working dir to change
   them (re-read within 5 s of a change; `"enabled": false` = stock behaviour).
 
