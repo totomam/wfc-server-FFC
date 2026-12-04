@@ -80,8 +80,11 @@ var (
 	heldByConn = map[uint64]*heldQuery{}
 	heldByPid  = map[string]*heldQuery{}
 
-	// releaseWaitMax bounds how long a new packet waits for the released answer to be sent.
-	releaseWaitMax = 2 * time.Second
+	// releaseWaitMax bounds how long a new request waits for the released answer to be sent. It is above the
+	// frontend's SendPacket write timeout (5 s, main.go sendPacketWriteTimeout): a released answer stuck in a
+	// stalled write is either sent or its connection closed before the next answer may go, so answers on one
+	// connection stay in request order even under write stalls.
+	releaseWaitMax = 6 * time.Second
 )
 
 // ffcSearch answers a dental2ds server-list query synchronously (used by tests; the server uses ffcPrepare +

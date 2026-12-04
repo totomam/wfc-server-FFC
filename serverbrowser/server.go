@@ -80,6 +80,9 @@ func popUint32(buffer []byte, index int) (uint32, int, error) {
 	return binary.BigEndian.Uint32(buffer[index:]), index + 4, nil
 }
 
+// sendPacket writes a reply to the client through the frontend (a variable so tests can capture replies).
+var sendPacket = common.SendPacket
+
 var regexSelfLookup = regexp.MustCompile(`^dwc_pid ?= ?(\d{1,10})$`)
 
 func handleServerListRequest(moduleName string, connIndex uint64, address string, buffer []byte) {
@@ -350,7 +353,7 @@ func writeServerList(moduleName string, connIndex uint64, callerPublicIP string,
 	}
 
 	// Write the encrypted reply
-	if err := common.SendPacket(ServerName, connIndex, common.EncryptTypeX([]byte(secretKey), challenge, output)); err != nil {
+	if err := sendPacket(ServerName, connIndex, common.EncryptTypeX([]byte(secretKey), challenge, output)); err != nil {
 		logging.Error(moduleName, "Failed to send packet:", err)
 	}
 }

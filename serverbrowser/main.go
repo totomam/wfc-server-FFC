@@ -93,10 +93,6 @@ func HandlePacket(index uint64, data []byte, address string) {
 		}
 	}()
 
-	// A query of this connection still held (ffc_hold.go) is answered first, so replies keep request order and
-	// a held query never delays this packet (MATCH_TEST.md bug B).
-	releaseConn(index, true, "next request on its connection")
-
 	if !ffclimit.Allow(ffclimit.SBPacket, ffclimit.IPOf(address)) {
 		_ = common.CloseConnection(ServerName, index)
 		return
@@ -148,6 +144,11 @@ func HandlePacket(index uint64, data []byte, address string) {
 		if len(*buffer) < int(packetSize) {
 			return
 		}
+
+		// A query of this connection still held (ffc_hold.go) is answered before this request, so replies keep
+		// request order and a held query never delays it (MATCH_TEST.md bug B). Per request, not per packet: one
+		// TCP read can carry several pipelined requests, and the first of them may be the one that gets held.
+		releaseConn(index, true, "next request on its connection")
 
 		switch (*buffer)[2] {
 		case ServerListRequest:
