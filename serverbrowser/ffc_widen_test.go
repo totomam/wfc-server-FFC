@@ -7,7 +7,10 @@ import (
 
 // The widened first query finds a player that is still waiting (hoststate 0) and still refuses other states.
 func TestWidenedFilterFindsWaitingPlayer(t *testing.T) {
-	ffcmatch.SetConfigForTest(ffcmatch.Default)
+	c := ffcmatch.Default
+	c.WidenHostState = true
+	ffcmatch.SetConfigForTest(c)
+	defer ffcmatch.SetConfigForTest(ffcmatch.Default)
 	host := func(pid, state string) map[string]string {
 		return map[string]string{"gamename": "dental2ds", "+deviceauth": "1", "dwc_mver": "3", "dwc_pid": pid,
 			"maxplayers": "2", "numplayers": "1", "dwc_mtype": "0", "dwc_hoststate": state, "dwc_suspend": "0"}

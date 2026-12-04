@@ -149,13 +149,15 @@ Read-only JSON on the NAS HTTP port, no auth, CORS `*`; computed on read from `m
   Rank within `rank_window` + `rank_widen_per_sec` x seconds, same region letter of the game code (VDEE/VDEP/VDEJ)
   for `region_sec`, not your last opponent for `rematch_sec`; everything off after `open_after_sec` (default 60 s).
   A pause > 30 s between queries starts a new search. Friend battles and self lookups untouched.
-  `widen_hoststate` (default true): the first query's `dwc_hoststate = 2` also lists players still waiting
-  (hoststate 0), so a joiner finds them on its first query instead of the second (~4 s later).
-  `hold_empty_ms` (default 8000, max 20000, 0 = stock): an empty answer is held until a compatible host registers
+  `widen_hoststate` (default false = stock; suggested true): the first query's `dwc_hoststate = 2` also lists players
+  still waiting (hoststate 0), so a joiner finds them on its first query instead of the second (~4 s later).
+  `hold_empty_ms` (default 0 = stock; suggested 8000, max 20000): an empty answer is held until a compatible host registers
   (re-checked every 250 ms), instead of the client asking again 4 s / 12 s later; two held searchers are never
   given each other in the same instant (3 s pair guard). Log: `FFC hold: <pid> answered after ...` / `still empty`.
 - Settings: built-in defaults (`ffc_match.example.json`); copy to `ffc_match.json` in the server working dir to change
-  them (re-read within 5 s of a change; `"enabled": false` = stock behaviour).
+  them (re-read within 5 s of a change; `"enabled": false` = stock rank/region/rematch behaviour).
+  `widen_hoststate` and `hold_empty_ms` are switched only by their own keys, independent of `enabled`: a missing key
+  (or no ffc_match.json at all) = off, so deploying a new build never turns them on by itself.
 
 ## Challenges (ffc-decomp ROADMAP #73, server part)
 - `challenges.json` next to the server (`challenges.example.json`; re-read per request): id, title, start/end (UTC),

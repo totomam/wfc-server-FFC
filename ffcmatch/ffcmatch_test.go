@@ -114,7 +114,9 @@ func TestDisabledAndNoSelf(t *testing.T) {
 }
 
 func TestWidenHostState(t *testing.T) {
-	SetConfigForTest(Default)
+	on := Default
+	on.WidenHostState = true
+	SetConfigForTest(on)
 	in := "dwc_mver = 3 and dwc_pid != 42 and maxplayers = 2 and numplayers < 2 and dwc_mtype = 0 and dwc_hoststate = 2 and dwc_suspend = 0 and (Rank >= 0)"
 	want := "dwc_mver = 3 and dwc_pid != 42 and maxplayers = 2 and numplayers < 2 and dwc_mtype = 0 and (dwc_hoststate = 0 or dwc_hoststate = 2) and dwc_suspend = 0 and (Rank >= 0)"
 	if got := WidenHostState(in); got != want {
@@ -131,10 +133,7 @@ func TestWidenHostState(t *testing.T) {
 			t.Fatalf("%q rewritten to %q", f, got)
 		}
 	}
-	c := Default
-	c.WidenHostState = false
-	SetConfigForTest(c)
-	defer SetConfigForTest(Default)
+	SetConfigForTest(Default)
 	if got := WidenHostState(in); got != in {
 		t.Fatal("rewritten with widen_hoststate off")
 	}

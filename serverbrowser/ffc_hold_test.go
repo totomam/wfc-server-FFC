@@ -88,8 +88,11 @@ func TestFFCHoldCapClamped(t *testing.T) {
 	if holdMaxCap >= 30*time.Second-5*time.Second {
 		t.Fatalf("holdMaxCap %v too close to the client's 30 s list timeout", holdMaxCap)
 	}
-	if ffcmatch.Default.HoldEmptyMs <= 4000 || time.Duration(ffcmatch.Default.HoldEmptyMs)*time.Millisecond > holdMaxCap {
-		t.Fatalf("default hold %d ms should exceed the 4 s re-query gap and stay under the cap", ffcmatch.Default.HoldEmptyMs)
+	if ffcmatch.SuggestedHoldEmptyMs <= 4000 || time.Duration(ffcmatch.SuggestedHoldEmptyMs)*time.Millisecond > holdMaxCap {
+		t.Fatalf("suggested hold %d ms should exceed the 4 s re-query gap and stay under the cap", ffcmatch.SuggestedHoldEmptyMs)
+	}
+	if ffcmatch.Default.HoldEmptyMs != 0 {
+		t.Fatalf("built-in hold_empty_ms %d: must be off unless ffc_match.json sets it", ffcmatch.Default.HoldEmptyMs)
 	}
 }
 
