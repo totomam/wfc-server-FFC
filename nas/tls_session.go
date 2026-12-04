@@ -1,0 +1,149 @@
+package nas
+
+import (
+	"crypto/rand"
+	"sync"
+	"time"
+)
+
+// SSL session resumption for the DS exploit TLS path (SSLv3, RFC 6101 section 5.5 "abbreviated handshake").
+//
+// The DS SSL client (CPS, ov000 find_session_from_IP / cache_session / rcv_server_hello) keeps up to 4 sessions,
+// one per server IP:port. When the server sends a non-empty 32-byte session ID in its ServerHello, the DS stores
+// it with the master secret and offers it in its next ClientHello to the same address. If the server echoes the
+// same ID, both sides skip the certificate + RSA key exchange (about 0.9 s of DS CPU each) and derive new keys
+// from the cached master secret and the two new randoms.
+//
+// The cache lives in memory only (nothing survives a restart), is keyed by the random session ID alone, holds
+// at most dsSessionMax entries and forgets an entry dsSessionTTL after the full handshake that created it.
+// Session IDs and master secrets are never logged.
+
+const (
+	dsSessionIDLen = 32
+	dsSessionMax   = 1024
+	dsSessionTTL   = 10 * time.Minute
+)
+
+type dsSession struct {
+	masterSecret [48]byte
+	version      uint16
+	cipherSuite  uint16
+	created      time.Time
+}
+
+type dsSessionCache struct {
+	mu      sync.Mutex
+	max     int
+	ttl     time.Duration
+	now     func() time.Time
+	entries map[[dsSessionIDLen]byte]*dsSession
+}
+
+func newDSSessionCache(max int, ttl time.Duration) *dsSessionCache {
+	return &dsSessionCache{max: max, ttl: ttl, now: time.Now, entries: make(map[[dsSessionIDLen]byte]*dsSession)}
+}
+
+var dsSessions = newDSSessionCache(dsSessionMax, dsSessionTTL)
+
+// newDSSessionID returns a fresh random session ID (crypto/rand).
+func newDSSessionID() (id [dsSessionIDLen]byte, err error) {
+	_, err = rand.Read(id[:])
+	return
+}
+
+func (s *dsSession) wipe() {
+	for i := range s.masterSecret {
+		s.masterSecret[i] = 0
+	}
+}
+
+// put stores a session after a verified full handshake. When the cache is full it drops expired entries
+// first, then the oldest one.
+func (c *dsSessionCache) put(id [dsSessionIDLen]byte, masterSecret []byte, version, cipherSuite uint16) {
+	if len(masterSecret) != 48 || c.max <= 0 {
+		return
+	}
+	e := &dsSession{version: version, cipherSuite: cipherSuite}
+	copy(e.masterSecret[:], masterSecret)
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	now := c.now()
+	e.created = now
+	if old, ok := c.entries[id]; ok {
+		old.wipe()
+		delete(c.entries, id)
+	}
+	if len(c.entries) >= c.max {
+		for k, v := range c.entries {
+			if now.Sub(v.created) >= c.ttl {
+				v.wipe()
+				delete(c.entries, k)
+			}
+		}
+	}
+	for len(c.entries) >= c.max {
+		var oldestK [dsSessionIDLen]byte
+		var oldest *dsSession
+		for k, v := range c.entries {
+			if oldest == nil || v.created.Before(oldest.created) {
+				oldestK, oldest = k, v
+			}
+		}
+		oldest.wipe()
+		delete(c.entries, oldestK)
+	}
+	c.entries[id] = e
+}
+
+// get returns a copy of the master secret for a live session that matches the offered version and one of
+// the offered cipher suites; ok is false on a miss, an expired entry or a mismatch (= do a full handshake).
+func (c *dsSessionCache) get(id []byte, version uint16, offered []uint16) (masterSecret [48]byte, cipherSuite uint16, ok bool) {
+	if len(id) != dsSessionIDLen {
+		return
+	}
+	var k [dsSessionIDLen]byte
+	copy(k[:], id)
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	e, found := c.entries[k]
+	if !found {
+		return
+	}
+	if c.now().Sub(e.created) >= c.ttl {
+		e.wipe()
+		delete(c.entries, k)
+		return
+	}
+	if e.version != version {
+		return
+	}
+	for _, cs := range offered {
+		if cs == e.cipherSuite {
+			return e.masterSecret, e.cipherSuite, true
+		}
+	}
+	return
+}
+
+// drop forgets a session (a resumed handshake that failed its Finished check).
+func (c *dsSessionCache) drop(id []byte) {
+	if len(id) != dsSessionIDLen {
+		return
+	}
+	var k [dsSessionIDLen]byte
+	copy(k[:], id)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if e, ok := c.entries[k]; ok {
+		e.wipe()
+		delete(c.entries, k)
+	}
+}
+
+func (c *dsSessionCache) len() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.entries)
+}

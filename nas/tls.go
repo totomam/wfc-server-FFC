@@ -8,6 +8,7 @@ import (
 	"crypto/rc4"
 	"crypto/rsa"
 	"crypto/sha1"
+	"crypto/subtle"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/binary"
@@ -188,49 +189,56 @@ func setupExploitDS(config common.Config) {
 		panic(err)
 	}
 
-	serverCertsRecordDS = []byte{0x16, 0x03, 0x00}
+	serverCertsRecordDS = dsCertsRecord(certDS, wiiCertDS)
+}
+
+// dsCertsRecord builds the DS Certificate record (server cert + Wii cert) followed by the ServerHelloDone record.
+func dsCertsRecord(certDS, wiiCertDS []byte) []byte {
+	record := []byte{0x16, 0x03, 0x00}
 
 	// Length of the record
 	certLenDS := uint32(len(certDS))
 	wiiCertLenDS := uint32(len(wiiCertDS))
-	serverCertsRecordDS = append(serverCertsRecordDS, []byte{
+	record = append(record, []byte{
 		byte((certLenDS + wiiCertLenDS + 13) >> 8),
 		byte(certLenDS + wiiCertLenDS + 13),
 	}...)
 
-	serverCertsRecordDS = append(serverCertsRecordDS, 0xB)
+	record = append(record, 0xB)
 
-	serverCertsRecordDS = append(serverCertsRecordDS, []byte{
+	record = append(record, []byte{
 		byte((certLenDS + wiiCertLenDS + 9) >> 16),
 		byte((certLenDS + wiiCertLenDS + 9) >> 8),
 		byte(certLenDS + wiiCertLenDS + 9),
 	}...)
 
-	serverCertsRecordDS = append(serverCertsRecordDS, []byte{
+	record = append(record, []byte{
 		byte((certLenDS + wiiCertLenDS + 6) >> 16),
 		byte((certLenDS + wiiCertLenDS + 6) >> 8),
 		byte(certLenDS + wiiCertLenDS + 6),
 	}...)
 
-	serverCertsRecordDS = append(serverCertsRecordDS, []byte{
+	record = append(record, []byte{
 		byte(certLenDS >> 16),
 		byte(certLenDS >> 8),
 		byte(certLenDS),
 	}...)
 
-	serverCertsRecordDS = append(serverCertsRecordDS, certDS...)
+	record = append(record, certDS...)
 
-	serverCertsRecordDS = append(serverCertsRecordDS, []byte{
+	record = append(record, []byte{
 		byte(wiiCertLenDS >> 16),
 		byte(wiiCertLenDS >> 8),
 		byte(wiiCertLenDS),
 	}...)
 
-	serverCertsRecordDS = append(serverCertsRecordDS, wiiCertDS...)
+	record = append(record, wiiCertDS...)
 
-	serverCertsRecordDS = append(serverCertsRecordDS, []byte{
+	record = append(record, []byte{
 		0x16, 0x03, 0x00, 0x00, 0x04, 0x0E, 0x00, 0x00, 0x00,
 	}...)
+
+	return record
 }
 
 type tlsConnection struct {
@@ -272,7 +280,12 @@ var (
 	dsClientHelloPrefix = []byte{
 		0x16, 0x03, 0x00, 0x00, 0x2F, 0x01, 0x00, 0x00, 0x2B, 0x03, 0x00,
 	}
-	wiiClientHelloPrefix = []byte{
+	// The same ClientHello offering a 32-byte session ID to resume (tls_session.go)
+	dsClientHelloPrefixResume = []byte{
+		0x16, 0x03, 0x00, 0x00, 0x4F, 0x01, 0x00, 0x00, 0x4B, 0x03, 0x00,
+	}
+	dsClientHelloPrefixes = [][]byte{dsClientHelloPrefix, dsClientHelloPrefixResume}
+	wiiClientHelloPrefix  = []byte{
 		0x80, 0x2B, 0x01, 0x03, 0x01, 0x00, 0x12, 0x00, 0x00, 0x00, 0x10, 0x00,
 		0x00, 0x35, 0x00, 0x00, 0x2F, 0x00, 0x00, 0x0A, 0x00, 0x00, 0x09, 0x00,
 		0x00, 0x05, 0x00, 0x00, 0x04,
@@ -299,10 +312,15 @@ func (c *tlsConnection) handleTLSHandshake() (err error) {
 
 	// Read client hello
 	var peekMatchWii, peekMatchDS bool
+	var dsHelloPrefix []byte
 	consumed := []byte{}
 	if rsaKeyDS != nil {
-		consumed, err = readBytes(c.Conn, dsClientHelloPrefix, consumed)
+		var which int
+		consumed, which, err = readBytesAny(c.Conn, dsClientHelloPrefixes, consumed)
 		peekMatchDS = err == nil
+		if peekMatchDS {
+			dsHelloPrefix = dsClientHelloPrefixes[which]
+		}
 	}
 
 	if rsaKeyWii != nil && err == errUnexpectedBytes {
@@ -322,7 +340,7 @@ func (c *tlsConnection) handleTLSHandshake() (err error) {
 		macFn, cipher, clientCipher, err = handleWiiTLSHandshake(moduleName, c.Conn)
 		version = VersionTLS10
 	case peekMatchDS:
-		macFn, cipher, clientCipher, err = handleDSSSLHandshake(moduleName, c.Conn)
+		macFn, cipher, clientCipher, err = handleDSSSLHandshake(moduleName, c.Conn, dsHelloPrefix)
 		version = VersionSSL30
 
 	case err == errUnexpectedBytes:
@@ -607,20 +625,84 @@ func handleWiiTLSHandshake(moduleName string, conn io.ReadWriter) (macFn macFunc
 	return
 }
 
-func handleDSSSLHandshake(moduleName string, conn io.ReadWriter) (macFn macFunction, cipher *rc4.Cipher, clientCipher *rc4.Cipher, err error) {
-	clientHello := append(dsClientHelloPrefix, make([]byte, 0x34-len(dsClientHelloPrefix))...)
-	_, err = io.ReadFull(conn, clientHello[len(dsClientHelloPrefix):])
+// dsCipherRC4MD5 is the only cipher suite the DS path selects (TLS_RSA_WITH_RC4_128_MD5).
+const dsCipherRC4MD5 = 0x0004
+
+// dsServerHello builds the ServerHello record (SSLv3, cipher RC4-MD5, no compression) with a 32-byte session ID.
+func dsServerHello(serverRandom, sessionID []byte) []byte {
+	hello := []byte{0x16, 0x03, 0x00, 0x00, 0x4A, 0x02, 0x00, 0x00, 0x46, 0x03, 0x00}
+	hello = append(hello, serverRandom...)
+	hello = append(hello, byte(len(sessionID)))
+	hello = append(hello, sessionID...)
+	return append(hello, byte(dsCipherRC4MD5>>8), byte(dsCipherRC4MD5&0xFF), 0x00)
+}
+
+// dsCheckClientFinished checks a decrypted client Finished record body (0x28 B message + 16 B MAC, read sequence 0).
+func dsCheckClientFinished(clientMAC, record, want []byte) bool {
+	if len(record) != 0x38 || len(want) < 36 {
+		return false
+	}
+	msg := record[:0x28]
+	header := []byte{0x16, 0x03, 0x00, 0x00, 0x28}
+	mac := macMD5(VersionSSL30, clientMAC).MAC(nil, make([]byte, 8), header, msg, nil)
+	ok := subtle.ConstantTimeCompare(msg[:4], []byte{0x14, 0x00, 0x00, 0x24})
+	ok &= subtle.ConstantTimeCompare(msg[4:0x28], want[:36])
+	ok &= subtle.ConstantTimeCompare(record[0x28:], mac)
+	return ok == 1
+}
+
+func dsCiphers(masterSecret, clientRandom, serverRandom []byte) (macFn macFunction, cipher, clientCipher *rc4.Cipher, clientMAC []byte) {
+	clientMAC, serverMAC, clientKey, serverKey, _, _ := keysFromMasterSecret(VersionSSL30, masterSecret, clientRandom, serverRandom, 16, 16, 0)
+	var err error
+	if cipher, err = rc4.NewCipher(serverKey); err != nil {
+		panic(err)
+	}
+	if clientCipher, err = rc4.NewCipher(clientKey); err != nil {
+		panic(err)
+	}
+	return macMD5(VersionSSL30, serverMAC), cipher, clientCipher, clientMAC
+}
+
+// handleDSSSLHandshake runs the DS (SSLv3) handshake after the ClientHello prefix (dsClientHelloPrefix or
+// dsClientHelloPrefixResume) was read. A ClientHello that offers a live cached session (tls_session.go) gets the
+// abbreviated handshake; anything else gets the full RSA handshake, which hands out a new session ID.
+func handleDSSSLHandshake(moduleName string, conn io.ReadWriter, prefix []byte) (macFn macFunction, cipher *rc4.Cipher, clientCipher *rc4.Cipher, err error) {
+	if len(prefix) != len(dsClientHelloPrefix) {
+		prefix = dsClientHelloPrefix
+	}
+	sidLen := 0
+	if prefix[4] == dsClientHelloPrefixResume[4] {
+		sidLen = dsSessionIDLen
+	}
+	helloLen := 5 + int(prefix[4])
+	clientHello := append(bytes.Clone(prefix), make([]byte, helloLen-len(prefix))...)
+	_, err = io.ReadFull(conn, clientHello[len(prefix):])
 	if err != nil {
 		logging.Error(moduleName, "Failed to read client hello:", err)
 		return
 	}
 
+	// version(2) random(32) session_id(1 + n) cipher_suites(2 + 4) compression(2)
+	p := 0x0b
+	clientRandom := clientHello[p : p+0x20]
+	p += 0x20
+	if int(clientHello[p]) != sidLen {
+		logging.Error(moduleName, "Invalid client hello session ID length:", aurora.BrightCyan(clientHello[p]))
+		err = errors.New("invalid client hello session ID length")
+		return
+	}
+	p++
+	offeredID := clientHello[p : p+sidLen]
+	p += sidLen
+	if binary.BigEndian.Uint16(clientHello[p:]) != 4 {
+		logging.Error(moduleName, "Invalid client hello cipher suite list")
+		err = errors.New("invalid client hello cipher suite list")
+		return
+	}
+	offered := []uint16{binary.BigEndian.Uint16(clientHello[p+2:]), binary.BigEndian.Uint16(clientHello[p+4:])}
+
 	finishHash := newFinishedHash(VersionSSL30)
-	finishHash.Write(clientHello[0x5:0x34])
-
-	clientRandom := clientHello[0x0b : 0x0b+0x20]
-
-	serverHello := []byte{0x16, 0x03, 0x00, 0x00, 0x2A, 0x02, 0x00, 0x00, 0x26, 0x03, 0x00}
+	finishHash.Write(clientHello[0x5:helloLen])
 
 	serverRandom := make([]byte, 0x20)
 	_, err = rand.Read(serverRandom)
@@ -629,22 +711,28 @@ func handleDSSSLHandshake(moduleName string, conn io.ReadWriter) (macFn macFunct
 		return
 	}
 
-	serverHello = append(serverHello, serverRandom...)
+	if sidLen == dsSessionIDLen {
+		if masterSecret, cs, ok := dsSessions.get(offeredID, VersionSSL30, offered); ok && cs == dsCipherRC4MD5 {
+			return dsResumeHandshake(moduleName, conn, finishHash, offeredID, masterSecret[:], clientRandom, serverRandom)
+		}
+	}
 
-	// Send an empty session ID
-	serverHello = append(serverHello, 0x00)
+	sessionID, err := newDSSessionID()
+	if err != nil {
+		logging.Error(moduleName, "Failed to generate session ID:", err)
+		return
+	}
 
-	// Select cipher suite TLS_RSA_WITH_RC4_128_MD5 (0x0004)
-	serverHello = append(serverHello, []byte{
-		0x00, 0x04, 0x00,
-	}...)
+	serverHello := dsServerHello(serverRandom, sessionID[:])
+	helloEnd := len(serverHello)
 
 	// Append the certs record to the server hello buffer
 	serverHello = append(serverHello, serverCertsRecordDS...)
 
-	finishHash.Write(serverHello[0x5:0x2F])
-	finishHash.Write(serverHello[0x34 : 0x34+(len(serverCertsRecordDS)-14)])
-	finishHash.Write(serverHello[0x34+(len(serverCertsRecordDS)-14)+5 : 0x34+(len(serverCertsRecordDS)-14)+5+4])
+	certsLen := len(serverCertsRecordDS) - 14
+	finishHash.Write(serverHello[0x5:helloEnd])
+	finishHash.Write(serverHello[helloEnd+5 : helloEnd+5+certsLen])
+	finishHash.Write(serverHello[helloEnd+5+certsLen+5 : helloEnd+5+certsLen+5+4])
 
 	_, err = conn.Write(serverHello)
 	if err != nil {
@@ -727,26 +815,22 @@ func handleDSSSLHandshake(moduleName string, conn io.ReadWriter) (macFn macFunct
 	masterSecret := make([]byte, 48)
 	prf30(masterSecret, preMasterSecret, []byte("master secret"), clientServerRandom)
 
-	_, serverMAC, clientKey, serverKey, _, _ := keysFromMasterSecret(VersionSSL30, masterSecret, clientRandom, serverRandom, 16, 16, 16)
+	var clientMAC []byte
+	macFn, cipher, clientCipher, clientMAC = dsCiphers(masterSecret, clientRandom, serverRandom)
 
-	// Create the server RC4 cipher
-	cipher, err = rc4.NewCipher(serverKey)
-	if err != nil {
-		panic(err)
-	}
-
-	// Create the client RC4 cipher
-	clientCipher, err = rc4.NewCipher(clientKey)
-	if err != nil {
-		panic(err)
-	}
-
-	// Create the mac function
-	macFn = macMD5(VersionSSL30, serverMAC)
+	// The client's Finished covers the messages up to the key exchange: compute it before adding its own message
+	wantClientFinish := finishHash.clientSum(masterSecret)
 
 	// Decrypt client finish
 	clientCipher.XORKeyStream(clientFinish, clientFinish)
 	finishHash.Write(clientFinish[:0x28])
+
+	// Only a verified handshake becomes a resumable session (the handshake itself is accepted as before)
+	if dsCheckClientFinished(clientMAC, clientFinish, wantClientFinish) {
+		dsSessions.put(sessionID, masterSecret, VersionSSL30, dsCipherRC4MD5)
+	} else {
+		logging.Warn(moduleName, "Client Finished did not verify: session not cached")
+	}
 
 	// Send ChangeCipherSpec
 	_, err = conn.Write([]byte{0x14, 0x03, 0x00, 0x00, 0x01, 0x01})
@@ -766,7 +850,86 @@ func handleDSSSLHandshake(moduleName string, conn io.ReadWriter) (macFn macFunct
 	return
 }
 
+// dsResumeHandshake is the SSLv3 abbreviated handshake: ServerHello (same session ID), ChangeCipherSpec and the
+// server Finished, then the client's ChangeCipherSpec and Finished. finishHash already holds the ClientHello.
+func dsResumeHandshake(moduleName string, conn io.ReadWriter, finishHash finishedHash, sessionID, masterSecret, clientRandom, serverRandom []byte) (macFn macFunction, cipher *rc4.Cipher, clientCipher *rc4.Cipher, err error) {
+	serverHello := dsServerHello(serverRandom, sessionID)
+	finishHash.Write(serverHello[0x5:])
+
+	var clientMAC []byte
+	macFn, cipher, clientCipher, clientMAC = dsCiphers(masterSecret, clientRandom, serverRandom)
+
+	serverFinish := append([]byte{0x14, 0x00, 0x00, 0x24}, finishHash.serverSum(masterSecret)[:36]...)
+	finishedRecord, _ := encryptTLS(macFn, cipher, serverFinish, 0, []byte{0x16, 0x03, 0x00, 0x00, 0x28})
+
+	out := append(serverHello, 0x14, 0x03, 0x00, 0x00, 0x01, 0x01)
+	out = append(out, finishedRecord...)
+	_, err = conn.Write(out)
+	if err != nil {
+		logging.Error(moduleName, "Failed to write to client:", err)
+		return
+	}
+
+	// The client's Finished also covers the server's Finished
+	finishHash.Write(serverFinish)
+	wantClientFinish := finishHash.clientSum(masterSecret)
+
+	buf := make([]byte, 0x0B+0x38)
+	_, err = io.ReadFull(conn, buf)
+	if err != nil {
+		logging.Error(moduleName, "Failed to read client finished (resumed session):", err)
+		return
+	}
+	if !bytes.Equal(buf[:0x0B], []byte{0x14, 0x03, 0x00, 0x00, 0x01, 0x01, 0x16, 0x03, 0x00, 0x00, 0x38}) {
+		dsSessions.drop(sessionID)
+		logging.Error(moduleName, "Invalid client change cipher spec + finished header (resumed session):", aurora.Cyan(fmt.Sprintf("%X ", buf[:0x0B])))
+		err = errors.New("invalid client change cipher spec + finished header")
+		return
+	}
+	clientFinish := buf[0x0B:]
+	clientCipher.XORKeyStream(clientFinish, clientFinish)
+	if !dsCheckClientFinished(clientMAC, clientFinish, wantClientFinish) {
+		dsSessions.drop(sessionID)
+		logging.Error(moduleName, "Client Finished did not verify (resumed session): session dropped")
+		err = errors.New("invalid client finished")
+		return
+	}
+	logging.Info(moduleName, "SSL session resumed")
+	return
+}
+
 var errUnexpectedBytes = errors.New("unexpected bytes")
+
+// readBytesAny is readBytes for several candidate prefixes of the same length: it stops at the first byte
+// that matches none of them and returns the index of the candidate that matched in full.
+func readBytesAny(r io.Reader, candidates [][]byte, consumed []byte) ([]byte, int, error) {
+	n := len(candidates[0])
+	buf := make([]byte, n)
+	copy(buf, consumed)
+	index := len(consumed)
+	match := func(upto int) int {
+		for i, c := range candidates {
+			if bytes.Equal(buf[:upto], c[:upto]) {
+				return i
+			}
+		}
+		return -1
+	}
+	if match(index) < 0 {
+		return buf[:index], -1, errUnexpectedBytes
+	}
+	for index < n {
+		k, err := r.Read(buf[index:])
+		if err != nil {
+			return buf[:index+k], -1, err
+		}
+		index += k
+		if match(index) < 0 {
+			return buf[:index], -1, errUnexpectedBytes
+		}
+	}
+	return buf, match(n), nil
+}
 
 func readBytes(r io.Reader, expected []byte, consumed []byte) ([]byte, error) {
 	index := len(consumed)
@@ -994,6 +1157,18 @@ func finishedSum30(md5, sha1 hash.Hash, masterSecret []byte, magic [4]byte) []by
 	copy(ret, md5Digest)
 	copy(ret[len(md5Digest):], sha1Digest)
 	return ret
+}
+
+// clientSum returns the contents of the verify_data member of a client's
+// Finished message (SSLv3 sender "CLNT"). Like serverSum it consumes its hashes.
+func (h finishedHash) clientSum(masterSecret []byte) []byte {
+	if h.version == VersionSSL30 {
+		return finishedSum30(h.clientMD5, h.client, masterSecret, [4]byte{0x43, 0x4C, 0x4E, 0x54})
+	}
+
+	out := make([]byte, 12)
+	prf10(out, masterSecret, []byte("client finished"), h.Sum())
+	return out
 }
 
 // serverSum returns the contents of the verify_data member of a server's
