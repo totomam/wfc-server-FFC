@@ -420,6 +420,9 @@ func (g *GameSpySession) login(command common.GameSpyCommand) {
 		panic(err)
 	}
 
+	// Kernel smoothed RTT of this GPCM connection, once per login (s213 ops item 5; Linux only)
+	go common.LogConnRTT(g.ModuleName, ServerName, g.ConnIndex)
+
 	logging.Event(
 		"logged_in",
 		map[string]any{

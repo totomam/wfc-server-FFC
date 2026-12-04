@@ -746,6 +746,26 @@ func (r *RPCFrontendPacket) SendPacket(args RPCFrontendPacket, _ *struct{}) erro
 	return nil
 }
 
+// RPCFrontendPacket.ConnRTT is called by the backend to read the kernel RTT of a connection (TCP_INFO on Linux,
+// OK = false elsewhere). The lock is only held to look the connection up.
+func (r *RPCFrontendPacket) ConnRTT(args RPCFrontendPacket, reply *common.TCPRTTInfo) error {
+	defer recoverRPCMethod("RPCFrontendPacket.ConnRTT")
+
+	rpcMutex.Lock()
+	conn := connections[args.Server][args.Index]
+	rpcMutex.Unlock()
+	if conn == nil {
+		return ErrBadIndex
+	}
+
+	info, err := common.TCPRTT(*conn)
+	if err != nil {
+		return err
+	}
+	*reply = info
+	return nil
+}
+
 // RPCFrontendPacket.CloseConnection is called by the backend to close a connection
 func (r *RPCFrontendPacket) CloseConnection(args RPCFrontendPacket, _ *struct{}) error {
 	rpcMutex.Lock()
