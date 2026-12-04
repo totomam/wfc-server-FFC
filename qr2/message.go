@@ -284,7 +284,7 @@ func SendClientMessage(senderIP string, destSearchID uint64, message []byte) {
 
 	timeOutCount := 0
 	for {
-		timer = time.AfterFunc(1*time.Second, func() {
+		timer = time.AfterFunc(clientMessageRetry, func() {
 			timeWaker.Assert()
 		})
 
@@ -299,7 +299,7 @@ func SendClientMessage(senderIP string, destSearchID uint64, message []byte) {
 			timeOutCount++
 
 			// Enforce a 10 second timeout
-			if timeOutCount <= 10 {
+			if time.Duration(timeOutCount)*clientMessageRetry <= clientMessageTimeout {
 				break
 			}
 
@@ -316,6 +316,16 @@ func SendClientMessage(senderIP string, destSearchID uint64, message []byte) {
 		}
 	}
 }
+
+// clientMessageRetry: resend interval of a server -> client QR2 message (NATNEG cookie, match command) until the
+// client acks it. Was 1 s; live logs (s213 ops item 4) showed 9/84 matches losing 1.1-2.8 s between cookie and
+// exchange to lost/late acks. A resend is a ~30-byte UDP packet, the ack is matched by packet count, and a
+// duplicate is harmless to the client (it re-acks), so a shorter interval only costs a few packets.
+// clientMessageTimeout keeps the total wait before the receiver is kicked at 10 s, as before.
+var (
+	clientMessageRetry   = 300 * time.Millisecond
+	clientMessageTimeout = 10 * time.Second
+)
 
 func processClientMessage(moduleName string, sender, receiver *Session, message []byte, isNatnegPacket bool, matchData common.MatchCommandData) (destSessionID uint32, packetCount uint32, destAddr net.UDPAddr) {
 	mutex.Lock()

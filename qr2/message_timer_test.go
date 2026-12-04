@@ -69,3 +69,69 @@ func TestSendClientMessageReturnsPromptlyOnAck(t *testing.T) {
 		t.Fatal("the ack path must not have kicked the player (receiver.login cleared)")
 	}
 }
+
+// TestSendClientMessageResendsQuickly (s213 ops item 4): a lost first copy is resent after clientMessageRetry
+// (300 ms), not 1 s; the receiver acks the second copy.
+func TestSendClientMessageResendsQuickly(t *testing.T) {
+	conn, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	dst, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = dst.Close() }()
+	oldConn := masterConn
+	masterConn = conn
+	defer func() { masterConn = oldConn }()
+
+	const searchID = 90011
+	receiver := &Session{
+		Authenticated:   true,
+		Data:            map[string]string{"dwc_pid": "90012"},
+		login:           &LoginInfo{ProfileID: 90012, DeviceAuthenticated: true},
+		messageMutex:    &deadlock.Mutex{},
+		messageAckWaker: &sleep.Waker{},
+		Addr:            *dst.LocalAddr().(*net.UDPAddr),
+	}
+	mutex.Lock()
+	sessionBySearchID[searchID] = receiver
+	mutex.Unlock()
+	defer func() {
+		mutex.Lock()
+		delete(sessionBySearchID, searchID)
+		mutex.Unlock()
+	}()
+
+	// Drop the first copy, ack the second
+	go func() {
+		buf := make([]byte, 256)
+		for n := 1; ; n++ {
+			if _, _, err := dst.ReadFrom(buf); err != nil {
+				return
+			}
+			if n == 2 {
+				receiver.messageAckWaker.Assert()
+				return
+			}
+		}
+	}()
+
+	start := time.Now()
+	SendClientMessage("203.0.113.1:5000", searchID, []byte{0xfd, 0xfc, 0, 0, 0, 0, 0, 0, 0, 0})
+	elapsed := time.Since(start)
+	if elapsed < clientMessageRetry || elapsed >= 800*time.Millisecond {
+		t.Fatalf("second copy acked after %v, want about %v", elapsed, clientMessageRetry)
+	}
+	if receiver.login == nil {
+		t.Fatal("receiver kicked")
+	}
+}
+
+func TestClientMessageTimeoutUnchanged(t *testing.T) {
+	if clientMessageRetry > 400*time.Millisecond || clientMessageTimeout != 10*time.Second {
+		t.Fatalf("retry %v / timeout %v", clientMessageRetry, clientMessageTimeout)
+	}
+}
