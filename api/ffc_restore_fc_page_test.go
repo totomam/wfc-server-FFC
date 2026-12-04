@@ -24,7 +24,11 @@ func TestFFCRestoreFCPage(t *testing.T) {
 		"Your in-game name (exactly as it appears in the game, capital letters included)",
 		"Restore my friend code", "Working...",
 		"Done! Your friend code is now ", ". Go back to the game and connect again.",
-		"That didn't work. Check that your friend code and in-game name are exactly right.",
+		"That didn't work. Please check:\\n",
+		"- the friend code is the one from your OLD server, all 12 digits;\\n",
+		"- your in-game name is exactly as it is on your save;\\n",
+		"- you have logged in on this server once before restoring;\\n",
+		"- you waited a minute after logging in, then tried again.\\n",
 		"Still stuck? Ask for help in our Discord: ",
 		"Can't reach the server right now. Please try again in a minute.",
 		"https://discord.gg/Qrtjxj4", `createElement("a")`, "noopener noreferrer",
@@ -37,6 +41,14 @@ func TestFFCRestoreFCPage(t *testing.T) {
 	for _, bad := range []string{"Could not restore:", "res.d.error", "res.d&&res.d.error"} {
 		if strings.Contains(body, bad) {
 			t.Fatal("has", bad)
+		}
+	}
+	// The failure message echoes no player data: showFailure takes no arguments and reads neither the form
+	// fields nor the response body.
+	fail := body[strings.Index(body, "function showFailure(){"):strings.Index(body, `form.addEventListener("submit"`)]
+	for _, bad := range []string{"getElementById(\"fc\")", "getElementById(\"sn\")", ".value", "res.d", "fmtFC"} {
+		if strings.Contains(fail, bad) {
+			t.Fatal("failure message echoes player data:", bad)
 		}
 	}
 	// No external resources other than the one Discord link, which is a player-clicked navigation target built

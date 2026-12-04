@@ -23,6 +23,12 @@ import (
 // reason, rather than made reason-specific: a reason-specific message here ("no profile found for that name")
 // would let a visitor learn whether a given in-game name/friend code exists by trying it, which is exactly what
 // R5's single generic rejection response exists to prevent.
+//
+// Ops 2026-12-04 (no_matching_profile was 3 of 10 attempts that week): the failure message now lists what to
+// check (old friend code, all 12 digits; exact in-game name; one login here first; a minute's wait after it).
+// Same generic-rejection rule: the list is shown for EVERY rejection, never keyed to the reason, and echoes no
+// player data back (no friend code or name from the form or the response). Plain text; #out is pre-wrap, so the
+// \n line breaks show.
 const ffcRestoreFCHTML = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Fix error 60000 - restore your friend code</title>
@@ -65,10 +71,13 @@ function showFailure(){
  out.className="err";
  out.textContent="";
  out.appendChild(document.createTextNode(
-  "That didn't work. Check that your friend code and in-game name are exactly right. This only works within 24 "+
-  "hours of your first connection here, and before you've played a match. Haven't connected to the game at all "+
-  "yet? Connect once first so our server can make your profile, then come back and try this page again. If "+
-  "you've tried several times, wait a while and try again. Still stuck? Ask for help in our Discord: "
+  "That didn't work. Please check:\n"+
+  "- the friend code is the one from your OLD server, all 12 digits;\n"+
+  "- your in-game name is exactly as it is on your save;\n"+
+  "- you have logged in on this server once before restoring;\n"+
+  "- you waited a minute after logging in, then tried again.\n"+
+  "This only works within 24 hours of your first connection here, and before you've played a match. If you've "+
+  "tried several times, wait a while and try again. Still stuck? Ask for help in our Discord: "
  ));
  var a=document.createElement("a");
  a.href=DISCORD_URL;
