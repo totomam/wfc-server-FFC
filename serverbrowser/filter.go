@@ -3,6 +3,7 @@ package serverbrowser
 import (
 	"fmt"
 	"strconv"
+	"time"
 	"wwfc/filter"
 	"wwfc/logging"
 	"wwfc/qr2"
@@ -66,7 +67,7 @@ func filterSelfLookup(moduleName string, servers []map[string]string, queryGame 
 	// Authenticated-only server list below meant this lookup could sit
 	// blocked for the whole challenge window.
 	if pid, err := strconv.ParseUint(dwcPid, 10, 32); err == nil {
-		if data, ok := qr2.GetSessionDataByProfileID(uint32(pid)); ok && data["gamename"] == queryGame {
+		if data, ok := sessionDataByPID(uint32(pid)); ok && data["gamename"] == queryGame {
 			logging.Info(moduleName, "Lookup", aurora.Cyan(dwcPid), "ok (via login session)")
 			return []map[string]string{data}
 		}
@@ -103,12 +104,52 @@ func filterSelfLookup(moduleName string, servers []map[string]string, queryGame 
 	}
 
 	if len(filtered) == 0 {
-		logging.Error(moduleName, "Could not find server with dwc_pid", aurora.Cyan(dwcPid))
 		return []map[string]string{}
 	}
 
 	logging.Info(moduleName, "Self lookup for", aurora.Cyan(dwcPid), "matched", aurora.BrightCyan(len(filtered)), "servers via public IP")
 	return filtered
+}
+
+// selfLookupWait bounds how long a "dwc_pid = X" lookup waits for X's entry to appear (or to become complete,
+// e.g. the profile's first heartbeat still being processed) instead of answering an empty list. An empty answer
+// costs the client a fixed 12 s before it asks again (DWCi_SBCallback / DWCi_MatchProcess, IDEAS.md M2); the
+// host's own heartbeat normally lands a few ms before its lookup, so a short wait closes that race.
+var (
+	selfLookupWait = 150 * time.Millisecond
+	selfLookupPoll = 25 * time.Millisecond
+
+	// qr2 accessors (replaced in tests)
+	sessionServers   = qr2.GetSessionServers
+	sessionDataByPID = qr2.GetSessionDataByProfileID
+	noteSelfLookup   = qr2.NoteSelfLookup
+)
+
+// lookupWithWait runs filterSelfLookup, retrying every selfLookupPoll for up to selfLookupWait while the answer
+// is empty. A non-empty answer that is the caller's own entry is recorded as the host's self-lookup
+// (qr2.NoteSelfLookup), which GPCM uses to time a guest's RESERVATION.
+func lookupWithWait(moduleName string, queryGame string, dwcPid string, publicIP string) []map[string]string {
+	start := time.Now()
+	for {
+		servers := filterSelfLookup(moduleName, sessionServers(), queryGame, dwcPid, publicIP)
+		if len(servers) != 0 {
+			if waited := time.Since(start); waited >= selfLookupPoll {
+				logging.Notice(moduleName, "Lookup", aurora.Cyan(dwcPid), "answered after waiting", aurora.Cyan(waited.Round(time.Millisecond).String()))
+			}
+			if s := servers[0]; s["publicip"] == publicIP || s["+gppublicip"] == publicIP {
+				if pid, ok := qr2.ParseProfileID(dwcPid); ok {
+					noteSelfLookup(pid)
+				}
+			}
+			return servers
+		}
+		waited := time.Since(start)
+		if waited >= selfLookupWait {
+			logging.Error(moduleName, "Could not find server with dwc_pid", aurora.Cyan(dwcPid), "after", aurora.Cyan(waited.Round(time.Millisecond).String()))
+			return servers
+		}
+		time.Sleep(min(selfLookupPoll, selfLookupWait-waited))
+	}
 }
 
 // safeEval is a second guard around filter.Eval: a panic in the evaluator

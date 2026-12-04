@@ -41,6 +41,9 @@ type Session struct {
 	messageAckWaker *sleep.Waker
 	groupPointer    *Group
 	GroupName       string
+	// SelfLookupDone: the owner's "dwc_pid = <own pid>" server-browser lookup has been answered with its own
+	// entry (NoteSelfLookup). A new session (new match setup) starts false again.
+	SelfLookupDone bool
 }
 
 var (
