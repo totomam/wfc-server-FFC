@@ -300,7 +300,7 @@ func SendClientMessage(senderIP string, destSearchID uint64, message []byte) {
 		// Wait for an ack or timeout
 		switch s.Fetch(true) {
 		case &timeWaker:
-			// Enforce a 10 second timeout
+			// Give up at the first tick at or past clientMessageTimeout (~10.2 s, up to 34 sends)
 			if time.Since(start) < clientMessageTimeout {
 				break
 			}
@@ -320,8 +320,10 @@ func SendClientMessage(senderIP string, destSearchID uint64, message []byte) {
 }
 
 // Client-message resend interval and give-up time. A lost first packet used to cost a full second (live logs:
-// 9 of 84 matches lost 1.1-2.8 s between the NATNEG cookie and the exchange); resending every 300 ms keeps the
-// same 10 s give-up time. A resend is the same packet (same packet count) the 1 s loop already sent.
+// 9 of 84 matches lost 1.1-2.8 s between the NATNEG cookie and the exchange). Now resent every 300 ms; the player
+// is dropped at the first resend tick at or past clientMessageTimeout: about 10.2 s and up to 34 sends (the old
+// 1 s loop: 11 s, 11 sends). A resend is the same packet (same packet count); the DS acks it again and drops the
+// repeat (ov001 qr_got_recent_message).
 var (
 	clientMessageRetry   = 300 * time.Millisecond
 	clientMessageTimeout = 10 * time.Second
