@@ -283,7 +283,13 @@ func handleConnection(conn net.PacketConn, addr net.UDPAddr, buffer []byte, n in
 		}
 
 		logging.Info("QR2", "Command:", aurora.Yellow("AVAILABLE"))
-		_, _ = conn.WriteTo(createResponseHeader(AvailableRequest, 0), &addr)
+		// Sent twice, availableRepeat apart: the AVAILABLE check is the first packet of every login, and a lost
+		// reply costs the DS a full resend timeout. The DS acts on the first reply; the copy arrives after that. 7 bytes
+		// each, so a spoofed request (>= 7 bytes) gets back at most twice its size.
+		reply := createResponseHeader(AvailableRequest, 0)
+		_, _ = conn.WriteTo(reply, &addr)
+		time.Sleep(availableRepeat)
+		_, _ = conn.WriteTo(reply, &addr)
 		return
 
 	case ClientRegisteredReply:
@@ -302,6 +308,9 @@ func handleConnection(conn net.PacketConn, addr net.UDPAddr, buffer []byte, n in
 		return
 	}
 }
+
+// availableRepeat is the gap between the two AVAILABLE replies.
+var availableRepeat = 100 * time.Millisecond
 
 func createResponseHeader(command byte, sessionId uint32) []byte {
 	return binary.BigEndian.AppendUint32([]byte{0xfe, 0xfd, command}, sessionId)
