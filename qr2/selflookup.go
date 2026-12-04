@@ -63,17 +63,45 @@ func NoteSelfLookupFrom(pid uint32, callerIP string) bool {
 	if login.session.Data["publicip"] != callerIP && gpIPOf(login) != callerIP {
 		return false
 	}
-	for otherPid, other := range logins {
-		if otherPid == pid {
-			continue
-		}
-		if gpIPOf(other) == callerIP || (other.session != nil && other.session.Data["publicip"] == callerIP) {
-			return false
-		}
+	if ipUsedByOther(pid, callerIP) {
+		return false
 	}
 	login.session.SelfLookupDone = true
 	login.session.SelfLookupAt = time.Now()
 	return true
+}
+
+// ipUsedByOther reports whether a logged-in profile other than pid uses ip (decimal "publicip" format) as its GP
+// login IP or its QR2 public IP. Caller holds mutex.
+func ipUsedByOther(pid uint32, ip string) bool {
+	if ip == "" {
+		return false
+	}
+	for otherPid, other := range logins {
+		if otherPid == pid {
+			continue
+		}
+		if gpIPOf(other) == ip || (other.session != nil && other.session.Data["publicip"] == ip) {
+			return true
+		}
+	}
+	return false
+}
+
+// HostIPShared reports whether another logged-in profile shares one of pid's public IPs (two DSes at home,
+// carrier NAT). Then pid's self-lookup can never be recorded (NoteSelfLookupFrom cannot tell who asked), so a
+// RESERVATION to pid is not held for it: holding would only add the full wait to every guest, on any IP.
+func HostIPShared(pid uint32) bool {
+	mutex.Lock()
+	defer mutex.Unlock()
+	login, ok := logins[pid]
+	if !ok {
+		return false
+	}
+	if ipUsedByOther(pid, gpIPOf(login)) {
+		return true
+	}
+	return login.session != nil && ipUsedByOther(pid, login.session.Data["publicip"])
 }
 
 // SharePublicIP reports whether two logged-in profiles' GP logins come from the same public IP.
@@ -119,8 +147,9 @@ func HostSelfLookupState(pid uint32) (hasSession, done bool) {
 // selfLookupPoll is how often WaitHostSelfLookup re-checks.
 var selfLookupPoll = 20 * time.Millisecond
 
-// WaitHostSelfLookup waits until pid's self-lookup has been answered, maxWait has passed, or pid no longer has
-// a QR2 session (logged out or session gone: nothing left to wait for). It returns whether the lookup is done
+// WaitHostSelfLookup waits until pid's self-lookup has been answered, maxWait has passed, pid no longer has
+// a QR2 session (logged out or session gone: nothing left to wait for), or pid's public IP is shared with another
+// logged-in profile (HostIPShared: the self-lookup can never be recorded). It returns whether the lookup is done
 // and how long it waited.
 // A backend shutdown / reload (ffchold.Stop) ends the wait at once.
 func WaitHostSelfLookup(pid uint32, maxWait time.Duration) (bool, time.Duration) {
@@ -132,7 +161,7 @@ func WaitHostSelfLookup(pid uint32, maxWait time.Duration) (bool, time.Duration)
 	stopping := ffchold.Stopping()
 	for {
 		hasSession, done := HostSelfLookupState(pid)
-		if done || !hasSession {
+		if done || !hasSession || HostIPShared(pid) {
 			return done, time.Since(start)
 		}
 		waited := time.Since(start)

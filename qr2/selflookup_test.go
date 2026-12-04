@@ -176,3 +176,29 @@ func TestNoteSelfLookupNeedsAuthenticationAndGrace(t *testing.T) {
 		t.Fatalf("done=%v after %v, want done after ~%v", done, waited, SelfLookupGrace)
 	}
 }
+
+// Ops review nit (selflookup.go): a host whose public IP another logged-in profile shares (two DSes at home,
+// carrier NAT) never gets its self-lookup recorded, so a guest on another IP must not wait the full hold on
+// every RESERVATION to it. The wait ends at once; with the other profile gone it holds again.
+func TestWaitSkipsHostWithSharedIP(t *testing.T) {
+	const host, housemate = 77301, 77302
+	addLogin(t, host, "10.3.3.3:5000", true)
+	addLogin(t, housemate, "10.3.3.3:6000", false) // same household, no QR2 session
+	if !HostIPShared(host) {
+		t.Fatal("shared IP not seen")
+	}
+	start := time.Now()
+	if done, _ := WaitHostSelfLookup(host, 2*time.Second); done || time.Since(start) > 200*time.Millisecond {
+		t.Fatalf("shared-IP host held: done=%v after %v", done, time.Since(start))
+	}
+
+	mutex.Lock()
+	delete(logins, housemate)
+	mutex.Unlock()
+	if HostIPShared(host) {
+		t.Fatal("IP still shared after the housemate left")
+	}
+	if _, waited := WaitHostSelfLookup(host, 150*time.Millisecond); waited < 140*time.Millisecond {
+		t.Fatalf("unshared host not held (waited %v)", waited)
+	}
+}
