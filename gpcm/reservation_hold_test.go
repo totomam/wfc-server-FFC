@@ -1,0 +1,81 @@
+package gpcm
+
+import (
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func stubHold(t *testing.T, loggedIn bool, done *atomic.Bool) *atomic.Int32 {
+	oldState, oldWait, oldMax := hostSelfLookupState, waitHostSelfLookup, reservationHoldMax
+	t.Cleanup(func() { hostSelfLookupState, waitHostSelfLookup, reservationHoldMax = oldState, oldWait, oldMax })
+	var waits atomic.Int32
+	hostSelfLookupState = func(uint32) (bool, bool) { return loggedIn, done.Load() }
+	waitHostSelfLookup = func(_ uint32, max time.Duration) (bool, time.Duration) {
+		waits.Add(1)
+		start := time.Now()
+		for time.Since(start) < max {
+			if done.Load() {
+				return true, time.Since(start)
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		return false, time.Since(start)
+	}
+	reservationHoldMax = 300 * time.Millisecond
+	return &waits
+}
+
+func TestHoldReservationUntilHostSelfLookup(t *testing.T) {
+	var done atomic.Bool
+	waits := stubHold(t, true, &done)
+	g := &GameSpySession{ModuleName: "test", GameName: "dental2ds"}
+
+	time.AfterFunc(40*time.Millisecond, func() { done.Store(true) })
+	start := time.Now()
+	g.holdReservationForHost(5001)
+	if el := time.Since(start); el < 30*time.Millisecond || el > 250*time.Millisecond {
+		t.Fatalf("held %v, want until the self-lookup (~40ms)", el)
+	}
+	if waits.Load() != 1 {
+		t.Fatal("expected one wait")
+	}
+}
+
+func TestHoldReservationCapped(t *testing.T) {
+	var done atomic.Bool
+	stubHold(t, true, &done)
+	g := &GameSpySession{ModuleName: "test", GameName: "dental2ds"}
+	start := time.Now()
+	g.holdReservationForHost(5001)
+	if el := time.Since(start); el < reservationHoldMax || el > reservationHoldMax+200*time.Millisecond {
+		t.Fatalf("held %v, want the cap %v", el, reservationHoldMax)
+	}
+}
+
+func TestHoldReservationSkipped(t *testing.T) {
+	var done atomic.Bool
+	// other game: never held
+	waits := stubHold(t, true, &done)
+	(&GameSpySession{ModuleName: "test", GameName: "mariokartwii"}).holdReservationForHost(5001)
+	// host already done
+	done.Store(true)
+	(&GameSpySession{ModuleName: "test", GameName: "dental2ds"}).holdReservationForHost(5001)
+	if waits.Load() != 0 {
+		t.Fatal("reservation held for another game or a ready host")
+	}
+	// host offline: relayed (denied) at once
+	var notDone atomic.Bool
+	waits = stubHold(t, false, &notDone)
+	(&GameSpySession{ModuleName: "test", GameName: "dental2ds"}).holdReservationForHost(5001)
+	if waits.Load() != 0 {
+		t.Fatal("reservation held for an offline host")
+	}
+}
+
+// The reservation guard values must stay inside the guest's 3 s resend timer.
+func TestReservationHoldUnderResend(t *testing.T) {
+	if reservationHoldMax >= 3*time.Second {
+		t.Fatalf("reservationHoldMax %v must stay under the client's 3 s RESERVATION resend", reservationHoldMax)
+	}
+}

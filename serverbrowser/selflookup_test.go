@@ -1,0 +1,72 @@
+package serverbrowser
+
+import (
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func stubSelfLookup(t *testing.T, ready *atomic.Bool, noted *sync.Map) {
+	oldServers, oldByPID, oldNote := sessionServers, sessionDataByPID, noteSelfLookup
+	t.Cleanup(func() { sessionServers, sessionDataByPID, noteSelfLookup = oldServers, oldByPID, oldNote })
+	sessionServers = func() []map[string]string { return nil }
+	sessionDataByPID = func(pid uint32) (map[string]string, bool) {
+		if pid != 4242 || !ready.Load() {
+			return nil, false
+		}
+		return map[string]string{"gamename": "dental2ds", "dwc_pid": "4242", "publicip": "1234"}, true
+	}
+	noteSelfLookup = func(pid uint32) { noted.Store(pid, true) }
+}
+
+// The host's entry turns up 50 ms after its lookup: answer it instead of an empty list (which costs 12 s).
+func TestLookupWithWaitAnswersLateEntry(t *testing.T) {
+	var ready atomic.Bool
+	var noted sync.Map
+	stubSelfLookup(t, &ready, &noted)
+
+	time.AfterFunc(50*time.Millisecond, func() { ready.Store(true) })
+	start := time.Now()
+	servers := lookupWithWait("test", "dental2ds", "4242", "1234")
+	if len(servers) != 1 {
+		t.Fatalf("got %d servers, want 1", len(servers))
+	}
+	if el := time.Since(start); el > selfLookupWait+100*time.Millisecond {
+		t.Fatalf("took %v", el)
+	}
+	if _, ok := noted.Load(uint32(4242)); !ok {
+		t.Fatal("self-lookup (caller IP = entry IP) was not recorded")
+	}
+}
+
+// A lookup from another IP (a guest looking up the host) is answered but not recorded as the host's own.
+func TestLookupWithWaitOtherCallerNotNoted(t *testing.T) {
+	var ready atomic.Bool
+	var noted sync.Map
+	stubSelfLookup(t, &ready, &noted)
+	ready.Store(true)
+
+	if servers := lookupWithWait("test", "dental2ds", "4242", "9999"); len(servers) != 1 {
+		t.Fatalf("got %d servers, want 1", len(servers))
+	}
+	if _, ok := noted.Load(uint32(4242)); ok {
+		t.Fatal("a lookup from another IP must not count as the host's self-lookup")
+	}
+}
+
+// No entry at all: the wait is bounded.
+func TestLookupWithWaitBounded(t *testing.T) {
+	var ready atomic.Bool
+	var noted sync.Map
+	stubSelfLookup(t, &ready, &noted)
+
+	start := time.Now()
+	if servers := lookupWithWait("test", "dental2ds", "4242", "1234"); len(servers) != 0 {
+		t.Fatalf("got %d servers, want 0", len(servers))
+	}
+	el := time.Since(start)
+	if el < selfLookupWait || el > selfLookupWait+200*time.Millisecond {
+		t.Fatalf("empty answer after %v, want about %v", el, selfLookupWait)
+	}
+}
