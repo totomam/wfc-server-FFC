@@ -23,8 +23,8 @@ func (c *availConn) WriteTo(p []byte, a net.Addr) (int, error) {
 	return len(p), nil
 }
 
-// TestAvailableRepliedTwice: a valid AVAILABLE gets the same 7-byte reply twice, ~100 ms apart; an unknown
-// game gets none.
+// TestAvailableRepliedTwice: a valid AVAILABLE gets the same 7-byte reply twice, ~100 ms apart (the second from
+// a timer: the handler returns at once); an unknown game gets none.
 func TestAvailableRepliedTwice(t *testing.T) {
 	wd, _ := os.Getwd()
 	if err := os.Chdir(".."); err != nil { // game_list.tsv
@@ -40,7 +40,14 @@ func TestAvailableRepliedTwice(t *testing.T) {
 		c := &availConn{}
 		pkt := append([]byte{AvailableRequest, 0, 0, 0, 0}, append([]byte(tc.game), 0)...)
 		waitGroup.Add(1)
+		start := time.Now()
 		handleConnection(c, addr, pkt, len(pkt))
+		if e := time.Since(start); e > 50*time.Millisecond {
+			t.Fatalf("%s: handler blocked %v (the second reply must be a timer)", tc.game, e)
+		}
+		time.Sleep(300 * time.Millisecond)
+		c.mu.Lock()
+		defer c.mu.Unlock()
 		if len(c.out) != tc.want {
 			t.Fatalf("%s: %d replies, want %d", tc.game, len(c.out), tc.want)
 		}
