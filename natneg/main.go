@@ -71,6 +71,10 @@ type NATNEGSession struct {
 	// stack up duplicate timers. Not persisted across a reload; that's fine,
 	// a freshly loaded session is allowed to arm it again.
 	fallbackScheduled bool
+
+	// Same-home decisions per pair of client indexes (same_home.go), read back when the pair reports. Not
+	// persisted across a reload (unexported, so gob skips it): a reloaded session just logs no outcome.
+	sameHome map[[2]byte]*sameHomeAttempt
 }
 
 type NATNEGClient struct {

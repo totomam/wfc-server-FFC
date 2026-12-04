@@ -47,6 +47,7 @@ func (session *NATNEGSession) handleReport(conn net.PacketConn, addr net.Addr, b
 			if otherResult != 1 {
 				result = otherResult
 			}
+			session.logSameHomeOutcome(moduleName, clientIndex, connecting.Index, result)
 			if !isValidIPv4Port(client.ServerIP) || !isValidIPv4Port(connecting.ServerIP) {
 				logging.Error(moduleName, "Report with invalid server IP", aurora.Cyan(client.ServerIP), aurora.Cyan(connecting.ServerIP))
 			} else {

@@ -422,3 +422,15 @@ func loadSessions() error {
 
 	return nil
 }
+
+// ProfileIDByAddr returns the dwc_pid of the QR2 session at the public "a.b.c.d:port" address (the NATNEG
+// client's ServerIP; same lookup as ProcessNATNEGReport). Used by natneg's same-home pair memory.
+func ProfileIDByAddr(addr string) (string, bool) {
+	mutex.Lock()
+	defer mutex.Unlock()
+	s := sessions[makeLookupAddr(addr)]
+	if s == nil || s.Data["dwc_pid"] == "" {
+		return "", false
+	}
+	return s.Data["dwc_pid"], true
+}

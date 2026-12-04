@@ -12,5 +12,7 @@
   "hold_max_concurrent": 64,
   "self_lookup_wait_ms": 0,
   "self_lookup_auth_wait_ms": 0,
-  "friend_resv_hold_ms": 0
+  "friend_resv_hold_ms": 0,
+  "natneg_same_home_shadow": false,
+  "natneg_same_home_local": false
 }

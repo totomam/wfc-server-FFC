@@ -59,6 +59,14 @@ type Config struct {
 	// FriendResvHoldMs: a guest's RESERVATION is held until the host's self-lookup has been answered, at most this
 	// long (clamped to 2000: the guest resends every 3 s). Suggested 2000.
 	FriendResvHoldMs int `json:"friend_resv_hold_ms"`
+
+	// Same-home NATNEG (natneg/same_home.go). Both off unless set; independent of Enabled.
+	// NatnegSameHomeShadow: log the pairs that would get each other's local address, and how the real (public)
+	// attempt ended, without changing anything.
+	NatnegSameHomeShadow bool `json:"natneg_same_home_shadow"`
+	// NatnegSameHomeLocal: send such a pair each other's local address in CONNECT, once per pair of profiles;
+	// every later attempt for that pair uses the public address.
+	NatnegSameHomeLocal bool `json:"natneg_same_home_local"`
 }
 
 // Suggested on-values for the friend-match keys (FFC.md).

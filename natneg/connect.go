@@ -42,6 +42,11 @@ func (session *NATNEGSession) sendConnectRequests(moduleName string) {
 			destination.ConnectingIndex = id
 			destination.ConnectAck = false
 
+			// Same-home pair (same_home.go): with natneg_same_home_local, the first attempt for a pair of
+			// profiles sends each console the other's local address; every other case sends the public one.
+			att := session.decideSameHome(moduleName, sender, destination)
+			useLocal := att != nil && att.useLocal
+
 			fast, slow, fastTries, maxTries := connectResend, connectSlowResend, connectFastTries, connectMaxTries
 			go func(session *NATNEGSession, sender *NATNEGClient, destination *NATNEGClient) {
 				for try := 1; try <= maxTries; try++ {
@@ -58,12 +63,12 @@ func (session *NATNEGSession) sendConnectRequests(moduleName string) {
 
 					if !destination.ConnectAck && destination.ConnectingIndex == sender.Index {
 						check = true
-						sender.sendConnectRequestPacket(natnegConn, destination, session.Version)
+						sender.sendConnectRequestPacket(natnegConn, destination, session.Version, useLocal)
 					}
 
 					if !sender.ConnectAck && sender.ConnectingIndex == destination.Index {
 						check = true
-						destination.sendConnectRequestPacket(natnegConn, sender, session.Version)
+						destination.sendConnectRequestPacket(natnegConn, sender, session.Version, useLocal)
 					}
 
 					session.mutex.RUnlock()
@@ -83,10 +88,16 @@ func (session *NATNEGSession) sendConnectRequests(moduleName string) {
 	}
 }
 
-func (client *NATNEGClient) sendConnectRequestPacket(conn net.PacketConn, destination *NATNEGClient, version byte) {
+// sendConnectRequestPacket tells destination where to reach client: client's public address, or with useLocal
+// (same-home pair, same_home.go) the private address client reported in its INIT.
+func (client *NATNEGClient) sendConnectRequestPacket(conn net.PacketConn, destination *NATNEGClient, version byte, useLocal bool) {
+	peerAddr := client.ServerIP
+	if useLocal {
+		peerAddr = client.LocalIP
+	}
 	connectHeader := createPacketHeader(version, NNConnectRequest, destination.Cookie)
-	connectHeader = append(connectHeader, common.IPFormatBytes(client.ServerIP)...)
-	_, port := common.IPFormatToInt(client.ServerIP)
+	connectHeader = append(connectHeader, common.IPFormatBytes(peerAddr)...)
+	_, port := common.IPFormatToInt(peerAddr)
 	connectHeader = binary.BigEndian.AppendUint16(connectHeader, port)
 	// Two bytes: "gotyourdata" and "finished"
 	connectHeader = append(connectHeader, 0x42, 0x00)
