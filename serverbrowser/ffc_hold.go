@@ -2,6 +2,7 @@ package serverbrowser
 
 import (
 	"sync"
+	"sync/atomic"
 	"time"
 	"wwfc/ffchold"
 	"wwfc/ffcmatch"
@@ -36,6 +37,8 @@ var (
 	holdMaxCap = 20 * time.Second
 	pairGuard  = 3 * time.Second
 
+	heldNow atomic.Int64 // answers held right now (see hold_max_concurrent)
+
 	pairMu   sync.Mutex
 	pairSeen = map[[2]string]time.Time{} // {listed host, searcher} -> when
 )
@@ -43,9 +46,10 @@ var (
 // ffcSearch answers a dental2ds server-list query: filter, Battle with Anyone tuning, pair guard, and the hold.
 func ffcSearch(moduleName string, filter string) []map[string]string {
 	pid, anybody := ffcmatch.SearcherPid(filter)
-	hold := time.Duration(0)
+	hold, limit := time.Duration(0), 0
 	if anybody {
-		hold = min(time.Duration(ffcmatch.GetConfig().HoldEmptyMs)*time.Millisecond, holdMaxCap)
+		c := ffcmatch.GetConfig()
+		hold, limit = min(time.Duration(c.HoldEmptyMs)*time.Millisecond, holdMaxCap), c.HoldLimit()
 	}
 
 	search := func() []map[string]string {
@@ -67,6 +71,13 @@ func ffcSearch(moduleName string, filter string) []map[string]string {
 		return servers
 	}
 	defer ffchold.End()
+	// Global cap on concurrently held answers (hold_max_concurrent): beyond it, answer empty at once (stock).
+	if n := heldNow.Add(1); n > int64(limit) {
+		heldNow.Add(-1)
+		logging.Warn(moduleName, "FFC hold:", aurora.Cyan(pid), "not held,", aurora.Cyan(n-1), "answers already held (limit", aurora.Cyan(limit), ")")
+		return servers
+	}
+	defer heldNow.Add(-1)
 
 	start := time.Now()
 	timer := time.NewTimer(hold)

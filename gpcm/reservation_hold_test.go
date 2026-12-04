@@ -7,8 +7,11 @@ import (
 )
 
 func stubHold(t *testing.T, loggedIn bool, done *atomic.Bool) *atomic.Int32 {
-	oldState, oldWait, oldMax := hostSelfLookupState, waitHostSelfLookup, reservationHoldMax
-	t.Cleanup(func() { hostSelfLookupState, waitHostSelfLookup, reservationHoldMax = oldState, oldWait, oldMax })
+	oldState, oldWait, oldMax, oldShare := hostSelfLookupState, waitHostSelfLookup, reservationHoldMax, sharePublicIP
+	t.Cleanup(func() {
+		hostSelfLookupState, waitHostSelfLookup, reservationHoldMax, sharePublicIP = oldState, oldWait, oldMax, oldShare
+	})
+	sharePublicIP = func(a, b uint32) bool { return false }
 	var waits atomic.Int32
 	hostSelfLookupState = func(uint32) (bool, bool) { return loggedIn, done.Load() }
 	waitHostSelfLookup = func(_ uint32, max time.Duration) (bool, time.Duration) {
@@ -75,7 +78,26 @@ func TestHoldReservationSkipped(t *testing.T) {
 
 // The reservation guard values must stay inside the guest's 3 s resend timer.
 func TestReservationHoldUnderResend(t *testing.T) {
-	if reservationHoldMax >= 3*time.Second {
-		t.Fatalf("reservationHoldMax %v must stay under the client's 3 s RESERVATION resend", reservationHoldMax)
+	if reservationHoldMax > 2*time.Second {
+		t.Fatalf("reservationHoldMax %v: hold + relay + RTT must stay safely under the client's 3 s RESERVATION resend", reservationHoldMax)
+	}
+}
+
+// A guest sharing the host's public IP is not held: its own lookups look like the host's self-lookup.
+func TestHoldReservationSkippedForSharedIP(t *testing.T) {
+	var done atomic.Bool
+	waits := stubHold(t, true, &done)
+	sharePublicIP = func(a, b uint32) bool { return a == 9001 && b == 5001 }
+	g := &GameSpySession{ModuleName: "test", GameName: "dental2ds"}
+	g.User.ProfileId = 9001
+	g.holdReservationForHost(5001)
+	if waits.Load() != 0 {
+		t.Fatal("held a guest that shares the host's public IP")
+	}
+	g.User.ProfileId = 9002
+	time.AfterFunc(20*time.Millisecond, func() { done.Store(true) })
+	g.holdReservationForHost(5001)
+	if waits.Load() != 1 {
+		t.Fatal("other guest not held")
 	}
 }

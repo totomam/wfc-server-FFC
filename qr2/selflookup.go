@@ -3,6 +3,7 @@ package qr2
 import (
 	"strconv"
 	"time"
+	"wwfc/common"
 	"wwfc/ffchold"
 )
 
@@ -22,29 +23,83 @@ func NoteSelfLookup(pid uint32) {
 	}
 }
 
+// NoteSelfLookupFrom records a "dwc_pid = <pid>" lookup answered to a caller at callerIP (decimal string, the
+// session "publicip" format) as pid's own self-lookup only when the caller can only be pid itself: callerIP is
+// one of pid's own addresses (its QR2 public IP or its GP login IP) and no other logged-in profile uses that
+// public IP. A guest behind the same public IP as its host (same household / carrier NAT) looks exactly like the
+// host on the server browser, so such lookups are not recorded (the RESERVATION hold skips those pairs, see
+// SharePublicIP). Returns whether it was recorded.
+func NoteSelfLookupFrom(pid uint32, callerIP string) bool {
+	if callerIP == "" {
+		return false
+	}
+	mutex.Lock()
+	defer mutex.Unlock()
+	login, ok := logins[pid]
+	if !ok || login.session == nil {
+		return false
+	}
+	if login.session.Data["publicip"] != callerIP && gpIPOf(login) != callerIP {
+		return false
+	}
+	for otherPid, other := range logins {
+		if otherPid == pid {
+			continue
+		}
+		if gpIPOf(other) == callerIP || (other.session != nil && other.session.Data["publicip"] == callerIP) {
+			return false
+		}
+	}
+	login.session.SelfLookupDone = true
+	return true
+}
+
+// SharePublicIP reports whether two logged-in profiles' GP logins come from the same public IP.
+func SharePublicIP(a, b uint32) bool {
+	mutex.Lock()
+	defer mutex.Unlock()
+	la, okA := logins[a]
+	lb, okB := logins[b]
+	if !okA || !okB {
+		return false
+	}
+	ipA := gpIPOf(la)
+	return ipA != "" && ipA == gpIPOf(lb)
+}
+
+// gpIPOf is a login's GP (TCP) public IP in the session "publicip" decimal format, "" if unknown.
+func gpIPOf(login *LoginInfo) string {
+	if login.GPPublicIP == "" {
+		return ""
+	}
+	ip, _ := common.IPFormatToString(login.GPPublicIP)
+	return ip
+}
+
 // HostSelfLookupDone reports whether pid has a QR2 session whose self-lookup has been answered.
 func HostSelfLookupDone(pid uint32) bool {
 	_, done := HostSelfLookupState(pid)
 	return done
 }
 
-// HostSelfLookupState reports whether pid is logged in (GPCM login known to QR2) and whether its QR2 session's
-// self-lookup has been answered.
-func HostSelfLookupState(pid uint32) (loggedIn, done bool) {
+// HostSelfLookupState reports whether pid has a QR2 session (logged in and hosting; a RESERVATION is only worth
+// holding then) and whether that session's self-lookup has been answered.
+func HostSelfLookupState(pid uint32) (hasSession, done bool) {
 	mutex.Lock()
 	defer mutex.Unlock()
 	login, ok := logins[pid]
-	if !ok {
+	if !ok || login.session == nil {
 		return false, false
 	}
-	return true, login.session != nil && login.session.SelfLookupDone
+	return true, login.session.SelfLookupDone
 }
 
 // selfLookupPoll is how often WaitHostSelfLookup re-checks.
 var selfLookupPoll = 20 * time.Millisecond
 
-// WaitHostSelfLookup waits until pid's self-lookup has been answered or maxWait has passed. It returns whether
-// the lookup is done and how long it waited.
+// WaitHostSelfLookup waits until pid's self-lookup has been answered, maxWait has passed, or pid no longer has
+// a QR2 session (logged out or session gone: nothing left to wait for). It returns whether the lookup is done
+// and how long it waited.
 // A backend shutdown / reload (ffchold.Stop) ends the wait at once.
 func WaitHostSelfLookup(pid uint32, maxWait time.Duration) (bool, time.Duration) {
 	start := time.Now()
@@ -54,8 +109,9 @@ func WaitHostSelfLookup(pid uint32, maxWait time.Duration) (bool, time.Duration)
 	defer ffchold.End()
 	stopping := ffchold.Stopping()
 	for {
-		if HostSelfLookupDone(pid) {
-			return true, time.Since(start)
+		hasSession, done := HostSelfLookupState(pid)
+		if done || !hasSession {
+			return done, time.Since(start)
 		}
 		waited := time.Since(start)
 		if waited >= maxWait {

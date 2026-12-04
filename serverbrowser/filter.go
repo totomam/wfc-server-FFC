@@ -122,7 +122,7 @@ var (
 	// qr2 accessors (replaced in tests)
 	sessionServers   = qr2.GetSessionServers
 	sessionDataByPID = qr2.GetSessionDataByProfileID
-	noteSelfLookup   = qr2.NoteSelfLookup
+	noteSelfLookup   = qr2.NoteSelfLookupFrom
 )
 
 // selfLookupWaitGames: games whose "dwc_pid = X" lookups get lookupWithWait (empty-answer wait + self-lookup
@@ -142,8 +142,8 @@ func answerSelfLookup(moduleName string, queryGame string, dwcPid string, public
 }
 
 // lookupWithWait runs filterSelfLookup, retrying every selfLookupPoll for up to selfLookupWait while the answer
-// is empty. A non-empty answer that is the caller's own entry is recorded as the host's self-lookup
-// (qr2.NoteSelfLookup), which GPCM uses to time a guest's RESERVATION.
+// is empty. A non-empty answer is offered to qr2.NoteSelfLookupFrom, which records it as the host's self-lookup
+// only when the caller can only be the host itself; GPCM uses that to time a guest's RESERVATION.
 func lookupWithWait(moduleName string, queryGame string, dwcPid string, publicIP string) []map[string]string {
 	start := time.Now()
 	for {
@@ -152,10 +152,8 @@ func lookupWithWait(moduleName string, queryGame string, dwcPid string, publicIP
 			if waited := time.Since(start); waited >= selfLookupPoll {
 				logging.Notice(moduleName, "Lookup", aurora.Cyan(dwcPid), "answered after waiting", aurora.Cyan(waited.Round(time.Millisecond).String()))
 			}
-			if s := servers[0]; s["publicip"] == publicIP || s["+gppublicip"] == publicIP {
-				if pid, ok := qr2.ParseProfileID(dwcPid); ok {
-					noteSelfLookup(pid)
-				}
+			if pid, ok := qr2.ParseProfileID(dwcPid); ok {
+				noteSelfLookup(pid, publicIP) // keyed on pid's own identity, see qr2.NoteSelfLookupFrom
 			}
 			return servers
 		}

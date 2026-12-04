@@ -8,5 +8,6 @@
   "open_after_sec": 60,
   "default_rank": 10,
   "widen_hoststate": false,
-  "hold_empty_ms": 0
+  "hold_empty_ms": 0,
+  "hold_max_concurrent": 64
 }

@@ -148,3 +148,38 @@ func TestFFCHoldReleasedOnShutdown(t *testing.T) {
 		t.Fatalf("query held %v after shutdown", el)
 	}
 }
+
+// Ops review nit: beyond hold_max_concurrent held answers, an empty answer is sent at once (stock).
+func TestFFCHoldConcurrencyCap(t *testing.T) {
+	setupHold(t, 400, func() []map[string]string { return nil })
+	c := ffcmatch.GetConfig()
+	c.HoldMaxConcurrent = 2
+	ffcmatch.SetConfigForTest(c)
+
+	var wg sync.WaitGroup
+	for _, pid := range []string{"301", "302"} {
+		wg.Add(1)
+		go func(pid string) {
+			defer wg.Done()
+			ffcSearch("test", anyFilter(pid))
+		}(pid)
+	}
+	for start := time.Now(); heldNow.Load() < 2; {
+		if time.Since(start) > time.Second {
+			t.Fatal("first two queries were not held")
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	start := time.Now()
+	ffcSearch("test", anyFilter("303"))
+	if el := time.Since(start); el > 100*time.Millisecond {
+		t.Fatalf("third query held %v beyond the cap", el)
+	}
+	wg.Wait()
+	if heldNow.Load() != 0 {
+		t.Fatalf("heldNow = %d after all returned", heldNow.Load())
+	}
+	if (ffcmatch.Config{}).HoldLimit() != ffcmatch.DefaultHoldMaxConcurrent || ffcmatch.DefaultHoldMaxConcurrent != 64 {
+		t.Fatal("missing hold_max_concurrent must mean the default 64")
+	}
+}

@@ -156,11 +156,16 @@ Read-only JSON on the NAS HTTP port, no auth, CORS `*`; computed on read from `m
   given each other in the same instant (3 s pair guard). Log: `FFC hold: <pid> answered after ...` / `still empty`.
   The pair guard also applies to answers that are not held (any Battle with Anyone answer while `hold_empty_ms` > 0):
   once A was listed B, B's answers skip A for 3 s. `hold_empty_ms` 0 = no guard.
+  `hold_max_concurrent` (default 64; missing or <= 0 = 64): beyond that many held answers at once, an empty answer
+  is sent at once (stock); log `FFC hold: <pid> not held`.
   A backend reload/shutdown releases every hold (held answers and held friend RESERVATIONs) before the frontend
   waits for in-flight requests (package `ffchold`, RPC `RPCPacket.ReleaseHolds`), so a reload never waits for a cap.
 - Friend match (dental2ds only): a `dwc_pid = X` lookup that finds nothing re-checks for up to 150 ms instead of
   answering empty (an empty answer costs the DS 12 s), and the host's own lookup is recorded so a guest's RESERVATION
-  can be held (<= 2.5 s) until the host is ready. Other games keep the stock single-pass lookup.
+  can be held (<= 2 s, so hold + RTT stays under the guest's 3 s resend) until the host is ready. The hold ends as
+  soon as the host has no QR2 session. A lookup counts as the host's own only when the caller's public IP belongs to
+  the host and to no other logged-in profile; guests sharing the host's public IP are never held. Other games keep
+  the stock single-pass lookup.
 - Settings: built-in defaults (`ffc_match.example.json`); copy to `ffc_match.json` in the server working dir to change
   them (re-read within 5 s of a change; `"enabled": false` = stock rank/region/rematch behaviour).
   `widen_hoststate` and `hold_empty_ms` are switched only by their own keys, independent of `enabled`: a missing key

@@ -17,7 +17,14 @@ func stubSelfLookup(t *testing.T, ready *atomic.Bool, noted *sync.Map) {
 		}
 		return map[string]string{"gamename": "dental2ds", "dwc_pid": "4242", "publicip": "1234"}, true
 	}
-	noteSelfLookup = func(pid uint32) { noted.Store(pid, true) }
+	// The real qr2.NoteSelfLookupFrom decides on the host's identity (qr2 tests); here caller IP 1234 = the host.
+	noteSelfLookup = func(pid uint32, ip string) bool {
+		if ip != "1234" {
+			return false
+		}
+		noted.Store(pid, true)
+		return true
+	}
 }
 
 // The host's entry turns up 50 ms after its lookup: answer it instead of an empty list (which costs 12 s).

@@ -43,6 +43,21 @@ type Config struct {
 	// compatible host to register (0 = answer at once, stock). See serverbrowser/ffc_hold.go for the cap.
 	// Off (0) unless the key is set; independent of Enabled. Suggested value: SuggestedHoldEmptyMs.
 	HoldEmptyMs int `json:"hold_empty_ms"`
+	// HoldMaxConcurrent: at most this many Battle with Anyone answers are held at the same time; beyond it an
+	// empty answer is sent at once (stock). Missing key or <= 0 = DefaultHoldMaxConcurrent.
+	HoldMaxConcurrent int `json:"hold_max_concurrent"`
+}
+
+// DefaultHoldMaxConcurrent bounds held answers (each is one waiting goroutine plus a session-list scan every
+// 250 ms). FFC peaks at a few dozen simultaneous searchers, so 64 never limits normal play.
+const DefaultHoldMaxConcurrent = 64
+
+// HoldLimit returns the effective hold_max_concurrent.
+func (c Config) HoldLimit() int {
+	if c.HoldMaxConcurrent <= 0 {
+		return DefaultHoldMaxConcurrent
+	}
+	return c.HoldMaxConcurrent
 }
 
 var Default = Config{

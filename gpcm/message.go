@@ -401,30 +401,40 @@ func (g *GameSpySession) mungeMatchReservationResult(cmd byte, toSession *GameSp
 // for now (the live-log evidence is FFC's); other games keep the stock relay.
 var reservationHoldGames = map[string]bool{"dental2ds": true}
 
-// reservationHoldMax caps the hold. It stays under the guest's own 3 s RESERVATION resend timer
-// (DWCi_MatchProcess.c:68), so a held message never overlaps a resend of itself.
-var reservationHoldMax = 2500 * time.Millisecond
+// reservationHoldMax caps the hold. 2 s leaves 1 s of the guest's own 3 s RESERVATION resend timer
+// (DWCi_MatchProcess.c:68) for the relay and the network round trip, so a held message never overlaps a resend
+// of itself.
+var reservationHoldMax = 2000 * time.Millisecond
 
 // qr2 accessors (replaced in tests)
 var (
 	hostSelfLookupState = qr2.HostSelfLookupState
 	waitHostSelfLookup  = qr2.WaitHostSelfLookup
+	sharePublicIP       = qr2.SharePublicIP
 )
 
 // holdReservationForHost delays relaying a guest's RESERVATION until the host (toProfileId) has had its own
 // "dwc_pid = <host>" server-browser lookup answered. Before that the host's DWC replies RESV_WAIT and the guest
 // only tries again ~12 s later (live logs, s213 ops item 1: 8/92 friend groups). Bounded by reservationHoldMax;
-// on timeout the message is relayed as before. Must be called without the gpcm mutex held.
+// on timeout the message is relayed as before. Not held: hosts without a QR2 session (offline or not hosting;
+// the hold also ends as soon as the host loses it), and guests sharing the host's public IP (their lookups look
+// like the host's own, so the self-lookup cannot be told apart; stock relay). Must be called without the gpcm
+// mutex held.
 func (g *GameSpySession) holdReservationForHost(toProfileId uint32) {
 	if !reservationHoldGames[g.GameName] {
 		return
 	}
-	if loggedIn, done := hostSelfLookupState(toProfileId); !loggedIn || done {
+	if hasSession, done := hostSelfLookupState(toProfileId); !hasSession || done {
 		return // offline hosts get their RESV_DENY at once below
+	}
+	if g.User.ProfileId != 0 && sharePublicIP(g.User.ProfileId, toProfileId) {
+		return
 	}
 	done, waited := waitHostSelfLookup(toProfileId, reservationHoldMax)
 	if done {
 		logging.Notice(g.ModuleName, "RESERVATION to", aurora.Cyan(toProfileId), "held", aurora.Cyan(waited.Round(time.Millisecond).String()), "until the host's self-lookup")
+	} else if hasSession, _ := hostSelfLookupState(toProfileId); !hasSession {
+		logging.Info(g.ModuleName, "RESERVATION to", aurora.Cyan(toProfileId), "held", aurora.Cyan(waited.Round(time.Millisecond).String()), "- host left its QR2 session, relaying")
 	} else {
 		logging.Warn(g.ModuleName, "RESERVATION to", aurora.Cyan(toProfileId), "held", aurora.Cyan(waited.Round(time.Millisecond).String()), "- host self-lookup still not answered, relaying anyway")
 	}

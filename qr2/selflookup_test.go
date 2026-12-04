@@ -1,8 +1,11 @@
 package qr2
 
 import (
+	"strconv"
 	"testing"
 	"time"
+	"wwfc/common"
+	"wwfc/ffchold"
 )
 
 func TestSelfLookupStateAndWait(t *testing.T) {
@@ -46,5 +49,97 @@ func TestSelfLookupStateAndWait(t *testing.T) {
 	mutex.Unlock()
 	if HostSelfLookupDone(pid) {
 		t.Fatal("a fresh session must not inherit SelfLookupDone")
+	}
+}
+
+func addLogin(t *testing.T, pid uint32, gpAddr string, withSession bool) *Session {
+	t.Helper()
+	ip, _ := common.IPFormatToString(gpAddr)
+	var session *Session
+	mutex.Lock()
+	logins[pid] = &LoginInfo{ProfileID: pid, GPPublicIP: gpAddr}
+	if withSession {
+		session = &Session{Data: map[string]string{"dwc_pid": strconv.FormatUint(uint64(pid), 10), "publicip": ip}}
+		session.login = logins[pid]
+		logins[pid].session = session
+	}
+	mutex.Unlock()
+	t.Cleanup(func() {
+		mutex.Lock()
+		delete(logins, pid)
+		mutex.Unlock()
+	})
+	return session
+}
+
+// Ops review nit: a lookup counts as the host's self-lookup only when the caller can only be the host.
+func TestNoteSelfLookupFromKeyedOnHost(t *testing.T) {
+	const host, guest = 77101, 77102
+	addLogin(t, host, "10.1.1.1:5000", true)
+	hostIP, _ := common.IPFormatToString("10.1.1.1:5000")
+	otherIP, _ := common.IPFormatToString("10.9.9.9:5000")
+
+	if NoteSelfLookupFrom(host, otherIP) || HostSelfLookupDone(host) {
+		t.Fatal("lookup from another IP recorded")
+	}
+	// A guest behind the same public IP: ambiguous, not recorded
+	addLogin(t, guest, "10.1.1.1:6000", true)
+	if NoteSelfLookupFrom(host, hostIP) || HostSelfLookupDone(host) {
+		t.Fatal("same-IP guest's lookup recorded as the host's self-lookup")
+	}
+	if !SharePublicIP(host, guest) || SharePublicIP(host, 1) {
+		t.Fatal("SharePublicIP wrong")
+	}
+	// Guest gone: the host's own lookup is recorded
+	mutex.Lock()
+	delete(logins, guest)
+	mutex.Unlock()
+	if !NoteSelfLookupFrom(host, hostIP) || !HostSelfLookupDone(host) {
+		t.Fatal("host's own lookup not recorded")
+	}
+	if NoteSelfLookupFrom(4294967001, hostIP) {
+		t.Fatal("unknown profile recorded")
+	}
+}
+
+// Ops review nit: no QR2 session -> nothing to hold; losing it mid-wait ends the wait at once.
+func TestWaitEndsWhenHostLosesSession(t *testing.T) {
+	const pid = 77201
+	addLogin(t, pid, "10.2.2.2:5000", false)
+	if has, _ := HostSelfLookupState(pid); has {
+		t.Fatal("login without a QR2 session reported as hosting")
+	}
+	start := time.Now()
+	if done, _ := WaitHostSelfLookup(pid, 2*time.Second); done || time.Since(start) > 200*time.Millisecond {
+		t.Fatalf("wait without a session: done=%v after %v", done, time.Since(start))
+	}
+
+	mutex.Lock()
+	logins[pid].session = &Session{Data: map[string]string{}}
+	mutex.Unlock()
+	time.AfterFunc(40*time.Millisecond, func() {
+		mutex.Lock()
+		logins[pid].session = nil
+		mutex.Unlock()
+	})
+	start = time.Now()
+	done, waited := WaitHostSelfLookup(pid, 2*time.Second)
+	if done || waited < 30*time.Millisecond || waited > 500*time.Millisecond {
+		t.Fatalf("done=%v waited=%v, want the wait to end right after the session went (~40ms)", done, waited)
+	}
+}
+
+// Ops review S2: a backend shutdown (ffchold.Stop) ends a held RESERVATION wait at once.
+func TestWaitEndsOnShutdown(t *testing.T) {
+	t.Cleanup(ffchold.ResetForTest)
+	const pid = 77301
+	addLogin(t, pid, "10.3.3.3:5000", true)
+	time.AfterFunc(40*time.Millisecond, func() { ffchold.StopAndDrain(time.Second) })
+	start := time.Now()
+	if done, _ := WaitHostSelfLookup(pid, 2*time.Second); done {
+		t.Fatal("reported done")
+	}
+	if el := time.Since(start); el > 500*time.Millisecond {
+		t.Fatalf("wait ended after %v on shutdown, want promptly", el)
 	}
 }

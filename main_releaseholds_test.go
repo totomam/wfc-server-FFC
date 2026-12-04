@@ -6,12 +6,12 @@ import (
 	"testing"
 	"time"
 	"wwfc/ffchold"
-	"wwfc/qr2"
 )
 
 // Ops review S2: the frontend's shutdown path asks the backend over RPC to release its holds before it waits for
-// in-flight requests. A RESERVATION held for its 2 s cap and an 8 s server-browser style hold must both return
-// promptly, and releaseBackendHolds must not wait for their caps.
+// in-flight requests. Holds with the RESERVATION (2 s) and server-browser (8 s) caps must both return promptly,
+// and releaseBackendHolds must not wait for their caps. (The real holds select on ffchold.Stopping: tests in
+// qr2 and serverbrowser.)
 func TestReleaseBackendHoldsEndsHeldRequests(t *testing.T) {
 	t.Cleanup(ffchold.ResetForTest)
 
@@ -33,20 +33,18 @@ func TestReleaseBackendHoldsEndsHeldRequests(t *testing.T) {
 
 	done := make(chan time.Duration, 2)
 	start := time.Now()
-	go func() { // held RESERVATION: unknown host never finishes its self-lookup
-		qr2.WaitHostSelfLookup(4294967000, 2*time.Second)
-		done <- time.Since(start)
-	}()
-	go func() { // held server-browser answer
-		if ffchold.Begin() {
-			defer ffchold.End()
-			select {
-			case <-time.After(8 * time.Second):
-			case <-ffchold.Stopping():
+	for _, cap := range []time.Duration{2 * time.Second, 8 * time.Second} { // RESERVATION cap, SB hold cap
+		go func(cap time.Duration) {
+			if ffchold.Begin() {
+				defer ffchold.End()
+				select {
+				case <-time.After(cap):
+				case <-ffchold.Stopping():
+				}
 			}
-		}
-		done <- time.Since(start)
-	}()
+			done <- time.Since(start)
+		}(cap)
+	}
 	for ffchold.Active() < 2 && time.Since(start) < time.Second {
 		time.Sleep(2 * time.Millisecond)
 	}
