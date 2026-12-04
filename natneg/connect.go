@@ -10,6 +10,11 @@ import (
 	"github.com/logrusorgru/aurora/v3"
 )
 
+// connectResend: CONNECT is resent until each client acks it. Was 500 ms; a lost CONNECT (or its ack) now costs
+// 200 ms instead. The DWC client gives the whole negotiation 10 s (DWCi_MatchProcess.c:139) and handles a
+// duplicate CONNECT (it re-acks), so a resend only costs one small UDP packet per client (s213 ops item 5).
+var connectResend = 200 * time.Millisecond
+
 func (session *NATNEGSession) sendConnectRequests(moduleName string) {
 	for id, sender := range session.Clients {
 		if !sender.isMapped() || sender.ConnectingIndex != id {
@@ -33,12 +38,18 @@ func (session *NATNEGSession) sendConnectRequests(moduleName string) {
 
 			go func(session *NATNEGSession, sender *NATNEGClient, destination *NATNEGClient) {
 				for {
-					if !session.Open {
+					// Open is written under the global mutex, the client fields under session.mutex (the
+					// handlers hold it while they run, so the first send waits for the caller to finish).
+					mutex.RLock()
+					open := session.Open
+					mutex.RUnlock()
+					if !open {
 						return
 					}
 
 					check := false
 
+					session.mutex.RLock()
 					if !destination.ConnectAck && destination.ConnectingIndex == sender.Index {
 						check = true
 						sender.sendConnectRequestPacket(natnegConn, destination, session.Version)
@@ -48,12 +59,13 @@ func (session *NATNEGSession) sendConnectRequests(moduleName string) {
 						check = true
 						destination.sendConnectRequestPacket(natnegConn, sender, session.Version)
 					}
+					session.mutex.RUnlock()
 
 					if !check {
 						return
 					}
 
-					time.Sleep(500 * time.Millisecond)
+					time.Sleep(connectResend)
 				}
 			}(session, sender, destination)
 		}
