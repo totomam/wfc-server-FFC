@@ -282,9 +282,9 @@ func SendClientMessage(senderIP string, destSearchID uint64, message []byte) {
 		}
 	}()
 
-	timeOutCount := 0
+	start := time.Now()
 	for {
-		timer = time.AfterFunc(1*time.Second, func() {
+		timer = time.AfterFunc(clientMessageRetry, func() {
 			timeWaker.Assert()
 		})
 
@@ -296,10 +296,8 @@ func SendClientMessage(senderIP string, destSearchID uint64, message []byte) {
 		// Wait for an ack or timeout
 		switch s.Fetch(true) {
 		case &timeWaker:
-			timeOutCount++
-
 			// Enforce a 10 second timeout
-			if timeOutCount <= 10 {
+			if time.Since(start) < clientMessageTimeout {
 				break
 			}
 
@@ -316,6 +314,14 @@ func SendClientMessage(senderIP string, destSearchID uint64, message []byte) {
 		}
 	}
 }
+
+// Client-message resend interval and give-up time. A lost first packet used to cost a full second (live logs:
+// 9 of 84 matches lost 1.1-2.8 s between the NATNEG cookie and the exchange); resending every 300 ms keeps the
+// same 10 s give-up time. A resend is the same packet (same packet count) the 1 s loop already sent.
+var (
+	clientMessageRetry   = 300 * time.Millisecond
+	clientMessageTimeout = 10 * time.Second
+)
 
 func processClientMessage(moduleName string, sender, receiver *Session, message []byte, isNatnegPacket bool, matchData common.MatchCommandData) (destSessionID uint32, packetCount uint32, destAddr net.UDPAddr) {
 	mutex.Lock()
