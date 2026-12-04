@@ -154,6 +154,8 @@ Read-only JSON on the NAS HTTP port, no auth, CORS `*`; computed on read from `m
   `hold_empty_ms` (default 0 = stock; suggested 8000, max 20000): an empty answer is held until a compatible host registers
   (re-checked every 250 ms), instead of the client asking again 4 s / 12 s later; two held searchers are never
   given each other in the same instant (3 s pair guard). Log: `FFC hold: <pid> answered after ...` / `still empty`.
+  A backend reload/shutdown releases every hold (held answers and held friend RESERVATIONs) before the frontend
+  waits for in-flight requests (package `ffchold`, RPC `RPCPacket.ReleaseHolds`), so a reload never waits for a cap.
 - Settings: built-in defaults (`ffc_match.example.json`); copy to `ffc_match.json` in the server working dir to change
   them (re-read within 5 s of a change; `"enabled": false` = stock rank/region/rematch behaviour).
   `widen_hoststate` and `hold_empty_ms` are switched only by their own keys, independent of `enabled`: a missing key

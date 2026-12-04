@@ -3,6 +3,7 @@ package qr2
 import (
 	"strconv"
 	"time"
+	"wwfc/ffchold"
 )
 
 // Host self-lookup tracking (s213, ops item 1).
@@ -44,8 +45,14 @@ var selfLookupPoll = 20 * time.Millisecond
 
 // WaitHostSelfLookup waits until pid's self-lookup has been answered or maxWait has passed. It returns whether
 // the lookup is done and how long it waited.
+// A backend shutdown / reload (ffchold.Stop) ends the wait at once.
 func WaitHostSelfLookup(pid uint32, maxWait time.Duration) (bool, time.Duration) {
 	start := time.Now()
+	if !ffchold.Begin() {
+		return HostSelfLookupDone(pid), 0
+	}
+	defer ffchold.End()
+	stopping := ffchold.Stopping()
 	for {
 		if HostSelfLookupDone(pid) {
 			return true, time.Since(start)
@@ -54,7 +61,13 @@ func WaitHostSelfLookup(pid uint32, maxWait time.Duration) (bool, time.Duration)
 		if waited >= maxWait {
 			return false, waited
 		}
-		time.Sleep(min(selfLookupPoll, maxWait-waited))
+		t := time.NewTimer(min(selfLookupPoll, maxWait-waited))
+		select {
+		case <-t.C:
+		case <-stopping:
+			t.Stop()
+			return HostSelfLookupDone(pid), time.Since(start)
+		}
 	}
 }
 

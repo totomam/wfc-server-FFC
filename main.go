@@ -23,6 +23,7 @@ import (
 	"wwfc/database"
 	"wwfc/editor"
 	"wwfc/ffcedit"
+	"wwfc/ffchold"
 	"wwfc/gamestats"
 	"wwfc/gpcm"
 	"wwfc/gpsp"
@@ -226,6 +227,10 @@ func backendMain(noSignal, noReload bool) {
 		select {}
 	}
 
+	// Release held server-browser answers and RESERVATIONs before the frontend waits for in-flight requests
+	// (ops review S2); the frontend's ShutdownBackend also asks for this via RPCPacket.ReleaseHolds.
+	ffchold.Stop()
+
 	stateUuid, err := common.Shutdown()
 	common.ShouldNotError(err)
 
@@ -314,6 +319,44 @@ func (r *RPCPacket) CloseConnection(args RPCPacket, _ *struct{}) error {
 	}
 
 	return nil
+}
+
+// releaseHoldsDrainMax bounds how long RPCPacket.ReleaseHolds waits for released holds to return, and
+// releaseHoldsCallMax how long the frontend waits for that call (an older backend without the method answers with
+// an error at once).
+const (
+	releaseHoldsDrainMax = 1 * time.Second
+	releaseHoldsCallMax  = 2 * time.Second
+)
+
+// RPCPacket.ReleaseHolds is called by the frontend at the start of a backend shutdown / reload, before it waits
+// for in-flight requests: it ends every server-side hold (held Battle with Anyone answers, held friend-match
+// RESERVATIONs) so they answer now instead of at their caps, and waits briefly for them to return. Reply = holds
+// still in progress when it gave up.
+func (r *RPCPacket) ReleaseHolds(_ struct{}, left *int64) error {
+	defer recoverRPCMethod("RPCPacket.ReleaseHolds")
+	*left = ffchold.StopAndDrain(releaseHoldsDrainMax)
+	return nil
+}
+
+// releaseBackendHolds asks the backend to release its holds (see RPCPacket.ReleaseHolds). Must be called before
+// rpcMutex is locked: a released hold sends its answer through SendPacket, which takes rpcMutex.
+func releaseBackendHolds(client *rpc.Client) {
+	if client == nil {
+		return
+	}
+	var left int64
+	call := client.Go("RPCPacket.ReleaseHolds", struct{}{}, &left, make(chan *rpc.Call, 1))
+	select {
+	case <-call.Done:
+		if call.Error != nil {
+			logging.Warn("FRONTEND", "Backend could not release held requests:", call.Error)
+		} else if left > 0 {
+			logging.Warn("FRONTEND", "Backend still has", aurora.Cyan(left), "held requests after release")
+		}
+	case <-time.After(releaseHoldsCallMax):
+		logging.Warn("FRONTEND", "Backend did not answer the hold release in time")
+	}
 }
 
 // RPCPacket.Shutdown is called by the frontend to shutdown the backend
@@ -804,6 +847,10 @@ func (r *RPCFrontendPacket) ReloadBackend(_ struct{}, _ *struct{}) error {
 // RPCFrontendPacket.ShutdownBackend is called by the backend to prepare for shutdown
 func (r *RPCFrontendPacket) ShutdownBackend(_ struct{}, uuid *string) error {
 	logging.Notice("FRONTEND", "Shutting down backend")
+
+	// Ops review S2: held server-browser answers (up to hold_empty_ms) and held RESERVATIONs would otherwise keep
+	// rpcBusyCount up to their caps while rpcMutex freezes every player's traffic.
+	releaseBackendHolds(rpcClient)
 
 	// Lock indefinitely
 	rpcMutex.Lock()

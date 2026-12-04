@@ -5,6 +5,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"wwfc/ffchold"
 	"wwfc/ffcmatch"
 )
 
@@ -128,5 +129,22 @@ func TestFFCHoldPairGuard(t *testing.T) {
 	pairMu.Unlock()
 	if got := ffcSearch("test", anyFilter("100")); len(got) != 1 {
 		t.Fatalf("after the guard window: %v", got)
+	}
+}
+
+// Ops review S2: a backend shutdown releases a held answer at once, and later queries are not held.
+func TestFFCHoldReleasedOnShutdown(t *testing.T) {
+	t.Cleanup(ffchold.ResetForTest)
+	setupHold(t, 8000, func() []map[string]string { return nil })
+	start := time.Now()
+	time.AfterFunc(50*time.Millisecond, func() { ffchold.StopAndDrain(time.Second) })
+	ffcSearch("test", anyFilter("100"))
+	if el := time.Since(start); el > time.Second {
+		t.Fatalf("held query returned after %v on shutdown, want promptly", el)
+	}
+	start = time.Now()
+	ffcSearch("test", anyFilter("100"))
+	if el := time.Since(start); el > 50*time.Millisecond {
+		t.Fatalf("query held %v after shutdown", el)
 	}
 }

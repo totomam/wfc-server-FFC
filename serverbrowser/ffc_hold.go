@@ -3,6 +3,7 @@ package serverbrowser
 import (
 	"sync"
 	"time"
+	"wwfc/ffchold"
 	"wwfc/ffcmatch"
 	"wwfc/logging"
 
@@ -32,17 +33,9 @@ var (
 	holdMaxCap = 20 * time.Second
 	pairGuard  = 3 * time.Second
 
-	holdStop     = make(chan struct{})
-	holdStopOnce sync.Once
-
 	pairMu   sync.Mutex
 	pairSeen = map[[2]string]time.Time{} // {listed host, searcher} -> when
 )
-
-// stopHolds releases every held query at once (backend shutdown / reload).
-func stopHolds() {
-	holdStopOnce.Do(func() { close(holdStop) })
-}
 
 // ffcSearch answers a dental2ds server-list query: filter, Battle with Anyone tuning, pair guard, and the hold.
 func ffcSearch(moduleName string, filter string) []map[string]string {
@@ -66,6 +59,11 @@ func ffcSearch(moduleName string, filter string) []map[string]string {
 	if len(servers) != 0 || hold <= 0 {
 		return servers
 	}
+	// Backend shutdown / reload: answer at once (ffchold.Stop releases holds already in progress too).
+	if !ffchold.Begin() {
+		return servers
+	}
+	defer ffchold.End()
 
 	start := time.Now()
 	timer := time.NewTimer(hold)
@@ -82,7 +80,7 @@ func ffcSearch(moduleName string, filter string) []map[string]string {
 			}
 			continue
 		case <-timer.C:
-		case <-holdStop:
+		case <-ffchold.Stopping():
 		}
 		logging.Info(moduleName, "FFC hold:", aurora.Cyan(pid), "still empty after", aurora.Cyan(time.Since(start).Round(time.Millisecond).String()))
 		return servers
