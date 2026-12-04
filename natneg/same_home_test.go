@@ -98,7 +98,7 @@ func TestSameHomeShadowIsPublic(t *testing.T) {
 		}
 	}
 	// Shadow never touches the real key's memory.
-	if localTried.get(pairKey("1001", "1002"), time.Now()) != 0 {
+	if len(localTried.m) != 0 {
 		t.Fatal("shadow marked the local-mode memory")
 	}
 }
@@ -228,17 +228,69 @@ func TestSameHomeOutcomeOnReport(t *testing.T) {
 func TestPairMemoryFullFallsBackToPublic(t *testing.T) {
 	var m pairMemory
 	now := time.Now()
+	m.mu.Lock()
 	for i := 0; i < sameHomeMemoryMax; i++ {
-		m.set(fmt.Sprint(i), pairLocalWorks, now)
+		m.setLocked(fmt.Sprint(i), pairLocalWorks, now)
 	}
-	if m.startAttempt("new", now) {
+	m.mu.Unlock()
+	if local, _ := m.startAttempt("new", now); local {
 		t.Fatal("full memory must not hand out the local address")
 	}
-	if !m.startAttempt("0", now) {
+	if local, _ := m.startAttempt("0", now); !local {
 		t.Fatal("a pair already in the memory keeps its state")
 	}
-	if !m.startAttempt("later", now.Add(sameHomeMemoryTTL)) {
+	if local, _ := m.startAttempt("later", now.Add(sameHomeMemoryTTL)); !local {
 		t.Fatal("expired entries should be dropped to make room")
+	}
+}
+
+// Many negotiations for one fresh pair at the same instant: exactly one gets local (one decision each, in order).
+func TestPairMemoryConcurrentStartOneLocal(t *testing.T) {
+	var m pairMemory
+	now := time.Now()
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	locals := 0
+	for i := 0; i < 64; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if local, _ := m.startAttempt("a:b", now); local {
+				mu.Lock()
+				locals++
+				mu.Unlock()
+			}
+		}()
+	}
+	wg.Wait()
+	if locals != 1 {
+		t.Fatalf("%d concurrent attempts got local, want 1", locals)
+	}
+}
+
+// A stale report cannot overwrite a newer decision.
+func TestPairMemoryStaleReportIgnored(t *testing.T) {
+	var m pairMemory
+	now := time.Now()
+	_, t1 := m.startAttempt("a:b", now) // local, pending
+	if !m.finishLocal("a:b", t1, true, now) {
+		t.Fatal("current report not applied")
+	}
+	_, t2 := m.startAttempt("a:b", now) // local works -> local again, pending (token t2)
+	if m.finishLocal("a:b", t1, false, now) {
+		t.Fatal("stale report (older token) applied")
+	}
+	if local, _ := m.startAttempt("a:b", now); local {
+		t.Fatal("attempt t2 never reported: the next attempt must be public")
+	}
+	if m.finishLocal("a:b", t2, true, now) {
+		t.Fatal("report of t2 applied after a newer decision (public-only)")
+	}
+	if local, _ := m.startAttempt("a:b", now); local {
+		t.Fatal("public-only must stand")
+	}
+	if m.finishLocal("a:b", 0, true, now) {
+		t.Fatal("token 0 (a public attempt) must never change the memory")
 	}
 }
 

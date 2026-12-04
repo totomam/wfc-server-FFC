@@ -64,28 +64,29 @@ const (
 type pairEntry struct {
 	state pairState
 	at    time.Time
+	token uint64 // the attempt that set this state (see startAttempt / finishLocal)
 }
 
+// pairMemory: every read-decide-write runs under one lock, so two negotiations for the same pair at the same
+// instant get one decision each, in order (ops review of 03d1e8f).
 type pairMemory struct {
-	mu sync.Mutex
-	m  map[string]pairEntry
+	mu   sync.Mutex
+	m    map[string]pairEntry
+	next uint64 // last token handed out
 }
 
-// get returns the pair's live state (0 = none or expired).
-func (m *pairMemory) get(pair string, now time.Time) pairState {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+// getLocked returns the pair's live state (0 = none or expired). m.mu held.
+func (m *pairMemory) getLocked(pair string, now time.Time) (pairEntry, pairState) {
 	e, ok := m.m[pair]
 	if !ok || now.Sub(e.at) >= sameHomeMemoryTTL {
-		return 0
+		return e, 0
 	}
-	return e.state
+	return e, e.state
 }
 
-// set stores the pair's state; for a new pair it returns false (and stores nothing) when the memory is full.
-func (m *pairMemory) set(pair string, st pairState, now time.Time) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+// setLocked stores the pair's state under a new token; for a new pair it returns 0 (and stores nothing) when the
+// memory is full. m.mu held.
+func (m *pairMemory) setLocked(pair string, st pairState, now time.Time) uint64 {
 	if m.m == nil {
 		m.m = map[string]pairEntry{}
 	}
@@ -96,43 +97,60 @@ func (m *pairMemory) set(pair string, st pairState, now time.Time) bool {
 			}
 		}
 		if len(m.m) >= sameHomeMemoryMax {
-			return false
+			return 0
 		}
 	}
-	m.m[pair] = pairEntry{st, now}
-	return true
+	m.next++
+	m.m[pair] = pairEntry{st, now, m.next}
+	return m.next
 }
 
-// startAttempt decides one attempt for pair and records it: true = send the local addresses.
+// startAttempt decides one attempt for pair and records it, atomically. useLocal = send the local addresses;
+// token identifies this attempt for finishLocal (0 when public).
 //
 //	none/expired -> local, recorded as pending;
 //	pending (the last local attempt never reported) -> public, recorded as public-only;
 //	local works -> local, pending again until this attempt reports;
 //	public-only -> public.
-func (m *pairMemory) startAttempt(pair string, now time.Time) bool {
-	switch m.get(pair, now) {
+func (m *pairMemory) startAttempt(pair string, now time.Time) (useLocal bool, token uint64) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	switch _, st := m.getLocked(pair, now); st {
 	case 0, pairLocalWorks:
-		return m.set(pair, pairLocalPending, now)
+		token = m.setLocked(pair, pairLocalPending, now)
+		return token != 0, token
 	case pairLocalPending:
-		m.set(pair, pairPublicOnly, now)
+		m.setLocked(pair, pairPublicOnly, now)
 	}
-	return false
+	return false, 0
 }
 
-// finishLocal records the outcome of a local attempt.
-func (m *pairMemory) finishLocal(pair string, success bool, now time.Time) {
+// finishLocal records the outcome of the local attempt token. A stale report - any decision for the pair made
+// after this attempt started, or the entry expired/evicted - changes nothing, so it can never overwrite a newer
+// decision. Reports whether it was applied.
+func (m *pairMemory) finishLocal(pair string, token uint64, success bool, now time.Time) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	e, ok := m.m[pair]
+	if token == 0 || !ok || e.token != token || e.state != pairLocalPending {
+		return false
+	}
+	st := pairPublicOnly
 	if success {
-		m.set(pair, pairLocalWorks, now)
-	} else {
-		m.set(pair, pairPublicOnly, now)
+		st = pairLocalWorks
 	}
+	m.setLocked(pair, st, now)
+	return true
 }
 
-// seenRecently reports whether pair was seen within the TTL, and records it (shadow mode's "first" flag).
+// seenRecently reports whether pair was seen within the TTL, and records it (shadow mode's "first" flag),
+// atomically.
 func (m *pairMemory) seenRecently(pair string, now time.Time) bool {
-	seen := m.get(pair, now) != 0
-	m.set(pair, pairLocalPending, now)
-	return seen
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	_, st := m.getLocked(pair, now)
+	m.setLocked(pair, pairLocalPending, now)
+	return st != 0
 }
 
 var (
@@ -151,9 +169,10 @@ var (
 // sameHomeAttempt is what the server decided for one pair in one session; the report handler logs the outcome.
 type sameHomeAttempt struct {
 	pair     string
-	useLocal bool // CONNECT carried the local addresses
-	shadow   bool // shadow only: CONNECT carried the public addresses
-	first    bool // shadow: first attempt for this pair within the TTL
+	useLocal bool   // CONNECT carried the local addresses
+	token    uint64 // pair memory token of this local attempt
+	shadow   bool   // shadow only: CONNECT carried the public addresses
+	first    bool   // shadow: first attempt for this pair within the TTL
 }
 
 func privateIPv4(ip net.IP) bool {
@@ -232,7 +251,7 @@ func (session *NATNEGSession) decideSameHome(moduleName string, a, b *NATNEGClie
 	att := &sameHomeAttempt{pair: pairKey(pidA, pidB)}
 	now := sameHomeNow()
 	if local {
-		att.useLocal = localTried.startAttempt(att.pair, now)
+		att.useLocal, att.token = localTried.startAttempt(att.pair, now)
 		if att.useLocal {
 			logging.Notice(moduleName, "NATNEG same-home: using local addresses for pair", aurora.Cyan(att.pair),
 				"subnet", aurora.Cyan(subnet24(a.LocalIP)))
@@ -277,7 +296,9 @@ func (session *NATNEGSession) logSameHomeOutcome(moduleName string, a, b byte, r
 		logging.Notice(moduleName, "NATNEG same-home candidate outcome: public attempt", aurora.Cyan(outcome),
 			"result", aurora.Cyan(result), "pair", aurora.Cyan(att.pair), "first", aurora.Cyan(att.first))
 	case att.useLocal:
-		localTried.finishLocal(att.pair, result == 1, sameHomeNow())
+		if !localTried.finishLocal(att.pair, att.token, result == 1, sameHomeNow()) {
+			outcome += " (stale: a newer decision for the pair stands)"
+		}
 		logging.Notice(moduleName, "NATNEG same-home outcome: local attempt", aurora.Cyan(outcome),
 			"result", aurora.Cyan(result), "pair", aurora.Cyan(att.pair))
 	default:
