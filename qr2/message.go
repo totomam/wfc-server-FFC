@@ -267,6 +267,10 @@ func SendClientMessage(senderIP string, destSearchID uint64, message []byte) {
 
 	receiver.messageAckWaker.Clear()
 	s.AddWaker(receiver.messageAckWaker)
+	if ackKey := receiver.messageAckKey; ackKey != nil {
+		ackKey.Store(1<<32 | uint64(packetCount))
+		defer ackKey.Store(0)
+	}
 
 	timeWaker := sleep.Waker{}
 	s.AddWaker(&timeWaker)

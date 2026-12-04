@@ -258,7 +258,13 @@ func handleConnection(conn net.PacketConn, addr net.UDPAddr, buffer []byte, n in
 			login.NeedsExploit = false
 		}
 
-		session.messageAckWaker.Assert()
+		// Wake the resend loop only for the message it is waiting on. The DS ack is 07 | instance key (4) | the 4
+		// message-key bytes of the client message (ov001 qr2_parse_queryA). A late duplicate ack of an earlier
+		// message must not end the resend of the next one.
+		if n >= 9 && session.messageAckKey != nil &&
+			session.messageAckKey.Load() == 1<<32|uint64(binary.BigEndian.Uint32(buffer[5:9])) {
+			session.messageAckWaker.Assert()
+		}
 		return
 
 	case KeepAliveRequest:
