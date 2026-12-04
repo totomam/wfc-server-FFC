@@ -35,11 +35,14 @@ type Config struct {
 	RematchMemory   int     `json:"rematch_memory_sec"` // how long a match counts as "last" (seconds)
 	OpenAfterSec    int     `json:"open_after_sec"`     // every rule off after this many seconds
 	DefaultRank     int     `json:"default_rank"`       // host without a Rank key (the client also uses 10)
+	// WidenHostState: evaluate the first query's "dwc_hoststate = 2" as "hoststate 0 or 2", so a joiner also
+	// finds players that are still waiting (hoststate 0) on its first query instead of its second (s213).
+	WidenHostState bool `json:"widen_hoststate"`
 }
 
 var Default = Config{
 	Enabled: true, RankWindow: 2, RankWidenPerSec: 0.5, RegionSec: 20, RematchSec: 30, RematchMemory: 600,
-	OpenAfterSec: 60, DefaultRank: 10,
+	OpenAfterSec: 60, DefaultRank: 10, WidenHostState: true,
 }
 
 // ConfigPath is read relative to the server working dir (like tournaments.json, seasons.tsv).
@@ -68,6 +71,18 @@ var (
 	reSearcher = regexp.MustCompile(`dwc_pid != (\d{1,10})`)
 	reAnybody  = regexp.MustCompile(`dwc_mtype = 0\b`)
 )
+
+var reHostState2 = regexp.MustCompile(`\bdwc_hoststate\s*=\s*2\b`)
+
+// WidenHostState rewrites a Battle with Anyone filter's "dwc_hoststate = 2" term to "(dwc_hoststate = 0 or
+// dwc_hoststate = 2)" when the setting is on. Live logs: the joiner's first query (hoststate 2 only) finds nobody
+// and its second one, a median 4.2 s later, finds a waiting player in hoststate 0. Other filters are returned as is.
+func WidenHostState(filter string) string {
+	if _, ok := SearcherPid(filter); !ok || !GetConfig().WidenHostState {
+		return filter
+	}
+	return reHostState2.ReplaceAllLiteralString(filter, "(dwc_hoststate = 0 or dwc_hoststate = 2)")
+}
 
 // SearcherPid returns the searching profile id when the filter is a Battle with Anyone query.
 func SearcherPid(filter string) (string, bool) {

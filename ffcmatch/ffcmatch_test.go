@@ -112,3 +112,30 @@ func TestDisabledAndNoSelf(t *testing.T) {
 		t.Fatal("no self -> no rank rule")
 	}
 }
+
+func TestWidenHostState(t *testing.T) {
+	SetConfigForTest(Default)
+	in := "dwc_mver = 3 and dwc_pid != 42 and maxplayers = 2 and numplayers < 2 and dwc_mtype = 0 and dwc_hoststate = 2 and dwc_suspend = 0 and (Rank >= 0)"
+	want := "dwc_mver = 3 and dwc_pid != 42 and maxplayers = 2 and numplayers < 2 and dwc_mtype = 0 and (dwc_hoststate = 0 or dwc_hoststate = 2) and dwc_suspend = 0 and (Rank >= 0)"
+	if got := WidenHostState(in); got != want {
+		t.Fatalf("got %q", got)
+	}
+	// hoststate 0 or other values, friend/self lookups: untouched
+	for _, f := range []string{
+		"dwc_mver = 3 and dwc_pid != 42 and dwc_mtype = 0 and dwc_hoststate = 0 and dwc_suspend = 0",
+		"dwc_mver = 3 and dwc_pid != 42 and dwc_mtype = 0 and dwc_hoststate = 21",
+		"dwc_mver = 3 and dwc_pid != 42 and dwc_mtype = 1 and dwc_hoststate = 2",
+		"dwc_pid = 42",
+	} {
+		if got := WidenHostState(f); got != f {
+			t.Fatalf("%q rewritten to %q", f, got)
+		}
+	}
+	c := Default
+	c.WidenHostState = false
+	SetConfigForTest(c)
+	defer SetConfigForTest(Default)
+	if got := WidenHostState(in); got != in {
+		t.Fatal("rewritten with widen_hoststate off")
+	}
+}
