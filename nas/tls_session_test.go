@@ -25,6 +25,10 @@ type dsTestClient struct {
 	master []byte
 	// test only: answer a server Finished that does not verify with our own Finished anyway
 	finishAnyway bool
+	// test only: write the full-handshake ClientKeyExchange+CCS+Finished in pieces, split at these offsets
+	splits []int
+	// test only: flip one byte of that write at this offset (0 = off)
+	corruptAt int
 }
 
 type dsTestResult struct {
@@ -169,8 +173,15 @@ func (c *dsTestClient) handshake(conn net.Conn) (*dsTestResult, error) {
 	keys(master)
 	out := append([]byte{0x16, 0x03, 0x00, 0x00, 0x84}, cke...)
 	out = append(out, clientFinished(master)...)
-	if _, err := conn.Write(out); err != nil {
-		return nil, err
+	if c.corruptAt > 0 {
+		out[c.corruptAt] ^= 0xFF
+	}
+	prev := 0
+	for _, at := range append(append([]int{}, c.splits...), len(out)) {
+		if _, err := conn.Write(out[prev:at]); err != nil {
+			return nil, err
+		}
+		prev = at
 	}
 	if err := readServerFinished(master); err != nil {
 		return nil, err
@@ -646,4 +657,39 @@ func TestDSRecordMACAlert(t *testing.T) {
 		t.Fatalf("close_notify: %v", err)
 	}
 	cli.Close()
+}
+
+// TestDSKeyExchangeSplit: the DS may send ClientKeyExchange + CCS + Finished (0xCC bytes) in several TCP
+// segments. A full handshake must work for a split at every offset, including inside the CCS + Finished
+// header (0x89..0x93).
+func TestDSKeyExchangeSplit(t *testing.T) {
+	c := setupDSTest(t)
+	for at := 1; at < 0xCC; at++ {
+		c.sid, c.master = nil, nil
+		c.splits = []int{at}
+		res, err := dsConnect(t, c)
+		if err != nil {
+			t.Fatalf("split at %#x: %v", at, err)
+		}
+		if res.resumed {
+			t.Fatalf("split at %#x: resumed", at)
+		}
+	}
+	// two splits inside the header
+	c.sid, c.master = nil, nil
+	c.splits = []int{0x8C, 0x90}
+	if _, err := dsConnect(t, c); err != nil {
+		t.Fatalf("splits 0x8C+0x90: %v", err)
+	}
+}
+
+// TestDSKeyExchangeSplitBadHeader: a wrong byte in the CCS + Finished header is still refused when it
+// arrives in a short segment.
+func TestDSKeyExchangeSplitBadHeader(t *testing.T) {
+	c := setupDSTest(t)
+	c.splits = []int{0x8C}
+	c.corruptAt = 0x8B // CCS length byte
+	if _, err := dsConnect(t, c); err == nil {
+		t.Fatal("bad CCS header accepted")
+	}
 }

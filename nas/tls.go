@@ -552,9 +552,10 @@ func handleWiiTLSHandshake(moduleName string, conn io.ReadWriter) (macFn macFunc
 
 		if index > 0x8B {
 			// Check change cipher spec + finished header
-			if !bytes.HasPrefix(buf[0x8B:min(index, 0x8B+0x0B)], []byte{
+			// The expected bytes come first: a partial read (index < 0x96) checks only what has arrived.
+			if !bytes.HasPrefix([]byte{
 				0x14, 0x03, 0x01, 0x00, 0x01, 0x01, 0x16, 0x03, 0x01, 0x00, 0x20,
-			}) {
+			}, buf[0x8B:min(index, 0x8B+0x0B)]) {
 				logging.Error(moduleName, "Invalid client change cipher spec + finished header:", aurora.Cyan(fmt.Sprintf("%X ", buf[0x8B:min(index, 0x8B+0x0B)])))
 				err = errors.New("invalid client change cipher spec + finished header")
 				return
@@ -781,9 +782,10 @@ func handleDSSSLHandshake(moduleName string, conn io.ReadWriter, prefix []byte) 
 
 		if index > 0x8B {
 			// Check change cipher spec + finished header
-			if !bytes.HasPrefix(buf[0x89:min(index, 0x89+0x0B)], []byte{
+			// The expected bytes come first: a partial read (index < 0x94) checks only what has arrived.
+			if !bytes.HasPrefix([]byte{
 				0x14, 0x03, 0x00, 0x00, 0x01, 0x01, 0x16, 0x03, 0x00, 0x00, 0x38,
-			}) {
+			}, buf[0x89:min(index, 0x89+0x0B)]) {
 				logging.Error(moduleName, "Invalid client change cipher spec + finished header:", aurora.Cyan(fmt.Sprintf("%X ", buf[0x89:min(index, 0x89+0x0B)])))
 				err = errors.New("invalid client change cipher spec + finished header")
 				return
