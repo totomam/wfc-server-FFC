@@ -10,6 +10,10 @@ import (
 	"github.com/logrusorgru/aurora/v3"
 )
 
+// connectResend is the CONNECT resend interval until the client's CONNECT_ACK arrives. It was 500 ms: a lost
+// CONNECT cost the pair up to half a second more; 200 ms is a 12-byte UDP packet 5 times a second per client.
+var connectResend = 200 * time.Millisecond
+
 func (session *NATNEGSession) sendConnectRequests(moduleName string) {
 	for id, sender := range session.Clients {
 		if !sender.isMapped() || sender.ConnectingIndex != id {
@@ -33,10 +37,15 @@ func (session *NATNEGSession) sendConnectRequests(moduleName string) {
 
 			go func(session *NATNEGSession, sender *NATNEGClient, destination *NATNEGClient) {
 				for {
-					if !session.Open {
+					mutex.RLock()
+					open := session.Open
+					mutex.RUnlock()
+					if !open {
 						return
 					}
 
+					// The packet handlers change ConnectAck / ConnectingIndex under session.mutex.
+					session.mutex.RLock()
 					check := false
 
 					if !destination.ConnectAck && destination.ConnectingIndex == sender.Index {
@@ -49,11 +58,13 @@ func (session *NATNEGSession) sendConnectRequests(moduleName string) {
 						destination.sendConnectRequestPacket(natnegConn, sender, session.Version)
 					}
 
+					session.mutex.RUnlock()
+
 					if !check {
 						return
 					}
 
-					time.Sleep(500 * time.Millisecond)
+					time.Sleep(connectResend)
 				}
 			}(session, sender, destination)
 		}
