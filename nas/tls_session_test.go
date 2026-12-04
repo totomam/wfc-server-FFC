@@ -227,6 +227,7 @@ func dsConnect(t *testing.T, c *dsTestClient) (*dsTestResult, error) {
 	t.Helper()
 	cli, srv := net.Pipe()
 	srvErr := make(chan error, 1)
+	srv.SetDeadline(time.Now().Add(20 * time.Second))
 	go func() {
 		sc := &tlsConnection{Conn: srv}
 		buf := make([]byte, 256)
@@ -465,4 +466,184 @@ func TestDSHelloPrefixFallback(t *testing.T) {
 			t.Fatalf("prefix %d: %d %v", i, which, err)
 		}
 	}
+}
+
+// dsRecordSession runs one connection and sends the given application records (client sequence from 1); the
+// server echoes every record it accepts. tamper(i, record) may change record i after encryption. It returns the
+// number of echoes received and the server's first Read error.
+func dsRecordSession(t *testing.T, c *dsTestClient, msgs []string, tamper func(int, []byte) []byte) (*dsTestResult, int, error) {
+	t.Helper()
+	cli, srv := net.Pipe()
+	srvErr := make(chan error, 1)
+	srv.SetDeadline(time.Now().Add(20 * time.Second))
+	go func() {
+		sc := &tlsConnection{Conn: srv}
+		buf := make([]byte, 256)
+		for {
+			n, err := sc.Read(buf)
+			if err != nil {
+				srvErr <- err
+				srv.Close()
+				return
+			}
+			if _, err = sc.Write(buf[:n]); err != nil {
+				srvErr <- err
+				srv.Close()
+				return
+			}
+		}
+	}()
+	cli.SetDeadline(time.Now().Add(20 * time.Second))
+	res, err := c.handshake(cli)
+	if err != nil {
+		t.Fatal(err)
+	}
+	echoes := 0
+	for i, m := range msgs {
+		p := []byte(m)
+		rec, _ := encryptTLS(res.cmac, res.cw, p, uint64(i+1), []byte{0x17, 0x03, 0x00, byte(len(p) >> 8), byte(len(p))})
+		if tamper != nil {
+			rec = tamper(i, rec)
+		}
+		if _, err := cli.Write(rec); err != nil {
+			break
+		}
+		back, err := readRecord(cli)
+		if err != nil {
+			break
+		}
+		b := back[5:]
+		res.cr.XORKeyStream(b, b)
+		if string(b[:len(b)-16]) != m {
+			t.Fatalf("echo %d: %q", i, b[:len(b)-16])
+		}
+		echoes++
+	}
+	cli.Close()
+	return res, echoes, <-srvErr
+}
+
+var recMsgs = []string{"POST /ac HTTP/1.1", "Host: nas.nintendowifi.net", "action=login"}
+
+func TestDSRecordMACFullAndResumed(t *testing.T) {
+	c := setupDSTest(t)
+	r, n, err := dsRecordSession(t, c, recMsgs, nil)
+	if r.resumed || n != len(recMsgs) || err != io.EOF && !errors.Is(err, io.ErrClosedPipe) {
+		t.Fatalf("full: resumed %v echoes %d err %v", r.resumed, n, err)
+	}
+	r, n, err = dsRecordSession(t, c, recMsgs, nil)
+	if !r.resumed || n != len(recMsgs) || err != io.EOF && !errors.Is(err, io.ErrClosedPipe) {
+		t.Fatalf("resumed: resumed %v echoes %d err %v", r.resumed, n, err)
+	}
+}
+
+func TestDSRecordMACTampered(t *testing.T) {
+	for _, resumed := range []bool{false, true} {
+		c := setupDSTest(t)
+		if resumed {
+			if _, err := dsConnect(t, c); err != nil {
+				t.Fatal(err)
+			}
+		}
+		// flip one ciphertext bit of the 2nd record's payload: RC4 decrypts it to a flipped plaintext bit
+		_, n, err := dsRecordSession(t, c, recMsgs, func(i int, r []byte) []byte {
+			if i == 1 {
+				r[6] ^= 0x01
+			}
+			return r
+		})
+		if n != 1 || err == nil || err.Error() != "bad record MAC" {
+			t.Fatalf("resumed %v: echoes %d err %v", resumed, n, err)
+		}
+		// a bit flip in the MAC itself
+		_, n, err = dsRecordSession(t, c, recMsgs[:1], func(i int, r []byte) []byte { r[len(r)-1] ^= 0x80; return r })
+		if n != 0 || err == nil || err.Error() != "bad record MAC" {
+			t.Fatalf("resumed %v (mac): echoes %d err %v", resumed, n, err)
+		}
+	}
+}
+
+func TestDSRecordMACSequence(t *testing.T) {
+	c := setupDSTest(t)
+	// the client reuses sequence 1 for the 2nd record (a replayed or reordered record)
+	_, n, err := dsRecordSession(t, c, recMsgs[:2], func(i int, r []byte) []byte { return r })
+	if n != 2 || err == nil || err.Error() == "bad record MAC" {
+		t.Fatalf("in order: echoes %d err %v", n, err)
+	}
+	cli, srv := net.Pipe()
+	srvErr := make(chan error, 1)
+	srv.SetDeadline(time.Now().Add(20 * time.Second))
+	go func() {
+		sc := &tlsConnection{Conn: srv}
+		buf := make([]byte, 256)
+		var err error
+		for err == nil {
+			var k int
+			if k, err = sc.Read(buf); err == nil {
+				_, err = sc.Write(buf[:k])
+			}
+		}
+		srvErr <- err
+		srv.Close()
+	}()
+	cli.SetDeadline(time.Now().Add(20 * time.Second))
+	res, err := c.handshake(cli)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		p := []byte(recMsgs[i])
+		rec, _ := encryptTLS(res.cmac, res.cw, p, 1, []byte{0x17, 0x03, 0x00, byte(len(p) >> 8), byte(len(p))})
+		if _, err := cli.Write(rec); err != nil {
+			break
+		}
+		if i == 0 {
+			if _, err := readRecord(cli); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	cli.Close()
+	if err := <-srvErr; err == nil || err.Error() != "bad record MAC" {
+		t.Fatalf("sequence reuse accepted: %v", err)
+	}
+}
+
+func TestDSRecordMACAlert(t *testing.T) {
+	c := setupDSTest(t)
+	// one data record (seq 1), then a close_notify alert (seq 2, record type 0x15 in the MAC): a clean EOF
+	cli, srv := net.Pipe()
+	srv.SetDeadline(time.Now().Add(20 * time.Second))
+	srvErr := make(chan error, 1)
+	go func() {
+		sc := &tlsConnection{Conn: srv}
+		buf := make([]byte, 256)
+		var err error
+		for err == nil {
+			var k int
+			if k, err = sc.Read(buf); err == nil {
+				_, err = sc.Write(buf[:k])
+			}
+		}
+		srvErr <- err
+		srv.Close()
+	}()
+	cli.SetDeadline(time.Now().Add(20 * time.Second))
+	res, err := c.handshake(cli)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := []byte(recMsgs[0])
+	rec, _ := encryptTLS(res.cmac, res.cw, p, 1, []byte{0x17, 0x03, 0x00, byte(len(p) >> 8), byte(len(p))})
+	cli.Write(rec)
+	if _, err := readRecord(cli); err != nil {
+		t.Fatal(err)
+	}
+	alert := []byte{0x01, 0x00} // warning, close_notify
+	rec, _ = encryptTLS(res.cmac, res.cw, alert, 2, []byte{0x15, 0x03, 0x00, 0x00, 0x02})
+	cli.Write(rec)
+	if err := <-srvErr; err != io.EOF {
+		t.Fatalf("close_notify: %v", err)
+	}
+	cli.Close()
 }

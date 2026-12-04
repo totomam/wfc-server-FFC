@@ -332,7 +332,7 @@ func (c *tlsConnection) handleTLSHandshake() (err error) {
 		return err
 	}
 
-	var macFn macFunction
+	var macFn, clientMacFn macFunction
 	var cipher, clientCipher *rc4.Cipher
 	var version uint16
 	switch {
@@ -340,7 +340,7 @@ func (c *tlsConnection) handleTLSHandshake() (err error) {
 		macFn, cipher, clientCipher, err = handleWiiTLSHandshake(moduleName, c.Conn)
 		version = VersionTLS10
 	case peekMatchDS:
-		macFn, cipher, clientCipher, err = handleDSSSLHandshake(moduleName, c.Conn, dsHelloPrefix)
+		macFn, cipher, clientCipher, clientMacFn, err = handleDSSSLHandshake(moduleName, c.Conn, dsHelloPrefix)
 		version = VersionSSL30
 
 	case err == errUnexpectedBytes:
@@ -362,6 +362,8 @@ func (c *tlsConnection) handleTLSHandshake() (err error) {
 		MacFn:        macFn,
 		Cipher:       cipher,
 		ClientCipher: clientCipher,
+		ClientMacFn:  clientMacFn,
+		ReadSeq:      1,
 		Version:      version,
 		Seq:          1,
 	}
@@ -389,10 +391,14 @@ func (c *tlsConnection) handleRealTLSHandshake(rawConn net.Conn) error {
 
 type consoleTLSConn struct {
 	net.Conn
-	BufferSize    int
-	MacFn         macFunction
-	Cipher        *rc4.Cipher
-	ClientCipher  *rc4.Cipher
+	BufferSize   int
+	MacFn        macFunction
+	Cipher       *rc4.Cipher
+	ClientCipher *rc4.Cipher
+	// ClientMacFn checks the MAC of every record the console sends (SEC-150); nil = not checked (Wii path).
+	// ReadSeq is the client's write sequence number: its Finished was 0, so application data starts at 1.
+	ClientMacFn   macFunction
+	ReadSeq       uint64
 	Version       uint16
 	Seq           uint64
 	decodedBuffer bytes.Buffer
@@ -437,6 +443,17 @@ func (c *consoleTLSConn) Read(b []byte) (n int, err error) {
 	buf := c.encodedBuffer.Bytes()
 	// Decrypt content
 	c.ClientCipher.XORKeyStream(buf[5:5+recordLength], buf[5:5+recordLength])
+
+	// SEC-150: refuse a record whose MAC does not match (RC4 alone lets an on-path attacker flip bits)
+	if c.ClientMacFn != nil {
+		n := int(recordLength) - 16
+		header := []byte{buf[0], buf[1], buf[2], byte(n >> 8), byte(n)}
+		want := c.ClientMacFn.MAC(nil, binary.BigEndian.AppendUint64(nil, c.ReadSeq), header, buf[5:5+n], nil)
+		if subtle.ConstantTimeCompare(want, buf[5+n:5+int(recordLength)]) != 1 {
+			return 0, errors.New("bad record MAC")
+		}
+		c.ReadSeq++
+	}
 
 	if buf[0] != 0x17 {
 		if buf[0] == 0x15 || buf[5] == 0x01 || buf[6] == 0x00 {
@@ -666,7 +683,7 @@ func dsCiphers(masterSecret, clientRandom, serverRandom []byte) (macFn macFuncti
 // handleDSSSLHandshake runs the DS (SSLv3) handshake after the ClientHello prefix (dsClientHelloPrefix or
 // dsClientHelloPrefixResume) was read. A ClientHello that offers a live cached session (tls_session.go) gets the
 // abbreviated handshake; anything else gets the full RSA handshake, which hands out a new session ID.
-func handleDSSSLHandshake(moduleName string, conn io.ReadWriter, prefix []byte) (macFn macFunction, cipher *rc4.Cipher, clientCipher *rc4.Cipher, err error) {
+func handleDSSSLHandshake(moduleName string, conn io.ReadWriter, prefix []byte) (macFn macFunction, cipher *rc4.Cipher, clientCipher *rc4.Cipher, clientMacFn macFunction, err error) {
 	if len(prefix) != len(dsClientHelloPrefix) {
 		prefix = dsClientHelloPrefix
 	}
@@ -817,6 +834,7 @@ func handleDSSSLHandshake(moduleName string, conn io.ReadWriter, prefix []byte) 
 
 	var clientMAC []byte
 	macFn, cipher, clientCipher, clientMAC = dsCiphers(masterSecret, clientRandom, serverRandom)
+	clientMacFn = macMD5(VersionSSL30, clientMAC)
 
 	// The client's Finished covers the messages up to the key exchange: compute it before adding its own message
 	wantClientFinish := finishHash.clientSum(masterSecret)
@@ -852,12 +870,13 @@ func handleDSSSLHandshake(moduleName string, conn io.ReadWriter, prefix []byte) 
 
 // dsResumeHandshake is the SSLv3 abbreviated handshake: ServerHello (same session ID), ChangeCipherSpec and the
 // server Finished, then the client's ChangeCipherSpec and Finished. finishHash already holds the ClientHello.
-func dsResumeHandshake(moduleName string, conn io.ReadWriter, finishHash finishedHash, sessionID, masterSecret, clientRandom, serverRandom []byte) (macFn macFunction, cipher *rc4.Cipher, clientCipher *rc4.Cipher, err error) {
+func dsResumeHandshake(moduleName string, conn io.ReadWriter, finishHash finishedHash, sessionID, masterSecret, clientRandom, serverRandom []byte) (macFn macFunction, cipher *rc4.Cipher, clientCipher *rc4.Cipher, clientMacFn macFunction, err error) {
 	serverHello := dsServerHello(serverRandom, sessionID)
 	finishHash.Write(serverHello[0x5:])
 
 	var clientMAC []byte
 	macFn, cipher, clientCipher, clientMAC = dsCiphers(masterSecret, clientRandom, serverRandom)
+	clientMacFn = macMD5(VersionSSL30, clientMAC)
 
 	serverFinish := append([]byte{0x14, 0x00, 0x00, 0x24}, finishHash.serverSum(masterSecret)[:36]...)
 	finishedRecord, _ := encryptTLS(macFn, cipher, serverFinish, 0, []byte{0x16, 0x03, 0x00, 0x00, 0x28})
