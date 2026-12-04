@@ -294,8 +294,8 @@ func handleConnection(conn net.PacketConn, addr net.UDPAddr, buffer []byte, n in
 		// each, so a spoofed request (>= 7 bytes) gets back at most twice its size.
 		reply := createResponseHeader(AvailableRequest, 0)
 		_, _ = conn.WriteTo(reply, &addr)
-		time.Sleep(availableRepeat)
-		_, _ = conn.WriteTo(reply, &addr)
+		// A timer, not a sleep: the packet goroutine (and its waitGroup slot) ends now.
+		time.AfterFunc(availableRepeat, func() { _, _ = conn.WriteTo(reply, &addr) })
 		return
 
 	case ClientRegisteredReply:
