@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"wwfc/ffcbonus"
+	"wwfc/logging"
 )
 
 // FFC Online hub (ffc-decomp s113-online): the modded ROM's "Online" choice window asks Nd action "hub" with attr1 =
@@ -54,7 +55,10 @@ func hubPages(section string, gen []ffcbonus.NewsItem, files []dlcEntry, gamecd 
 		}
 		empty = "MAIL & NEWS\nNothing new."
 	case "info":
-		pages, _ = ffcbonus.InfoPages(gamecd)
+		var err error
+		if pages, err = ffcbonus.InfoPages(gamecd); err != nil {
+			logging.Error("NAS", "hub info: InfoPages", gamecd+":", err.Error())
+		}
 		empty = "INFO\nNo help pages yet."
 	default:
 		return nil
