@@ -3,6 +3,7 @@ package qr2
 import (
 	"net"
 	"os"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -108,6 +109,7 @@ func TestGetSessionServersReapsUnauthenticatedSooner(t *testing.T) {
 			Data:            map[string]string{},
 			Addr:            net.UDPAddr{IP: net.ParseIP("198.51.100.1"), Port: 40000 + i},
 			messageAckWaker: &sleep.Waker{}, // removeSession asserts this unconditionally when reaping
+			messageAckKey:   &atomic.Uint64{},
 		}
 		addrs[c.name] = addr
 	}

@@ -8,6 +8,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 	"wwfc/common"
 	"wwfc/logging"
@@ -39,8 +40,11 @@ type Session struct {
 	ReservationID   uint64
 	messageMutex    *deadlock.Mutex
 	messageAckWaker *sleep.Waker
-	groupPointer    *Group
-	GroupName       string
+	// messageAckKey holds 1<<32 | the message key (packet count) of the client message SendClientMessage is
+	// waiting on, 0 when none: only an ack carrying that key wakes the resend loop.
+	messageAckKey *atomic.Uint64
+	groupPointer  *Group
+	GroupName     string
 	// SelfLookupDone: the owner's "dwc_pid = <own pid>" server-browser lookup has been answered with its own
 	// entry (NoteSelfLookup). A new session (new match setup) starts false again.
 	SelfLookupDone bool
@@ -183,6 +187,7 @@ func setSessionData(moduleName string, addr net.Addr, sessionId uint32, payload 
 			ReservationID:   0,
 			messageMutex:    &deadlock.Mutex{},
 			messageAckWaker: &sleep.Waker{},
+			messageAckKey:   &atomic.Uint64{},
 		}
 	}
 
@@ -401,6 +406,7 @@ func loadSessions() error {
 
 		session.messageMutex = &deadlock.Mutex{}
 		session.messageAckWaker = &sleep.Waker{}
+		session.messageAckKey = &atomic.Uint64{}
 		session.groupPointer = nil
 		session.login = nil
 		if session.Authenticated {

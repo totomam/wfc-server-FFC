@@ -2,6 +2,7 @@ package qr2
 
 import (
 	"net"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -36,6 +37,7 @@ func TestSendClientMessageReturnsPromptlyOnAck(t *testing.T) {
 		login:           &LoginInfo{ProfileID: 90002, DeviceAuthenticated: true},
 		messageMutex:    &deadlock.Mutex{},
 		messageAckWaker: &sleep.Waker{},
+		messageAckKey:   &atomic.Uint64{},
 		Addr:            net.UDPAddr{IP: net.ParseIP("127.0.0.1"), Port: 1},
 	}
 
@@ -94,6 +96,7 @@ func TestSendClientMessageRetryInterval(t *testing.T) {
 		login:           &LoginInfo{ProfileID: 90004, DeviceAuthenticated: true},
 		messageMutex:    &deadlock.Mutex{},
 		messageAckWaker: &sleep.Waker{},
+		messageAckKey:   &atomic.Uint64{},
 		Addr:            *ds.LocalAddr().(*net.UDPAddr),
 	}
 	mutex.Lock()
@@ -165,6 +168,7 @@ func TestSendClientMessageGiveUp(t *testing.T) {
 		login:           &LoginInfo{ProfileID: 90006, DeviceAuthenticated: true},
 		messageMutex:    &deadlock.Mutex{},
 		messageAckWaker: &sleep.Waker{},
+		messageAckKey:   &atomic.Uint64{},
 		Addr:            net.UDPAddr{IP: net.ParseIP("127.0.0.1"), Port: 1},
 	}
 	mutex.Lock()
