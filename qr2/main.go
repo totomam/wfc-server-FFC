@@ -172,6 +172,9 @@ func Shutdown() {
 	}
 }
 
+// availableRepeatGap spaces the two AVAILABLE replies so one short burst of loss does not take both.
+var availableRepeatGap = 20 * time.Millisecond
+
 func handleConnection(conn net.PacketConn, addr net.UDPAddr, buffer []byte, n int) {
 	defer waitGroup.Done()
 
@@ -283,7 +286,13 @@ func handleConnection(conn net.PacketConn, addr net.UDPAddr, buffer []byte, n in
 		}
 
 		logging.Info("QR2", "Command:", aurora.Yellow("AVAILABLE"))
-		_, _ = conn.WriteTo(createResponseHeader(AvailableRequest, 0), &addr)
+		// Sent twice, the second copy availableRepeatGap later: if the only reply is lost the DS waits 2 s,
+		// resends once and waits 2 s more before going on (GSIAvailableCheckThink, IDEAS.md row E). A duplicate
+		// reply is harmless: the client stops listening after the first.
+		reply := createResponseHeader(AvailableRequest, 0)
+		_, _ = conn.WriteTo(reply, &addr)
+		time.Sleep(availableRepeatGap)
+		_, _ = conn.WriteTo(reply, &addr)
 		return
 
 	case ClientRegisteredReply:
