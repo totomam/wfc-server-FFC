@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"time"
+	"wwfc/ffchold"
 	"wwfc/ffcmatch"
 	"wwfc/filter"
 	"wwfc/logging"
@@ -121,10 +122,15 @@ var (
 	selfLookupWaitMax = time.Second
 	selfLookupPoll    = 25 * time.Millisecond
 
+	// self_lookup_auth_wait_ms (default 0 = stock): see lookupWithWait. authWaitMax clamps the key.
+	authWaitMax  = 2 * time.Second
+	authWaitPoll = 10 * time.Millisecond
+
 	// qr2 accessors (replaced in tests)
 	sessionServers   = qr2.GetSessionServers
 	sessionDataByPID = qr2.GetSessionDataByProfileID
 	noteSelfLookup   = qr2.NoteSelfLookupFrom
+	sessionAuthState = qr2.SessionAuthState
 )
 
 // selfLookupWaitGames: games whose "dwc_pid = X" lookups get lookupWithWait (empty-answer wait + self-lookup
@@ -136,7 +142,8 @@ var selfLookupWaitGames = map[string]bool{"dental2ds": true}
 func answerSelfLookup(moduleName string, queryGame string, dwcPid string, publicIP string) []map[string]string {
 	if selfLookupWaitGames[queryGame] {
 		if c := ffcmatch.GetConfig(); c.FriendKeysOn() {
-			return lookupWithWait(moduleName, queryGame, dwcPid, publicIP, min(time.Duration(c.SelfLookupWaitMs)*time.Millisecond, selfLookupWaitMax))
+			return lookupWithWait(moduleName, queryGame, dwcPid, publicIP, min(time.Duration(c.SelfLookupWaitMs)*time.Millisecond, selfLookupWaitMax),
+				min(time.Duration(c.SelfLookupAuthWaitMs)*time.Millisecond, authWaitMax))
 		}
 	}
 	servers := filterSelfLookup(moduleName, sessionServers(), queryGame, dwcPid, publicIP)
@@ -147,15 +154,31 @@ func answerSelfLookup(moduleName string, queryGame string, dwcPid string, public
 }
 
 // lookupWithWait runs filterSelfLookup, retrying every selfLookupPoll for up to wait (0 = one pass) while the
-// answer is empty. A non-empty answer is offered to qr2.NoteSelfLookupFrom, which records it as the host's self-lookup
+// answer is empty.
+//
+// Host self-lookup (MATCH_TEST.md bug A): when the entry found is the caller's own (caller public IP = entry), the
+// answer is held for up to authWait (0 = stock) until the caller's QR2 session has answered the QR2 challenge.
+// Before that the DS does not know its own public address yet (DWCi_QR2PublicAddrCallback has not run), so it
+// cannot recognise its own entry, asks again 4 s later, and answers every RESERVATION meanwhile with RESV_WAIT
+// (the guest then retries 12 s later). On the bench the "via login session" answer beat the challenge reply by
+// 18 ms in 8/8 runs.
+// A non-empty answer is offered to qr2.NoteSelfLookupFrom, which records it as the host's self-lookup
 // only when the caller can only be the host itself; GPCM uses that to time a guest's RESERVATION.
-func lookupWithWait(moduleName string, queryGame string, dwcPid string, publicIP string, wait time.Duration) []map[string]string {
+func lookupWithWait(moduleName string, queryGame string, dwcPid string, publicIP string, wait, authWait time.Duration) []map[string]string {
 	start := time.Now()
 	for {
 		servers := filterSelfLookup(moduleName, sessionServers(), queryGame, dwcPid, publicIP)
 		if len(servers) != 0 {
 			if waited := time.Since(start); waited >= selfLookupPoll {
 				logging.Notice(moduleName, "Lookup", aurora.Cyan(dwcPid), "answered after waiting", aurora.Cyan(waited.Round(time.Millisecond).String()))
+			}
+			if s := servers[0]; authWait > 0 && (s["publicip"] == publicIP || s["+gppublicip"] == publicIP) {
+				if pid, ok := qr2.ParseProfileID(dwcPid); ok && waitAuthenticated(moduleName, pid, authWait) {
+					// Re-read: the entry may have changed while waiting
+					if fresh := filterSelfLookup(moduleName, sessionServers(), queryGame, dwcPid, publicIP); len(fresh) != 0 {
+						servers = fresh
+					}
+				}
 			}
 			if pid, ok := qr2.ParseProfileID(dwcPid); ok {
 				noteSelfLookup(pid, publicIP) // keyed on pid's own identity, see qr2.NoteSelfLookupFrom
@@ -168,6 +191,39 @@ func lookupWithWait(moduleName string, queryGame string, dwcPid string, publicIP
 			return servers
 		}
 		time.Sleep(min(selfLookupPoll, wait-waited))
+	}
+}
+
+// waitAuthenticated waits up to maxWait for pid's QR2 session to be authenticated (see lookupWithWait). It
+// returns whether it waited at all. Ends early when pid has no QR2 session or on backend shutdown.
+func waitAuthenticated(moduleName string, pid uint32, maxWait time.Duration) bool {
+	if has, auth := sessionAuthState(pid); !has || auth {
+		return false
+	}
+	if !ffchold.Begin() {
+		return false
+	}
+	defer ffchold.End()
+	start := time.Now()
+	stopping := ffchold.Stopping()
+	for {
+		has, auth := sessionAuthState(pid)
+		waited := time.Since(start)
+		if auth {
+			logging.Notice(moduleName, "Self lookup", aurora.Cyan(pid), "answered after the QR2 challenge,", aurora.Cyan(waited.Round(time.Millisecond).String()))
+			return true
+		}
+		if !has || waited >= maxWait {
+			logging.Warn(moduleName, "Self lookup", aurora.Cyan(pid), "answered before the QR2 challenge after", aurora.Cyan(waited.Round(time.Millisecond).String()))
+			return true
+		}
+		t := time.NewTimer(min(authWaitPoll, maxWait-waited))
+		select {
+		case <-t.C:
+		case <-stopping:
+			t.Stop()
+			return true
+		}
 	}
 }
 

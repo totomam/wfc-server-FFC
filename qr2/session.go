@@ -48,6 +48,7 @@ type Session struct {
 	// SelfLookupDone: the owner's "dwc_pid = <own pid>" server-browser lookup has been answered with its own
 	// entry (NoteSelfLookup). A new session (new match setup) starts false again.
 	SelfLookupDone bool
+	SelfLookupAt   time.Time // when SelfLookupDone was set
 }
 
 var (

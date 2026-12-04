@@ -163,8 +163,15 @@ Read-only JSON on the NAS HTTP port, no auth, CORS `*`; computed on read from `m
 - Friend match (dental2ds only; each key default 0 = off = stock, independent of `enabled`):
   `self_lookup_wait_ms` (suggested 150, max 1000): a `dwc_pid = X` lookup that finds nothing re-checks for up to this
   long instead of answering empty (an empty answer costs the DS 12 s).
+  `self_lookup_auth_wait_ms` (suggested 1000, max 2000): the host's own lookup (caller public IP = entry) is answered
+  only once its QR2 session has answered the QR2 challenge, so the DS knows its public address and recognises its
+  entry (otherwise it re-asks 4 s later and every guest RESERVATION meanwhile gets RESV_WAIT, ~12 s lost). Only an
+  answer sent after the challenge counts as the host's self-lookup. Log: `Self lookup <pid> answered after the QR2
+  challenge, N` / `... before the QR2 challenge after N`.
   `friend_resv_hold_ms` (suggested 2000, clamped to 2000 so hold + RTT stays under the guest's 3 s resend): a guest's
-  RESERVATION is held until the host's own lookup has been answered. The hold ends as soon as the host has no QR2
+  RESERVATION is held until the host's own lookup has been answered (+100 ms so the DS has handled it). Needs
+  `self_lookup_auth_wait_ms` to be useful: without it the host's lookup is usually answered before the challenge
+  and never counts, so the hold runs to its cap. The hold ends as soon as the host has no QR2
   session. A lookup counts as the host's own only when the caller's public IP belongs to the host and to no other
   logged-in profile; guests sharing the host's public IP are never held.
   With every friend-match key off the lookup is the stock single pass; other games always are.

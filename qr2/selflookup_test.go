@@ -59,7 +59,7 @@ func addLogin(t *testing.T, pid uint32, gpAddr string, withSession bool) *Sessio
 	mutex.Lock()
 	logins[pid] = &LoginInfo{ProfileID: pid, GPPublicIP: gpAddr}
 	if withSession {
-		session = &Session{Data: map[string]string{"dwc_pid": strconv.FormatUint(uint64(pid), 10), "publicip": ip}}
+		session = &Session{Authenticated: true, Data: map[string]string{"dwc_pid": strconv.FormatUint(uint64(pid), 10), "publicip": ip}}
 		session.login = logins[pid]
 		logins[pid].session = session
 	}
@@ -75,6 +75,9 @@ func addLogin(t *testing.T, pid uint32, gpAddr string, withSession bool) *Sessio
 // Ops review nit: a lookup counts as the host's self-lookup only when the caller can only be the host.
 func TestNoteSelfLookupFromKeyedOnHost(t *testing.T) {
 	const host, guest = 77101, 77102
+	oldGrace := SelfLookupGrace
+	SelfLookupGrace = 0
+	t.Cleanup(func() { SelfLookupGrace = oldGrace })
 	addLogin(t, host, "10.1.1.1:5000", true)
 	hostIP, _ := common.IPFormatToString("10.1.1.1:5000")
 	otherIP, _ := common.IPFormatToString("10.9.9.9:5000")
@@ -141,5 +144,35 @@ func TestWaitEndsOnShutdown(t *testing.T) {
 	}
 	if el := time.Since(start); el > 500*time.Millisecond {
 		t.Fatalf("wait ended after %v on shutdown, want promptly", el)
+	}
+}
+
+// Bug A: no record before the QR2 challenge is answered; the RESERVATION is relayed SelfLookupGrace after the
+// record, not at the same instant.
+func TestNoteSelfLookupNeedsAuthenticationAndGrace(t *testing.T) {
+	const pid = 77401
+	session := addLogin(t, pid, "10.4.4.4:5000", true)
+	ip, _ := common.IPFormatToString("10.4.4.4:5000")
+	mutex.Lock()
+	session.Authenticated = false
+	mutex.Unlock()
+	if has, auth := SessionAuthState(pid); !has || auth {
+		t.Fatalf("SessionAuthState = %v,%v", has, auth)
+	}
+	if NoteSelfLookupFrom(pid, ip) {
+		t.Fatal("recorded before the QR2 challenge")
+	}
+	mutex.Lock()
+	session.Authenticated = true
+	mutex.Unlock()
+	if !NoteSelfLookupFrom(pid, ip) {
+		t.Fatal("not recorded after the QR2 challenge")
+	}
+	if _, done := HostSelfLookupState(pid); done {
+		t.Fatal("done before the grace")
+	}
+	done, waited := WaitHostSelfLookup(pid, time.Second)
+	if !done || waited < SelfLookupGrace-10*time.Millisecond || waited > SelfLookupGrace+300*time.Millisecond {
+		t.Fatalf("done=%v after %v, want done after ~%v", done, waited, SelfLookupGrace)
 	}
 }

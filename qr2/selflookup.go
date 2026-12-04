@@ -20,13 +20,34 @@ func NoteSelfLookup(pid uint32) {
 	defer mutex.Unlock()
 	if login, ok := logins[pid]; ok && login.session != nil {
 		login.session.SelfLookupDone = true
+		login.session.SelfLookupAt = time.Now()
 	}
+}
+
+// SelfLookupGrace: a RESERVATION is relayed this long after the host's self-lookup answer was sent, not at the
+// same instant. The answer travels on the host's server-browser connection, the RESERVATION on its GP connection;
+// the margin makes sure the DS has handled the answer (and left state 0x16, where every RESERVATION gets
+// RESV_WAIT) before the RESERVATION arrives.
+var SelfLookupGrace = 100 * time.Millisecond
+
+// SessionAuthState reports whether pid has a QR2 session and whether that session has answered the QR2 challenge
+// (qr2/main.go ChallengeRequest). The challenge carries the DS's public address, so once it is answered the DS's
+// public-address callback has run and it can recognise its own server-browser entry.
+func SessionAuthState(pid uint32) (hasSession, authenticated bool) {
+	mutex.Lock()
+	defer mutex.Unlock()
+	login, ok := logins[pid]
+	if !ok || login.session == nil {
+		return false, false
+	}
+	return true, login.session.Authenticated
 }
 
 // NoteSelfLookupFrom records a "dwc_pid = <pid>" lookup answered to a caller at callerIP (decimal string, the
 // session "publicip" format) as pid's own self-lookup only when the caller can only be pid itself: callerIP is
 // one of pid's own addresses (its QR2 public IP or its GP login IP) and no other logged-in profile uses that
-// public IP. A guest behind the same public IP as its host (same household / carrier NAT) looks exactly like the
+// public IP, and only once pid's QR2 session is authenticated (before that the DS does not know its own public
+// address, ignores the answer and asks again 4 s later; MATCH_TEST.md bug A). A guest behind the same public IP as its host (same household / carrier NAT) looks exactly like the
 // host on the server browser, so such lookups are not recorded (the RESERVATION hold skips those pairs, see
 // SharePublicIP). Returns whether it was recorded.
 func NoteSelfLookupFrom(pid uint32, callerIP string) bool {
@@ -36,7 +57,7 @@ func NoteSelfLookupFrom(pid uint32, callerIP string) bool {
 	mutex.Lock()
 	defer mutex.Unlock()
 	login, ok := logins[pid]
-	if !ok || login.session == nil {
+	if !ok || login.session == nil || !login.session.Authenticated {
 		return false
 	}
 	if login.session.Data["publicip"] != callerIP && gpIPOf(login) != callerIP {
@@ -51,6 +72,7 @@ func NoteSelfLookupFrom(pid uint32, callerIP string) bool {
 		}
 	}
 	login.session.SelfLookupDone = true
+	login.session.SelfLookupAt = time.Now()
 	return true
 }
 
@@ -83,7 +105,7 @@ func HostSelfLookupDone(pid uint32) bool {
 }
 
 // HostSelfLookupState reports whether pid has a QR2 session (logged in and hosting; a RESERVATION is only worth
-// holding then) and whether that session's self-lookup has been answered.
+// holding then) and whether that session's self-lookup was answered at least SelfLookupGrace ago.
 func HostSelfLookupState(pid uint32) (hasSession, done bool) {
 	mutex.Lock()
 	defer mutex.Unlock()
@@ -91,7 +113,7 @@ func HostSelfLookupState(pid uint32) (hasSession, done bool) {
 	if !ok || login.session == nil {
 		return false, false
 	}
-	return true, login.session.SelfLookupDone
+	return true, login.session.SelfLookupDone && time.Since(login.session.SelfLookupAt) >= SelfLookupGrace
 }
 
 // selfLookupPoll is how often WaitHostSelfLookup re-checks.

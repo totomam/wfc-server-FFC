@@ -11,8 +11,11 @@ import (
 const selfLookupWait = 150 * time.Millisecond
 
 func stubSelfLookup(t *testing.T, ready *atomic.Bool, noted *sync.Map) {
-	oldServers, oldByPID, oldNote := sessionServers, sessionDataByPID, noteSelfLookup
-	t.Cleanup(func() { sessionServers, sessionDataByPID, noteSelfLookup = oldServers, oldByPID, oldNote })
+	oldServers, oldByPID, oldNote, oldAuth := sessionServers, sessionDataByPID, noteSelfLookup, sessionAuthState
+	t.Cleanup(func() {
+		sessionServers, sessionDataByPID, noteSelfLookup, sessionAuthState = oldServers, oldByPID, oldNote, oldAuth
+	})
+	sessionAuthState = func(uint32) (bool, bool) { return true, true }
 	sessionServers = func() []map[string]string { return nil }
 	sessionDataByPID = func(pid uint32) (map[string]string, bool) {
 		if pid != 4242 || !ready.Load() {
@@ -38,7 +41,7 @@ func TestLookupWithWaitAnswersLateEntry(t *testing.T) {
 
 	time.AfterFunc(50*time.Millisecond, func() { ready.Store(true) })
 	start := time.Now()
-	servers := lookupWithWait("test", "dental2ds", "4242", "1234", selfLookupWait)
+	servers := lookupWithWait("test", "dental2ds", "4242", "1234", selfLookupWait, 0)
 	if len(servers) != 1 {
 		t.Fatalf("got %d servers, want 1", len(servers))
 	}
@@ -57,7 +60,7 @@ func TestLookupWithWaitOtherCallerNotNoted(t *testing.T) {
 	stubSelfLookup(t, &ready, &noted)
 	ready.Store(true)
 
-	if servers := lookupWithWait("test", "dental2ds", "4242", "9999", selfLookupWait); len(servers) != 1 {
+	if servers := lookupWithWait("test", "dental2ds", "4242", "9999", selfLookupWait, 0); len(servers) != 1 {
 		t.Fatalf("got %d servers, want 1", len(servers))
 	}
 	if _, ok := noted.Load(uint32(4242)); ok {
@@ -72,7 +75,7 @@ func TestLookupWithWaitBounded(t *testing.T) {
 	stubSelfLookup(t, &ready, &noted)
 
 	start := time.Now()
-	if servers := lookupWithWait("test", "dental2ds", "4242", "1234", selfLookupWait); len(servers) != 0 {
+	if servers := lookupWithWait("test", "dental2ds", "4242", "1234", selfLookupWait, 0); len(servers) != 0 {
 		t.Fatalf("got %d servers, want 0", len(servers))
 	}
 	el := time.Since(start)
@@ -147,5 +150,60 @@ func TestSelfLookupKeysOffIsStock(t *testing.T) {
 	}
 	if _, ok := noted.Load(uint32(4242)); ok {
 		t.Fatal("keys off: self-lookup recorded")
+	}
+}
+
+// Bug A: the host's own lookup is answered only once its QR2 session is authenticated (capped), and only then
+// recorded; a guest's lookup of the host (other IP) is not delayed.
+func TestSelfLookupWaitsForAuthentication(t *testing.T) {
+	var ready, authed atomic.Bool
+	var noted sync.Map
+	stubSelfLookup(t, &ready, &noted)
+	ready.Store(true)
+	sessionAuthState = func(uint32) (bool, bool) { return true, authed.Load() }
+	noteSelfLookup = func(pid uint32, ip string) bool {
+		if ip != "1234" || !authed.Load() { // the real qr2.NoteSelfLookupFrom requires authentication
+			return false
+		}
+		noted.Store(pid, true)
+		return true
+	}
+
+	// Guest lookup (other IP): not delayed
+	start := time.Now()
+	lookupWithWait("test", "dental2ds", "4242", "9999", 0, time.Second)
+	if el := time.Since(start); el > 20*time.Millisecond {
+		t.Fatalf("guest lookup delayed %v", el)
+	}
+
+	time.AfterFunc(60*time.Millisecond, func() { authed.Store(true) })
+	start = time.Now()
+	if got := lookupWithWait("test", "dental2ds", "4242", "1234", 0, time.Second); len(got) != 1 {
+		t.Fatalf("got %d servers", len(got))
+	}
+	if el := time.Since(start); el < 50*time.Millisecond || el > 500*time.Millisecond {
+		t.Fatalf("self lookup answered after %v, want right after authentication (~60ms)", el)
+	}
+	if _, ok := noted.Load(uint32(4242)); !ok {
+		t.Fatal("authenticated self-lookup not recorded")
+	}
+
+	// Never authenticated: answered at the cap, not recorded
+	noted.Delete(uint32(4242))
+	authed.Store(false)
+	start = time.Now()
+	lookupWithWait("test", "dental2ds", "4242", "1234", 0, 80*time.Millisecond)
+	if el := time.Since(start); el < 80*time.Millisecond || el > 400*time.Millisecond {
+		t.Fatalf("answered after %v, want the 80ms cap", el)
+	}
+	if _, ok := noted.Load(uint32(4242)); ok {
+		t.Fatal("unauthenticated self-lookup recorded")
+	}
+
+	// self_lookup_auth_wait_ms 0: stock timing
+	start = time.Now()
+	lookupWithWait("test", "dental2ds", "4242", "1234", 0, 0)
+	if el := time.Since(start); el > 20*time.Millisecond {
+		t.Fatalf("auth wait off but waited %v", el)
 	}
 }

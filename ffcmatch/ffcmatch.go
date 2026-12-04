@@ -52,6 +52,10 @@ type Config struct {
 	// SelfLookupWaitMs: a "dwc_pid = X" lookup that finds nothing re-checks for up to this long instead of
 	// answering an empty list at once (an empty answer costs the DS 12 s). Suggested 150.
 	SelfLookupWaitMs int `json:"self_lookup_wait_ms"`
+	// SelfLookupAuthWaitMs: the host's own lookup is answered only once its QR2 session has answered the QR2
+	// challenge (the DS then knows its own public address and recognises its entry), waiting at most this long
+	// (max 2000). Suggested 1000.
+	SelfLookupAuthWaitMs int `json:"self_lookup_auth_wait_ms"`
 	// FriendResvHoldMs: a guest's RESERVATION is held until the host's self-lookup has been answered, at most this
 	// long (clamped to 2000: the guest resends every 3 s). Suggested 2000.
 	FriendResvHoldMs int `json:"friend_resv_hold_ms"`
@@ -65,7 +69,7 @@ const (
 
 // FriendKeysOn reports whether any friend-match key is set (all off = the stock self-lookup path).
 func (c Config) FriendKeysOn() bool {
-	return c.SelfLookupWaitMs > 0 || c.FriendResvHoldMs > 0
+	return c.SelfLookupWaitMs > 0 || c.SelfLookupAuthWaitMs > 0 || c.FriendResvHoldMs > 0
 }
 
 // DefaultHoldMaxConcurrent bounds held answers (each is one waiting goroutine plus a session-list scan every
