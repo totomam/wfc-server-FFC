@@ -10,9 +10,16 @@ import (
 	"github.com/logrusorgru/aurora/v3"
 )
 
-// connectResend is the CONNECT resend interval until the client's CONNECT_ACK arrives. It was 500 ms: a lost
-// CONNECT cost the pair up to half a second more; 200 ms is a 12-byte UDP packet 5 times a second per client.
-var connectResend = 200 * time.Millisecond
+// CONNECT resends until the client's CONNECT_ACK arrives: the first connectFastTries rounds connectResend apart
+// (200 ms: a lost CONNECT costs the pair little), then connectSlowResend apart, and at most connectMaxTries
+// rounds in all (25 rounds = about 9.5 s). Before the cap an unacked pair got a CONNECT every 200 ms until the
+// 30 s session TTL (~150 rounds), so spoofed INITs could make the server send ~140x their bytes.
+var (
+	connectResend     = 200 * time.Millisecond
+	connectSlowResend = 500 * time.Millisecond
+	connectFastTries  = 10
+	connectMaxTries   = 25
+)
 
 func (session *NATNEGSession) sendConnectRequests(moduleName string) {
 	for id, sender := range session.Clients {
@@ -35,8 +42,9 @@ func (session *NATNEGSession) sendConnectRequests(moduleName string) {
 			destination.ConnectingIndex = id
 			destination.ConnectAck = false
 
+			fast, slow, fastTries, maxTries := connectResend, connectSlowResend, connectFastTries, connectMaxTries
 			go func(session *NATNEGSession, sender *NATNEGClient, destination *NATNEGClient) {
-				for {
+				for try := 1; try <= maxTries; try++ {
 					mutex.RLock()
 					open := session.Open
 					mutex.RUnlock()
@@ -64,7 +72,11 @@ func (session *NATNEGSession) sendConnectRequests(moduleName string) {
 						return
 					}
 
-					time.Sleep(connectResend)
+					if try < fastTries {
+						time.Sleep(fast)
+					} else {
+						time.Sleep(slow)
+					}
 				}
 			}(session, sender, destination)
 		}

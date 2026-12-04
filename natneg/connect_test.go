@@ -62,3 +62,34 @@ func TestConnectResend(t *testing.T) {
 		t.Fatal("still resending after both acks")
 	}
 }
+
+// TestConnectResendCapped: a pair that never acks gets at most connectMaxTries CONNECT rounds (S2: spoofed
+// INITs must not make the server send CONNECTs until the 30 s TTL). Intervals shortened for the test.
+func TestConnectResendCapped(t *testing.T) {
+	rc := &recConn{}
+	old := natnegConn
+	natnegConn = rc
+	oldF, oldS := connectResend, connectSlowResend
+	connectResend, connectSlowResend = 5*time.Millisecond, 10*time.Millisecond
+	defer func() { natnegConn, connectResend, connectSlowResend = old, oldF, oldS }()
+
+	s := &NATNEGSession{Open: true, Version: 3, Cookie: 0x1235, Clients: map[byte]*NATNEGClient{}}
+	for i := byte(0); i < 2; i++ {
+		s.Clients[i] = &NATNEGClient{Cookie: 0x1235, Index: i, ConnectingIndex: i, Result: map[byte]byte{},
+			NegotiateIP: "127.0.0.1:1000" + string('0'+i), ServerIP: "127.0.0.1:2000" + string('0'+i), LocalIP: "127.0.0.1:3000"}
+	}
+	s.mutex.Lock()
+	s.sendConnectRequests("test")
+	s.mutex.Unlock()
+
+	time.Sleep(time.Second) // 10 x 5 ms + 15 x 10 ms = 0.2 s of resends; then nothing more
+	if n := rc.n(); n != 2*connectMaxTries {
+		t.Fatalf("%d CONNECT packets, want %d (2 clients x %d rounds)", n, 2*connectMaxTries, connectMaxTries)
+	}
+	rc.mu.Lock()
+	fast, slow := rc.at[2].Sub(rc.at[0]), rc.at[2*connectMaxTries-1].Sub(rc.at[2*connectMaxTries-3])
+	rc.mu.Unlock()
+	if slow <= fast {
+		t.Fatalf("no back-off: first gap %v, last gap %v", fast, slow)
+	}
+}
