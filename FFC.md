@@ -157,8 +157,10 @@ Read-only JSON on the NAS HTTP port, no auth, CORS `*`; computed on read from `m
   The pair guard also applies to answers that are not held (any Battle with Anyone answer while `hold_empty_ms` > 0):
   once A was listed B, B's answers skip A for 3 s. `hold_empty_ms` 0 = no guard.
   A held answer waits in its own goroutine: the player's server-browser connection keeps being read, and any later
-  request on it first releases the held answer (sent before the new request is handled). A searcher is released at
-  once when the server relays a RESERVATION / RESV_OK to or from it, or its QR2 session shows it hosting (host state
+  request on it first releases the held answer (sent before the new request is handled; also for requests pipelined
+  in one TCP read; the new request waits up to 6 s for it, longer than the 5 s write timeout, so order holds even
+  when writes stall). A searcher is released at once, on all its server-browser connections, when the server relays
+  a RESERVATION / RESV_OK to or from it, or its QR2 session shows it hosting (host state
   other than 0/2, or full). Log: `FFC hold: <pid> released after N (<reason>)`.
   `hold_max_concurrent` (default 64; missing or <= 0 = 64): beyond that many held answers at once, an empty answer
   is sent at once (stock); log `FFC hold: <pid> not held`.
@@ -173,9 +175,10 @@ Read-only JSON on the NAS HTTP port, no auth, CORS `*`; computed on read from `m
   answer sent after the challenge counts as the host's self-lookup. Log: `Self lookup <pid> answered after the QR2
   challenge, N` / `... before the QR2 challenge after N`.
   `friend_resv_hold_ms` (suggested 2000, clamped to 2000 so hold + RTT stays under the guest's 3 s resend): a guest's
-  RESERVATION is held until the host's own lookup has been answered (+100 ms so the DS has handled it). Needs
-  `self_lookup_auth_wait_ms` to be useful: without it the host's lookup is usually answered before the challenge
-  and never counts, so the hold runs to its cap. The hold ends as soon as the host has no QR2
+  RESERVATION is held until the host's own lookup has been answered (+100 ms so the DS has handled it).
+  **Requires `self_lookup_auth_wait_ms` > 0: turn that key on first, never `friend_resv_hold_ms` alone.** Without
+  it the host's lookup is usually answered before the QR2 challenge and never counts, so every RESERVATION is held
+  to the full cap (2 s added to every friend match). The hold ends as soon as the host has no QR2
   session. A lookup counts as the host's own only when the caller's public IP belongs to the host and to no other
   logged-in profile; guests sharing the host's public IP are never held.
   With every friend-match key off the lookup is the stock single pass; other games always are.
