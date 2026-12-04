@@ -832,12 +832,6 @@ func handleDSSSLHandshake(moduleName string, conn io.ReadWriter, prefix []byte) 
 		logging.Warn(moduleName, "Client Finished did not verify: session not cached")
 	}
 
-	// Send ChangeCipherSpec
-	_, err = conn.Write([]byte{0x14, 0x03, 0x00, 0x00, 0x01, 0x01})
-	if err != nil {
-		return
-	}
-
 	finishedRecord := []byte{0x16, 0x03, 0x00, 0x00, 0x28}
 
 	out := finishHash.serverSum(masterSecret)
@@ -845,7 +839,9 @@ func handleDSSSLHandshake(moduleName string, conn io.ReadWriter, prefix []byte) 
 	// Encrypt the finished record
 	finishedRecord, _ = encryptTLS(macFn, cipher, append([]byte{0x14, 0x00, 0x00, 0x24}, out[:36]...), 0, finishedRecord)
 
-	_, err = conn.Write(finishedRecord)
+	// ChangeCipherSpec + Finished in one write, so one TCP segment (Go sets TCP_NODELAY: two writes were two
+	// segments, and a loss of the second cost the DS a retransmit timeout). Same as the resumed path (s213 item 5).
+	_, err = conn.Write(append([]byte{0x14, 0x03, 0x00, 0x00, 0x01, 0x01}, finishedRecord...))
 
 	return
 }
