@@ -4,6 +4,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"wwfc/ffcmatch"
 )
 
 func stubHold(t *testing.T, loggedIn bool, done *atomic.Bool) *atomic.Int32 {
@@ -12,6 +13,10 @@ func stubHold(t *testing.T, loggedIn bool, done *atomic.Bool) *atomic.Int32 {
 		hostSelfLookupState, waitHostSelfLookup, reservationHoldMax, sharePublicIP = oldState, oldWait, oldMax, oldShare
 	})
 	sharePublicIP = func(a, b uint32) bool { return false }
+	c := ffcmatch.Default
+	c.FriendResvHoldMs = ffcmatch.SuggestedFriendResvHoldMs
+	ffcmatch.SetConfigForTest(c)
+	t.Cleanup(func() { ffcmatch.SetConfigForTest(ffcmatch.Default) })
 	var waits atomic.Int32
 	hostSelfLookupState = func(uint32) (bool, bool) { return loggedIn, done.Load() }
 	waitHostSelfLookup = func(_ uint32, max time.Duration) (bool, time.Duration) {
@@ -99,5 +104,26 @@ func TestHoldReservationSkippedForSharedIP(t *testing.T) {
 	g.holdReservationForHost(5001)
 	if waits.Load() != 1 {
 		t.Fatal("other guest not held")
+	}
+}
+
+// Keys: friend_resv_hold_ms missing (default) = stock relay, never held.
+func TestHoldReservationKeyOff(t *testing.T) {
+	var done atomic.Bool
+	waits := stubHold(t, true, &done)
+	ffcmatch.SetConfigForTest(ffcmatch.Default)
+	start := time.Now()
+	(&GameSpySession{ModuleName: "test", GameName: "dental2ds"}).holdReservationForHost(5001)
+	if waits.Load() != 0 || time.Since(start) > 20*time.Millisecond {
+		t.Fatal("RESERVATION held with friend_resv_hold_ms off")
+	}
+	// A configured value above the clamp is clamped
+	c := ffcmatch.Default
+	c.FriendResvHoldMs = 60000
+	ffcmatch.SetConfigForTest(c)
+	start = time.Now()
+	(&GameSpySession{ModuleName: "test", GameName: "dental2ds"}).holdReservationForHost(5001)
+	if el := time.Since(start); el > reservationHoldMax+200*time.Millisecond {
+		t.Fatalf("held %v, want at most the clamp %v", el, reservationHoldMax)
 	}
 }

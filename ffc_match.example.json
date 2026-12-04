@@ -9,5 +9,7 @@
   "default_rank": 10,
   "widen_hoststate": false,
   "hold_empty_ms": 0,
-  "hold_max_concurrent": 64
+  "hold_max_concurrent": 64,
+  "self_lookup_wait_ms": 0,
+  "friend_resv_hold_ms": 0
 }

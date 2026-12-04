@@ -46,6 +46,26 @@ type Config struct {
 	// HoldMaxConcurrent: at most this many Battle with Anyone answers are held at the same time; beyond it an
 	// empty answer is sent at once (stock). Missing key or <= 0 = DefaultHoldMaxConcurrent.
 	HoldMaxConcurrent int `json:"hold_max_concurrent"`
+
+	// Friend match (dental2ds) settings. Each is off (0 = stock) unless its own key is set; independent of Enabled.
+	//
+	// SelfLookupWaitMs: a "dwc_pid = X" lookup that finds nothing re-checks for up to this long instead of
+	// answering an empty list at once (an empty answer costs the DS 12 s). Suggested 150.
+	SelfLookupWaitMs int `json:"self_lookup_wait_ms"`
+	// FriendResvHoldMs: a guest's RESERVATION is held until the host's self-lookup has been answered, at most this
+	// long (clamped to 2000: the guest resends every 3 s). Suggested 2000.
+	FriendResvHoldMs int `json:"friend_resv_hold_ms"`
+}
+
+// Suggested on-values for the friend-match keys (FFC.md).
+const (
+	SuggestedSelfLookupWaitMs = 150
+	SuggestedFriendResvHoldMs = 2000
+)
+
+// FriendKeysOn reports whether any friend-match key is set (all off = the stock self-lookup path).
+func (c Config) FriendKeysOn() bool {
+	return c.SelfLookupWaitMs > 0 || c.FriendResvHoldMs > 0
 }
 
 // DefaultHoldMaxConcurrent bounds held answers (each is one waiting goroutine plus a session-list scan every
@@ -63,7 +83,7 @@ func (c Config) HoldLimit() int {
 var Default = Config{
 	Enabled: true, RankWindow: 2, RankWidenPerSec: 0.5, RegionSec: 20, RematchSec: 30, RematchMemory: 600,
 	OpenAfterSec: 60, DefaultRank: 10,
-	// WidenHostState and HoldEmptyMs stay off by default: a missing key (or a missing ffc_match.json) never turns
+	// WidenHostState, HoldEmptyMs and the friend-match keys stay off by default: a missing key (or a missing ffc_match.json) never turns
 	// them on, so a deploy keeps whatever the live file says (ops review S1).
 }
 

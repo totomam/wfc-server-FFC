@@ -5,7 +5,10 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"wwfc/ffcmatch"
 )
+
+const selfLookupWait = 150 * time.Millisecond
 
 func stubSelfLookup(t *testing.T, ready *atomic.Bool, noted *sync.Map) {
 	oldServers, oldByPID, oldNote := sessionServers, sessionDataByPID, noteSelfLookup
@@ -35,7 +38,7 @@ func TestLookupWithWaitAnswersLateEntry(t *testing.T) {
 
 	time.AfterFunc(50*time.Millisecond, func() { ready.Store(true) })
 	start := time.Now()
-	servers := lookupWithWait("test", "dental2ds", "4242", "1234")
+	servers := lookupWithWait("test", "dental2ds", "4242", "1234", selfLookupWait)
 	if len(servers) != 1 {
 		t.Fatalf("got %d servers, want 1", len(servers))
 	}
@@ -54,7 +57,7 @@ func TestLookupWithWaitOtherCallerNotNoted(t *testing.T) {
 	stubSelfLookup(t, &ready, &noted)
 	ready.Store(true)
 
-	if servers := lookupWithWait("test", "dental2ds", "4242", "9999"); len(servers) != 1 {
+	if servers := lookupWithWait("test", "dental2ds", "4242", "9999", selfLookupWait); len(servers) != 1 {
 		t.Fatalf("got %d servers, want 1", len(servers))
 	}
 	if _, ok := noted.Load(uint32(4242)); ok {
@@ -69,7 +72,7 @@ func TestLookupWithWaitBounded(t *testing.T) {
 	stubSelfLookup(t, &ready, &noted)
 
 	start := time.Now()
-	if servers := lookupWithWait("test", "dental2ds", "4242", "1234"); len(servers) != 0 {
+	if servers := lookupWithWait("test", "dental2ds", "4242", "1234", selfLookupWait); len(servers) != 0 {
 		t.Fatalf("got %d servers, want 0", len(servers))
 	}
 	el := time.Since(start)
@@ -83,6 +86,7 @@ func TestSelfLookupWaitOnlyDental2ds(t *testing.T) {
 	var ready atomic.Bool
 	var noted sync.Map
 	stubSelfLookup(t, &ready, &noted)
+	friendKeys(t, ffcmatch.SuggestedSelfLookupWaitMs, 0)
 
 	start := time.Now()
 	if servers := answerSelfLookup("test", "mariokartds", "4242", "1234"); len(servers) != 0 {
@@ -113,5 +117,35 @@ func TestSelfLookupWaitOnlyDental2ds(t *testing.T) {
 	}
 	if el := time.Since(start); el < 40*time.Millisecond {
 		t.Fatalf("dental2ds answered after %v, want it to wait for the entry", el)
+	}
+}
+
+func friendKeys(t *testing.T, waitMs, holdMs int) {
+	c := ffcmatch.Default
+	c.SelfLookupWaitMs, c.FriendResvHoldMs = waitMs, holdMs
+	ffcmatch.SetConfigForTest(c)
+	t.Cleanup(func() { ffcmatch.SetConfigForTest(ffcmatch.Default) })
+}
+
+// Keys: all friend-match keys off (the default) = stock: one pass, nothing recorded, even for dental2ds.
+func TestSelfLookupKeysOffIsStock(t *testing.T) {
+	var ready atomic.Bool
+	var noted sync.Map
+	stubSelfLookup(t, &ready, &noted)
+	ffcmatch.SetConfigForTest(ffcmatch.Default)
+	time.AfterFunc(30*time.Millisecond, func() { ready.Store(true) })
+	start := time.Now()
+	if servers := answerSelfLookup("test", "dental2ds", "4242", "1234"); len(servers) != 0 {
+		t.Fatalf("got %d servers, want the stock empty answer", len(servers))
+	}
+	if el := time.Since(start); el > 20*time.Millisecond {
+		t.Fatalf("keys off waited %v", el)
+	}
+	time.Sleep(40 * time.Millisecond)
+	if servers := answerSelfLookup("test", "dental2ds", "4242", "1234"); len(servers) != 1 {
+		t.Fatalf("got %d servers, want 1", len(servers))
+	}
+	if _, ok := noted.Load(uint32(4242)); ok {
+		t.Fatal("keys off: self-lookup recorded")
 	}
 }

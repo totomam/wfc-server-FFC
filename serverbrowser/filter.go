@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"time"
+	"wwfc/ffcmatch"
 	"wwfc/filter"
 	"wwfc/logging"
 	"wwfc/qr2"
@@ -111,13 +112,14 @@ func filterSelfLookup(moduleName string, servers []map[string]string, queryGame 
 	return filtered
 }
 
-// selfLookupWait bounds how long a "dwc_pid = X" lookup waits for X's entry to appear (or to become complete,
-// e.g. the profile's first heartbeat still being processed) instead of answering an empty list. An empty answer
-// costs the client a fixed 12 s before it asks again (DWCi_SBCallback / DWCi_MatchProcess, IDEAS.md M2); the
-// host's own heartbeat normally lands a few ms before its lookup, so a short wait closes that race.
+// self_lookup_wait_ms (ffc_match.json, default 0 = stock) bounds how long a "dwc_pid = X" lookup waits for X's
+// entry to appear (or to become complete, e.g. the profile's first heartbeat still being processed) instead of
+// answering an empty list. An empty answer costs the client a fixed 12 s before it asks again (DWCi_SBCallback /
+// DWCi_MatchProcess, IDEAS.md M2); the host's own heartbeat normally lands a few ms before its lookup, so a short
+// wait (suggested 150 ms) closes that race. selfLookupWaitMax clamps the key.
 var (
-	selfLookupWait = 150 * time.Millisecond
-	selfLookupPoll = 25 * time.Millisecond
+	selfLookupWaitMax = time.Second
+	selfLookupPoll    = 25 * time.Millisecond
 
 	// qr2 accessors (replaced in tests)
 	sessionServers   = qr2.GetSessionServers
@@ -129,10 +131,13 @@ var (
 // tracking for the RESERVATION hold). The live-log evidence is FFC's; other games keep the stock single pass.
 var selfLookupWaitGames = map[string]bool{"dental2ds": true}
 
-// answerSelfLookup answers a "dwc_pid = X" lookup: lookupWithWait for selfLookupWaitGames, stock otherwise.
+// answerSelfLookup answers a "dwc_pid = X" lookup: lookupWithWait for selfLookupWaitGames when one of the
+// friend-match keys in ffc_match.json is on, stock otherwise (all keys off = stock).
 func answerSelfLookup(moduleName string, queryGame string, dwcPid string, publicIP string) []map[string]string {
 	if selfLookupWaitGames[queryGame] {
-		return lookupWithWait(moduleName, queryGame, dwcPid, publicIP)
+		if c := ffcmatch.GetConfig(); c.FriendKeysOn() {
+			return lookupWithWait(moduleName, queryGame, dwcPid, publicIP, min(time.Duration(c.SelfLookupWaitMs)*time.Millisecond, selfLookupWaitMax))
+		}
 	}
 	servers := filterSelfLookup(moduleName, sessionServers(), queryGame, dwcPid, publicIP)
 	if len(servers) == 0 {
@@ -141,10 +146,10 @@ func answerSelfLookup(moduleName string, queryGame string, dwcPid string, public
 	return servers
 }
 
-// lookupWithWait runs filterSelfLookup, retrying every selfLookupPoll for up to selfLookupWait while the answer
-// is empty. A non-empty answer is offered to qr2.NoteSelfLookupFrom, which records it as the host's self-lookup
+// lookupWithWait runs filterSelfLookup, retrying every selfLookupPoll for up to wait (0 = one pass) while the
+// answer is empty. A non-empty answer is offered to qr2.NoteSelfLookupFrom, which records it as the host's self-lookup
 // only when the caller can only be the host itself; GPCM uses that to time a guest's RESERVATION.
-func lookupWithWait(moduleName string, queryGame string, dwcPid string, publicIP string) []map[string]string {
+func lookupWithWait(moduleName string, queryGame string, dwcPid string, publicIP string, wait time.Duration) []map[string]string {
 	start := time.Now()
 	for {
 		servers := filterSelfLookup(moduleName, sessionServers(), queryGame, dwcPid, publicIP)
@@ -158,11 +163,11 @@ func lookupWithWait(moduleName string, queryGame string, dwcPid string, publicIP
 			return servers
 		}
 		waited := time.Since(start)
-		if waited >= selfLookupWait {
+		if waited >= wait {
 			logging.Error(moduleName, "Could not find server with dwc_pid", aurora.Cyan(dwcPid), "after", aurora.Cyan(waited.Round(time.Millisecond).String()))
 			return servers
 		}
-		time.Sleep(min(selfLookupPoll, selfLookupWait-waited))
+		time.Sleep(min(selfLookupPoll, wait-waited))
 	}
 }
 

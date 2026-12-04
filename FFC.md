@@ -160,15 +160,17 @@ Read-only JSON on the NAS HTTP port, no auth, CORS `*`; computed on read from `m
   is sent at once (stock); log `FFC hold: <pid> not held`.
   A backend reload/shutdown releases every hold (held answers and held friend RESERVATIONs) before the frontend
   waits for in-flight requests (package `ffchold`, RPC `RPCPacket.ReleaseHolds`), so a reload never waits for a cap.
-- Friend match (dental2ds only): a `dwc_pid = X` lookup that finds nothing re-checks for up to 150 ms instead of
-  answering empty (an empty answer costs the DS 12 s), and the host's own lookup is recorded so a guest's RESERVATION
-  can be held (<= 2 s, so hold + RTT stays under the guest's 3 s resend) until the host is ready. The hold ends as
-  soon as the host has no QR2 session. A lookup counts as the host's own only when the caller's public IP belongs to
-  the host and to no other logged-in profile; guests sharing the host's public IP are never held. Other games keep
-  the stock single-pass lookup.
+- Friend match (dental2ds only; each key default 0 = off = stock, independent of `enabled`):
+  `self_lookup_wait_ms` (suggested 150, max 1000): a `dwc_pid = X` lookup that finds nothing re-checks for up to this
+  long instead of answering empty (an empty answer costs the DS 12 s).
+  `friend_resv_hold_ms` (suggested 2000, clamped to 2000 so hold + RTT stays under the guest's 3 s resend): a guest's
+  RESERVATION is held until the host's own lookup has been answered. The hold ends as soon as the host has no QR2
+  session. A lookup counts as the host's own only when the caller's public IP belongs to the host and to no other
+  logged-in profile; guests sharing the host's public IP are never held.
+  With every friend-match key off the lookup is the stock single pass; other games always are.
 - Settings: built-in defaults (`ffc_match.example.json`); copy to `ffc_match.json` in the server working dir to change
   them (re-read within 5 s of a change; `"enabled": false` = stock rank/region/rematch behaviour).
-  `widen_hoststate` and `hold_empty_ms` are switched only by their own keys, independent of `enabled`: a missing key
+  `widen_hoststate`, `hold_empty_ms` and the friend-match keys are switched only by their own keys, independent of `enabled`: a missing key
   (or no ffc_match.json at all) = off, so deploying a new build never turns them on by itself.
 
 ## Challenges (ffc-decomp ROADMAP #73, server part)

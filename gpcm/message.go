@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 	"wwfc/common"
+	"wwfc/ffcmatch"
 	"wwfc/logging"
 	"wwfc/qr2"
 
@@ -401,7 +402,7 @@ func (g *GameSpySession) mungeMatchReservationResult(cmd byte, toSession *GameSp
 // for now (the live-log evidence is FFC's); other games keep the stock relay.
 var reservationHoldGames = map[string]bool{"dental2ds": true}
 
-// reservationHoldMax caps the hold. 2 s leaves 1 s of the guest's own 3 s RESERVATION resend timer
+// reservationHoldMax clamps friend_resv_hold_ms (ffc_match.json; default 0 = no hold, stock). 2 s leaves 1 s of the guest's own 3 s RESERVATION resend timer
 // (DWCi_MatchProcess.c:68) for the relay and the network round trip, so a held message never overlaps a resend
 // of itself.
 var reservationHoldMax = 2000 * time.Millisecond
@@ -424,13 +425,17 @@ func (g *GameSpySession) holdReservationForHost(toProfileId uint32) {
 	if !reservationHoldGames[g.GameName] {
 		return
 	}
+	maxHold := min(time.Duration(ffcmatch.GetConfig().FriendResvHoldMs)*time.Millisecond, reservationHoldMax)
+	if maxHold <= 0 {
+		return // friend_resv_hold_ms off: stock relay
+	}
 	if hasSession, done := hostSelfLookupState(toProfileId); !hasSession || done {
 		return // offline hosts get their RESV_DENY at once below
 	}
 	if g.User.ProfileId != 0 && sharePublicIP(g.User.ProfileId, toProfileId) {
 		return
 	}
-	done, waited := waitHostSelfLookup(toProfileId, reservationHoldMax)
+	done, waited := waitHostSelfLookup(toProfileId, maxHold)
 	if done {
 		logging.Notice(g.ModuleName, "RESERVATION to", aurora.Cyan(toProfileId), "held", aurora.Cyan(waited.Round(time.Millisecond).String()), "until the host's self-lookup")
 	} else if hasSession, _ := hostSelfLookupState(toProfileId); !hasSession {
