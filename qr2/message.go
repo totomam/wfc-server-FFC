@@ -8,6 +8,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 	"wwfc/common"
 	"wwfc/logging"
@@ -26,6 +27,22 @@ func printHex(data []byte) string {
 	}
 
 	return logMsg
+}
+
+// matchCommandHook is told about every RESERVATION / RESV_OK relayed between two QR2 sessions (both profile ids),
+// so the server browser can release a held query of a player who is no longer searching.
+var matchCommandHook atomic.Pointer[func(pid string, cmd byte)]
+
+// SetMatchCommandHook installs the hook (see matchCommandHook).
+func SetMatchCommandHook(f func(pid string, cmd byte)) {
+	matchCommandHook.Store(&f)
+}
+
+// CallMatchCommandHookForTest calls the installed hook (tests only).
+func CallMatchCommandHookForTest(pid string, cmd byte) {
+	if hook := matchCommandHook.Load(); hook != nil {
+		(*hook)(pid, cmd)
+	}
 }
 
 func SendClientMessage(senderIP string, destSearchID uint64, message []byte) {
@@ -241,6 +258,16 @@ func SendClientMessage(senderIP string, destSearchID uint64, message []byte) {
 
 		if len(matchMessage) != 0 {
 			message = append(message, matchMessage...)
+		}
+
+		if cmd := message[8]; cmd == common.MatchReservation || cmd == common.MatchResvOK {
+			if hook := matchCommandHook.Load(); hook != nil {
+				mutex.Lock()
+				destPid := receiver.Data["dwc_pid"]
+				mutex.Unlock()
+				(*hook)(destPid, cmd)
+				(*hook)(strconv.FormatUint(uint64(senderProfileID), 10), cmd)
+			}
 		}
 	} else {
 		logging.Error(moduleName, "Invalid message:", aurora.Cyan(printHex(message)))

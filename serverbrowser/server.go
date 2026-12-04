@@ -174,19 +174,35 @@ func handleServerListRequest(moduleName string, connIndex uint64, address string
 	callerPublicIP, _ := common.IPFormatToString(address)
 
 	servers := []map[string]string{}
+	var held *heldQuery
 	if options&NoServerListOption == 0 && filter != "" && filter != " " && filter != "0" {
 		if match := regexSelfLookup.FindStringSubmatch(filter); match != nil {
 			// Self lookup is handled differently
 			servers = answerSelfLookup(moduleName, queryGame, match[1], callerPublicIP)
 		} else {
 			if queryGame == ffcmatch.GameName {
-				servers = ffcSearch(moduleName, ffcmatch.WidenHostState(filter))
+				servers, held = ffcPrepare(moduleName, ffcmatch.WidenHostState(filter))
 			} else {
 				servers = filterServers(moduleName, qr2.GetSessionServers(), queryGame, filter)
 			}
 		}
 	}
 
+	// A held answer is written later from its own goroutine (ffc_hold.go): copy what still points into the
+	// connection buffer, which is reused once this request returns.
+	challenge = append([]byte(nil), challenge...)
+	sendList := func(servers []map[string]string) {
+		writeServerList(moduleName, connIndex, callerPublicIP, fieldList, options, gameInfo.SecretKey, challenge, output, servers)
+	}
+	if held != nil {
+		startHeld(connIndex, held, sendList)
+		return
+	}
+	sendList(servers)
+}
+
+// writeServerList appends the server entries to output (the list header) and sends the encrypted reply.
+func writeServerList(moduleName string, connIndex uint64, callerPublicIP string, fieldList []string, options uint32, secretKey string, challenge []byte, output []byte, servers []map[string]string) {
 	for _, server := range servers {
 		var flags byte
 		var flagsBuffer []byte
@@ -334,7 +350,7 @@ func handleServerListRequest(moduleName string, connIndex uint64, address string
 	}
 
 	// Write the encrypted reply
-	if err := common.SendPacket(ServerName, connIndex, common.EncryptTypeX([]byte(gameInfo.SecretKey), challenge, output)); err != nil {
+	if err := common.SendPacket(ServerName, connIndex, common.EncryptTypeX([]byte(secretKey), challenge, output)); err != nil {
 		logging.Error(moduleName, "Failed to send packet:", err)
 	}
 }

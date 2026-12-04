@@ -1,12 +1,14 @@
 package serverbrowser
 
 import (
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
 	"wwfc/ffchold"
 	"wwfc/ffcmatch"
 	"wwfc/logging"
+	"wwfc/qr2"
 
 	"github.com/logrusorgru/aurora/v3"
 )
@@ -43,8 +45,60 @@ var (
 	pairSeen = map[[2]string]time.Time{} // {listed host, searcher} -> when
 )
 
-// ffcSearch answers a dental2ds server-list query: filter, Battle with Anyone tuning, pair guard, and the hold.
+// Async hold (MATCH_TEST.md bugs B and C). A server-browser connection's packets are handled one at a time, and
+// the frontend forwards the next one only after the previous one returned. A hold that slept inside the request
+// therefore also held back the next request on that connection: a DS reserved while its own query was held sends
+// its RESV_OK on that same connection, and it was read only when the hold ended (up to the 3 s pair guard /
+// 8 s cap on the bench). Now the held query runs in its own goroutine (startHeld) and the connection keeps being
+// read. Writes stay ordered: any later packet on the connection first releases the held query and waits until
+// its answer has been sent (releaseConn). A searcher that stops searching is released at once: when the server
+// relays a reservation to or from it (qr2 match-command hook, releasePid), or when its own QR2 session shows it is
+// hosting / full (checked every poll).
+
+// heldQuery is one held Battle with Anyone answer.
+type heldQuery struct {
+	moduleName string
+	pid        string
+	search     func() []map[string]string
+	hold       time.Duration
+	release    chan struct{}
+	relOnce    sync.Once
+	done       chan struct{}
+	reason     atomic.Value // string: why it was released early
+}
+
+// Release ends the hold at its next check; the answer is searched once more and sent.
+func (h *heldQuery) Release(reason string) {
+	h.relOnce.Do(func() {
+		h.reason.Store(reason)
+		close(h.release)
+	})
+}
+
+var (
+	heldMu     sync.Mutex
+	heldByConn = map[uint64]*heldQuery{}
+	heldByPid  = map[string]*heldQuery{}
+
+	// releaseWaitMax bounds how long a new packet waits for the released answer to be sent.
+	releaseWaitMax = 2 * time.Second
+)
+
+// ffcSearch answers a dental2ds server-list query synchronously (used by tests; the server uses ffcPrepare +
+// startHeld).
 func ffcSearch(moduleName string, filter string) []map[string]string {
+	servers, h := ffcPrepare(moduleName, filter)
+	if h == nil {
+		return servers
+	}
+	defer h.finish()
+	return h.wait()
+}
+
+// ffcPrepare runs the dental2ds search (filter, Battle with Anyone tuning, pair guard). It returns a heldQuery
+// when the answer is empty and should be held (hold_empty_ms > 0, under hold_max_concurrent, no shutdown in
+// progress); the caller must then call wait and finish.
+func ffcPrepare(moduleName string, filter string) ([]map[string]string, *heldQuery) {
 	pid, anybody := ffcmatch.SearcherPid(filter)
 	hold, limit := time.Duration(0), 0
 	if anybody {
@@ -64,41 +118,148 @@ func ffcSearch(moduleName string, filter string) []map[string]string {
 
 	servers := search()
 	if len(servers) != 0 || hold <= 0 {
-		return servers
+		return servers, nil
 	}
 	// Backend shutdown / reload: answer at once (ffchold.Stop releases holds already in progress too).
 	if !ffchold.Begin() {
-		return servers
+		return servers, nil
 	}
-	defer ffchold.End()
 	// Global cap on concurrently held answers (hold_max_concurrent): beyond it, answer empty at once (stock).
 	if n := heldNow.Add(1); n > int64(limit) {
 		heldNow.Add(-1)
+		ffchold.End()
 		logging.Warn(moduleName, "FFC hold:", aurora.Cyan(pid), "not held,", aurora.Cyan(n-1), "answers already held (limit", aurora.Cyan(limit), ")")
-		return servers
+		return servers, nil
 	}
-	defer heldNow.Add(-1)
+	return servers, &heldQuery{moduleName: moduleName, pid: pid, search: search, hold: hold,
+		release: make(chan struct{}), done: make(chan struct{})}
+}
 
+// hosting reports whether the searcher's own QR2 session shows it is no longer just searching: a host state
+// other than 0 / 2 (the two states a Battle with Anyone searcher advertises) or a full session.
+func (h *heldQuery) hosting() bool {
+	pid, ok := qr2.ParseProfileID(h.pid)
+	if !ok {
+		return false
+	}
+	data, ok := sessionDataByPID(pid)
+	if !ok {
+		return false
+	}
+	if st, ok := data["dwc_hoststate"]; ok && st != "0" && st != "2" {
+		return true
+	}
+	np, err1 := strconv.Atoi(data["numplayers"])
+	mp, err2 := strconv.Atoi(data["maxplayers"])
+	return err1 == nil && err2 == nil && mp > 0 && np >= mp
+}
+
+// wait re-checks every holdPoll until a host qualifies, the cap runs out, the query is released, or the backend
+// shuts down, and returns the answer to send.
+func (h *heldQuery) wait() []map[string]string {
 	start := time.Now()
-	timer := time.NewTimer(hold)
+	timer := time.NewTimer(h.hold)
 	defer timer.Stop()
 	ticker := time.NewTicker(holdPoll)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-ticker.C:
-			if servers = search(); len(servers) != 0 {
-				logging.Notice(moduleName, "FFC hold:", aurora.Cyan(pid), "answered after", aurora.Cyan(time.Since(start).Round(time.Millisecond).String()),
+			if servers := h.search(); len(servers) != 0 {
+				logging.Notice(h.moduleName, "FFC hold:", aurora.Cyan(h.pid), "answered after", aurora.Cyan(time.Since(start).Round(time.Millisecond).String()),
 					"with", aurora.BrightCyan(len(servers)), "hosts")
 				return servers
 			}
+			if h.hosting() {
+				h.Release("searcher is hosting")
+			}
 			continue
+		case <-h.release:
+			servers := h.search()
+			reason, _ := h.reason.Load().(string)
+			logging.Info(h.moduleName, "FFC hold:", aurora.Cyan(h.pid), "released after", aurora.Cyan(time.Since(start).Round(time.Millisecond).String()),
+				"("+reason+") with", aurora.BrightCyan(len(servers)), "hosts")
+			return servers
 		case <-timer.C:
 		case <-ffchold.Stopping():
 		}
-		logging.Info(moduleName, "FFC hold:", aurora.Cyan(pid), "still empty after", aurora.Cyan(time.Since(start).Round(time.Millisecond).String()))
-		return servers
+		logging.Info(h.moduleName, "FFC hold:", aurora.Cyan(h.pid), "still empty after", aurora.Cyan(time.Since(start).Round(time.Millisecond).String()))
+		return []map[string]string{}
 	}
+}
+
+// finish releases the hold's slots. Called after the answer has been sent.
+func (h *heldQuery) finish() {
+	heldNow.Add(-1)
+	ffchold.End()
+	close(h.done)
+}
+
+// startHeld runs a held query for connection conn in its own goroutine; send writes the answer.
+func startHeld(conn uint64, h *heldQuery, send func([]map[string]string)) {
+	heldMu.Lock()
+	if old := heldByConn[conn]; old != nil {
+		old.Release("newer query") // not expected: releaseConn runs before every packet
+	}
+	heldByConn[conn] = h
+	if h.pid != "" {
+		heldByPid[h.pid] = h
+	}
+	heldMu.Unlock()
+
+	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				logging.Error(h.moduleName, "FFC hold: recovered from panic:", r)
+			}
+			heldMu.Lock()
+			if heldByConn[conn] == h {
+				delete(heldByConn, conn)
+			}
+			if heldByPid[h.pid] == h {
+				delete(heldByPid, h.pid)
+			}
+			heldMu.Unlock()
+			h.finish()
+		}()
+		send(h.wait())
+	}()
+}
+
+// releaseConn releases the query held for connection conn, if any. With wait, it returns only after the held
+// answer has been sent (bounded by releaseWaitMax), so answers on one connection stay in request order.
+func releaseConn(conn uint64, wait bool, reason string) {
+	heldMu.Lock()
+	h := heldByConn[conn]
+	heldMu.Unlock()
+	if h == nil {
+		return
+	}
+	h.Release(reason)
+	if !wait {
+		return
+	}
+	select {
+	case <-h.done:
+	case <-time.After(releaseWaitMax):
+		logging.Warn(h.moduleName, "FFC hold:", aurora.Cyan(h.pid), "released answer not sent within", aurora.Cyan(releaseWaitMax.String()))
+	}
+}
+
+// releasePid releases the query held for searcher pid (it was just reserved or reserved someone).
+func releasePid(pid string, reason string) {
+	heldMu.Lock()
+	h := heldByPid[pid]
+	heldMu.Unlock()
+	if h != nil {
+		h.Release(reason)
+	}
+}
+
+func init() {
+	qr2.SetMatchCommandHook(func(pid string, cmd byte) {
+		releasePid(pid, "match command "+strconv.Itoa(int(cmd)))
+	})
 }
 
 // guardPairs drops hosts that were themselves just answered with this searcher (see Pair guard above) and records

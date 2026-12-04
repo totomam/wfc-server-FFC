@@ -156,6 +156,10 @@ Read-only JSON on the NAS HTTP port, no auth, CORS `*`; computed on read from `m
   given each other in the same instant (3 s pair guard). Log: `FFC hold: <pid> answered after ...` / `still empty`.
   The pair guard also applies to answers that are not held (any Battle with Anyone answer while `hold_empty_ms` > 0):
   once A was listed B, B's answers skip A for 3 s. `hold_empty_ms` 0 = no guard.
+  A held answer waits in its own goroutine: the player's server-browser connection keeps being read, and any later
+  request on it first releases the held answer (sent before the new request is handled). A searcher is released at
+  once when the server relays a RESERVATION / RESV_OK to or from it, or its QR2 session shows it hosting (host state
+  other than 0/2, or full). Log: `FFC hold: <pid> released after N (<reason>)`.
   `hold_max_concurrent` (default 64; missing or <= 0 = 64): beyond that many held answers at once, an empty answer
   is sent at once (stock); log `FFC hold: <pid> not held`.
   A backend reload/shutdown releases every hold (held answers and held friend RESERVATIONs) before the frontend

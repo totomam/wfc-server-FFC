@@ -76,6 +76,7 @@ func NewConnection(index uint64, address string) {
 }
 
 func CloseConnection(index uint64) {
+	releaseConn(index, false, "connection closed")
 	mutex.Lock()
 	delete(connBuffers, index)
 	mutex.Unlock()
@@ -91,6 +92,10 @@ func HandlePacket(index uint64, data []byte, address string) {
 			logging.Error(moduleName, "Recovered from panic:", r)
 		}
 	}()
+
+	// A query of this connection still held (ffc_hold.go) is answered first, so replies keep request order and
+	// a held query never delays this packet (MATCH_TEST.md bug B).
+	releaseConn(index, true, "next request on its connection")
 
 	if !ffclimit.Allow(ffclimit.SBPacket, ffclimit.IPOf(address)) {
 		_ = common.CloseConnection(ServerName, index)
