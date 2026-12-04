@@ -149,6 +149,8 @@ Read-only JSON on the NAS HTTP port, no auth, CORS `*`; computed on read from `m
   Rank within `rank_window` + `rank_widen_per_sec` x seconds, same region letter of the game code (VDEE/VDEP/VDEJ)
   for `region_sec`, not your last opponent for `rematch_sec`; everything off after `open_after_sec` (default 60 s).
   A pause > 30 s between queries starts a new search. Friend battles and self lookups untouched.
+  `widen_hoststate` (default true): the first query's `dwc_hoststate = 2` also lists players still waiting
+  (hoststate 0), so a joiner finds them on its first query instead of the second (~4 s later).
 - Settings: built-in defaults (`ffc_match.example.json`); copy to `ffc_match.json` in the server working dir to change
   them (re-read within 5 s of a change; `"enabled": false` = stock behaviour).
 

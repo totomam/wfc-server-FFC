@@ -180,6 +180,9 @@ func handleServerListRequest(moduleName string, connIndex uint64, address string
 			servers = lookupWithWait(moduleName, queryGame, match[1], callerPublicIP)
 		} else {
 			all := qr2.GetSessionServers()
+			if queryGame == ffcmatch.GameName {
+				filter = ffcmatch.WidenHostState(filter)
+			}
 			servers = filterServers(moduleName, all, queryGame, filter)
 			if queryGame == ffcmatch.GameName {
 				servers = ffcTune(moduleName, all, servers, filter)
