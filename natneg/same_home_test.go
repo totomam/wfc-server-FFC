@@ -38,9 +38,9 @@ var lookalike = [2]homePeer{
 
 func setupSameHome(t *testing.T, shadow, local bool, pids map[string]string) {
 	t.Helper()
-	oldCfg, oldPid, oldConn := sameHomeConfig, profileIDOf, natnegConn
+	oldCfg, oldPid, oldConn, oldNow := sameHomeConfig, profileIDOf, natnegConn, sameHomeNow
 	t.Cleanup(func() {
-		sameHomeConfig, profileIDOf, natnegConn = oldCfg, oldPid, oldConn
+		sameHomeConfig, profileIDOf, natnegConn, sameHomeNow = oldCfg, oldPid, oldConn, oldNow
 		localTried, shadowSeen = pairMemory{}, pairMemory{}
 	})
 	localTried, shadowSeen = pairMemory{}, pairMemory{}
@@ -97,29 +97,80 @@ func TestSameHomeShadowIsPublic(t *testing.T) {
 			t.Fatalf("shadow attempt %d: decision %+v", i, att)
 		}
 	}
-	// Shadow never consumes the real key's memory.
-	if !localTried.markFirst(pairKey("1001", "1002"), time.Now()) {
+	// Shadow never touches the real key's memory.
+	if localTried.get(pairKey("1001", "1002"), time.Now()) != 0 {
 		t.Fatal("shadow marked the local-mode memory")
 	}
 }
 
-// With the key: local once, then public - and the memory is per pair of profiles, so a new cookie (the game's
-// next negotiation) and swapped client indexes still get the public address.
-func TestSameHomeLocalOnceThenPublicAcrossCookies(t *testing.T) {
-	setupSameHome(t, true, true, pidsOf(lookalike))
-	to0, to1, _ := runAttempt(t, 0x5201, lookalike)
-	if to0 != lookalike[1].local || to1 != lookalike[0].local {
-		t.Fatalf("first attempt: got %q / %q, want the local addresses", to0, to1)
+// reportBoth feeds both sides' NATNEG REPORT for the pair (result 1 = success).
+func reportBoth(s *NATNEGSession, result byte) {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+	for i := byte(0); i < 2; i++ {
+		s.Clients[i].ConnectingIndex = 1 - i
 	}
-	swapped := [2]homePeer{lookalike[1], lookalike[0]}
+	for i := byte(0); i < 2; i++ {
+		s.handleReport(fakeConn{}, testAddr, []byte{0, i, result, 0, 0, 0, 0, 0, 0}, "test", 3)
+	}
+}
+
+func wantAddrs(t *testing.T, what string, to0, to1 string, peers [2]homePeer, local bool) {
+	t.Helper()
+	w0, w1 := peers[1].pub, peers[0].pub
+	if local {
+		w0, w1 = peers[1].local, peers[0].local
+	}
+	if to0 != w0 || to1 != w1 {
+		t.Fatalf("%s: got %q / %q, want %q / %q", what, to0, to1, w0, w1)
+	}
+}
+
+var swapped = [2]homePeer{lookalike[1], lookalike[0]}
+
+// With the key, the pair memory follows the outcome. A local success keeps the pair on local (new cookies, swapped
+// client indexes).
+func TestSameHomeLocalSuccessKeepsLocal(t *testing.T) {
+	setupSameHome(t, false, true, pidsOf(lookalike))
 	for i, c := range []struct {
 		cookie uint32
 		peers  [2]homePeer
-	}{{0x5202, lookalike}, {0x5203, swapped}} {
-		to0, to1, _ := runAttempt(t, c.cookie, c.peers)
-		if to0 != c.peers[1].pub || to1 != c.peers[0].pub {
-			t.Fatalf("retry %d (new cookie): got %q / %q, want the public addresses", i, to0, to1)
-		}
+	}{{0x5201, lookalike}, {0x5202, lookalike}, {0x5203, swapped}} {
+		to0, to1, s := runAttempt(t, c.cookie, c.peers)
+		wantAddrs(t, fmt.Sprint("attempt ", i), to0, to1, c.peers, true)
+		reportBoth(s, 1)
+	}
+}
+
+// Carrier-NAT lookalike with the key: local once; it fails, so every later attempt for the pair is public, under a
+// new cookie and with swapped indexes too, until the TTL ends.
+func TestSameHomeLocalFailureThenPublicAcrossCookies(t *testing.T) {
+	setupSameHome(t, false, true, pidsOf(lookalike))
+	to0, to1, s := runAttempt(t, 0x5211, lookalike)
+	wantAddrs(t, "first attempt", to0, to1, lookalike, true)
+	reportBoth(s, 3) // ping timeout
+	for i, c := range []struct {
+		cookie uint32
+		peers  [2]homePeer
+	}{{0x5212, lookalike}, {0x5213, swapped}} {
+		to0, to1, s := runAttempt(t, c.cookie, c.peers)
+		wantAddrs(t, fmt.Sprint("retry ", i), to0, to1, c.peers, false)
+		reportBoth(s, 1) // a public success does not bring local back
+	}
+	later := time.Now().Add(sameHomeMemoryTTL + time.Minute)
+	sameHomeNow = func() time.Time { return later }
+	to0, to1, _ = runAttempt(t, 0x5214, lookalike)
+	wantAddrs(t, "after the TTL", to0, to1, lookalike, true)
+}
+
+// A local attempt that never reports counts as tried: the next attempt is public.
+func TestSameHomeLocalNoReportThenPublic(t *testing.T) {
+	setupSameHome(t, false, true, pidsOf(lookalike))
+	to0, to1, _ := runAttempt(t, 0x5221, lookalike)
+	wantAddrs(t, "first attempt", to0, to1, lookalike, true)
+	for i, cookie := range []uint32{0x5222, 0x5223} {
+		to0, to1, _ := runAttempt(t, cookie, lookalike)
+		wantAddrs(t, fmt.Sprint("retry ", i), to0, to1, lookalike, false)
 	}
 }
 
@@ -128,6 +179,9 @@ func TestSameHomeNotCandidate(t *testing.T) {
 		"different public IP": {{"203.0.113.5:50000", "192.168.1.10:3000", "1"}, {"203.0.113.6:50000", "192.168.1.11:3000", "2"}},
 		"different /24":       {{"203.0.113.5:50000", "192.168.0.10:3000", "1"}, {"203.0.113.5:50001", "192.168.1.11:3000", "2"}},
 		"same private addr":   {{"203.0.113.5:50000", "192.168.1.10:3000", "1"}, {"203.0.113.5:50001", "192.168.1.10:3000", "2"}},
+		"same private IP":     {{"203.0.113.5:50000", "192.168.1.10:3000", "1"}, {"203.0.113.5:50001", "192.168.1.10:3001", "2"}},
+		"two melonDS slirp":   {{"203.0.113.5:50000", "10.0.2.15:3000", "1"}, {"203.0.113.5:50001", "10.0.2.15:3001", "2"}},
+		"10.0.2.0/24":         {{"203.0.113.5:50000", "10.0.2.15:3000", "1"}, {"203.0.113.5:50001", "10.0.2.16:3000", "2"}},
 		"not private":         {{"203.0.113.5:50000", "100.64.1.10:3000", "1"}, {"203.0.113.5:50001", "100.64.1.11:3000", "2"}},
 		"no local port":       {{"203.0.113.5:50000", "", "1"}, {"203.0.113.5:50001", "192.168.1.11:3000", "2"}},
 		"same profile":        {{"203.0.113.5:50000", "192.168.1.10:3000", "1"}, {"203.0.113.5:50001", "192.168.1.11:3000", "1"}},
@@ -175,12 +229,24 @@ func TestPairMemoryFullFallsBackToPublic(t *testing.T) {
 	var m pairMemory
 	now := time.Now()
 	for i := 0; i < sameHomeMemoryMax; i++ {
-		m.markFirst(fmt.Sprint(i), now)
+		m.set(fmt.Sprint(i), pairLocalWorks, now)
 	}
-	if m.markFirst("new", now) {
+	if m.startAttempt("new", now) {
 		t.Fatal("full memory must not hand out the local address")
 	}
-	if !m.markFirst("later", now.Add(sameHomeMemoryTTL)) {
+	if !m.startAttempt("0", now) {
+		t.Fatal("a pair already in the memory keeps its state")
+	}
+	if !m.startAttempt("later", now.Add(sameHomeMemoryTTL)) {
 		t.Fatal("expired entries should be dropped to make room")
+	}
+}
+
+func TestSubnet24(t *testing.T) {
+	if got := subnet24("192.168.1.10:3000"); got != "192.168.1.0/24" {
+		t.Fatal(got)
+	}
+	if got := subnet24(""); got != "?" {
+		t.Fatal(got)
 	}
 }

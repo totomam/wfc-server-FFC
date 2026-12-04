@@ -1,6 +1,7 @@
 package natneg
 
 import (
+	"fmt"
 	"net"
 	"strconv"
 	"sync"
@@ -22,64 +23,121 @@ import (
 //
 // A pair is a candidate only when all of these hold:
 //   - both consoles connect from the same public IP;
-//   - both reported a private (RFC 1918) address with a port, in the same /24;
-//   - the two private addresses are different (two consoles, not one console seen twice);
+//   - both reported a private (RFC 1918) address with a port, in the same /24, and not 10.0.2.0/24 (emulator
+//     user-mode networking: every melonDS slirp instance is 10.0.2.15);
+//   - the two private IPs are different (two consoles, not one console seen twice or two emulators);
 //   - both have a QR2 session, so the pair of profiles is known.
 // The /24 check guards against carrier NAT (one public IP shared by different homes): two homes on one carrier
-// NAT rarely also share a private /24. Some will (192.168.0.x / 192.168.1.x are common defaults), which is why the
-// local address is tried only once per pair.
+// NAT rarely also share a private /24. Some will (192.168.0.x / 192.168.1.x are common defaults), so the memory
+// below decides from the outcome.
 //
-// Decomp (same file set): a CONNECT to an address that never answers ends that negotiation as a ping timeout,
-// which the game does not retry within the negotiation; random and friend matches start a new negotiation (new
-// cookie) after a failure, joining a hosted game does not. So the memory is per pair of profiles, not per cookie:
-// once the local address has been tried for a pair, every later attempt for that pair uses the public address.
+// Pair memory (per pair of profiles, not per cookie: a game retry is a new negotiation with a new cookie):
+//   - no state: the next attempt uses local;
+//   - local attempt succeeded: the pair keeps local;
+//   - local attempt failed, or never reported: the pair uses public for sameHomeMemoryTTL.
+// Whether the game retries at all after a failed negotiation depends on the match type and is not settled from
+// the decomp yet (ffc-decomp DWCi_NNCompletedCallback / DWCi_ProcessNNFailure: a ping timeout is not retried
+// inside the negotiation; whether a new negotiation follows depends on the match-control byte the dwc_mtype key
+// reports). Shadow mode's "first false" lines show live retries of a candidate pair.
 //
 // Keys (ffc_match.json, both default off):
 //   natneg_same_home_shadow: log candidates and how the real (public) attempt ended; changes nothing.
-//   natneg_same_home_local:  use the local address once per pair (wins over shadow when both are on).
+//   natneg_same_home_local:  use local per the pair memory above (wins over shadow when both are on).
 
-// sameHomeMemoryTTL: how long "local already tried" is remembered for a pair. Long enough to cover every retry
-// of one match session and the rest of the evening; a pair seen again after that gets one more local attempt.
-// Memory is in process only: a backend restart also forgets.
+// sameHomeMemoryTTL: how long a pair's state is kept. A pair whose local attempt failed (or never reported)
+// uses the public address for this long; a pair whose local attempt succeeded keeps local, and every further
+// local success restarts the clock. Memory is in process only: a backend restart forgets (one more local try).
 var sameHomeMemoryTTL = 24 * time.Hour
 
-// sameHomeMemoryMax bounds the memory; when full (after dropping expired entries) no new pair gets the local
-// address, so the safe default (public) applies.
+// sameHomeMemoryMax bounds the memory; when full (after dropping expired entries) a new pair gets the public
+// address, the safe default.
 const sameHomeMemoryMax = 20000
+
+type pairState byte
+
+const (
+	pairLocalPending pairState = iota + 1 // local attempt started, no outcome yet: counts as tried (public next)
+	pairLocalWorks                        // local attempt succeeded: keep local
+	pairPublicOnly                        // local attempt failed (or never reported): public until the TTL ends
+)
+
+type pairEntry struct {
+	state pairState
+	at    time.Time
+}
 
 type pairMemory struct {
 	mu sync.Mutex
-	at map[string]time.Time
+	m  map[string]pairEntry
 }
 
-// markFirst records pair and reports whether this is its first attempt within the TTL. When the memory is full
-// it records nothing and returns false.
-func (m *pairMemory) markFirst(pair string, now time.Time) bool {
+// get returns the pair's live state (0 = none or expired).
+func (m *pairMemory) get(pair string, now time.Time) pairState {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.at == nil {
-		m.at = map[string]time.Time{}
+	e, ok := m.m[pair]
+	if !ok || now.Sub(e.at) >= sameHomeMemoryTTL {
+		return 0
 	}
-	if t, ok := m.at[pair]; ok && now.Sub(t) < sameHomeMemoryTTL {
-		return false
+	return e.state
+}
+
+// set stores the pair's state; for a new pair it returns false (and stores nothing) when the memory is full.
+func (m *pairMemory) set(pair string, st pairState, now time.Time) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.m == nil {
+		m.m = map[string]pairEntry{}
 	}
-	if len(m.at) >= sameHomeMemoryMax {
-		for k, t := range m.at {
-			if now.Sub(t) >= sameHomeMemoryTTL {
-				delete(m.at, k)
+	if _, ok := m.m[pair]; !ok && len(m.m) >= sameHomeMemoryMax {
+		for k, e := range m.m {
+			if now.Sub(e.at) >= sameHomeMemoryTTL {
+				delete(m.m, k)
 			}
 		}
-		if len(m.at) >= sameHomeMemoryMax {
+		if len(m.m) >= sameHomeMemoryMax {
 			return false
 		}
 	}
-	m.at[pair] = now
+	m.m[pair] = pairEntry{st, now}
 	return true
 }
 
+// startAttempt decides one attempt for pair and records it: true = send the local addresses.
+//
+//	none/expired -> local, recorded as pending;
+//	pending (the last local attempt never reported) -> public, recorded as public-only;
+//	local works -> local, pending again until this attempt reports;
+//	public-only -> public.
+func (m *pairMemory) startAttempt(pair string, now time.Time) bool {
+	switch m.get(pair, now) {
+	case 0, pairLocalWorks:
+		return m.set(pair, pairLocalPending, now)
+	case pairLocalPending:
+		m.set(pair, pairPublicOnly, now)
+	}
+	return false
+}
+
+// finishLocal records the outcome of a local attempt.
+func (m *pairMemory) finishLocal(pair string, success bool, now time.Time) {
+	if success {
+		m.set(pair, pairLocalWorks, now)
+	} else {
+		m.set(pair, pairPublicOnly, now)
+	}
+}
+
+// seenRecently reports whether pair was seen within the TTL, and records it (shadow mode's "first" flag).
+func (m *pairMemory) seenRecently(pair string, now time.Time) bool {
+	seen := m.get(pair, now) != 0
+	m.set(pair, pairLocalPending, now)
+	return seen
+}
+
 var (
-	localTried  pairMemory // pairs that already got the local address (natneg_same_home_local)
-	shadowSeen  pairMemory // pairs already logged as a first candidate (natneg_same_home_shadow)
+	localTried  pairMemory // natneg_same_home_local: per-pair state, see startAttempt
+	shadowSeen  pairMemory // natneg_same_home_shadow: pairs already logged, for the "first" flag
 	sameHomeNow = time.Now
 
 	// Seams for tests.
@@ -95,7 +153,7 @@ type sameHomeAttempt struct {
 	pair     string
 	useLocal bool // CONNECT carried the local addresses
 	shadow   bool // shadow only: CONNECT carried the public addresses
-	first    bool // first attempt for this pair (the one local mode would use)
+	first    bool // shadow: first attempt for this pair within the TTL
 }
 
 func privateIPv4(ip net.IP) bool {
@@ -133,7 +191,20 @@ func sameHomeCandidate(a, b *NATNEGClient) bool {
 	if locA[0] != locB[0] || locA[1] != locB[1] || locA[2] != locB[2] {
 		return false // different /24: treat as two homes behind carrier NAT
 	}
-	return a.LocalIP != b.LocalIP
+	if locA[0] == 10 && locA[1] == 0 && locA[2] == 2 {
+		return false // 10.0.2.0/24: emulator user-mode networking (melonDS slirp gives every instance 10.0.2.15)
+	}
+	return !locA.Equal(locB) // same private IP = not two consoles on one LAN (or two emulators)
+}
+
+// subnet24 returns "a.b.c.0/24" for a reported "a.b.c.d:port" (logs carry the /24 only, like other NATNEG lines
+// carry no private address).
+func subnet24(local string) string {
+	ip, ok := splitIPv4(local)
+	if !ok {
+		return "?"
+	}
+	return fmt.Sprintf("%d.%d.%d.0/24", ip[0], ip[1], ip[2])
 }
 
 func pairKey(a, b string) string {
@@ -161,19 +232,19 @@ func (session *NATNEGSession) decideSameHome(moduleName string, a, b *NATNEGClie
 	att := &sameHomeAttempt{pair: pairKey(pidA, pidB)}
 	now := sameHomeNow()
 	if local {
-		att.useLocal = localTried.markFirst(att.pair, now)
-		att.first = att.useLocal
+		att.useLocal = localTried.startAttempt(att.pair, now)
 		if att.useLocal {
 			logging.Notice(moduleName, "NATNEG same-home: using local addresses for pair", aurora.Cyan(att.pair),
-				aurora.BrightCyan(a.LocalIP), aurora.BrightCyan(b.LocalIP))
+				"subnet", aurora.Cyan(subnet24(a.LocalIP)))
 		} else {
-			logging.Notice(moduleName, "NATNEG same-home: local already tried for pair", aurora.Cyan(att.pair), "- using public")
+			logging.Notice(moduleName, "NATNEG same-home: using public for pair", aurora.Cyan(att.pair),
+				"(local failed or never reported)")
 		}
 	} else {
 		att.shadow = true
-		att.first = shadowSeen.markFirst(att.pair, now)
+		att.first = !shadowSeen.seenRecently(att.pair, now)
 		logging.Notice(moduleName, "NATNEG same-home candidate: would use local", "pair", aurora.Cyan(att.pair),
-			"first", aurora.Cyan(att.first), aurora.BrightCyan(a.LocalIP), aurora.BrightCyan(b.LocalIP))
+			"first", aurora.Cyan(att.first), "subnet", aurora.Cyan(subnet24(a.LocalIP)))
 	}
 	if session.sameHome == nil {
 		session.sameHome = map[[2]byte]*sameHomeAttempt{}
@@ -206,6 +277,7 @@ func (session *NATNEGSession) logSameHomeOutcome(moduleName string, a, b byte, r
 		logging.Notice(moduleName, "NATNEG same-home candidate outcome: public attempt", aurora.Cyan(outcome),
 			"result", aurora.Cyan(result), "pair", aurora.Cyan(att.pair), "first", aurora.Cyan(att.first))
 	case att.useLocal:
+		localTried.finishLocal(att.pair, result == 1, sameHomeNow())
 		logging.Notice(moduleName, "NATNEG same-home outcome: local attempt", aurora.Cyan(outcome),
 			"result", aurora.Cyan(result), "pair", aurora.Cyan(att.pair))
 	default:

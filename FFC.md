@@ -184,17 +184,19 @@ Read-only JSON on the NAS HTTP port, no auth, CORS `*`; computed on read from `m
   With every friend-match key off the lookup is the stock single pass; other games always are.
 - Same-home NATNEG (error 80430/86420 between two consoles on one home network; `natneg/same_home.go`; both keys
   default off, independent of `enabled`): a pair is a candidate when both consoles share the public IP, both reported
-  a private (RFC 1918) address with a port in the same /24, the two private addresses differ, and both profiles have
-  a QR2 session. The /24 check guards against carrier NAT, but cannot rule it out, hence once per pair.
+  a private (RFC 1918) address with a port in the same /24 (not 10.0.2.0/24, emulator slirp), the two private IPs
+  differ, and both profiles have a QR2 session. The /24 check guards against carrier NAT, but cannot rule it out.
   `natneg_same_home_shadow`: changes nothing; logs `NATNEG same-home candidate: would use local pair <a:b> first
-  <bool>` and, once both report, `NATNEG same-home candidate outcome: public attempt succeeded|failed result <n>`.
-  `natneg_same_home_local`: the first attempt for a pair of profiles sends each console the other's local address in
-  CONNECT; every later attempt for that pair (any cookie) uses the public address, for 24 h (in memory; a restart
-  forgets). Logs `NATNEG same-home: using local addresses ...` / `... local already tried ...` and
+  <bool> subnet <a.b.c.0/24>` and, once both report, `NATNEG same-home candidate outcome: public attempt
+  succeeded|failed result <n>`. `first false` = the same pair negotiated again within 24 h (a game retry).
+  `natneg_same_home_local`: per pair of profiles (any cookie): no state = local; a local success keeps the pair on
+  local; a local failure, or a local attempt that never reports, puts it on public for 24 h (in memory; a restart
+  forgets). Logs `NATNEG same-home: using local addresses ...` / `... using public ...` and
   `NATNEG same-home outcome: local attempt|public retry succeeded|failed`. Wins over shadow when both are on.
-  Decomp (ffc-decomp `ProcessConnectPacket.c`, `DWCi_NNCompletedCallback.c`, `DWCi_ProcessNNFailure.c`): the game
-  pings whatever address CONNECT carries; random/friend matches retry with a new negotiation after a failure,
-  joining a hosted game does not, so a wrong guess there is a visible error. Run shadow first.
+  Decomp: the game pings whatever address CONNECT carries (ffc-decomp `ProcessConnectPacket.c`); a ping timeout is
+  not retried inside the negotiation (`DWCi_NNCompletedCallback.c`). Whether a new negotiation follows depends on
+  the match type (`DWCi_ProcessNNFailure.c`) and is not yet settled per FFC mode: check shadow logs before
+  enabling local.
 - Settings: built-in defaults (`ffc_match.example.json`); copy to `ffc_match.json` in the server working dir to change
   them (re-read within 5 s of a change; `"enabled": false` = stock rank/region/rematch behaviour).
   `widen_hoststate`, `hold_empty_ms` and the friend-match keys are switched only by their own keys, independent of `enabled`: a missing key
