@@ -625,12 +625,7 @@ func handleWiiTLSHandshake(moduleName string, conn io.ReadWriter) (macFn macFunc
 	clientCipher.XORKeyStream(clientFinish, clientFinish)
 	finishHash.Write(clientFinish[:0x10])
 
-	// Send ChangeCipherSpec
-	_, err = conn.Write([]byte{0x14, 0x03, 0x01, 0x00, 0x01, 0x01})
-	if err != nil {
-		return
-	}
-
+	// ChangeCipherSpec + Finished in one write (one TCP segment instead of two)
 	finishedRecord := []byte{0x16, 0x03, 0x01, 0x00, 0x10}
 
 	out := finishHash.serverSum(masterSecret)
@@ -638,7 +633,7 @@ func handleWiiTLSHandshake(moduleName string, conn io.ReadWriter) (macFn macFunc
 	// Encrypt the finished record
 	finishedRecord, _ = encryptTLS(macFn, cipher, append([]byte{0x14, 0x00, 0x00, 0x0C}, out[:12]...), 0, finishedRecord)
 
-	_, err = conn.Write(finishedRecord)
+	_, err = conn.Write(append([]byte{0x14, 0x03, 0x01, 0x00, 0x01, 0x01}, finishedRecord...))
 
 	return
 }
@@ -852,12 +847,7 @@ func handleDSSSLHandshake(moduleName string, conn io.ReadWriter, prefix []byte) 
 		logging.Warn(moduleName, "Client Finished did not verify: session not cached")
 	}
 
-	// Send ChangeCipherSpec
-	_, err = conn.Write([]byte{0x14, 0x03, 0x00, 0x00, 0x01, 0x01})
-	if err != nil {
-		return
-	}
-
+	// ChangeCipherSpec + Finished in one write (one TCP segment instead of two)
 	finishedRecord := []byte{0x16, 0x03, 0x00, 0x00, 0x28}
 
 	out := finishHash.serverSum(masterSecret)
@@ -865,7 +855,7 @@ func handleDSSSLHandshake(moduleName string, conn io.ReadWriter, prefix []byte) 
 	// Encrypt the finished record
 	finishedRecord, _ = encryptTLS(macFn, cipher, append([]byte{0x14, 0x00, 0x00, 0x24}, out[:36]...), 0, finishedRecord)
 
-	_, err = conn.Write(finishedRecord)
+	_, err = conn.Write(append([]byte{0x14, 0x03, 0x00, 0x00, 0x01, 0x01}, finishedRecord...))
 
 	return
 }

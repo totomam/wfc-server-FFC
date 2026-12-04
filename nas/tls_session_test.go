@@ -233,6 +233,22 @@ func setupDSTest(t *testing.T) *dsTestClient {
 	return &dsTestClient{pub: &dsTestKey.PublicKey, ciphers: []uint16{0x0004, 0x0005}}
 }
 
+// dsTestWrap, when set, wraps the server side of dsConnect's pipe.
+var dsTestWrap func(net.Conn) net.Conn
+
+type writeLog struct {
+	net.Conn
+	mu     sync.Mutex
+	writes [][]byte
+}
+
+func (w *writeLog) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	w.writes = append(w.writes, append([]byte{}, p...))
+	w.mu.Unlock()
+	return w.Conn.Write(p)
+}
+
 // dsConnect runs one connection: the server side is a tlsConnection that echoes one read.
 func dsConnect(t *testing.T, c *dsTestClient) (*dsTestResult, error) {
 	t.Helper()
@@ -240,7 +256,11 @@ func dsConnect(t *testing.T, c *dsTestClient) (*dsTestResult, error) {
 	srvErr := make(chan error, 1)
 	srv.SetDeadline(time.Now().Add(20 * time.Second))
 	go func() {
-		sc := &tlsConnection{Conn: srv}
+		var conn net.Conn = srv
+		if dsTestWrap != nil {
+			conn = dsTestWrap(srv)
+		}
+		sc := &tlsConnection{Conn: conn}
 		buf := make([]byte, 256)
 		n, err := sc.Read(buf)
 		if err == nil {
@@ -691,5 +711,34 @@ func TestDSKeyExchangeSplitBadHeader(t *testing.T) {
 	c.corruptAt = 0x8B // CCS length byte
 	if _, err := dsConnect(t, c); err == nil {
 		t.Fatal("bad CCS header accepted")
+	}
+}
+
+// TestDSCCSFinishedOneWrite: the server sends ChangeCipherSpec and its Finished in one write (6 + 5 + 0x38
+// bytes), on a full handshake and on a resume.
+func TestDSCCSFinishedOneWrite(t *testing.T) {
+	c := setupDSTest(t)
+	var w *writeLog
+	dsTestWrap = func(n net.Conn) net.Conn { w = &writeLog{Conn: n}; return w }
+	defer func() { dsTestWrap = nil }()
+	for _, resume := range []bool{false, true} {
+		res, err := dsConnect(t, c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.resumed != resume {
+			t.Fatalf("resumed = %v", res.resumed)
+		}
+		w.mu.Lock()
+		var ccs []byte
+		for _, b := range w.writes {
+			if i := bytes.Index(b, []byte{0x14, 0x03, 0x00, 0x00, 0x01, 0x01}); i >= 0 {
+				ccs = b[i:]
+			}
+		}
+		w.mu.Unlock()
+		if len(ccs) != 6+5+0x38 || ccs[6] != 0x16 {
+			t.Fatalf("resume=%v: %d bytes from the CCS to the end of its write, want CCS + Finished (%d)", resume, len(ccs), 6+5+0x38)
+		}
 	}
 }
