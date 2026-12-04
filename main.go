@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"flag"
 	"fmt"
@@ -606,6 +607,21 @@ func frontendListen(server serverInfo) {
 	}
 }
 
+// logGPCMLoginRTT logs the kernel's smoothed TCP round-trip time once per GPCM login (the client's \login\
+// packet), so connect-time reports can be split into network time and server time. It reports whether it
+// logged. The address matches the backend's "GPCM:<addr>" login lines.
+func logGPCMLoginRTT(conn net.Conn, data []byte) bool {
+	if !bytes.HasPrefix(data, []byte(`\login\`)) {
+		return false
+	}
+	srtt, rttvar, ok := tcpRTT(conn)
+	if !ok {
+		return true
+	}
+	logging.Info("FRONTEND", "GPCM login", aurora.Cyan(conn.RemoteAddr().String()), "TCP srtt", aurora.BrightCyan(srtt.Round(time.Microsecond)), "rttvar", aurora.BrightCyan(rttvar.Round(time.Microsecond)))
+	return true
+}
+
 // handleConnection forwards packets between the frontend and backend
 func handleConnection(server serverInfo, conn net.Conn, index uint64) {
 	defer func() {
@@ -645,6 +661,7 @@ func handleConnection(server serverInfo, conn net.Conn, index uint64) {
 	// otherwise. Short before the first byte ever arrives (any real client starts talking almost immediately);
 	// refreshed to the longer steady-state timeout on every read after that.
 	firstRead := true
+	rttLogged := false
 
 	for {
 		if firstRead {
@@ -662,6 +679,10 @@ func handleConnection(server serverInfo, conn net.Conn, index uint64) {
 
 		if n == 0 {
 			continue
+		}
+
+		if server.rpcName == "gpcm" && !rttLogged {
+			rttLogged = logGPCMLoginRTT(conn, buffer[:n])
 		}
 
 		rpcMutex.Lock()

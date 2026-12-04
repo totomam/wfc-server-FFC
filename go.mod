@@ -9,7 +9,7 @@ require (
 	gvisor.dev/gvisor v0.0.0-20250512220230-2268d0cbb0f5
 )
 
-require golang.org/x/sys v0.45.0 // indirect
+require golang.org/x/sys v0.45.0
 
 require (
 	github.com/jackc/chunkreader/v2 v2.0.1 // indirect
