@@ -133,6 +133,7 @@ func isProfanityFileCached() bool {
 }
 
 func handleAuthProfanityEndpoint(w http.ResponseWriter, r *http.Request) {
+	closeAfterReply(w, r)
 	form, err := parseAuthRequest(r)
 	if err != nil {
 		replyHTTPError(w, 400, "400 Bad Request")

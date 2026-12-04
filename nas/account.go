@@ -21,6 +21,7 @@ var accountActions = map[string]func(moduleName string, fields map[string][]byte
 
 func handleAuthAccountEndpoint(w http.ResponseWriter, r *http.Request) {
 	moduleName := getModuleName(r)
+	closeAfterReply(w, r)
 
 	fields, err := parseAuthRequest(r)
 	if err != nil {

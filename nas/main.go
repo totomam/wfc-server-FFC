@@ -120,6 +120,7 @@ func StartServer(reload bool) {
 			IdleTimeout:  server.IdleTimeout,
 			ReadTimeout:  server.ReadTimeout,
 			WriteTimeout: server.WriteTimeout,
+			ConnContext:  nasConnContext, // close_first.go
 		}
 
 		go func() {
@@ -198,6 +199,7 @@ func newNASServer(address string, h http.Handler) *http.Server {
 		// actions answer within 9 s of the handler start (ndWriteDeadline, dls.go). The one long transfer, the
 		// 980 KB /ffc/patch download, sets its own per-request deadline (api/ffc_patch.go ffcPatchWriteTimeout).
 		WriteTimeout: nasWriteTimeout,
+		ConnContext:  nasConnContext, // close_first.go
 	}
 }
 
