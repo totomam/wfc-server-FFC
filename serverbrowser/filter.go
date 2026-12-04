@@ -63,6 +63,12 @@ func filterServers(moduleName string, servers []map[string]string, queryGame str
 }
 
 func filterSelfLookup(moduleName string, servers []map[string]string, queryGame string, dwcPid string, publicIP string) []map[string]string {
+	return selfLookupPass(moduleName, servers, queryGame, dwcPid, publicIP, true)
+}
+
+// selfLookupPass is filterSelfLookup; with logResult false it logs nothing (lookupWithWait's re-read after the
+// auth wait: the first pass already logged the lookup).
+func selfLookupPass(moduleName string, servers []map[string]string, queryGame string, dwcPid string, publicIP string, logResult bool) []map[string]string {
 	// Resolve straight through the login session first: it exists as soon
 	// as the profile's first QR2 heartbeat is processed, well before that
 	// session finishes QR2 challenge authentication. Falling through to the
@@ -70,7 +76,9 @@ func filterSelfLookup(moduleName string, servers []map[string]string, queryGame 
 	// blocked for the whole challenge window.
 	if pid, err := strconv.ParseUint(dwcPid, 10, 32); err == nil {
 		if data, ok := sessionDataByPID(uint32(pid)); ok && data["gamename"] == queryGame {
-			logging.Info(moduleName, "Lookup", aurora.Cyan(dwcPid), "ok (via login session)")
+			if logResult {
+				logging.Info(moduleName, "Lookup", aurora.Cyan(dwcPid), "ok (via login session)")
+			}
 			return []map[string]string{data}
 		}
 	}
@@ -85,7 +93,9 @@ func filterSelfLookup(moduleName string, servers []map[string]string, queryGame 
 
 		if server["dwc_pid"] == dwcPid {
 			// May not be a self lookup, some games search for friends like this
-			logging.Info(moduleName, "Lookup", aurora.Cyan(dwcPid), "ok")
+			if logResult {
+				logging.Info(moduleName, "Lookup", aurora.Cyan(dwcPid), "ok")
+			}
 			return []map[string]string{server}
 		}
 
@@ -109,7 +119,9 @@ func filterSelfLookup(moduleName string, servers []map[string]string, queryGame 
 		return []map[string]string{}
 	}
 
-	logging.Info(moduleName, "Self lookup for", aurora.Cyan(dwcPid), "matched", aurora.BrightCyan(len(filtered)), "servers via public IP")
+	if logResult {
+		logging.Info(moduleName, "Self lookup for", aurora.Cyan(dwcPid), "matched", aurora.BrightCyan(len(filtered)), "servers via public IP")
+	}
 	return filtered
 }
 
@@ -175,7 +187,7 @@ func lookupWithWait(moduleName string, queryGame string, dwcPid string, publicIP
 			if s := servers[0]; authWait > 0 && (s["publicip"] == publicIP || s["+gppublicip"] == publicIP) {
 				if pid, ok := qr2.ParseProfileID(dwcPid); ok && waitAuthenticated(moduleName, pid, authWait) {
 					// Re-read: the entry may have changed while waiting
-					if fresh := filterSelfLookup(moduleName, sessionServers(), queryGame, dwcPid, publicIP); len(fresh) != 0 {
+					if fresh := selfLookupPass(moduleName, sessionServers(), queryGame, dwcPid, publicIP, false); len(fresh) != 0 {
 						servers = fresh
 					}
 				}

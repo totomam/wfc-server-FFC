@@ -1,11 +1,16 @@
 package serverbrowser
 
 import (
+	"bytes"
+	"log"
+	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 	"wwfc/ffcmatch"
+	"wwfc/logging"
 )
 
 const selfLookupWait = 150 * time.Millisecond
@@ -205,5 +210,27 @@ func TestSelfLookupWaitsForAuthentication(t *testing.T) {
 	lookupWithWait("test", "dental2ds", "4242", "1234", 0, 0)
 	if el := time.Since(start); el > 20*time.Millisecond {
 		t.Fatalf("auth wait off but waited %v", el)
+	}
+}
+
+// Ops review nit: the re-read after the auth wait does not log the lookup a second time.
+func TestSelfLookupAuthWaitLogsOnce(t *testing.T) {
+	var ready, authed atomic.Bool
+	var noted sync.Map
+	stubSelfLookup(t, &ready, &noted)
+	ready.Store(true)
+	sessionAuthState = func(uint32) (bool, bool) { return true, authed.Load() }
+	time.AfterFunc(30*time.Millisecond, func() { authed.Store(true) })
+
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	logging.SetLevel(4) // Info
+	t.Cleanup(func() { log.SetOutput(os.Stderr); logging.SetLevel(0) })
+	if servers := lookupWithWait("test", "dental2ds", "4242", "1234", 0, 500*time.Millisecond); len(servers) != 1 {
+		t.Fatalf("got %d servers", len(servers))
+	}
+	log.SetOutput(os.Stderr)
+	if n := strings.Count(buf.String(), "via login session"); n != 1 {
+		t.Fatalf(`"via login session" logged %d times, want 1:\n%s`, n, buf.String())
 	}
 }

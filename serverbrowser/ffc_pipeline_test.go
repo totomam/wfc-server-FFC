@@ -66,3 +66,27 @@ func TestPipelinedRequestsKeepOrder(t *testing.T) {
 	CloseConnection(9201)
 	_ = common.MaybeUnused
 }
+
+// Ops review nit: a profile with two server-browser connections holding a query on each: a reservation releases
+// both, not only the newest.
+func TestReleasePidReleasesEveryConnection(t *testing.T) {
+	setupHold(t, 8000, func() []map[string]string { return nil })
+	sent1, h1 := startTestHold(t, 9211, "611")
+	sent2, h2 := startTestHold(t, 9212, "611")
+	releasePid("611", "test")
+	for i, s := range []chan int{sent1, sent2} {
+		select {
+		case <-s:
+		case <-time.After(time.Second):
+			t.Fatalf("query %d not released", i+1)
+		}
+	}
+	<-h1.done
+	<-h2.done
+	heldMu.Lock()
+	n := len(heldByPid)
+	heldMu.Unlock()
+	if n != 0 {
+		t.Fatalf("heldByPid has %d entries after both answers", n)
+	}
+}

@@ -78,7 +78,7 @@ func (h *heldQuery) Release(reason string) {
 var (
 	heldMu     sync.Mutex
 	heldByConn = map[uint64]*heldQuery{}
-	heldByPid  = map[string]*heldQuery{}
+	heldByPid  = map[string]map[*heldQuery]struct{}{} // a profile can have more than one SB connection
 
 	// releaseWaitMax bounds how long a new request waits for the released answer to be sent. It is above the
 	// frontend's SendPacket write timeout (5 s, main.go sendPacketWriteTimeout): a released answer stuck in a
@@ -206,7 +206,10 @@ func startHeld(conn uint64, h *heldQuery, send func([]map[string]string)) {
 	}
 	heldByConn[conn] = h
 	if h.pid != "" {
-		heldByPid[h.pid] = h
+		if heldByPid[h.pid] == nil {
+			heldByPid[h.pid] = map[*heldQuery]struct{}{}
+		}
+		heldByPid[h.pid][h] = struct{}{}
 	}
 	heldMu.Unlock()
 
@@ -219,8 +222,11 @@ func startHeld(conn uint64, h *heldQuery, send func([]map[string]string)) {
 			if heldByConn[conn] == h {
 				delete(heldByConn, conn)
 			}
-			if heldByPid[h.pid] == h {
-				delete(heldByPid, h.pid)
+			if set := heldByPid[h.pid]; set != nil {
+				delete(set, h)
+				if len(set) == 0 {
+					delete(heldByPid, h.pid)
+				}
 			}
 			heldMu.Unlock()
 			h.finish()
@@ -249,12 +255,16 @@ func releaseConn(conn uint64, wait bool, reason string) {
 	}
 }
 
-// releasePid releases the query held for searcher pid (it was just reserved or reserved someone).
+// releasePid releases every query held for searcher pid (it was just reserved or reserved someone), on all of
+// its server-browser connections.
 func releasePid(pid string, reason string) {
 	heldMu.Lock()
-	h := heldByPid[pid]
+	hs := make([]*heldQuery, 0, len(heldByPid[pid]))
+	for h := range heldByPid[pid] {
+		hs = append(hs, h)
+	}
 	heldMu.Unlock()
-	if h != nil {
+	for _, h := range hs {
 		h.Release(reason)
 	}
 }
