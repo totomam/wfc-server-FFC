@@ -38,11 +38,14 @@ type Config struct {
 	// WidenHostState: evaluate the first query's "dwc_hoststate = 2" as "hoststate 0 or 2", so a joiner also
 	// finds players that are still waiting (hoststate 0) on its first query instead of its second (s213).
 	WidenHostState bool `json:"widen_hoststate"`
+	// HoldEmptyMs: an empty Battle with Anyone answer is held up to this long while the server waits for a
+	// compatible host to register (0 = answer at once, stock). See serverbrowser/ffc_hold.go for the cap.
+	HoldEmptyMs int `json:"hold_empty_ms"`
 }
 
 var Default = Config{
 	Enabled: true, RankWindow: 2, RankWidenPerSec: 0.5, RegionSec: 20, RematchSec: 30, RematchMemory: 600,
-	OpenAfterSec: 60, DefaultRank: 10, WidenHostState: true,
+	OpenAfterSec: 60, DefaultRank: 10, WidenHostState: true, HoldEmptyMs: 8000,
 }
 
 // ConfigPath is read relative to the server working dir (like tournaments.json, seasons.tsv).

@@ -179,13 +179,10 @@ func handleServerListRequest(moduleName string, connIndex uint64, address string
 			// Self lookup is handled differently
 			servers = lookupWithWait(moduleName, queryGame, match[1], callerPublicIP)
 		} else {
-			all := qr2.GetSessionServers()
 			if queryGame == ffcmatch.GameName {
-				filter = ffcmatch.WidenHostState(filter)
-			}
-			servers = filterServers(moduleName, all, queryGame, filter)
-			if queryGame == ffcmatch.GameName {
-				servers = ffcTune(moduleName, all, servers, filter)
+				servers = ffcSearch(moduleName, ffcmatch.WidenHostState(filter))
+			} else {
+				servers = filterServers(moduleName, qr2.GetSessionServers(), queryGame, filter)
 			}
 		}
 	}
