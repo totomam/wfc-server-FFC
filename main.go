@@ -339,8 +339,8 @@ func (r *RPCPacket) ReleaseHolds(_ struct{}, left *int64) error {
 	return nil
 }
 
-// releaseBackendHolds asks the backend to release its holds (see RPCPacket.ReleaseHolds). Must be called before
-// rpcMutex is locked: a released hold sends its answer through SendPacket, which takes rpcMutex.
+// releaseBackendHolds asks the backend to release its holds (see RPCPacket.ReleaseHolds), so they answer now
+// instead of at their caps. (Their answers no longer need rpcMutex: SendPacket takes connMutex.)
 func releaseBackendHolds(client *rpc.Client) {
 	if client == nil {
 		return
@@ -424,6 +424,11 @@ var (
 	backendReady = make(chan struct{})
 	frontendUuid string
 
+	// connMutex guards connections. It is separate from rpcMutex on purpose: a backend reload holds rpcMutex while
+	// it waits for in-flight requests (rpcBusyCount), and those requests answer through SendPacket /
+	// CloseConnection, which must not need rpcMutex or the two wait on each other forever. Lock order: rpcMutex,
+	// then connMutex; never the other way round.
+	connMutex   sync.Mutex
 	connections = map[string]map[uint64]*net.Conn{}
 
 	integrated = false
@@ -683,7 +688,9 @@ func handleConnection(server serverInfo, conn net.Conn, index uint64) {
 	rpcMutex.Lock()
 	rpcBusyCount.Add(1)
 	pConn := &conn
+	connMutex.Lock()
 	connections[server.rpcName][index] = pConn
+	connMutex.Unlock()
 	rpcMutex.Unlock()
 
 	err := rpcClient.Call("RPCPacket.NewConnection", RPCPacket{Server: server.rpcName, Index: index, Address: conn.RemoteAddr().String(), Data: []byte{}}, nil)
@@ -694,7 +701,9 @@ func handleConnection(server serverInfo, conn net.Conn, index uint64) {
 		logging.Error("FRONTEND", "Failed to forward new connection to backend:", err)
 
 		rpcMutex.Lock()
+		connMutex.Lock()
 		delete(connections[server.rpcName], index)
+		connMutex.Unlock()
 		rpcMutex.Unlock()
 		return
 	}
@@ -747,13 +756,16 @@ func handleConnection(server serverInfo, conn net.Conn, index uint64) {
 	}
 
 	rpcMutex.Lock()
+	connMutex.Lock()
 	if connections[server.rpcName][index] != pConn {
+		connMutex.Unlock()
 		rpcMutex.Unlock()
 		return
 	}
+	delete(connections[server.rpcName], index)
+	connMutex.Unlock()
 
 	rpcBusyCount.Add(1)
-	delete(connections[server.rpcName], index)
 	rpcMutex.Unlock()
 
 	err = rpcClient.Call("RPCPacket.CloseConnection", RPCPacket{Server: server.rpcName, Index: index, Address: conn.RemoteAddr().String(), Data: []byte{}}, nil)
@@ -785,8 +797,9 @@ const sendPacketWriteTimeout = 5 * time.Second
 func (r *RPCFrontendPacket) SendPacket(args RPCFrontendPacket, _ *struct{}) error {
 	defer recoverRPCMethod("RPCFrontendPacket.SendPacket")
 
-	rpcMutex.Lock()
-	defer rpcMutex.Unlock()
+	// connMutex, not rpcMutex: see connMutex.
+	connMutex.Lock()
+	defer connMutex.Unlock()
 
 	conn := connections[args.Server][args.Index]
 	if conn == nil {
@@ -812,8 +825,8 @@ func (r *RPCFrontendPacket) SendPacket(args RPCFrontendPacket, _ *struct{}) erro
 
 // RPCFrontendPacket.CloseConnection is called by the backend to close a connection
 func (r *RPCFrontendPacket) CloseConnection(args RPCFrontendPacket, _ *struct{}) error {
-	rpcMutex.Lock()
-	defer rpcMutex.Unlock()
+	connMutex.Lock()
+	defer connMutex.Unlock()
 
 	conn := connections[args.Server][args.Index]
 	if conn == nil {
@@ -882,6 +895,8 @@ func (r *RPCFrontendPacket) VerifyState(uuid string, reload *bool) error {
 		logging.Notice("FRONTEND", "VerifyState: Resetting all connections")
 
 		// Close all connections
+		connMutex.Lock()
+		defer connMutex.Unlock()
 		for _, server := range connections {
 			for index, conn := range server {
 				_ = (*conn).Close()
