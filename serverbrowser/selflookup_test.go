@@ -70,3 +70,41 @@ func TestLookupWithWaitBounded(t *testing.T) {
 		t.Fatalf("empty answer after %v, want about %v", el, selfLookupWait)
 	}
 }
+
+// Ops review S3: only dental2ds lookups wait and record self-lookups; other games answer in one pass (stock).
+func TestSelfLookupWaitOnlyDental2ds(t *testing.T) {
+	var ready atomic.Bool
+	var noted sync.Map
+	stubSelfLookup(t, &ready, &noted)
+
+	start := time.Now()
+	if servers := answerSelfLookup("test", "mariokartds", "4242", "1234"); len(servers) != 0 {
+		t.Fatalf("got %d servers, want 0", len(servers))
+	}
+	if el := time.Since(start); el >= selfLookupWait/2 {
+		t.Fatalf("other game waited %v", el)
+	}
+
+	ready.Store(true)
+	sessionDataByPID = func(pid uint32) (map[string]string, bool) {
+		return map[string]string{"gamename": "mariokartds", "dwc_pid": "4242", "publicip": "1234"}, true
+	}
+	if servers := answerSelfLookup("test", "mariokartds", "4242", "1234"); len(servers) != 1 {
+		t.Fatalf("got %d servers, want 1", len(servers))
+	}
+	if _, ok := noted.Load(uint32(4242)); ok {
+		t.Fatal("another game's lookup recorded as a self-lookup")
+	}
+
+	// dental2ds: waits for the late entry
+	ready.Store(false)
+	stubSelfLookup(t, &ready, &noted)
+	time.AfterFunc(50*time.Millisecond, func() { ready.Store(true) })
+	start = time.Now()
+	if servers := answerSelfLookup("test", "dental2ds", "4242", "1234"); len(servers) != 1 {
+		t.Fatalf("dental2ds: got %d servers, want 1", len(servers))
+	}
+	if el := time.Since(start); el < 40*time.Millisecond {
+		t.Fatalf("dental2ds answered after %v, want it to wait for the entry", el)
+	}
+}

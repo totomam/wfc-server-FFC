@@ -125,6 +125,22 @@ var (
 	noteSelfLookup   = qr2.NoteSelfLookup
 )
 
+// selfLookupWaitGames: games whose "dwc_pid = X" lookups get lookupWithWait (empty-answer wait + self-lookup
+// tracking for the RESERVATION hold). The live-log evidence is FFC's; other games keep the stock single pass.
+var selfLookupWaitGames = map[string]bool{"dental2ds": true}
+
+// answerSelfLookup answers a "dwc_pid = X" lookup: lookupWithWait for selfLookupWaitGames, stock otherwise.
+func answerSelfLookup(moduleName string, queryGame string, dwcPid string, publicIP string) []map[string]string {
+	if selfLookupWaitGames[queryGame] {
+		return lookupWithWait(moduleName, queryGame, dwcPid, publicIP)
+	}
+	servers := filterSelfLookup(moduleName, sessionServers(), queryGame, dwcPid, publicIP)
+	if len(servers) == 0 {
+		logging.Error(moduleName, "Could not find server with dwc_pid", aurora.Cyan(dwcPid))
+	}
+	return servers
+}
+
 // lookupWithWait runs filterSelfLookup, retrying every selfLookupPoll for up to selfLookupWait while the answer
 // is empty. A non-empty answer that is the caller's own entry is recorded as the host's self-lookup
 // (qr2.NoteSelfLookup), which GPCM uses to time a guest's RESERVATION.

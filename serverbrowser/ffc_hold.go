@@ -27,6 +27,9 @@ import (
 // Pair guard: two searchers that are both held would see each other in the same poll and reserve each other at
 // the same instant (a crossed reservation, both get refused). The guard serialises answers: once A has been listed
 // host B, B's answers leave A out for pairGuard, so only A reserves.
+// Note: the guard runs on every dental2ds Battle with Anyone answer while hold_empty_ms > 0, not only on held
+// ones: a non-held answer that would list A to B within pairGuard of B being listed to A also leaves A out (B
+// then sees one host fewer for up to 3 s, or an empty list that is itself held). hold_empty_ms 0 = no guard.
 
 var (
 	holdPoll   = 250 * time.Millisecond
@@ -49,7 +52,7 @@ func ffcSearch(moduleName string, filter string) []map[string]string {
 		all := sessionServers()
 		servers := filterServers(moduleName, all, ffcmatch.GameName, filter)
 		servers = ffcTune(moduleName, all, servers, filter)
-		if hold > 0 {
+		if hold > 0 { // also non-held answers: see the Pair guard note above
 			servers = guardPairs(pid, servers)
 		}
 		return servers

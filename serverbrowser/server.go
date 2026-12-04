@@ -177,7 +177,7 @@ func handleServerListRequest(moduleName string, connIndex uint64, address string
 	if options&NoServerListOption == 0 && filter != "" && filter != " " && filter != "0" {
 		if match := regexSelfLookup.FindStringSubmatch(filter); match != nil {
 			// Self lookup is handled differently
-			servers = lookupWithWait(moduleName, queryGame, match[1], callerPublicIP)
+			servers = answerSelfLookup(moduleName, queryGame, match[1], callerPublicIP)
 		} else {
 			if queryGame == ffcmatch.GameName {
 				servers = ffcSearch(moduleName, ffcmatch.WidenHostState(filter))
