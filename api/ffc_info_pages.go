@@ -149,7 +149,7 @@ form.addEventListener("submit",function(ev){
 //   - backups: 14 days (nightly dump cron, ops).
 //   - webhooks: logging/webhook.go webhookDropKeys never sends IPs, device ids, friend codes.
 //
-// The contact line is left for the owner to fill in.
+// Contact: the Discord invite, same link as the restore, errors and bans pages (owner 2026-12-05).
 const ffcPrivacyHTML = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Privacy - Fossil Fighters: Champions server</title>
@@ -184,7 +184,7 @@ battle reports your console sends. Restore-page IP addresses too.</li>
 <li>Only the server admins can see the rest. We don't sell or share your data with anyone.</li>
 </ul>
 <h2>Questions or deletion</h2>
-<p>[CONTACT — owner to fill]</p>
+<p>Ask in our Discord: <a href="https://discord.gg/Qrtjxj4" target="_blank" rel="noopener noreferrer">https://discord.gg/Qrtjxj4</a></p>
 </body></html>
 `
 

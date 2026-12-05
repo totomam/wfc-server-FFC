@@ -110,8 +110,8 @@ func TestFFCPrivacyRetention(t *testing.T) {
 	if p := ffcPrivacyPage(0); !strings.Contains(p, "not erased automatically") || strings.Contains(p, "{{") {
 		t.Fatal("0")
 	}
-	if !strings.Contains(ffcPrivacyPage(365), "[CONTACT") {
-		t.Fatal("contact placeholder must stay until the owner fills it in")
+	if p := ffcPrivacyPage(365); strings.Contains(p, "[CONTACT") || !strings.Contains(p, `Ask in our Discord: <a href="https://discord.gg/Qrtjxj4"`) {
+		t.Fatal("privacy page must give the Discord contact, not the placeholder")
 	}
 }
 
