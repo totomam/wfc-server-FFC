@@ -24,5 +24,5 @@ require (
 	github.com/linkdata/deadlock v0.5.5
 	github.com/petermattis/goid v0.0.0-20250813065127-a731cc31b4fe // indirect
 	golang.org/x/crypto v0.52.0
-	golang.org/x/text v0.37.0 // indirect
+	golang.org/x/text v0.41.0 // indirect
 )
