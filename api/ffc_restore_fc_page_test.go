@@ -58,6 +58,29 @@ func TestFFCRestoreFCPage(t *testing.T) {
 			t.Fatal("has", bad)
 		}
 	}
+	// Category messages (ops 2026-12-05): one per category, each with its next step; the reference code is only
+	// shown after checking it is R-<digits>, and no form field is read back.
+	for _, want := range []string{
+		`cat==="not_found"`, `cat==="check_code"`, `cat==="needs_admin"`,
+		"We couldn't find a recent connection with that in-game name. Connect from the game first (you'll get error ",
+		"60000), then come back within 24 hours. Check the name's spelling and capital letters.\\n",
+		"Already played a match or already restored? Ask for help in our Discord: ",
+		"That friend code doesn't look right. Check all 12 digits of your OLD friend code as shown in the game.",
+		"Still stuck? Message us on Discord with this code: ",
+		"This one needs an admin. Message us on Discord",
+		`/^R-[0-9]+$/.test(ref)`,
+		"showCategory(res.d.category,res.d.ref))){showFailure()}",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatal("missing", want)
+		}
+	}
+	cat := body[strings.Index(body, "function showCategory("):strings.Index(body, `form.addEventListener("submit"`)]
+	for _, bad := range []string{"getElementById(\"fc\")", "getElementById(\"sn\")", ".value", "res.d", "innerHTML"} {
+		if strings.Contains(cat, bad) {
+			t.Fatal("category message echoes player data:", bad)
+		}
+	}
 	if !strings.Contains(body, sourceFooterHTML()) {
 		t.Fatal("no source footer")
 	}

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -103,16 +104,75 @@ type ffcSelfRestoreRequest struct {
 	InGameName string `json:"ingame_name"`
 }
 
-// The client gets exactly one rejection response, whatever the reason - no profile matched, ambiguous, already
-// restored, friend code wrong/reserved/in use, or rate limited. Distinguishing these to the client would tell an
-// attacker probing a name/friend code exactly which guess was closest (e.g. "ambiguous" vs "no match" narrows
-// down whether a name exists at all); the specific reason is still logged server-side (and kept in
-// ffc_restore_requests for anything that identified a candidate profile) for the admin to see what actually
-// happened.
+// Rejections reach the client as one of three categories, never as the internal reason (ops 2026-12-05, owner
+// approved; before this every rejection was the same bare "restore_failed", which left a player whose case needs an
+// admin - e.g. two fresh profiles under one name, "ambiguous_profile" - retrying for hours with no way to know):
+//
+//	not_found   - no_matching_profile: no fresh, unused profile under that in-game name. Tells the player to
+//	              connect from the game first and come back within 24 hours. No reference code: this path writes
+//	              no ffc_restore_requests row.
+//	check_code  - invalid_friend_code: the friend code's checksum doesn't match. Tells them to check the digits.
+//	needs_admin - every other reason (ambiguous, reserved range, in use, leftover data, invalid profile, conflict,
+//	              and any reason added later: ffcRestoreCategory defaults here). Tells them to message an admin.
+//
+// check_code and needs_admin carry a reference code, "R-<ffc_restore_requests id>", so an admin can look the
+// attempt (and its real reason) up in the admin list with no back-and-forth.
+//
+// Why this still keeps R5's anti-enumeration property: the internal reasons that would tell a prober the most
+// (friend_code_in_use, friend_code_has_leftover_data, reserved range, ambiguous) all collapse into needs_admin,
+// which says nothing about which one it was. Only not_found vs. the rest reveals anything - whether a fresh,
+// unused profile exists under that name, i.e. one created in the last 24 hours - and check_code additionally
+// implies one did. That is far less than the reason vocabulary, and only about profiles a day old at most.
+// Rate limiting still returns the bare generic rejection with no category, and a database error is still a 500
+// with no detail; the reason itself stays server-side (log line, ffc_self_restore_rejected event, and the
+// ffc_restore_requests row) exactly as before.
 const (
 	ffcRestoreGenericErrorStatus = http.StatusBadRequest
 	ffcRestoreGenericError       = APIErrorString("restore_failed")
+
+	ffcRestoreCategoryNotFound   = "not_found"
+	ffcRestoreCategoryCheckCode  = "check_code"
+	ffcRestoreCategoryNeedsAdmin = "needs_admin"
 )
+
+// ffcRestoreCategory maps an internal rejection reason to the player-facing category. Anything not listed -
+// including reasons added in the future - is needs_admin, so a new reason can never leak detail to the client.
+func ffcRestoreCategory(reason string) string {
+	switch reason {
+	case "no_matching_profile":
+		return ffcRestoreCategoryNotFound
+	case "invalid_friend_code":
+		return ffcRestoreCategoryCheckCode
+	default:
+		return ffcRestoreCategoryNeedsAdmin
+	}
+}
+
+// ffcRestoreRef formats a reference code for a request row id ("" when there is no row).
+func ffcRestoreRef(id int64) string {
+	if id <= 0 {
+		return ""
+	}
+	return "R-" + strconv.FormatInt(id, 10)
+}
+
+// replyRestoreRejected writes a categorised rejection: 400 {"error":"restore_failed","category":...[,"ref":...]}.
+// "error" stays the same generic value as before so older clients still see a plain failure.
+func replyRestoreRejected(w http.ResponseWriter, category, ref string) {
+	body := map[string]string{"error": string(ffcRestoreGenericError), "category": category}
+	if ref != "" && category != ffcRestoreCategoryNotFound {
+		body["ref"] = ref
+	}
+	jsonData, err := json.Marshal(body)
+	if err != nil {
+		replyError(w, ffcRestoreGenericErrorStatus, ffcRestoreGenericError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Length", strconv.Itoa(len(jsonData)))
+	w.WriteHeader(ffcRestoreGenericErrorStatus)
+	_, _ = w.Write(jsonData)
+}
 
 func HandleFFCSelfRestoreFC(w http.ResponseWriter, r *http.Request) {
 	if !selfRestoreEnabled {
@@ -163,7 +223,7 @@ func HandleFFCSelfRestoreFC(w http.ResponseWriter, r *http.Request) {
 		// but neither is countable/filterable without reading raw log files or paging through every row by
 		// hand. This makes "how many of each rejection reason today" a query against the events table.
 		logging.Event("ffc_self_restore_rejected", map[string]any{"throwaway_profile_id": result.NewProfileID, "reason": result.Reason})
-		replyError(w, ffcRestoreGenericErrorStatus, ffcRestoreGenericError)
+		replyRestoreRejected(w, ffcRestoreCategory(result.Reason), ffcRestoreRef(result.RequestID))
 		return
 	}
 

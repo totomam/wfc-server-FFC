@@ -168,12 +168,18 @@ type RestoreRequest struct {
 // rejection (no/ambiguous candidate, already restored, bad or reserved/in-use friend code) - those are expected
 // outcomes, not Go errors. Reason is a stable, caller-defined-vocabulary string meant for the server-side request
 // log, never for the player (api/ffc_restore_fc.go returns one generic error to the client either way).
+//
+// RequestID is the ffc_restore_requests row written for this attempt (0 when none was: "no_matching_profile"
+// writes nothing, see the package comment). For ambiguous_profile, which writes one row per candidate, it is the
+// lowest of those ids. The API shows it to the player as a reference code (R-<id>) on the rejections that need
+// an admin, so the admin can find the row - and its reason - in the admin list without asking the player more.
 type SelfServiceRestoreResult struct {
 	Success      bool
 	OldProfileID uint32
 	NewProfileID uint32
 	GsbrCode     string
 	Reason       string
+	RequestID    int64
 }
 
 func (c *Connection) CreateRestoreRequestsTable() error {
@@ -239,16 +245,21 @@ func (c *Connection) SelfServiceRestore(name string, since time.Time, friendCode
 		// an operator checking the admin list can see the pile-up and go sort out which profile is the real one
 		// by hand. old_profile_id is 0 (as every other rejection before a single candidate is picked) since there
 		// isn't one target yet; new_profile_id is each candidate in turn.
+		var firstID int64
 		for _, cand := range candidates {
-			if _, err := tx.Exec(ctx, queryInsertRestoreRequest, 0, cand.ProfileId, cand.UserId, "rejected", "ambiguous_profile", ip,
-				truncateStoredText(name), truncateStoredText(friendCode)); err != nil {
+			var id int64
+			if err := tx.QueryRow(ctx, queryInsertRestoreRequest, 0, cand.ProfileId, cand.UserId, "rejected", "ambiguous_profile", ip,
+				truncateStoredText(name), truncateStoredText(friendCode)).Scan(&id); err != nil {
 				return SelfServiceRestoreResult{}, err
+			}
+			if firstID == 0 || id < firstID {
+				firstID = id
 			}
 		}
 		if err := tx.Commit(ctx); err != nil {
 			return SelfServiceRestoreResult{}, err
 		}
-		return SelfServiceRestoreResult{Reason: "ambiguous_profile"}, nil
+		return SelfServiceRestoreResult{Reason: "ambiguous_profile", RequestID: firstID}, nil
 	}
 
 	candidate := candidates[0]
@@ -258,13 +269,14 @@ func (c *Connection) SelfServiceRestore(name string, since time.Time, friendCode
 	// row on) and commits - nothing else was written, but committing releases the row lock promptly rather than
 	// holding it until the deferred Rollback runs.
 	reject := func(reason string) (SelfServiceRestoreResult, error) {
-		if _, err := tx.Exec(ctx, queryInsertRestoreRequest, 0, newPID, candidate.UserId, "rejected", reason, ip, name, friendCode); err != nil {
+		var id int64
+		if err := tx.QueryRow(ctx, queryInsertRestoreRequest, 0, newPID, candidate.UserId, "rejected", reason, ip, name, friendCode).Scan(&id); err != nil {
 			return SelfServiceRestoreResult{}, err
 		}
 		if err := tx.Commit(ctx); err != nil {
 			return SelfServiceRestoreResult{}, err
 		}
-		return SelfServiceRestoreResult{NewProfileID: newPID, GsbrCode: candidate.GsbrCode, Reason: reason}, nil
+		return SelfServiceRestoreResult{NewProfileID: newPID, GsbrCode: candidate.GsbrCode, Reason: reason, RequestID: id}, nil
 	}
 
 	if len(candidate.GsbrCode) < 4 {
@@ -336,10 +348,11 @@ func (c *Connection) rejectRestoreConflict(tx pgx.Tx, newPID uint32, candidate U
 	defer cancel()
 	_ = tx.Rollback(ctx)
 	const reason = "restore_conflict"
-	if _, err := c.pool.Exec(ctx, queryInsertRestoreRequest, 0, newPID, candidate.UserId, "rejected", reason, ip, name, friendCode); err != nil {
+	var id int64
+	if err := c.pool.QueryRow(ctx, queryInsertRestoreRequest, 0, newPID, candidate.UserId, "rejected", reason, ip, name, friendCode).Scan(&id); err != nil {
 		return SelfServiceRestoreResult{}, err
 	}
-	return SelfServiceRestoreResult{NewProfileID: newPID, GsbrCode: candidate.GsbrCode, Reason: reason}, nil
+	return SelfServiceRestoreResult{NewProfileID: newPID, GsbrCode: candidate.GsbrCode, Reason: reason, RequestID: id}, nil
 }
 
 const (

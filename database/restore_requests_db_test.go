@@ -119,8 +119,9 @@ func TestSelfServiceRestorePostgres(t *testing.T) {
 		orphanTargetPID = 123459888 // deleted from users, but still has a leftover match_results row
 		pidAmbigLong1   = 900000430
 		pidAmbigLong2   = 900000431
+		pidBadCode      = 900000432
 	)
-	ids := []uint32{pidNoMatch, pidPlayed, pidAmbig1, pidAmbig2, pidReserved, pidInUse, pidInUseTarget, pidTarget, targetOldPID, pidOrphan, orphanTargetPID, pidAmbigLong1, pidAmbigLong2}
+	ids := []uint32{pidNoMatch, pidPlayed, pidAmbig1, pidAmbig2, pidReserved, pidInUse, pidInUseTarget, pidTarget, targetOldPID, pidOrphan, orphanTargetPID, pidAmbigLong1, pidAmbigLong2, pidBadCode}
 	clean := func() {
 		for _, id := range ids {
 			db.pool.Exec(db.ctx, `DELETE FROM ffc_restore_requests WHERE new_profile_id = $1 OR old_profile_id = $1`, id) //nolint:errcheck
@@ -144,8 +145,28 @@ func TestSelfServiceRestorePostgres(t *testing.T) {
 	}
 
 	// No profile at all named this.
-	if r, err := db.SelfServiceRestore("NoOne", since, common.CalcFriendCodeString(1, "VDEE"), ""); err != nil || r.Reason != "no_matching_profile" {
-		t.Fatalf("no match: %+v %v", r, err)
+	if r, err := db.SelfServiceRestore("NoOne", since, common.CalcFriendCodeString(1, "VDEE"), ""); err != nil || r.Reason != "no_matching_profile" || r.RequestID != 0 {
+		t.Fatalf("no match (and no request row, so no RequestID): %+v %v", r, err)
+	}
+
+	// requestReason checks that RequestID names the very row written for this attempt (the player's R-<n>).
+	requestReason := func(r SelfServiceRestoreResult, want string) {
+		t.Helper()
+		if r.RequestID <= 0 {
+			t.Fatalf("%s: expected a RequestID, got %+v", want, r)
+		}
+		var reason string
+		if err := db.pool.QueryRow(db.ctx, `SELECT reason FROM ffc_restore_requests WHERE id = $1`, r.RequestID).Scan(&reason); err != nil || reason != want {
+			t.Fatalf("%s: row %d has reason %q (%v)", want, r.RequestID, reason, err)
+		}
+	}
+
+	// Right name, friend code whose checksum is wrong: invalid_friend_code, with its row's id.
+	insertUser(pidBadCode, 7700432, "BadCode")
+	if r, err := db.SelfServiceRestore("BadCode", since, "0000-0000-0001", ""); err != nil || r.Reason != "invalid_friend_code" {
+		t.Fatalf("bad code: %+v %v", r, err)
+	} else {
+		requestReason(r, "invalid_friend_code")
 	}
 
 	// A profile exists but already has a match_results row: not restorable.
@@ -165,8 +186,18 @@ func TestSelfServiceRestorePostgres(t *testing.T) {
 	ambigFC := common.CalcFriendCodeString(1, "VDEE")
 	insertUser(pidAmbig1, 7700413, "Ambig")
 	insertUser(pidAmbig2, 7700414, "Ambig")
-	if r, err := db.SelfServiceRestore("Ambig", since, ambigFC, "203.0.113.12"); err != nil || r.Reason != "ambiguous_profile" {
-		t.Fatalf("ambiguous: %+v %v", r, err)
+	ambigResult, err := db.SelfServiceRestore("Ambig", since, ambigFC, "203.0.113.12")
+	if err != nil || ambigResult.Reason != "ambiguous_profile" {
+		t.Fatalf("ambiguous: %+v %v", ambigResult, err)
+	}
+	// One row per candidate; the RequestID shown to the player is the lowest of them.
+	var minAmbigID int64
+	if err := db.pool.QueryRow(db.ctx, `SELECT min(id) FROM ffc_restore_requests WHERE new_profile_id IN ($1, $2)`,
+		pidAmbig1, pidAmbig2).Scan(&minAmbigID); err != nil {
+		t.Fatal(err)
+	}
+	if ambigResult.RequestID == 0 || ambigResult.RequestID != minAmbigID {
+		t.Fatalf("ambiguous: expected RequestID = lowest row id %d, got %d", minAmbigID, ambigResult.RequestID)
 	}
 	rows, err := db.pool.Query(db.ctx,
 		`SELECT new_profile_id, status, reason, ingame_name, friend_code FROM ffc_restore_requests WHERE new_profile_id IN ($1, $2)`,
@@ -220,6 +251,8 @@ func TestSelfServiceRestorePostgres(t *testing.T) {
 	insertUser(pidReserved, 7700415, "Reserved")
 	if r, err := db.SelfServiceRestore("Reserved", since, common.CalcFriendCodeString(1500000001, "VDEE"), ""); err != nil || r.Reason != "friend_code_in_reserved_range" {
 		t.Fatalf("reserved range: %+v %v", r, err)
+	} else {
+		requestReason(r, "friend_code_in_reserved_range")
 	}
 
 	// Friend code decodes to an ID some other profile already has.
@@ -619,6 +652,9 @@ func TestSelfServiceRestoreUniqueViolationPostgres(t *testing.T) {
 				// test. no_matching_profile: the per-console check in the candidate query itself already caught
 				// it (one call fully committed before the other's candidate query even ran) - not a failure of
 				// anything, just this iteration's timing not producing the race; try again.
+				if r.Reason == "restore_conflict" && r.RequestID <= 0 {
+					t.Fatalf("restore_conflict without the id of its request row: %+v", r)
+				}
 				conflicts++
 			default:
 				t.Fatalf("attempt %d: unexpected result: %+v", attempt, r)

@@ -29,6 +29,14 @@ import (
 // Same generic-rejection rule: the list is shown for EVERY rejection, never keyed to the reason, and echoes no
 // player data back (no friend code or name from the form or the response). Plain text; #out is pre-wrap, so the
 // \n line breaks show.
+//
+// Ops 2026-12-05 (owner approved): the API now returns a category with each rejection (not_found / check_code /
+// needs_admin, see HandleFFCSelfRestoreFC for why that grouping keeps the anti-enumeration property) and, for the
+// last two, a reference code R-<n>. Each category gets its own short message with the one next step that fits it,
+// so a player whose case needs an admin (e.g. two fresh profiles under one name) is told so at once instead of
+// retrying for hours. A response without a known category (rate limiting, older server, 500) still gets the
+// generic checklist above. The reference code is only shown if it matches R-<digits>; everything goes in with
+// textContent / createTextNode, never innerHTML.
 const ffcRestoreFCHTML = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Fix error 60000 - restore your friend code</title>
@@ -79,12 +87,36 @@ function showFailure(){
   "This only works within 24 hours of your first connection here, and before you've played a match. If you've "+
   "tried several times, wait a while and try again. Still stuck? Ask for help in our Discord: "
  ));
+ out.appendChild(discordLink());
+}
+function discordLink(){
  var a=document.createElement("a");
  a.href=DISCORD_URL;
  a.textContent=DISCORD_URL;
  a.target="_blank";
  a.rel="noopener noreferrer";
- out.appendChild(a);
+ return a;
+}
+function showCategory(cat,ref){
+ var r=(typeof ref==="string"&&/^R-[0-9]+$/.test(ref))?ref:"";
+ var t;
+ if(cat==="not_found"){
+  t="We couldn't find a recent connection with that in-game name. Connect from the game first (you'll get error "+
+   "60000), then come back within 24 hours. Check the name's spelling and capital letters.\n"+
+   "Already played a match or already restored? Ask for help in our Discord: ";
+ }else if(cat==="check_code"){
+  t="That friend code doesn't look right. Check all 12 digits of your OLD friend code as shown in the game."+
+   (r?"\nStill stuck? Message us on Discord with this code: "+r+"\n":"\nStill stuck? Ask for help in our Discord: ");
+ }else if(cat==="needs_admin"){
+  t="This one needs an admin. Message us on Discord"+(r?" with this code: "+r+"\n":": ");
+ }else{
+  return false;
+ }
+ out.className="err";
+ out.textContent="";
+ out.appendChild(document.createTextNode(t));
+ out.appendChild(discordLink());
+ return true;
 }
 form.addEventListener("submit",function(ev){
  ev.preventDefault();
@@ -98,7 +130,7 @@ form.addEventListener("submit",function(ev){
  }).then(function(r){return r.json().then(function(d){return {ok:r.ok,d:d}})}).then(function(res){
   btn.disabled=false;
   btn.textContent="Restore my friend code";
-  if(!res.ok){showFailure();return}
+  if(!res.ok){if(!(res.d&&showCategory(res.d.category,res.d.ref))){showFailure()}return}
   showText("ok","Done! Your friend code is now "+fmtFC(res.d.friend_code)+". Go back to the game and connect again.");
  }).catch(function(e){
   btn.disabled=false;

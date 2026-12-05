@@ -58,16 +58,15 @@ func TestFFCSelfRestoreFC(t *testing.T) {
 		return nextResult, nextErr
 	}
 
-	// Wrong name: no candidate profile at all. The client gets the one generic rejection, same as every other
-	// rejection below - it must never learn this was specifically "no match" rather than, say, "already restored".
-	if c, b := postSelfRestore(`{"friend_code":"0000-0000-0001","ingame_name":"Someone Else"}`); c != ffcRestoreGenericErrorStatus || b != genericRestoreErrorBody {
+	// Wrong name: no candidate profile at all -> not_found, never with a reference code (no row was written).
+	if c, b := postSelfRestore(`{"friend_code":"0000-0000-0001","ingame_name":"Someone Else"}`); c != ffcRestoreGenericErrorStatus || b != restoreRejectBody(ffcRestoreCategoryNotFound, "") {
 		t.Fatalf("wrong name: code=%d body=%s", c, b)
 	}
 
-	// Right name, wrong friend code - the DB layer is what decides this now, so the handler only has to pass the
-	// reason through. Same generic response as above.
-	nextResult = database.SelfServiceRestoreResult{NewProfileID: newPID, Reason: "invalid_friend_code"}
-	if c, b := postSelfRestore(`{"friend_code":"0000-0000-0001","ingame_name":"Nate"}`); c != ffcRestoreGenericErrorStatus || b != genericRestoreErrorBody {
+	// Right name, wrong friend code - the DB layer decides this; the handler maps it to check_code with the row's
+	// reference code.
+	nextResult = database.SelfServiceRestoreResult{NewProfileID: newPID, Reason: "invalid_friend_code", RequestID: 41}
+	if c, b := postSelfRestore(`{"friend_code":"0000-0000-0001","ingame_name":"Nate"}`); c != ffcRestoreGenericErrorStatus || b != restoreRejectBody(ffcRestoreCategoryCheckCode, "R-41") {
 		t.Fatalf("bad code: code=%d body=%s", c, b)
 	}
 
@@ -85,45 +84,90 @@ func TestFFCSelfRestoreFC(t *testing.T) {
 		t.Fatalf("expected the friend code to reach the DB layer unmodified, got %q", gotFriendCode)
 	}
 
-	// Already restored. Same generic response yet again.
-	nextResult = database.SelfServiceRestoreResult{NewProfileID: newPID, Reason: "already_restored"}
-	if c, b := postSelfRestore(`{"friend_code":"2243-3829-9392","ingame_name":"Nate"}`); c != ffcRestoreGenericErrorStatus || b != genericRestoreErrorBody {
+	// Already restored -> needs_admin with its reference code.
+	nextResult = database.SelfServiceRestoreResult{NewProfileID: newPID, Reason: "already_restored", RequestID: 42}
+	if c, b := postSelfRestore(`{"friend_code":"2243-3829-9392","ingame_name":"Nate"}`); c != ffcRestoreGenericErrorStatus || b != restoreRejectBody(ffcRestoreCategoryNeedsAdmin, "R-42") {
 		t.Fatalf("already restored: code=%d body=%s", c, b)
 	}
 }
 
-// genericRestoreErrorBody is the exact body replyError produces for ffcRestoreGenericError, computed once so
-// tests can assert byte-for-byte that two different rejection reasons produced an identical client response.
+// genericRestoreErrorBody is the exact body replyError produces for ffcRestoreGenericError - the rate limiter's
+// answer, which has no category - computed once so tests can assert it byte-for-byte.
 var genericRestoreErrorBody = func() string {
 	rec := httptest.NewRecorder()
 	replyError(rec, ffcRestoreGenericErrorStatus, ffcRestoreGenericError)
 	return rec.Body.String()
 }()
 
-// The whole point of the generic error: an attacker probing names/friend codes must not be able to tell, from
-// the response alone, which specific thing was wrong. Every rejection reason this endpoint can produce - plus
-// the rate limiter - must render byte-identical responses.
-func TestFFCSelfRestoreFCRejectionsAreIndistinguishable(t *testing.T) {
+// restoreRejectBody is the exact body replyRestoreRejected produces for a category and reference code.
+func restoreRejectBody(category, ref string) string {
+	rec := httptest.NewRecorder()
+	replyRestoreRejected(rec, category, ref)
+	return rec.Body.String()
+}
+
+// The anti-enumeration property, as it stands since the three categories (ops 2026-12-05): the internal reason
+// never reaches the client, only its category; every reason that isn't no_matching_profile or invalid_friend_code
+// - including any reason added later - is needs_admin, and two such reasons with the same reference code are
+// byte-identical, so the client can't tell e.g. "friend code in use" from "ambiguous". The rate limiter still
+// answers with the bare generic rejection.
+func TestFFCSelfRestoreFCRejectionCategories(t *testing.T) {
 	restoreOverrides(t)
 
-	reasons := []string{
-		"no_matching_profile", "ambiguous_profile", "already_restored",
-		"invalid_friend_code", "friend_code_in_reserved_range", "friend_code_in_use", "invalid_profile",
+	cases := []struct {
+		reason, category string
+	}{
+		{"no_matching_profile", ffcRestoreCategoryNotFound},
+		{"invalid_friend_code", ffcRestoreCategoryCheckCode},
+		{"ambiguous_profile", ffcRestoreCategoryNeedsAdmin},
+		{"already_restored", ffcRestoreCategoryNeedsAdmin},
+		{"friend_code_in_reserved_range", ffcRestoreCategoryNeedsAdmin},
+		{"friend_code_in_use", ffcRestoreCategoryNeedsAdmin},
+		{"friend_code_has_leftover_data", ffcRestoreCategoryNeedsAdmin},
+		{"invalid_profile", ffcRestoreCategoryNeedsAdmin},
+		{"restore_conflict", ffcRestoreCategoryNeedsAdmin},
+		{"some_reason_added_later", ffcRestoreCategoryNeedsAdmin},
+		{"", ffcRestoreCategoryNeedsAdmin},
 	}
 
-	for _, reason := range reasons {
-		t.Run(reason, func(t *testing.T) {
+	for _, tc := range cases {
+		t.Run(tc.reason, func(t *testing.T) {
 			ffclimit.Disabled.Store(true)
 			defer ffclimit.Disabled.Store(false)
 			ffcSelfServiceRestore = func(name string, since time.Time, friendCode, ip string) (database.SelfServiceRestoreResult, error) {
-				return database.SelfServiceRestoreResult{NewProfileID: 1000000777, Reason: reason}, nil
+				return database.SelfServiceRestoreResult{NewProfileID: 1000000777, Reason: tc.reason, RequestID: 7}, nil
 			}
 			c, b := postSelfRestore(`{"friend_code":"1234-5678-9012","ingame_name":"Nate"}`)
-			if c != ffcRestoreGenericErrorStatus || b != genericRestoreErrorBody {
-				t.Fatalf("reason %q leaked through to the client: code=%d body=%s", reason, c, b)
+			wantRef := "R-7"
+			if tc.category == ffcRestoreCategoryNotFound {
+				wantRef = "" // never a reference code for not_found, even if one were set
+			}
+			if c != ffcRestoreGenericErrorStatus || b != restoreRejectBody(tc.category, wantRef) {
+				t.Fatalf("reason %q: code=%d body=%s", tc.reason, c, b)
+			}
+			if tc.reason != "" && strings.Contains(b, tc.reason) {
+				t.Fatalf("reason %q leaked to the client: %s", tc.reason, b)
+			}
+			if strings.Contains(b, "1000000777") {
+				t.Fatalf("profile id leaked to the client: %s", b)
+			}
+			if !strings.Contains(b, `"error":"restore_failed"`) {
+				t.Fatalf("generic error field missing: %s", b)
 			}
 		})
 	}
+
+	// No row written (RequestID 0): no reference code in any category.
+	t.Run("no_row", func(t *testing.T) {
+		ffclimit.Disabled.Store(true)
+		defer ffclimit.Disabled.Store(false)
+		ffcSelfServiceRestore = func(name string, since time.Time, friendCode, ip string) (database.SelfServiceRestoreResult, error) {
+			return database.SelfServiceRestoreResult{Reason: "ambiguous_profile"}, nil
+		}
+		if c, b := postSelfRestore(`{"friend_code":"1234-5678-9012","ingame_name":"Nate"}`); c != ffcRestoreGenericErrorStatus || strings.Contains(b, "ref") {
+			t.Fatalf("unexpected ref without a row: code=%d body=%s", c, b)
+		}
+	})
 
 	// The rate limiter's rejection must look the same too - a distinguishable Retry-After header or body would
 	// tell an attacker this one was specifically rate-limited rather than content-rejected.
