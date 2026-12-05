@@ -11,6 +11,7 @@ import (
 	"wwfc/common"
 	"wwfc/database"
 	"wwfc/ffclimit"
+	"wwfc/ffclockdown"
 	"wwfc/gamestats"
 	"wwfc/logging"
 	"wwfc/race"
@@ -58,6 +59,7 @@ func StartServer(reload bool) {
 	address := *config.NASAddress + ":" + config.NASPort
 	payloadServerAddress = config.PayloadServerAddress
 	SetAllowedGameCodes(config.AllowedGameCodes) // AUD-05
+	ffclockdown.Set(config.LockdownNewConsoles)  // A8 emergency switch (ffclockdown)
 	bootTagSecret = config.APISecret             // boot log player tags (dls_boot.go)
 
 	// PvP result reports (dls action "result", dls_result.go) need the users table + match_results. The schema step
@@ -71,6 +73,7 @@ func StartServer(reload bool) {
 	db := database.StartBounded(config, ndDBBounds)
 	resultDB = &db
 	lbNameDB = &db
+	lockdownDB = &db
 	database.SetForfeitMinutes(config.ResultForfeitMinutes) // NET-35
 	setupAbandon(&db)                                       // NET-35: first leaver of a match group, no report
 

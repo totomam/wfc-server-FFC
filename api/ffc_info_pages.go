@@ -1,0 +1,227 @@
+package api
+
+import (
+	"net/http"
+	"strconv"
+	"strings"
+)
+
+// Public info pages (ops 2026-12-05, research items P2, P4, A4). Small, static, no external files, phone-sized,
+// same look and same rules as /ffc/restore_fc: anything that came from a request goes in with textContent.
+//   GET /ffc/errors   error-code lookup with a search box (static table, filtered in the page)
+//   GET /ffc/bans     ban lookup by friend code (calls the existing public /api/baninfo; shows nothing it doesn't)
+//   GET /ffc/privacy  what the server stores and for how long
+//
+// Error meanings and their sources (keep this list in step with the page):
+//   60000          save was online on another server: restore page (api/ffc_restore_fc.go, DWCi_GPConnectCallback)
+//   20100 / 20110  DNS wrong or still on auto (Nintendo support pages a_id 4279 / 4522: can't reach WFC / WFC ended)
+//   23502          seen here only from DNS left on auto (ops notes 2026-11-28)
+//   other 23xxx    DSi manual: 023000-025999 = servers busy or under maintenance
+//   51xxx/52xxx/54xxx  Wi-Fi: security key, connection test (DHCP/DNS/firewall), router (DSi manual, Nintendo WFC booklet)
+//   80430          no opponent could be reached; two consoles on one home network (FFC.md same-home NATNEG, ops notes)
+//   80431          matchmaking gave up after 60 s (decomp: ov000/DWCi_MatchProcess.c, relayed 2026-12-05)
+//   86420          connection to the opponent failed. Battle with Anyone retries itself first (5 failures in a row),
+//                  a friend battle's guest sees it at once (decomp: DWCi_ProcessNNFailure / DWCi_NNCompletedCallback)
+//   003-xxxx       3DS system error from the 3DS's own connection test, not the DS game
+
+const ffcInfoCSS = `:root{--bg:#fff;--fg:#1b1b1b;--mut:#666;--line:#ddd;--acc:#2a7a3b;--err:#b3261e}
+@media (prefers-color-scheme:dark){:root{--bg:#16181c;--fg:#eee;--mut:#9a9a9a;--line:#333;--acc:#5fc46f;--err:#ff6b60}}
+body{margin:0;padding:16px;background:var(--bg);color:var(--fg);font:14px/1.45 system-ui,sans-serif;max-width:560px}
+h1{font-size:17px;margin:0 0 8px}h2{font-size:14px;margin:18px 0 4px}
+p,li{font-size:13px}.mut{color:var(--mut)}
+a{color:var(--acc)}
+input{width:100%;box-sizing:border-box;padding:8px;border:1px solid var(--line);border-radius:6px;background:transparent;color:var(--fg);font:inherit}
+button{margin-top:10px;padding:8px 16px;border:0;border-radius:6px;background:var(--acc);color:#fff;font:inherit;cursor:pointer}
+.row{border-bottom:1px solid var(--line);padding:8px 0}
+.code{font-weight:600;font-variant-numeric:tabular-nums}
+#out{margin-top:12px;font-size:13px;white-space:pre-wrap}
+.err{color:var(--err)}.ok{color:var(--acc)}`
+
+const ffcErrorsHTML = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Error codes - Fossil Fighters: Champions server</title>
+<style>` + ffcInfoCSS + `</style></head><body>
+<h1>Error codes</h1>
+<p class="mut">Type the number the game showed you. Codes are 5 digits (for example 60000). On a 3DS a code like
+003-2002 is different: see the last entry.</p>
+<input id="q" inputmode="numeric" placeholder="Error code, e.g. 60000" autocomplete="off" aria-label="Error code">
+<div id="list">
+<div class="row" data-c="60000"><div class="code">60000</div>
+<div>Your save was online on another server before (Nintendo WFC, Wiimmfi or another one) and still remembers its
+old friend code. This is expected the first time. Within 24 hours, and before you battle anyone, enter your old
+friend code and in-game name on the <a href="/ffc/restore_fc">restore page</a>, then connect again. Don't erase
+anything.</div></div>
+<div class="row" data-c="20100 20110"><div class="code">20100, 20110</div>
+<div>The game reached Nintendo's old servers instead of ours. Your DNS is wrong or still on Auto. Set Auto-obtain
+DNS to No and both Primary and Secondary DNS to 066.042.113.101, then save and test again.</div></div>
+<div class="row" data-c="23502"><div class="code">23502</div>
+<div>Usually also the DNS. Recheck it first (Auto-obtain No, both DNS 066.042.113.101).</div></div>
+<div class="row" data-c="23 24 25 23000 25999"><div class="code">Other codes starting with 23, 24 or 25</div>
+<div>The server is busy or down for maintenance. Wait a few minutes and try again. If it keeps happening, message
+us on Discord with the code.</div></div>
+<div class="row" data-c="51 51000 51099"><div class="code">Codes starting with 51</div>
+<div>The console couldn't join your Wi-Fi: wrong security key, or a network type DS games can't use. DS games on
+every system (DS, DSi, 3DS, 2DS) need an open or WEP network. WPA and WPA2 don't work for them, even on a 3DS.</div></div>
+<div class="row" data-c="52 52000 52099"><div class="code">Codes starting with 52</div>
+<div>Joined the Wi-Fi, but the connection test failed: address (DHCP), DNS or a firewall. Recheck the DNS, and that
+your router lets the console out.</div></div>
+<div class="row" data-c="5 50 53 54 55 56 57 58 59"><div class="code">Other codes starting with 5</div>
+<div>A Wi-Fi or router problem: signal, security type or router settings. Move closer to the router and check
+it is open or WEP.</div></div>
+<div class="row" data-c="80430"><div class="code">80430</div>
+<div>The game couldn't reach the other player. Try again. If you and the other player are on the same home Wi-Fi,
+this is common: put one console on a different network (for example a phone hotspot).</div></div>
+<div class="row" data-c="80431"><div class="code">80431</div>
+<div>Matchmaking gave up after about a minute without finding a match. Try again, or ask a friend to battle you.</div></div>
+<div class="row" data-c="86420"><div class="code">86420</div>
+<div>The connection to your opponent failed. In Battle with Anyone the game has already tried again several times
+by itself. In a battle with a friend there is no second try: both of you go back and start the battle again. Two
+consoles on the same home Wi-Fi: put one on a different network.</div></div>
+<div class="row" data-c="003 0032002 003-2002 3ds"><div class="code">003-xxxx (3DS)</div>
+<div>This comes from the 3DS's own internet settings, not from the DS game. DS games use their own settings on a
+3DS: System Settings, Internet Settings, Nintendo DS Connections, Connection 1. Put the DNS there and test it there.
+Set your normal 3DS connection's DNS back to Auto: our DNS only answers for the game.</div></div>
+</div>
+<p id="none" class="mut" hidden>No entry for that code. Message us on Discord with the code and what you were doing.</p>
+<p class="mut">Still stuck? Ask in our Discord: <a href="https://discord.gg/Qrtjxj4" target="_blank" rel="noopener noreferrer">https://discord.gg/Qrtjxj4</a></p>
+<script>
+(function(){
+var q=document.getElementById("q"),rows=document.querySelectorAll("#list .row"),none=document.getElementById("none");
+function norm(s){return String(s).toLowerCase().replace(/[^0-9a-z]/g,"")}
+function prefixMatch(key,v){if(!v)return true;var ks=key.split(" ");for(var i=0;i<ks.length;i++){var k=norm(ks[i]);if(k.indexOf(v)===0||v.indexOf(k)===0)return true}return false}
+q.addEventListener("input",function(){
+ var v=norm(q.value),shown=0;
+ for(var i=0;i<rows.length;i++){var ok=prefixMatch(rows[i].getAttribute("data-c"),v);rows[i].hidden=!ok;if(ok)shown++}
+ none.hidden=shown>0;
+});
+})();
+</script></body></html>
+`
+
+const ffcBansHTML = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ban lookup - Fossil Fighters: Champions server</title>
+<style>` + ffcInfoCSS + `</style></head><body>
+<h1>Ban lookup</h1>
+<p class="mut">Enter a friend code (12 digits) to see whether that profile is banned on this server.</p>
+<form id="f">
+<input id="fc" inputmode="numeric" placeholder="123456 789012" autocomplete="off" required aria-label="Friend code">
+<button id="btn" type="submit">Check</button>
+</form>
+<div id="out"></div>
+<p class="mut">Think a ban is wrong? Ask in our Discord: <a href="https://discord.gg/Qrtjxj4" target="_blank" rel="noopener noreferrer">https://discord.gg/Qrtjxj4</a></p>
+<script>
+(function(){
+var form=document.getElementById("f"),btn=document.getElementById("btn"),out=document.getElementById("out");
+function show(cls,t){out.className=cls;out.textContent=t}
+function fmtFC(fc){var d=String(fc).replace(/[^0-9]/g,"");return d.length===12?d.slice(0,6)+" "+d.slice(6):String(fc)}
+function fmtDate(s){var d=new Date(s);if(isNaN(d.getTime())||d.getUTCFullYear()<2000)return "";return d.toISOString().slice(0,16).replace("T"," ")+" UTC"}
+form.addEventListener("submit",function(ev){
+ ev.preventDefault();
+ var d=document.getElementById("fc").value.replace(/[^0-9]/g,"");
+ if(d.length!==12){show("err","A friend code has 12 digits.");return}
+ btn.disabled=true;show("","Checking...");
+ fetch("/api/baninfo?q="+encodeURIComponent(d)).then(function(r){
+  if(r.status===429)throw new Error("busy");
+  return r.json();
+ }).then(function(j){
+  btn.disabled=false;
+  if(!j||j.error==="ban_not_found"){show("ok","No ban found for "+fmtFC(d)+".");return}
+  if(j.error){show("err","That doesn't look like a friend code. Check all 12 digits.");return}
+  var until=fmtDate(j.expires),expired=until&&new Date(j.expires).getTime()<Date.now();
+  var t=expired?"A ban on "+fmtFC(j.fc||d)+" has ended ("+until+").":"Banned: "+fmtFC(j.fc||d)+(until?"\nUntil: "+until:"");
+  if(j.reason)t+="\nReason: "+j.reason;
+  show(expired?"ok":"err",t);
+ }).catch(function(e){
+  btn.disabled=false;
+  show("err",e.message==="busy"?"Too many lookups. Wait a minute and try again.":"Can't reach the server right now. Try again in a minute.");
+ });
+});
+})();
+</script></body></html>
+`
+
+// ffcPrivacyHTML: plain-language notice. Facts it states and where they come from:
+//   - retention: config.xml personalDataRetentionDays (default common.DefaultRetentionDays = 365), wwfc purge
+//     (database/purge.go): IPs and last in-game names after that long without a login, except under an active ban;
+//     IPs / device ids / friend codes inside the event log; raw match reports; restore-request IPs.
+//   - server log files: ~30 days (journald and /opt/wfc/logs retention on the host, ops 2026-12-02).
+//   - backups: 14 days (nightly dump cron, ops).
+//   - webhooks: logging/webhook.go webhookDropKeys never sends IPs, device ids, friend codes.
+//
+// The contact line is left for the owner to fill in.
+const ffcPrivacyHTML = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Privacy - Fossil Fighters: Champions server</title>
+<style>` + ffcInfoCSS + `</style></head><body>
+<h1>Privacy</h1>
+<p>This is a small hobby server that lets Fossil Fighters: Champions play online again. Here is what it keeps
+about you, and for how long.</p>
+<h2>What we store</h2>
+<ul>
+<li>Your profile: the profile number behind your friend code, your console's Wi-Fi Connection ID, and your game's
+own code.</li>
+<li>Your in-game name and the last IP address you connected from.</li>
+<li>Your battles: who played whom, when, the teams used and the result.</li>
+<li>Team Plaza teams and game records you upload.</li>
+<li>Server logs: connections, logins and errors, with IP addresses.</li>
+<li>If you use the restore page: the friend code and in-game name you entered, and your IP address.</li>
+</ul>
+<h2>How long</h2>
+<ul>
+<li>Your last IP address and in-game name on your profile are erased after {{RETENTION}} without a login (kept longer
+only while a ban on that profile is still running).</li>
+<li>IP addresses, device IDs and friend codes in our event records are erased after {{RETENTION}}, and so are the raw
+battle reports your console sends. Restore-page IP addresses too.</li>
+<li>Server log files are kept for about 30 days.</li>
+<li>Backups are kept for 14 days.</li>
+<li>Your profile and battle results stay so that friend codes, friends lists and rankings keep working.</li>
+</ul>
+<h2>Who sees it</h2>
+<ul>
+<li>Your in-game name and battle results can appear on the public leaderboard and in our Discord posts.</li>
+<li>Our Discord posts never include IP addresses, device IDs or friend codes.</li>
+<li>Only the server admins can see the rest. We don't sell or share your data with anyone.</li>
+</ul>
+<h2>Questions or deletion</h2>
+<p>[CONTACT — owner to fill]</p>
+</body></html>
+`
+
+func HandleFFCErrorsPage(w http.ResponseWriter, r *http.Request) {
+	if !staticPageMethodOK(w, r) {
+		return
+	}
+	writeStaticPage(w, r, withSourceFooter(ffcErrorsHTML), "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'")
+}
+
+func HandleFFCBansPage(w http.ResponseWriter, r *http.Request) {
+	if !staticPageMethodOK(w, r) {
+		return
+	}
+	writeStaticPage(w, r, withSourceFooter(ffcBansHTML), "default-src 'none'; connect-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'")
+}
+
+func HandleFFCPrivacyPage(w http.ResponseWriter, r *http.Request) {
+	if !staticPageMethodOK(w, r) {
+		return
+	}
+	writeStaticPage(w, r, withSourceFooter(ffcPrivacyPage(privacyRetentionDays)), "default-src 'none'; style-src 'unsafe-inline'")
+}
+
+// privacyRetentionDays is config.xml personalDataRetentionDays (set in StartServer; GetConfig fills the default).
+var privacyRetentionDays = 365
+
+// ffcPrivacyPage fills in the live retention period, so the notice can't drift from what wwfc purge does.
+func ffcPrivacyPage(days int) string {
+	period := strconv.Itoa(days) + " days"
+	if days == 1 {
+		period = "1 day"
+	}
+	page := ffcPrivacyHTML
+	if days <= 0 {
+		// purge disabled: say so plainly instead of naming a period that isn't enforced
+		page = strings.ReplaceAll(page, "are erased after {{RETENTION}}", "are not erased automatically at the moment")
+	}
+	return strings.ReplaceAll(page, "{{RETENTION}}", period)
+}

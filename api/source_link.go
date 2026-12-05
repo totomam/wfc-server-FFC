@@ -59,14 +59,15 @@ func sourceLinkURL(repo, commit string) string {
 	return repo
 }
 
-// sourceFooterHTML is the footer block, ready to put before </body>. No script, so the pages' CSPs are unaffected.
+// sourceFooterHTML is the footer block, ready to put before </body>: the privacy notice link (ops 2026-12-05) and the
+// source link. No script, so the pages' CSPs are unaffected.
 func sourceFooterHTML() string {
 	commit := buildRevision()
 	short := commit
 	if len(short) > 12 {
 		short = short[:12]
 	}
-	return `<p class="src" style="margin:2em 0 .5em;font-size:.8em;opacity:.7"><a href="` +
+	return `<p class="src" style="margin:2em 0 .5em;font-size:.8em;opacity:.7"><a href="/ffc/privacy" target="_blank" rel="noopener noreferrer">Privacy</a> - <a href="` +
 		html.EscapeString(sourceLinkURL(sourceRepoURL, commit)) + `" target="_blank" rel="noopener noreferrer">Source code (AGPL-3.0)</a> - version ` +
 		html.EscapeString(short) + `</p>
 `

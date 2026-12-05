@@ -14,7 +14,8 @@ func TestAdminLoopbackOnly(t *testing.T) {
 	t.Cleanup(func() { adminLoopbackOnly = old })
 
 	routes := []string{"/api/ban", "/api/unban", "/api/kick", "/api/ffc/admin/boot", "/api/ffc/admin/flagged",
-		"/api/ffc/admin/restore_fc", "/api/ffc/admin/restore_fc/undo", "/api/ffc/admin/banned", "/api/ffc/admin/table"}
+		"/api/ffc/admin/restore_fc", "/api/ffc/admin/restore_fc/undo", "/api/ffc/admin/banned", "/api/ffc/admin/table",
+		"/api/ffc/admin/alts", "/api/ffc/admin/bans", "/api/ffc/admin/lockdown", "/api/ffc/admin/ui"}
 	adminHit := func(path, remote string, hdr map[string]string) int {
 		req := httptest.NewRequest("POST", path, strings.NewReader("{}"))
 		req.RemoteAddr = remote

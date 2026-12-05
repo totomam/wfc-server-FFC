@@ -96,6 +96,11 @@ type Config struct {
 	// this is meant to run log-only first to gauge the false-positive rate before anyone turns on enforcement.
 	QR2StrictIP *bool `xml:"qr2StrictIP"`
 
+	// LockdownNewConsoles (ops 2026-12-05): emergency switch, see package ffclockdown. true = NAS login only admits
+	// consoles that already have a profile here; new consoles are refused. Absent or false = normal. Read at backend
+	// start; POST /api/ffc/admin/lockdown changes it live until the next start.
+	LockdownNewConsoles bool `xml:"lockdownNewConsoles"`
+
 	// BalanceEditor: the owner's balance editor page (own HTTPS listener, password login; package editor). Disabled
 	// unless <enabled>true</enabled>. CatalogDir is also read by POST /api/ffc/admin/table for the full overlay check.
 	BalanceEditor BalanceEditorConfig `xml:"balanceEditor"`

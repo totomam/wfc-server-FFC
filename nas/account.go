@@ -8,6 +8,7 @@ import (
 	"strings"
 	"wwfc/common"
 	"wwfc/database"
+	"wwfc/ffclockdown"
 	"wwfc/logging"
 
 	"github.com/logrusorgru/aurora/v3"
@@ -203,6 +204,11 @@ func login(moduleName string, fields map[string][]byte) map[string]string {
 		token.Region = regionByte[0]
 
 		logging.Notice(moduleName, "Login (Wii)", aurora.Cyan(token.UserID), aurora.Cyan(string(gsbrcd)), "name:", aurora.Cyan(ingamesnStr))
+	}
+
+	if ffclockdown.Enabled() && !lockdownAdmits(moduleName, token.UserID) {
+		param["returncd"] = "103"
+		return param
 	}
 
 	challenge := common.RandomString(8)
