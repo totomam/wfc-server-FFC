@@ -75,6 +75,13 @@ type NATNEGSession struct {
 	// Same-home decisions per pair of client indexes (same_home.go), read back when the pair reports. Not
 	// persisted across a reload (unexported, so gob skips it): a reloaded session just logs no outcome.
 	sameHome map[[2]byte]*sameHomeAttempt
+
+	// Speed-up detection (preinit.go): lastPreinit is each client index's previous NN_PREINIT time, kept only to
+	// measure the gap to its next one. speedupFlagged is a one-shot guard, like fallbackScheduled: at most one
+	// log line per session even if the fast cadence continues. Neither is persisted across a reload; a reloaded
+	// session simply measures its next gap fresh.
+	lastPreinit    map[byte]time.Time
+	speedupFlagged bool
 }
 
 type NATNEGClient struct {
