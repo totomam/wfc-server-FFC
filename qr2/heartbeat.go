@@ -11,12 +11,14 @@ import (
 	"github.com/logrusorgru/aurora/v3"
 )
 
-func heartbeat(moduleName string, conn net.PacketConn, addr net.UDPAddr, buffer []byte) {
-	sessionId := binary.BigEndian.Uint32(buffer[1:5])
+// parseHeartbeat splits a HEARTBEAT packet into its session ID, key/value payload and "unknown" values. Keys that
+// are empty or start with '+' (server-owned) are dropped. The caller guarantees len(buffer) >= 5.
+func parseHeartbeat(buffer []byte) (sessionId uint32, payload map[string]string, unknowns []string) {
+	sessionId = binary.BigEndian.Uint32(buffer[1:5])
 	values := strings.Split(string(buffer[5:]), "\u0000")
 
-	payload := map[string]string{}
-	unknowns := []string{}
+	payload = map[string]string{}
+	unknowns = []string{}
 	for i := 0; i < len(values)-1; i += 2 {
 		if len(values[i]) == 0 || values[i][0] == '+' {
 			continue
@@ -29,6 +31,11 @@ func heartbeat(moduleName string, conn net.PacketConn, addr net.UDPAddr, buffer 
 
 		payload[values[i]] = values[i+1]
 	}
+	return sessionId, payload, unknowns
+}
+
+func heartbeat(moduleName string, conn net.PacketConn, addr net.UDPAddr, buffer []byte) {
+	sessionId, payload, unknowns := parseHeartbeat(buffer)
 
 	if payload["dwc_mtype"] != "" {
 		logging.Debug(moduleName, "Match type:", aurora.Cyan(payload["dwc_mtype"]))
