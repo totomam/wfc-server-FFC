@@ -55,7 +55,9 @@ func parseGameSpyMessage(msg string, gameStats bool) ([]GameSpyCommand, error) {
 					return nil, err
 				}
 
-				if len(msg) < dataLength+1 {
+				// dataLength < 0 (or dataLength+1 overflowing for a huge value) slipped past the old
+				// len(msg) < dataLength+1 check and panicked in msg[:dataLength] (found by FuzzParseGameSpyMessage).
+				if dataLength < 0 || dataLength >= len(msg) {
 					return nil, ErrInvalidGameSpyCommand
 				}
 
