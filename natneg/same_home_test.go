@@ -36,16 +36,33 @@ var lookalike = [2]homePeer{
 	{"203.0.113.5:50001", "192.168.1.11:3000", "1002"},
 }
 
+// setupSameHome wires every existing test's candidate pair as dwc_mtype "0" on both sides (Battle with Anyone):
+// these tests are about the candidate/pair-memory logic, not the match-type gate, so they keep testing exactly
+// what they tested before the gate existed. Tests for the gate itself use setupSameHomeMtypes directly.
 func setupSameHome(t *testing.T, shadow, local bool, pids map[string]string) {
+	setupSameHomeMtypes(t, shadow, local, pids, nil)
+}
+
+// setupSameHomeMtypes is setupSameHome with an explicit per-address dwc_mtype map (addr -> mtype). mtypes == nil
+// means "every address is mtype 0" (Battle with Anyone); an address missing from a non-nil map reports ok = false
+// (match type never seen), matching how qr2.MatchTypeByAddr behaves for a session with no dwc_mtype yet.
+func setupSameHomeMtypes(t *testing.T, shadow, local bool, pids, mtypes map[string]string) {
 	t.Helper()
-	oldCfg, oldPid, oldConn, oldNow := sameHomeConfig, profileIDOf, natnegConn, sameHomeNow
+	oldCfg, oldPid, oldMtype, oldConn, oldNow := sameHomeConfig, profileIDOf, matchTypeOf, natnegConn, sameHomeNow
 	t.Cleanup(func() {
-		sameHomeConfig, profileIDOf, natnegConn, sameHomeNow = oldCfg, oldPid, oldConn, oldNow
+		sameHomeConfig, profileIDOf, matchTypeOf, natnegConn, sameHomeNow = oldCfg, oldPid, oldMtype, oldConn, oldNow
 		localTried, shadowSeen = pairMemory{}, pairMemory{}
 	})
 	localTried, shadowSeen = pairMemory{}, pairMemory{}
 	sameHomeConfig = func() (bool, bool) { return shadow, local }
 	profileIDOf = func(addr string) (string, bool) { p, ok := pids[addr]; return p, ok }
+	matchTypeOf = func(addr string) (string, bool) {
+		if mtypes == nil {
+			return "0", true
+		}
+		m, ok := mtypes[addr]
+		return m, ok
+	}
 }
 
 func pidsOf(peers [2]homePeer) map[string]string {
@@ -291,6 +308,47 @@ func TestPairMemoryStaleReportIgnored(t *testing.T) {
 	}
 	if m.finishLocal("a:b", 0, true, now) {
 		t.Fatal("token 0 (a public attempt) must never change the memory")
+	}
+}
+
+// A friend match (dwc_mtype 2 host / 3 guest) is same-home-shaped but must stay on stock (public) addresses:
+// the guest side never retries, so a false-positive local attempt would be a final, unrecoverable failure
+// instead of the stock behaviour that would have worked.
+func TestSameHomeFriendMatchExcluded(t *testing.T) {
+	mtypes := map[string]string{lookalike[0].pub: "2", lookalike[1].pub: "3"}
+	setupSameHomeMtypes(t, true, true, pidsOf(lookalike), mtypes)
+	to0, to1, s := runAttempt(t, 0x5501, lookalike)
+	if to0 != lookalike[1].pub || to1 != lookalike[0].pub {
+		t.Fatalf("friend match: got %q / %q, want the public addresses", to0, to1)
+	}
+	if len(s.sameHome) != 0 {
+		t.Fatal("friend match: nothing should be recorded, even in shadow mode")
+	}
+	if len(localTried.m) != 0 || len(shadowSeen.m) != 0 {
+		t.Fatal("friend match: neither pair-memory map should learn about this pair")
+	}
+}
+
+// Battle with Anyone's other retrying match type (1, DWC_ConnectToFriendsAsync per the decomp answer) is treated
+// the same as 0.
+func TestSameHomeMatchTypeOneIncluded(t *testing.T) {
+	mtypes := map[string]string{lookalike[0].pub: "1", lookalike[1].pub: "1"}
+	setupSameHomeMtypes(t, false, true, pidsOf(lookalike), mtypes)
+	to0, to1, _ := runAttempt(t, 0x5502, lookalike)
+	wantAddrs(t, "mtype 1", to0, to1, lookalike, true)
+}
+
+// A session whose match type was never seen (ok = false, e.g. a heartbeat hasn't arrived yet) is excluded, same
+// as a friend match: unconfirmed is not "confirmed Battle with Anyone".
+func TestSameHomeUnknownMatchTypeExcluded(t *testing.T) {
+	mtypes := map[string]string{lookalike[0].pub: "0"} // lookalike[1] missing: ok = false
+	setupSameHomeMtypes(t, true, true, pidsOf(lookalike), mtypes)
+	to0, to1, s := runAttempt(t, 0x5503, lookalike)
+	if to0 != lookalike[1].pub || to1 != lookalike[0].pub {
+		t.Fatalf("unknown match type: got %q / %q, want the public addresses", to0, to1)
+	}
+	if len(s.sameHome) != 0 {
+		t.Fatal("unknown match type: nothing should be recorded")
 	}
 }
 

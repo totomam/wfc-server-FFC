@@ -434,3 +434,17 @@ func ProfileIDByAddr(addr string) (string, bool) {
 	}
 	return s.Data["dwc_pid"], true
 }
+
+// MatchTypeByAddr returns the dwc_mtype last heartbeated by the QR2 session at the public "a.b.c.d:port" address
+// (same lookup as ProfileIDByAddr). Used by natneg's same-home logic to tell Battle with Anyone (dwc_mtype 0/1,
+// nas/dls_result.go's "ranked") from a friend match (dwc_mtype 2/3, "private") before touching a pair's
+// addresses. ok is false when the session is gone or has never reported a match type.
+func MatchTypeByAddr(addr string) (mtype string, ok bool) {
+	mutex.Lock()
+	defer mutex.Unlock()
+	s := sessions[makeLookupAddr(addr)]
+	if s == nil || s.Data["dwc_mtype"] == "" {
+		return "", false
+	}
+	return s.Data["dwc_mtype"], true
+}

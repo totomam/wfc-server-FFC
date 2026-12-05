@@ -35,10 +35,22 @@ import (
 //   - no state: the next attempt uses local;
 //   - local attempt succeeded: the pair keeps local;
 //   - local attempt failed, or never reported: the pair uses public for sameHomeMemoryTTL.
-// Whether the game retries at all after a failed negotiation depends on the match type and is not settled from
-// the decomp yet (ffc-decomp DWCi_NNCompletedCallback / DWCi_ProcessNNFailure: a ping timeout is not retried
-// inside the negotiation; whether a new negotiation follows depends on the match-control byte the dwc_mtype key
-// reports). Shadow mode's "first false" lines show live retries of a candidate pair.
+//
+// Battle with Anyone only (2026-12-05, decomp DWCi_NNCompletedCallback / DWCi_ProcessNNFailure, read against
+// FFC-DECOMP's decompiled DWC/GameSpy source): whether a failed negotiation gets a new one depends on dwc_mtype.
+// Anybody (0, and 1 per decomp - nas/dls_result.go already treats 0/1 as "ranked"/Battle with Anyone) retries:
+// the joining side searches and reserves again, a new negotiation with a new cookie, up to 5 failures before the
+// player sees an error. A friend match (2/3, "private") does not: the host (2) never errors and just keeps
+// waiting, but the guest (3) sees the error on the FIRST failure, with no second attempt. A same-home candidate
+// is sometimes a false positive (two homes sharing one carrier-NAT public IP that also happen to share a private
+// /24, see the candidate checks above) - its first attempt always tries local (startAttempt: no state -> local),
+// which fails for a false positive. For Anybody that costs one transparent retry (pair memory has already
+// recorded "public" by the time the client tries again). For a friend match it is instead the player's one and
+// only attempt, turned from a stock success (public would have worked; the pair isn't really on one LAN) into a
+// hard, final failure. So both same-home features below are gated to confirmed dwc_mtype 0/1 on both sides;
+// anything else (2/3, or a session whose match type we never saw) is left on stock behaviour.
+//
+// Shadow mode's "first false" lines show live retries of a candidate pair.
 //
 // Keys (ffc_match.json, both default off):
 //   natneg_same_home_shadow: log candidates and how the real (public) attempt ended; changes nothing.
@@ -164,7 +176,15 @@ var (
 		return c.NatnegSameHomeShadow, c.NatnegSameHomeLocal
 	}
 	profileIDOf = qr2.ProfileIDByAddr
+	matchTypeOf = qr2.MatchTypeByAddr
 )
+
+// anybodyMatchType reports whether mtype is Battle with Anyone (0) or DWC_ConnectToFriendsAsync (1) - the two
+// dwc_mtype values that retry a failed NATNEG negotiation per the decomp answer above. 2 (friend host) and 3
+// (friend guest) do not, and are excluded from both same-home features regardless of ok.
+func anybodyMatchType(mtype string, ok bool) bool {
+	return ok && (mtype == "0" || mtype == "1")
+}
 
 // sameHomeAttempt is what the server decided for one pair in one session; the report handler logs the outcome.
 type sameHomeAttempt struct {
@@ -247,6 +267,11 @@ func (session *NATNEGSession) decideSameHome(moduleName string, a, b *NATNEGClie
 	pidB, okB := profileIDOf(b.ServerIP)
 	if !okA || !okB || pidA == pidB {
 		return nil
+	}
+	mtypeA, mtypeOkA := matchTypeOf(a.ServerIP)
+	mtypeB, mtypeOkB := matchTypeOf(b.ServerIP)
+	if !anybodyMatchType(mtypeA, mtypeOkA) || !anybodyMatchType(mtypeB, mtypeOkB) {
+		return nil // friend match (2/3), or match type unknown: stock behaviour, no retry safety net
 	}
 	att := &sameHomeAttempt{pair: pairKey(pidA, pidB)}
 	now := sameHomeNow()
