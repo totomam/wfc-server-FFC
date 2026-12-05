@@ -214,19 +214,16 @@ func handleConnection(conn net.PacketConn, addr net.UDPAddr, buffer []byte, n in
 
 		mutex.Lock()
 		if session.Challenge != "" {
-			// TODO (code audit of release 2dcfbc3, tier 1 item 2): verify the challenge response instead of
-			// accepting any reply. Deliberately left unimplemented this round rather than guessed at: the
-			// actual GameSpy QR2 challenge/response algorithm real DWC clients use isn't documented anywhere
-			// in this codebase (GP's own login challenge, generateResponse in gpcm/login.go, is a different,
-			// unrelated MD5/GOA mechanism and doesn't apply here) - a wrong implementation would reject every
-			// real client, which is worse than today's gap. This still requires the packet to have arrived
-			// from the exact (IP, port) the session is keyed on (makeLookupAddr includes the port), which rules
-			// out a casual same-NAT neighbor; it does not rule out UDP source-address spoofing.
+			// Any reply still authenticates the session: the response check below (challenge_verify.go) only logs
+			// for now, until live logs show real DS clients pass it. The packet must also have arrived from the
+			// exact (IP, port) the session is keyed on (makeLookupAddr includes the port).
 			session.Authenticated = true
 			markAuthenticatedSource(addr, session.SessionID)
+			challenge, gameName := session.Challenge, session.Data["gamename"]
 			mutex.Unlock()
 
 			_, _ = conn.WriteTo(createResponseHeader(ClientRegisteredReply, session.SessionID), &addr)
+			logChallengeCheck(moduleName, gameName, challenge, buffer)
 		} else {
 			mutex.Unlock()
 		}
