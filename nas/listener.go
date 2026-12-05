@@ -75,10 +75,8 @@ func listenAndServe() {
 	common.ShouldNotError(err)
 	listener := &httpListener{Listener: l}
 
-	defer func() {
-		common.ShouldNotError(listener.Close())
-	}()
-
+	// No deferred Close: Serve closes the listener itself on return, and a second Close errors
+	// (use of closed network connection), which ShouldNotError turned into a panic on shutdown (upstream 487c926).
 	err = server.Serve(listener)
 	if err != nil && !errors.Is(err, http.ErrServerClosed) {
 		panic(err)
@@ -122,10 +120,8 @@ func listenAndServeTLS() {
 	common.ShouldNotError(err)
 	listener := &tlsListener{Listener: l}
 
-	defer func() {
-		common.ShouldNotError(listener.Close())
-	}()
-
+	// No deferred Close: Serve closes the listener itself on return, and a second Close errors
+	// (use of closed network connection), which ShouldNotError turned into a panic on shutdown (upstream 487c926).
 	err = tlsServer.Serve(listener)
 	if err != nil && !errors.Is(err, http.ErrServerClosed) {
 		panic(err)

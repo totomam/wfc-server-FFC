@@ -102,9 +102,12 @@ func processResvOK(moduleName string, matchVersion int, reservation common.Match
 	// Keep group ID updated
 	group.GroupID = resvOK.GroupID
 
-	// Set connecting
-	sender.Data["+conn_"+destination.Data["+joinindex"]] = "1"
-	destination.Data["+conn_"+sender.Data["+joinindex"]] = "1"
+	// Set connecting once the join index is set: for a new joiner "+joinindex" is only assigned below, so setting it
+	// here would key the sender's "+conn_" entry on the joiner's old/empty index (upstream WiiLink 5d00d71).
+	defer func() {
+		sender.Data["+conn_"+destination.Data["+joinindex"]] = "1"
+		destination.Data["+conn_"+sender.Data["+joinindex"]] = "1"
+	}()
 
 	if group.players[destination] {
 		// Player is already in the group

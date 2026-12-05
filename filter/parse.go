@@ -2,7 +2,6 @@
 package filter
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 	"unicode"
@@ -20,9 +19,14 @@ type parser struct {
 
 func Parse(input string) (root *TreeNode, err error) {
 	defer func() {
-		if str := recover(); str != nil {
+		if r := recover(); r != nil {
 			root = nil
-			err = errors.New(str.(string))
+			// Any panic value (string, runtime.Error, ...) becomes an error; a type assertion here would re-panic.
+			if e, ok := r.(error); ok {
+				err = e
+			} else {
+				err = fmt.Errorf("%v", r)
+			}
 		}
 	}()
 

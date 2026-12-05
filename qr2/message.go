@@ -478,9 +478,9 @@ func sendClientExploit(moduleName string, sessionCopy Session) {
 	payload = append(payload, exploit[0xB:]...)
 
 	go func() {
-		for {
-			_, err = masterConn.WriteTo(payload, &sessionCopy.Addr)
-			if err != nil {
+		// Bounded (upstream WiiLink 5e7014a): a client that never acks would otherwise be resent to forever.
+		for i := 0; i < 10; i++ {
+			if _, err := masterConn.WriteTo(payload, &sessionCopy.Addr); err != nil {
 				logging.Error(moduleName, "Error sending message:", err.Error())
 			}
 
@@ -497,5 +497,7 @@ func sendClientExploit(moduleName string, sessionCopy Session) {
 			mutex.Unlock()
 			logging.Notice(moduleName, "Resending SBCM exploit to DNS patcher client")
 		}
+
+		logging.Error(moduleName, "Failed to send SBCM exploit after 10 attempts")
 	}()
 }

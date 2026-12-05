@@ -103,3 +103,14 @@ func FuzzNatneg(f *testing.F) {
 		}
 	})
 }
+
+// TestReportBeforeConnectIgnored: a report from a client that was never sent a CONNECT (ConnectingIndex still its
+// own index, as init.go sets it) records nothing (upstream WiiLink c0ed983).
+func TestReportBeforeConnectIgnored(t *testing.T) {
+	s := &NATNEGSession{Open: true, Version: 3, Cookie: 0x21, Clients: map[byte]*NATNEGClient{}}
+	s.Clients[0] = &NATNEGClient{Index: 0, ConnectingIndex: 0, Result: map[byte]byte{}, ServerIP: testAddr.String()}
+	s.handleReport(fakeConn{}, testAddr, []byte{0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0}, "test", 3)
+	if len(s.Clients[0].Result) != 0 {
+		t.Fatalf("report before connect stored a result: %v", s.Clients[0].Result)
+	}
+}
