@@ -405,9 +405,9 @@ func (b *Bot) cmdProfile(i *discordgo.InteractionCreate, g *GuildConfig, opts []
 	fmt.Fprintf(&sb, "Level %d · %d XP (level %d at %d)\n", level, xp, level+1, next)
 	var names []string
 	for _, pr := range ps {
-		names = append(names, escapeName(pr.Name)+" ("+pr.Device+")")
+		names = append(names, escapeName(pr.Name))
 	}
-	fmt.Fprintf(&sb, "Profiles: %s", strings.Join(names, ", "))
+	fmt.Fprintf(&sb, "In-game names: %s", strings.Join(names, ", "))
 	b.editReply(i, sb.String())
 }
 
@@ -842,11 +842,7 @@ func (b *Bot) announceLink(ctx context.Context, r LinkRequest) {
 		if p.ProfileID != r.ProfileID {
 			continue
 		}
-		device := p.Device
-		if device == "" {
-			device = "DS"
-		}
-		text := fmt.Sprintf("✅ %s linked **%s** (%s)", mention(r.DiscordID), escapeName(p.Name), device)
+		text := fmt.Sprintf("✅ %s linked in-game name **%s**", mention(r.DiscordID), escapeName(p.Name))
 		if _, err := b.s.ChannelMessageSendComplex(g.LinksChannel, &discordgo.MessageSend{
 			Content: text, AllowedMentions: &discordgo.MessageAllowedMentions{Users: []string{r.DiscordID}},
 		}); err != nil {
