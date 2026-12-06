@@ -1,0 +1,357 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// Store is the bot's own database (ffcbot, own role). The game server's database is never touched.
+type Store struct {
+	pool *pgxpool.Pool
+}
+
+const schema = `
+CREATE TABLE IF NOT EXISTS meta (key text PRIMARY KEY, value text NOT NULL);
+CREATE TABLE IF NOT EXISTS matches (
+	id bigint PRIMARY KEY,               -- the server's ffc_battles id
+	a_discord text NOT NULL, b_discord text NOT NULL,
+	a_pid bigint NOT NULL, b_pid bigint NOT NULL,
+	mtype int NOT NULL,
+	started_at timestamptz NOT NULL, ended_at timestamptz NOT NULL, duration_s int NOT NULL,
+	claim_a text NOT NULL DEFAULT '', claim_b text NOT NULL DEFAULT '',
+	first_at timestamptz,
+	state text NOT NULL DEFAULT 'pending',
+	outcome text NOT NULL DEFAULT '',
+	final_at timestamptz, final_by text NOT NULL DEFAULT '', voided_by text NOT NULL DEFAULT '',
+	rated boolean NOT NULL DEFAULT false,
+	delta_a int NOT NULL DEFAULT 0, delta_b int NOT NULL DEFAULT 0,
+	after_a double precision NOT NULL DEFAULT 0, after_b double precision NOT NULL DEFAULT 0,
+	created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS matches_a_idx ON matches (a_discord);
+CREATE INDEX IF NOT EXISTS matches_b_idx ON matches (b_discord);
+CREATE INDEX IF NOT EXISTS matches_open_idx ON matches (state) WHERE state IN ('pending', 'waiting', 'disputed');
+CREATE TABLE IF NOT EXISTS posts (
+	match_id bigint NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+	guild_id text NOT NULL, kind text NOT NULL,     -- battle | modq
+	channel_id text NOT NULL, message_id text NOT NULL,
+	PRIMARY KEY (match_id, guild_id, kind)
+);
+CREATE TABLE IF NOT EXISTS ratings (
+	discord_id text PRIMARY KEY, rating double precision NOT NULL, rated int NOT NULL, wins int NOT NULL, losses int NOT NULL,
+	last_rated_at timestamptz
+);
+CREATE TABLE IF NOT EXISTS link_requests (
+	request_id bigint PRIMARY KEY, discord_id text NOT NULL, guild_id text NOT NULL, profile_id bigint NOT NULL,
+	created_at timestamptz NOT NULL, state text NOT NULL DEFAULT 'pending'
+);
+CREATE TABLE IF NOT EXISTS level_roles (guild_id text NOT NULL, step int NOT NULL, role_id text NOT NULL, PRIMARY KEY (guild_id, step));
+CREATE TABLE IF NOT EXISTS member_levels (guild_id text NOT NULL, discord_id text NOT NULL, step int NOT NULL, PRIMARY KEY (guild_id, discord_id));
+`
+
+func OpenStore(ctx context.Context, url string) (*Store, error) {
+	cfg, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		return nil, err
+	}
+	cfg.MaxConns = 4
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := pool.Exec(ctx, schema); err != nil {
+		pool.Close()
+		return nil, err
+	}
+	return &Store{pool: pool}, nil
+}
+
+func (s *Store) Close() { s.pool.Close() }
+
+func (s *Store) Meta(ctx context.Context, key string) (string, error) {
+	var v string
+	err := s.pool.QueryRow(ctx, `SELECT value FROM meta WHERE key = $1`, key).Scan(&v)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	return v, err
+}
+
+func (s *Store) SetMeta(ctx context.Context, key, value string) error {
+	_, err := s.pool.Exec(ctx, `INSERT INTO meta (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, key, value)
+	return err
+}
+
+// Match is a matches row.
+type Match struct {
+	ID                 int64
+	A, B               string
+	APID, BPID         uint32
+	MType              int
+	StartedAt, EndedAt time.Time
+	DurationS          int
+	Report             Report
+	Rated              bool
+	DeltaA, DeltaB     int
+	AfterA, AfterB     float64
+}
+
+const matchCols = `id, a_discord, b_discord, a_pid, b_pid, mtype, started_at, ended_at, duration_s, claim_a, claim_b, first_at, state,
+	outcome, final_at, final_by, voided_by, rated, delta_a, delta_b, after_a, after_b, created_at`
+
+func scanMatch(row pgx.Row) (*Match, error) {
+	var m Match
+	var apid, bpid int64
+	var first, final *time.Time
+	err := row.Scan(&m.ID, &m.A, &m.B, &apid, &bpid, &m.MType, &m.StartedAt, &m.EndedAt, &m.DurationS, &m.Report.ClaimA, &m.Report.ClaimB,
+		&first, &m.Report.State, &m.Report.Outcome, &final, &m.Report.FinalBy, &m.Report.VoidedBy, &m.Rated, &m.DeltaA, &m.DeltaB,
+		&m.AfterA, &m.AfterB, &m.Report.CreatedAt)
+	if err != nil {
+		return nil, err
+	}
+	m.APID, m.BPID = uint32(apid), uint32(bpid)
+	m.Report.EndedAt = m.EndedAt
+	if first != nil {
+		m.Report.FirstAt = *first
+	}
+	if final != nil {
+		m.Report.FinalAt = *final
+	}
+	return &m, nil
+}
+
+// InsertMatch: ok=false when the battle was already recorded.
+func (s *Store) InsertMatch(ctx context.Context, m *Match) (bool, error) {
+	tag, err := s.pool.Exec(ctx, `INSERT INTO matches (id, a_discord, b_discord, a_pid, b_pid, mtype, started_at, ended_at, duration_s, state)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'pending') ON CONFLICT (id) DO NOTHING`,
+		m.ID, m.A, m.B, int64(m.APID), int64(m.BPID), m.MType, m.StartedAt, m.EndedAt, m.DurationS)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
+func (s *Store) Match(ctx context.Context, id int64) (*Match, error) {
+	return scanMatch(s.pool.QueryRow(ctx, `SELECT `+matchCols+` FROM matches WHERE id = $1`, id))
+}
+
+func nullTime(t time.Time) *time.Time {
+	if t.IsZero() {
+		return nil
+	}
+	return &t
+}
+
+// SaveReport writes the report columns.
+func (s *Store) SaveReport(ctx context.Context, m *Match) error {
+	r := m.Report
+	_, err := s.pool.Exec(ctx, `UPDATE matches SET claim_a = $2, claim_b = $3, first_at = $4, state = $5, outcome = $6, final_at = $7,
+		final_by = $8, voided_by = $9 WHERE id = $1`, m.ID, r.ClaimA, r.ClaimB, nullTime(r.FirstAt), r.State, r.Outcome, nullTime(r.FinalAt),
+		r.FinalBy, r.VoidedBy)
+	return err
+}
+
+func (s *Store) queryMatches(ctx context.Context, where string, args ...any) ([]*Match, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+matchCols+` FROM matches `+where, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*Match
+	for rows.Next() {
+		m, err := scanMatch(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) OpenMatches(ctx context.Context) ([]*Match, error) {
+	return s.queryMatches(ctx, `WHERE state IN ('pending', 'waiting') ORDER BY id`)
+}
+
+func (s *Store) FinalMatches(ctx context.Context) ([]*Match, error) {
+	return s.queryMatches(ctx, `WHERE state = 'final' ORDER BY id`)
+}
+
+// History: a player's latest matches.
+func (s *Store) History(ctx context.Context, discordID string, limit int) ([]*Match, error) {
+	return s.queryMatches(ctx, `WHERE a_discord = $1 OR b_discord = $1 ORDER BY id DESC LIMIT $2`, discordID, limit)
+}
+
+// ConfirmedCount: final matches with a winner (XP).
+func (s *Store) ConfirmedCount(ctx context.Context, discordID string) (int, error) {
+	var n int
+	err := s.pool.QueryRow(ctx, `SELECT count(*) FROM matches WHERE state = 'final' AND outcome IN ('a', 'b') AND (a_discord = $1 OR b_discord = $1)`,
+		discordID).Scan(&n)
+	return n, err
+}
+
+// SaveReplay stores ratings and per-match deltas; returns the ids whose shown numbers changed.
+func (s *Store) SaveReplay(ctx context.Context, players map[string]*PlayerRating, deltas map[int64]MatchDelta, finals []*Match) ([]int64, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	if _, err := tx.Exec(ctx, `DELETE FROM ratings`); err != nil {
+		return nil, err
+	}
+	for _, p := range players {
+		if _, err := tx.Exec(ctx, `INSERT INTO ratings (discord_id, rating, rated, wins, losses, last_rated_at) VALUES ($1, $2, $3, $4, $5, $6)`,
+			p.DiscordID, p.Rating, p.Rated, p.Wins, p.Losses, nullTime(p.LastRatedAt)); err != nil {
+			return nil, err
+		}
+	}
+	var changed []int64
+	for _, m := range finals {
+		d := deltas[m.ID]
+		if d.Rated == m.Rated && d.DeltaA == m.DeltaA && d.DeltaB == m.DeltaB && int(d.AfterA) == int(m.AfterA) && int(d.AfterB) == int(m.AfterB) {
+			continue
+		}
+		if _, err := tx.Exec(ctx, `UPDATE matches SET rated = $2, delta_a = $3, delta_b = $4, after_a = $5, after_b = $6 WHERE id = $1`,
+			m.ID, d.Rated, d.DeltaA, d.DeltaB, d.AfterA, d.AfterB); err != nil {
+			return nil, err
+		}
+		changed = append(changed, m.ID)
+	}
+	// Matches no longer final (voided) lose their numbers.
+	if _, err := tx.Exec(ctx, `UPDATE matches SET rated = false, delta_a = 0, delta_b = 0 WHERE state <> 'final' AND rated`); err != nil {
+		return nil, err
+	}
+	return changed, tx.Commit(ctx)
+}
+
+func (s *Store) Ratings(ctx context.Context) (map[string]*PlayerRating, error) {
+	rows, err := s.pool.Query(ctx, `SELECT discord_id, rating, rated, wins, losses, last_rated_at FROM ratings`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]*PlayerRating{}
+	for rows.Next() {
+		var p PlayerRating
+		var last *time.Time
+		if err := rows.Scan(&p.DiscordID, &p.Rating, &p.Rated, &p.Wins, &p.Losses, &last); err != nil {
+			return nil, err
+		}
+		if last != nil {
+			p.LastRatedAt = *last
+		}
+		out[p.DiscordID] = &p
+	}
+	return out, rows.Err()
+}
+
+type Post struct {
+	MatchID              int64
+	GuildID, Kind        string
+	ChannelID, MessageID string
+}
+
+func (s *Store) AddPost(ctx context.Context, p Post) error {
+	_, err := s.pool.Exec(ctx, `INSERT INTO posts (match_id, guild_id, kind, channel_id, message_id) VALUES ($1, $2, $3, $4, $5)
+		ON CONFLICT (match_id, guild_id, kind) DO UPDATE SET channel_id = EXCLUDED.channel_id, message_id = EXCLUDED.message_id`,
+		p.MatchID, p.GuildID, p.Kind, p.ChannelID, p.MessageID)
+	return err
+}
+
+func (s *Store) Posts(ctx context.Context, matchID int64) ([]Post, error) {
+	rows, err := s.pool.Query(ctx, `SELECT match_id, guild_id, kind, channel_id, message_id FROM posts WHERE match_id = $1`, matchID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Post
+	for rows.Next() {
+		var p Post
+		if err := rows.Scan(&p.MatchID, &p.GuildID, &p.Kind, &p.ChannelID, &p.MessageID); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+type LinkRequest struct {
+	RequestID int64
+	DiscordID string
+	GuildID   string
+	ProfileID uint32
+	CreatedAt time.Time
+}
+
+func (s *Store) AddLinkRequest(ctx context.Context, r LinkRequest) error {
+	_, err := s.pool.Exec(ctx, `INSERT INTO link_requests (request_id, discord_id, guild_id, profile_id, created_at) VALUES ($1, $2, $3, $4, $5)
+		ON CONFLICT (request_id) DO NOTHING`, r.RequestID, r.DiscordID, r.GuildID, int64(r.ProfileID), r.CreatedAt)
+	return err
+}
+
+func (s *Store) PendingLinkRequests(ctx context.Context) ([]LinkRequest, error) {
+	rows, err := s.pool.Query(ctx, `SELECT request_id, discord_id, guild_id, profile_id, created_at FROM link_requests WHERE state = 'pending'`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []LinkRequest
+	for rows.Next() {
+		var r LinkRequest
+		var pid int64
+		if err := rows.Scan(&r.RequestID, &r.DiscordID, &r.GuildID, &pid, &r.CreatedAt); err != nil {
+			return nil, err
+		}
+		r.ProfileID = uint32(pid)
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) SetLinkRequestState(ctx context.Context, id int64, state string) error {
+	_, err := s.pool.Exec(ctx, `UPDATE link_requests SET state = $2 WHERE request_id = $1`, id, state)
+	return err
+}
+
+func (s *Store) LevelRoles(ctx context.Context, guildID string) (map[int]string, error) {
+	rows, err := s.pool.Query(ctx, `SELECT step, role_id FROM level_roles WHERE guild_id = $1`, guildID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int]string{}
+	for rows.Next() {
+		var step int
+		var id string
+		if err := rows.Scan(&step, &id); err != nil {
+			return nil, err
+		}
+		out[step] = id
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) SetLevelRole(ctx context.Context, guildID string, step int, roleID string) error {
+	_, err := s.pool.Exec(ctx, `INSERT INTO level_roles (guild_id, step, role_id) VALUES ($1, $2, $3)
+		ON CONFLICT (guild_id, step) DO UPDATE SET role_id = EXCLUDED.role_id`, guildID, step, roleID)
+	return err
+}
+
+func (s *Store) MemberStep(ctx context.Context, guildID, discordID string) (int, bool, error) {
+	var step int
+	err := s.pool.QueryRow(ctx, `SELECT step FROM member_levels WHERE guild_id = $1 AND discord_id = $2`, guildID, discordID).Scan(&step)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, false, nil
+	}
+	return step, err == nil, err
+}
+
+func (s *Store) SetMemberStep(ctx context.Context, guildID, discordID string, step int) error {
+	_, err := s.pool.Exec(ctx, `INSERT INTO member_levels (guild_id, discord_id, step) VALUES ($1, $2, $3)
+		ON CONFLICT (guild_id, discord_id) DO UPDATE SET step = EXCLUDED.step`, guildID, discordID, step)
+	return err
+}

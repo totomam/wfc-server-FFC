@@ -1,0 +1,953 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/bwmarrin/discordgo"
+)
+
+type Bot struct {
+	cfg   *Config
+	s     *discordgo.Session
+	api   *ServerAPI
+	store *Store
+	now   func() time.Time
+
+	mu sync.Mutex // match state changes (buttons, mod actions, ticker) one at a time
+
+	namesMu sync.Mutex
+	names   map[string]nameEntry // guild:user -> display name
+}
+
+type nameEntry struct {
+	name string
+	at   time.Time
+}
+
+const (
+	pollBattlesEvery = 30 * time.Second
+	pollLinksEvery   = 20 * time.Second
+	tickEvery        = time.Minute
+	levelSyncEvery   = 15 * time.Minute
+	nameTTL          = 10 * time.Minute
+)
+
+func (b *Bot) ctx() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.Background(), 15*time.Second)
+}
+
+// ---------------------------------------------------------------- commands
+
+var commands = []*discordgo.ApplicationCommand{
+	{Name: "link", Description: "Link your Fossil Fighters: Champions profile to this Discord account", Options: []*discordgo.ApplicationCommandOption{
+		{Type: discordgo.ApplicationCommandOptionString, Name: "friend_code", Description: "Your in-game friend code, e.g. 1234-5678-9012", Required: true},
+	}},
+	{Name: "unlink", Description: "Unlink one of your profiles", Options: []*discordgo.ApplicationCommandOption{
+		{Type: discordgo.ApplicationCommandOptionString, Name: "friend_code", Description: "Which profile (needed when you linked more than one)"},
+	}},
+	{Name: "profile", Description: "Rating, record, playtime and level", Options: []*discordgo.ApplicationCommandOption{
+		{Type: discordgo.ApplicationCommandOptionUser, Name: "user", Description: "Someone else (default: you)"},
+	}},
+	{Name: "leaderboard", Description: "The Elo leaderboard"},
+	{Name: "unlink-player", Description: "Mods: unlink a player's profile", Options: []*discordgo.ApplicationCommandOption{
+		{Type: discordgo.ApplicationCommandOptionUser, Name: "user", Description: "The player", Required: true},
+		{Type: discordgo.ApplicationCommandOptionString, Name: "friend_code", Description: "Which profile (default: all of theirs)"},
+	}},
+	{Name: "history", Description: "Mods: a player's recent matches", Options: []*discordgo.ApplicationCommandOption{
+		{Type: discordgo.ApplicationCommandOptionUser, Name: "user", Description: "The player", Required: true},
+	}},
+	{Name: "void", Description: "Mods: void a match (within 7 days of its result)", Options: []*discordgo.ApplicationCommandOption{
+		{Type: discordgo.ApplicationCommandOptionInteger, Name: "match", Description: "Match number (the #number on its post)", Required: true},
+	}},
+}
+
+func (b *Bot) onReady(s *discordgo.Session, r *discordgo.Ready) {
+	log.Printf("connected as %s, in %d servers", r.User.ID, len(r.Guilds))
+}
+
+// onGuildCreate: leave any server not configured; register commands in the configured ones.
+func (b *Bot) onGuildCreate(s *discordgo.Session, g *discordgo.GuildCreate) {
+	if b.cfg.Guild(g.ID) == nil {
+		log.Printf("leaving server %s: not in the configured guild list", g.ID)
+		if err := s.GuildLeave(g.ID); err != nil {
+			log.Printf("leave %s: %v", g.ID, err)
+		}
+		return
+	}
+	if _, err := s.ApplicationCommandBulkOverwrite(b.cfg.AppID, g.ID, commands); err != nil {
+		log.Printf("register commands in %s: %v", g.ID, err)
+	}
+}
+
+func optString(opts []*discordgo.ApplicationCommandInteractionDataOption, name string) string {
+	for _, o := range opts {
+		if o.Name == name && o.Type == discordgo.ApplicationCommandOptionString {
+			return strings.TrimSpace(o.StringValue())
+		}
+	}
+	return ""
+}
+
+func optUser(s *discordgo.Session, opts []*discordgo.ApplicationCommandInteractionDataOption, name string) *discordgo.User {
+	for _, o := range opts {
+		if o.Name == name && o.Type == discordgo.ApplicationCommandOptionUser {
+			return o.UserValue(s)
+		}
+	}
+	return nil
+}
+
+func optInt(opts []*discordgo.ApplicationCommandInteractionDataOption, name string) int64 {
+	for _, o := range opts {
+		if o.Name == name && o.Type == discordgo.ApplicationCommandOptionInteger {
+			return o.IntValue()
+		}
+	}
+	return 0
+}
+
+func noMentions() *discordgo.MessageAllowedMentions {
+	return &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}}
+}
+
+func (b *Bot) replyEphemeral(i *discordgo.InteractionCreate, text string) {
+	err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
+		Type: discordgo.InteractionResponseChannelMessageWithSource,
+		Data: &discordgo.InteractionResponseData{Content: text, Flags: discordgo.MessageFlagsEphemeral, AllowedMentions: noMentions()},
+	})
+	if err != nil {
+		log.Printf("interaction reply: %v", err)
+	}
+}
+
+func (b *Bot) defer_(i *discordgo.InteractionCreate, ephemeral bool) {
+	var flags discordgo.MessageFlags
+	if ephemeral {
+		flags = discordgo.MessageFlagsEphemeral
+	}
+	if err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
+		Type: discordgo.InteractionResponseDeferredChannelMessageWithSource, Data: &discordgo.InteractionResponseData{Flags: flags},
+	}); err != nil {
+		log.Printf("defer: %v", err)
+	}
+}
+
+func (b *Bot) editReply(i *discordgo.InteractionCreate, text string) {
+	if _, err := b.s.InteractionResponseEdit(i.Interaction, &discordgo.WebhookEdit{Content: &text, AllowedMentions: noMentions()}); err != nil {
+		log.Printf("edit reply: %v", err)
+	}
+}
+
+func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate) {
+	if i.GuildID == "" || i.Member == nil || i.Member.User == nil {
+		return // DMs: not used
+	}
+	g := b.cfg.Guild(i.GuildID)
+	if g == nil {
+		return
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("panic in interaction: %v", r)
+		}
+	}()
+	switch i.Type {
+	case discordgo.InteractionApplicationCommand:
+		d := i.ApplicationCommandData()
+		switch d.Name {
+		case "link":
+			b.cmdLink(i, g, d.Options)
+		case "unlink":
+			b.cmdUnlink(i, d.Options)
+		case "profile":
+			b.cmdProfile(i, g, d.Options)
+		case "leaderboard":
+			b.cmdLeaderboard(i, g)
+		case "unlink-player":
+			b.cmdUnlinkPlayer(i, g, d.Options)
+		case "history":
+			b.cmdHistory(i, g, d.Options)
+		case "void":
+			b.cmdVoid(i, g, d.Options)
+		}
+	case discordgo.InteractionMessageComponent:
+		id := i.MessageComponentData().CustomID
+		switch {
+		case strings.HasPrefix(id, "rep:"):
+			b.onReportButton(i, id)
+		case strings.HasPrefix(id, "mod:"):
+			b.onModButton(i, g, id)
+		}
+	}
+}
+
+var linkErrors = map[string]string{
+	"bad_friend_code":         "That isn't a valid friend code. Use the 12-digit code from the game's friend roster.",
+	"unknown_profile":         "No profile with that friend code has connected to this server yet. Connect once, then try again.",
+	"linked_to_other_account": "That profile is linked to another Discord account. If it's yours, ask a mod.",
+	"too_many_requests":       "You have 3 link attempts open. Finish one or wait 15 minutes.",
+	"no_free_challenge":       "The server ran out of link codes. Please tell a mod.",
+	"bad_discord_id":          "Something went wrong with your account id. Please tell a mod.",
+}
+
+func (b *Bot) cmdLink(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {
+	if i.ChannelID != g.LinksChannel {
+		b.replyEphemeral(i, "Please use /link in <#"+g.LinksChannel+">.")
+		return
+	}
+	user := i.Member.User.ID
+	ctx, cancel := b.ctx()
+	defer cancel()
+	res, err := b.api.LinkStart(ctx, user, optString(opts, "friend_code"))
+	if err != nil {
+		var ae *APIError
+		if errors.As(err, &ae) && linkErrors[ae.Code] != "" {
+			b.replyEphemeral(i, linkErrors[ae.Code])
+			return
+		}
+		log.Printf("link start: %v", err)
+		b.replyEphemeral(i, "The game server didn't answer. Try again in a minute.")
+		return
+	}
+	if res.AlreadyYours {
+		b.replyEphemeral(i, fmt.Sprintf("**%s** is already linked to you.", escapeName(res.Name)))
+		return
+	}
+	if err := b.store.AddLinkRequest(ctx, LinkRequest{RequestID: res.RequestID, DiscordID: user, GuildID: i.GuildID, ProfileID: res.ProfileID, CreatedAt: b.now()}); err != nil {
+		log.Printf("store link request: %v", err)
+	}
+	b.replyEphemeral(i, fmt.Sprintf("To prove **%s** is yours, add this friend code in the game, then connect to Nintendo WFC:\n"+
+		"# %s\nDo it %s (15 minutes). You can delete that friend afterwards.\n"+
+		"ℹ️ Once linked, your battles against other linked players are posted in <#%s> with the result, and count for the public leaderboard.",
+		escapeName(res.Name), res.ChallengeCode, ts(res.ExpiresAt, "R"), g.BattleChannel))
+}
+
+// pickProfile: the profile matching friendCode, or the only one when friendCode is empty.
+func pickProfile(ps []Profile, friendCode string) (*Profile, string) {
+	digits := func(s string) string {
+		return strings.Map(func(r rune) rune {
+			if r >= '0' && r <= '9' {
+				return r
+			}
+			return -1
+		}, s)
+	}
+	if len(ps) == 0 {
+		return nil, "No linked profiles."
+	}
+	if friendCode == "" {
+		if len(ps) == 1 {
+			return &ps[0], ""
+		}
+		var lines []string
+		for _, p := range ps {
+			lines = append(lines, fmt.Sprintf("• %s · %s", escapeName(p.Name), p.FriendCode))
+		}
+		return nil, "More than one profile is linked; say which friend code:\n" + strings.Join(lines, "\n")
+	}
+	for k := range ps {
+		if digits(ps[k].FriendCode) == digits(friendCode) {
+			return &ps[k], ""
+		}
+	}
+	return nil, "None of the linked profiles has that friend code."
+}
+
+func (b *Bot) cmdUnlink(i *discordgo.InteractionCreate, opts []*discordgo.ApplicationCommandInteractionDataOption) {
+	user := i.Member.User.ID
+	ctx, cancel := b.ctx()
+	defer cancel()
+	ps, err := b.api.Profiles(ctx, user)
+	if err != nil {
+		b.replyEphemeral(i, "The game server didn't answer. Try again in a minute.")
+		return
+	}
+	p, msg := pickProfile(ps, optString(opts, "friend_code"))
+	if p == nil {
+		b.replyEphemeral(i, msg)
+		return
+	}
+	if ok, err := b.api.Unlink(ctx, user, p.ProfileID, false); err != nil || !ok {
+		b.replyEphemeral(i, "Couldn't unlink that profile. Try again in a minute.")
+		return
+	}
+	b.replyEphemeral(i, fmt.Sprintf("Unlinked **%s** (%s). Your rating and match history stay.", escapeName(p.Name), p.FriendCode))
+}
+
+func (b *Bot) cmdUnlinkPlayer(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {
+	if !IsMod(g, i.Member) {
+		b.replyEphemeral(i, "Only mods can do that.")
+		return
+	}
+	u := optUser(b.s, opts, "user")
+	if u == nil {
+		b.replyEphemeral(i, "Pick a player.")
+		return
+	}
+	ctx, cancel := b.ctx()
+	defer cancel()
+	ps, err := b.api.Profiles(ctx, u.ID)
+	if err != nil {
+		b.replyEphemeral(i, "The game server didn't answer.")
+		return
+	}
+	fc := optString(opts, "friend_code")
+	var targets []Profile
+	if fc == "" {
+		targets = ps
+	} else if p, msg := pickProfile(ps, fc); p != nil {
+		targets = []Profile{*p}
+	} else {
+		b.replyEphemeral(i, msg)
+		return
+	}
+	n := 0
+	for _, p := range targets {
+		if ok, err := b.api.Unlink(ctx, i.Member.User.ID, p.ProfileID, true); err == nil && ok {
+			n++
+		}
+	}
+	log.Printf("mod %s unlinked %d profile(s) of %s", i.Member.User.ID, n, u.ID)
+	b.replyEphemeral(i, fmt.Sprintf("Unlinked %d profile(s) from %s.", n, mention(u.ID)))
+}
+
+// displayName: server nickname, else global display name, else username. Cached for nameTTL.
+func (b *Bot) displayName(guildID, userID string) string {
+	key := guildID + ":" + userID
+	b.namesMu.Lock()
+	if e, ok := b.names[key]; ok && b.now().Sub(e.at) < nameTTL {
+		b.namesMu.Unlock()
+		return e.name
+	}
+	b.namesMu.Unlock()
+	name := ""
+	if m, err := b.s.GuildMember(guildID, userID); err == nil && m.User != nil {
+		switch {
+		case m.Nick != "":
+			name = m.Nick
+		case m.User.GlobalName != "":
+			name = m.User.GlobalName
+		default:
+			name = m.User.Username
+		}
+	} else if u, err := b.s.User(userID); err == nil {
+		name = u.GlobalName
+		if name == "" {
+			name = u.Username
+		}
+	}
+	if name == "" {
+		name = "(left the server)"
+	}
+	b.namesMu.Lock()
+	if len(b.names) > 5000 {
+		b.names = map[string]nameEntry{}
+	}
+	b.names[key] = nameEntry{name: name, at: b.now()}
+	b.namesMu.Unlock()
+	return name
+}
+
+func (b *Bot) cmdProfile(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {
+	target := i.Member.User.ID
+	if u := optUser(b.s, opts, "user"); u != nil {
+		target = u.ID
+	}
+	b.defer_(i, false)
+	ctx, cancel := b.ctx()
+	defer cancel()
+	ps, err := b.api.Profiles(ctx, target)
+	if err != nil {
+		b.editReply(i, "The game server didn't answer. Try again in a minute.")
+		return
+	}
+	if len(ps) == 0 {
+		b.editReply(i, escapeName(b.displayName(g.GuildID, target))+" hasn't linked a profile yet (/link in <#"+g.LinksChannel+">).")
+		return
+	}
+	pt, err := b.api.Playtime(ctx, target)
+	if err != nil {
+		b.editReply(i, "The game server didn't answer. Try again in a minute.")
+		return
+	}
+	ratings, _ := b.store.Ratings(ctx)
+	confirmed, _ := b.store.ConfirmedCount(ctx, target)
+	xp := PlayXP(pt.Days) + XPPerMatch*confirmed
+	level := LevelFor(xp)
+	p := ratings[target]
+	board := Board(ratings, b.now())
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "**%s**\n", escapeName(b.displayName(g.GuildID, target)))
+	if p == nil || p.Rated == 0 {
+		fmt.Fprintf(&sb, "Rating: 1000 (no rated matches yet)\n")
+	} else {
+		rank := RankOf(board, target)
+		rankText := fmt.Sprintf("not on the board yet (%d rated matches, one in the last 30 days)", LeaderboardMinN)
+		if rank > 0 {
+			rankText = "#" + strconv.Itoa(rank)
+		}
+		fmt.Fprintf(&sb, "Rating: %d · Rank: %s\nRecord: %d–%d (%d rated)\n", int(p.Rating+0.5), rankText, p.Wins, p.Losses, p.Rated)
+	}
+	fmt.Fprintf(&sb, "Playtime: %.1f h (%.1f h in the last 7 days)\n", float64(pt.All.ActiveS)/3600, float64(pt.Week.ActiveS)/3600)
+	next := XPForLevel(level + 1)
+	fmt.Fprintf(&sb, "Level %d · %d XP (level %d at %d)\n", level, xp, level+1, next)
+	var names []string
+	for _, pr := range ps {
+		names = append(names, escapeName(pr.Name)+" ("+pr.Device+")")
+	}
+	fmt.Fprintf(&sb, "Profiles: %s", strings.Join(names, ", "))
+	b.editReply(i, sb.String())
+}
+
+func (b *Bot) boardText(ctx context.Context, guildID string, limit int) (string, error) {
+	ratings, err := b.store.Ratings(ctx)
+	if err != nil {
+		return "", err
+	}
+	board := Board(ratings, b.now())
+	names := map[string]string{}
+	for k, p := range board {
+		if k >= limit {
+			break
+		}
+		names[p.DiscordID] = b.displayName(guildID, p.DiscordID)
+	}
+	return LeaderboardText(board, names, limit), nil
+}
+
+func (b *Bot) cmdLeaderboard(i *discordgo.InteractionCreate, g *GuildConfig) {
+	b.defer_(i, false)
+	ctx, cancel := b.ctx()
+	defer cancel()
+	text, err := b.boardText(ctx, g.GuildID, 20)
+	if err != nil {
+		b.editReply(i, "Couldn't read the leaderboard. Try again in a minute.")
+		return
+	}
+	b.editReply(i, text)
+}
+
+func (b *Bot) cmdHistory(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {
+	if !IsMod(g, i.Member) {
+		b.replyEphemeral(i, "Only mods can do that.")
+		return
+	}
+	u := optUser(b.s, opts, "user")
+	if u == nil {
+		b.replyEphemeral(i, "Pick a player.")
+		return
+	}
+	ctx, cancel := b.ctx()
+	defer cancel()
+	ms, err := b.store.History(ctx, u.ID, 15)
+	if err != nil {
+		b.replyEphemeral(i, "Couldn't read the history.")
+		return
+	}
+	if len(ms) == 0 {
+		b.replyEphemeral(i, "No matches for "+mention(u.ID)+".")
+		return
+	}
+	var lines []string
+	for _, m := range ms {
+		lines = append(lines, BattleText(m))
+	}
+	text := strings.Join(lines, "\n")
+	if len(text) > 1900 {
+		text = text[:1900] + "…"
+	}
+	b.replyEphemeral(i, text)
+}
+
+// ---------------------------------------------------------------- match posts
+
+// render edits every post of match m.
+func (b *Bot) render(ctx context.Context, m *Match) {
+	posts, err := b.store.Posts(ctx, m.ID)
+	if err != nil {
+		log.Printf("posts of %d: %v", m.ID, err)
+		return
+	}
+	for _, p := range posts {
+		var text string
+		var comps []discordgo.MessageComponent
+		if p.Kind == "battle" {
+			text, comps = BattleText(m), BattleButtons(m)
+		} else {
+			text = ModQueueText(m)
+			comps = ModQueueButtons(m, b.displayName(p.GuildID, m.A), b.displayName(p.GuildID, m.B))
+		}
+		if _, err := b.s.ChannelMessageEditComplex(&discordgo.MessageEdit{
+			ID: p.MessageID, Channel: p.ChannelID, Content: &text, Components: &comps, AllowedMentions: noMentions(),
+		}); err != nil {
+			log.Printf("edit post %s of match %d: %v", p.MessageID, m.ID, err)
+		}
+	}
+}
+
+// pollBattles posts new battles between two linked players (different accounts).
+func (b *Bot) pollBattles() {
+	ctx, cancel := b.ctx()
+	defer cancel()
+	cur, err := b.store.Meta(ctx, "battle_cursor")
+	if err != nil {
+		log.Printf("cursor: %v", err)
+		return
+	}
+	after, _ := strconv.ParseInt(cur, 10, 64)
+	bs, err := b.api.Battles(ctx, after, 100)
+	if err != nil {
+		log.Printf("battles: %v", err)
+		return
+	}
+	for _, sb := range bs {
+		if sb.HostDiscord != "" && sb.GuestDiscord != "" && sb.HostDiscord != sb.GuestDiscord {
+			b.postBattle(ctx, sb)
+		}
+		if err := b.store.SetMeta(ctx, "battle_cursor", strconv.FormatInt(sb.ID, 10)); err != nil {
+			log.Printf("cursor save: %v", err)
+			return
+		}
+	}
+}
+
+func (b *Bot) postBattle(ctx context.Context, sb ServerBattle) {
+	m := &Match{ID: sb.ID, A: sb.HostDiscord, B: sb.GuestDiscord, APID: sb.HostPID, BPID: sb.GuestPID, MType: sb.MType,
+		StartedAt: sb.StartedAt, EndedAt: sb.EndedAt, DurationS: int(sb.DurationS)}
+	m.Report = Report{EndedAt: sb.EndedAt, State: StatePending}
+	ok, err := b.store.InsertMatch(ctx, m)
+	if err != nil || !ok {
+		if err != nil {
+			log.Printf("insert match %d: %v", sb.ID, err)
+		}
+		return
+	}
+	for _, g := range b.cfg.Guilds {
+		// Only where both players are members.
+		if _, err := b.s.GuildMember(g.GuildID, m.A); err != nil {
+			continue
+		}
+		if _, err := b.s.GuildMember(g.GuildID, m.B); err != nil {
+			continue
+		}
+		msg, err := b.s.ChannelMessageSendComplex(g.BattleChannel, &discordgo.MessageSend{
+			Content: BattleText(m), Components: BattleButtons(m),
+			AllowedMentions: &discordgo.MessageAllowedMentions{Users: []string{m.A, m.B}},
+		})
+		if err != nil {
+			log.Printf("post match %d in %s: %v", m.ID, g.GuildID, err)
+			continue
+		}
+		if err := b.store.AddPost(ctx, Post{MatchID: m.ID, GuildID: g.GuildID, Kind: "battle", ChannelID: msg.ChannelID, MessageID: msg.ID}); err != nil {
+			log.Printf("save post: %v", err)
+		}
+	}
+}
+
+func parseCustomID(id string) (kind string, matchID int64, arg string, ok bool) {
+	parts := strings.Split(id, ":")
+	if len(parts) != 3 {
+		return "", 0, "", false
+	}
+	n, err := strconv.ParseInt(parts[1], 10, 64)
+	if err != nil {
+		return "", 0, "", false
+	}
+	return parts[0], n, parts[2], true
+}
+
+func (b *Bot) followup(i *discordgo.InteractionCreate, text string) {
+	if _, err := b.s.FollowupMessageCreate(i.Interaction, false, &discordgo.WebhookParams{
+		Content: text, Flags: discordgo.MessageFlagsEphemeral, AllowedMentions: noMentions(),
+	}); err != nil {
+		log.Printf("followup: %v", err)
+	}
+}
+
+func (b *Bot) ackUpdate(i *discordgo.InteractionCreate) {
+	if err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{Type: discordgo.InteractionResponseDeferredMessageUpdate}); err != nil {
+		log.Printf("ack: %v", err)
+	}
+}
+
+// onReportButton: checks first (answer within Discord's 3 s), then the change under b.mu.
+func (b *Bot) onReportButton(i *discordgo.InteractionCreate, customID string) {
+	_, id, answer, ok := parseCustomID(customID)
+	if !ok || (answer != "won" && answer != "lost" && answer != "dnf") {
+		return
+	}
+	ctx, cancel := b.ctx()
+	defer cancel()
+	m, err := b.store.Match(ctx, id)
+	if err != nil {
+		b.replyEphemeral(i, "I can't find that match.")
+		return
+	}
+	side := SideOf(m, i.Member.User.ID)
+	if side == "" {
+		b.replyEphemeral(i, "This isn't your match.")
+		return
+	}
+	if !m.Report.Open() {
+		b.replyEphemeral(i, "This match is already settled.")
+		return
+	}
+	b.ackUpdate(i)
+
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if m, err = b.store.Match(ctx, id); err != nil {
+		return
+	}
+	if !m.Report.Answer(side, ClaimFor(side, answer), b.now()) {
+		b.followup(i, "This match is already settled.")
+		return
+	}
+	if err := b.store.SaveReport(ctx, m); err != nil {
+		log.Printf("save report %d: %v", id, err)
+		b.followup(i, "Couldn't save that. Try again.")
+		return
+	}
+	b.afterChange(ctx, m)
+}
+
+// afterChange: replay ratings if a result changed, post to #mod-queue if disputed, re-render.
+func (b *Bot) afterChange(ctx context.Context, m *Match) {
+	if m.Report.State == StateFinal || m.Report.State == StateVoid {
+		changed := b.replay(ctx)
+		if fresh, err := b.store.Match(ctx, m.ID); err == nil {
+			*m = *fresh
+		}
+		for _, id := range changed {
+			if id == m.ID {
+				continue
+			}
+			if other, err := b.store.Match(ctx, id); err == nil {
+				b.render(ctx, other)
+			}
+		}
+	}
+	if m.Report.State == StateDisputed {
+		b.postModQueue(ctx, m)
+	}
+	b.render(ctx, m)
+}
+
+// replay recomputes every rating; returns matches whose numbers changed.
+func (b *Bot) replay(ctx context.Context) []int64 {
+	finals, err := b.store.FinalMatches(ctx)
+	if err != nil {
+		log.Printf("replay read: %v", err)
+		return nil
+	}
+	in := make([]RatedInput, 0, len(finals))
+	for _, m := range finals {
+		in = append(in, RatedInput{ID: m.ID, A: m.A, B: m.B, Outcome: m.Report.Outcome, StartedAt: m.StartedAt})
+	}
+	players, deltas := Replay(in)
+	changed, err := b.store.SaveReplay(ctx, players, deltas, finals)
+	if err != nil {
+		log.Printf("replay save: %v", err)
+	}
+	return changed
+}
+
+func (b *Bot) postModQueue(ctx context.Context, m *Match) {
+	posts, _ := b.store.Posts(ctx, m.ID)
+	have := map[string]bool{}
+	var guilds []string
+	for _, p := range posts {
+		if p.Kind == "modq" {
+			have[p.GuildID] = true
+		} else {
+			guilds = append(guilds, p.GuildID)
+		}
+	}
+	for _, gid := range guilds {
+		g := b.cfg.Guild(gid)
+		if g == nil || have[gid] {
+			continue
+		}
+		msg, err := b.s.ChannelMessageSendComplex(g.ModQueueChannel, &discordgo.MessageSend{
+			Content: ModQueueText(m), Components: ModQueueButtons(m, b.displayName(gid, m.A), b.displayName(gid, m.B)),
+			AllowedMentions: noMentions(),
+		})
+		if err != nil {
+			log.Printf("mod queue post %d: %v", m.ID, err)
+			continue
+		}
+		_ = b.store.AddPost(ctx, Post{MatchID: m.ID, GuildID: gid, Kind: "modq", ChannelID: msg.ChannelID, MessageID: msg.ID})
+	}
+}
+
+func (b *Bot) onModButton(i *discordgo.InteractionCreate, g *GuildConfig, customID string) {
+	if !IsMod(g, i.Member) {
+		b.replyEphemeral(i, "Only mods can do that.")
+		return
+	}
+	_, id, pick, ok := parseCustomID(customID)
+	if !ok || (pick != ClaimA && pick != ClaimB && pick != StateVoid) {
+		return
+	}
+	b.ackUpdate(i)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	ctx, cancel := b.ctx()
+	defer cancel()
+	m, err := b.store.Match(ctx, id)
+	if err != nil {
+		b.followup(i, "I can't find that match.")
+		return
+	}
+	if !m.Report.ModResolve(pick, i.Member.User.ID, b.now()) {
+		b.followup(i, "That match isn't waiting for a mod any more.")
+		return
+	}
+	if err := b.store.SaveReport(ctx, m); err != nil {
+		b.followup(i, "Couldn't save that. Try again.")
+		return
+	}
+	log.Printf("mod %s settled match %d: %s", i.Member.User.ID, id, pick)
+	b.afterChange(ctx, m)
+}
+
+func (b *Bot) cmdVoid(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {
+	if !IsMod(g, i.Member) {
+		b.replyEphemeral(i, "Only mods can do that.")
+		return
+	}
+	id := optInt(opts, "match")
+	b.defer_(i, true)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	ctx, cancel := b.ctx()
+	defer cancel()
+	m, err := b.store.Match(ctx, id)
+	if err != nil {
+		b.editReply(i, "No match with that number.")
+		return
+	}
+	if !m.Report.Void(i.Member.User.ID, b.now()) {
+		b.editReply(i, "That match can't be voided (already void or expired, or its result is more than 7 days old).")
+		return
+	}
+	if err := b.store.SaveReport(ctx, m); err != nil {
+		b.editReply(i, "Couldn't save that. Try again.")
+		return
+	}
+	log.Printf("mod %s voided match %d", i.Member.User.ID, id)
+	b.afterChange(ctx, m)
+	b.editReply(i, fmt.Sprintf("Match `#%d` voided; ratings recalculated.", id))
+}
+
+// tick applies the 24 h / 7 day rules and the weekly leaderboard post.
+func (b *Bot) tick() {
+	b.mu.Lock()
+	ctx, cancel := b.ctx()
+	ms, err := b.store.OpenMatches(ctx)
+	if err != nil {
+		log.Printf("open matches: %v", err)
+	}
+	now := b.now()
+	for _, m := range ms {
+		if m.Report.Tick(now) {
+			if err := b.store.SaveReport(ctx, m); err != nil {
+				log.Printf("save tick %d: %v", m.ID, err)
+				continue
+			}
+			b.afterChange(ctx, m)
+		}
+	}
+	cancel()
+	b.mu.Unlock()
+	b.weekly()
+}
+
+func (b *Bot) weekly() {
+	w := b.cfg.WeeklyPost
+	if !w.Enabled {
+		return
+	}
+	now := b.now().UTC()
+	if now.Weekday() != weekdays[strings.ToLower(w.Weekday)] || now.Hour() < w.HourUTC {
+		return
+	}
+	ctx, cancel := b.ctx()
+	defer cancel()
+	today := now.Format("2006-01-02")
+	if last, _ := b.store.Meta(ctx, "weekly_last"); last == today {
+		return
+	}
+	if err := b.store.SetMeta(ctx, "weekly_last", today); err != nil {
+		return
+	}
+	for _, g := range b.cfg.Guilds {
+		text, err := b.boardText(ctx, g.GuildID, 20)
+		if err != nil {
+			continue
+		}
+		if _, err := b.s.ChannelMessageSendComplex(g.LeaderboardChannel, &discordgo.MessageSend{Content: text, AllowedMentions: noMentions()}); err != nil {
+			log.Printf("weekly post in %s: %v", g.GuildID, err)
+		}
+	}
+}
+
+// pollLinks announces finished links.
+func (b *Bot) pollLinks() {
+	ctx, cancel := b.ctx()
+	defer cancel()
+	rs, err := b.store.PendingLinkRequests(ctx)
+	if err != nil {
+		return
+	}
+	for _, r := range rs {
+		st, err := b.api.LinkStatus(ctx, r.RequestID)
+		if err != nil {
+			continue
+		}
+		switch st.State {
+		case "pending":
+			continue
+		case "linked":
+			if b.cfg.AnnounceLinks {
+				b.announceLink(ctx, r)
+			}
+		}
+		_ = b.store.SetLinkRequestState(ctx, r.RequestID, st.State)
+	}
+}
+
+func (b *Bot) announceLink(ctx context.Context, r LinkRequest) {
+	g := b.cfg.Guild(r.GuildID)
+	if g == nil {
+		return
+	}
+	ps, err := b.api.Profiles(ctx, r.DiscordID)
+	if err != nil {
+		return
+	}
+	for _, p := range ps {
+		if p.ProfileID != r.ProfileID {
+			continue
+		}
+		device := p.Device
+		if device == "" {
+			device = "DS"
+		}
+		text := fmt.Sprintf("✅ %s linked **%s** (%s)", mention(r.DiscordID), escapeName(p.Name), device)
+		if _, err := b.s.ChannelMessageSendComplex(g.LinksChannel, &discordgo.MessageSend{
+			Content: text, AllowedMentions: &discordgo.MessageAllowedMentions{Users: []string{r.DiscordID}},
+		}); err != nil {
+			log.Printf("link announce: %v", err)
+		}
+	}
+}
+
+// syncLevels gives each linked member their level role.
+func (b *Bot) syncLevels() {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	ps, err := b.api.Profiles(ctx, "")
+	if err != nil {
+		return
+	}
+	users := map[string]bool{}
+	for _, p := range ps {
+		users[p.DiscordID] = true
+	}
+	ids := make([]string, 0, len(users))
+	for id := range users {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, g := range b.cfg.Guilds {
+		roles, err := b.ensureLevelRoles(ctx, g.GuildID)
+		if err != nil {
+			log.Printf("level roles in %s: %v", g.GuildID, err)
+			continue
+		}
+		for _, id := range ids {
+			pt, err := b.api.Playtime(ctx, id)
+			if err != nil {
+				continue
+			}
+			confirmed, _ := b.store.ConfirmedCount(ctx, id)
+			step := RoleStep(LevelFor(PlayXP(pt.Days) + XPPerMatch*confirmed))
+			if have, known, _ := b.store.MemberStep(ctx, g.GuildID, id); known && have == step {
+				continue
+			}
+			mem, err := b.s.GuildMember(g.GuildID, id)
+			if err != nil {
+				continue
+			}
+			b.applyStep(g.GuildID, mem, roles, step)
+			_ = b.store.SetMemberStep(ctx, g.GuildID, id, step)
+		}
+	}
+}
+
+func (b *Bot) ensureLevelRoles(ctx context.Context, guildID string) (map[int]string, error) {
+	roles, err := b.store.LevelRoles(ctx, guildID)
+	if err != nil {
+		return nil, err
+	}
+	existing, err := b.s.GuildRoles(guildID)
+	if err != nil {
+		return nil, err
+	}
+	present := map[string]bool{}
+	for _, r := range existing {
+		present[r.ID] = true
+	}
+	for _, step := range LevelRoleSteps {
+		if id, ok := roles[step]; ok && present[id] {
+			continue
+		}
+		hoist, mentionable := false, false
+		r, err := b.s.GuildRoleCreate(guildID, &discordgo.RoleParams{Name: RolePrefix + strconv.Itoa(step), Hoist: &hoist, Mentionable: &mentionable})
+		if err != nil {
+			return nil, err
+		}
+		roles[step] = r.ID
+		if err := b.store.SetLevelRole(ctx, guildID, step, r.ID); err != nil {
+			return nil, err
+		}
+	}
+	return roles, nil
+}
+
+func (b *Bot) applyStep(guildID string, mem *discordgo.Member, roles map[int]string, step int) {
+	has := map[string]bool{}
+	for _, r := range mem.Roles {
+		has[r] = true
+	}
+	for s, rid := range roles {
+		switch {
+		case s == step && !has[rid]:
+			if err := b.s.GuildMemberRoleAdd(guildID, mem.User.ID, rid); err != nil {
+				log.Printf("add level role: %v", err)
+			}
+		case s != step && has[rid]:
+			if err := b.s.GuildMemberRoleRemove(guildID, mem.User.ID, rid); err != nil {
+				log.Printf("remove level role: %v", err)
+			}
+		}
+	}
+}
+
+func (b *Bot) loop(every time.Duration, f func()) {
+	tk := time.NewTicker(every)
+	defer tk.Stop()
+	f()
+	for range tk.C {
+		f()
+	}
+}

@@ -1,0 +1,49 @@
+# FFC Discord bot (ffcbot/). Own user, own database, no listening ports. Install: ffcbot/README.md.
+[Unit]
+Description=FFC Discord bot
+After=network-online.target postgresql.service wwfc.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ffcbot
+Group=ffcbot
+ExecStart=/opt/ffcbot/ffcbot -config /etc/ffc/ffcbot.json
+Restart=on-failure
+RestartSec=10
+# Secrets as systemd credentials (root-owned 600 files; the bot reads $CREDENTIALS_DIRECTORY, never the originals).
+LoadCredential=discord-token:/etc/ffc/discord-token
+LoadCredential=bot-api-key:/etc/ffc/bot-api-key
+MemoryMax=64M
+TasksMax=64
+LimitNOFILE=1024
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RemoveIPC=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+SystemCallErrorNumber=EPERM
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,170 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"time"
+)
+
+// ServerAPI is the game server's /api/ffc/bot/* (wwfc api/ffc_bot.go), loopback, header X-Bot-Key.
+type ServerAPI struct {
+	Base string
+	Key  string
+	HTTP *http.Client
+}
+
+func NewServerAPI(base, key string) *ServerAPI {
+	return &ServerAPI{Base: base, Key: key, HTTP: &http.Client{Timeout: 10 * time.Second}}
+}
+
+// APIError is a non-2xx answer; Code is the server's {"error": ...} string.
+type APIError struct {
+	Status int
+	Code   string
+}
+
+func (e *APIError) Error() string { return fmt.Sprintf("server API %d %s", e.Status, e.Code) }
+
+func (a *ServerAPI) do(ctx context.Context, method, path string, body any, out any) error {
+	var rd io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		rd = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, a.Base+path, rd)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("X-Bot-Key", a.Key)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := a.HTTP.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode/100 != 2 {
+		var e struct {
+			Error string `json:"error"`
+		}
+		_ = json.Unmarshal(data, &e)
+		return &APIError{Status: resp.StatusCode, Code: e.Error}
+	}
+	if out != nil {
+		return json.Unmarshal(data, out)
+	}
+	return nil
+}
+
+type LinkStart struct {
+	RequestID     int64     `json:"request_id"`
+	ProfileID     uint32    `json:"profile_id"`
+	Name          string    `json:"name"`
+	ChallengeCode string    `json:"challenge_code"`
+	ExpiresAt     time.Time `json:"expires_at"`
+	AlreadyYours  bool      `json:"already_yours"`
+}
+
+func (a *ServerAPI) LinkStart(ctx context.Context, discordID, friendCode string) (LinkStart, error) {
+	var out LinkStart
+	err := a.do(ctx, "POST", "/api/ffc/bot/link/start", map[string]string{"discord_id": discordID, "friend_code": friendCode}, &out)
+	return out, err
+}
+
+type LinkStatus struct {
+	RequestID int64  `json:"request_id"`
+	DiscordID string `json:"discord_id"`
+	ProfileID uint32 `json:"profile_id"`
+	State     string `json:"state"`
+}
+
+func (a *ServerAPI) LinkStatus(ctx context.Context, id int64) (LinkStatus, error) {
+	var out LinkStatus
+	err := a.do(ctx, "GET", "/api/ffc/bot/link/status?id="+strconv.FormatInt(id, 10), nil, &out)
+	return out, err
+}
+
+func (a *ServerAPI) Unlink(ctx context.Context, discordID string, pid uint32, mod bool) (bool, error) {
+	var out struct {
+		Unlinked bool `json:"unlinked"`
+	}
+	err := a.do(ctx, "POST", "/api/ffc/bot/unlink", map[string]any{"discord_id": discordID, "profile_id": pid, "mod": mod}, &out)
+	return out.Unlinked, err
+}
+
+type Profile struct {
+	ProfileID  uint32    `json:"profile_id"`
+	DiscordID  string    `json:"discord_id"`
+	Name       string    `json:"name"`
+	FriendCode string    `json:"friend_code"`
+	Device     string    `json:"device"`
+	LinkedAt   time.Time `json:"linked_at"`
+}
+
+// Profiles: discordID "" = every linked profile.
+func (a *ServerAPI) Profiles(ctx context.Context, discordID string) ([]Profile, error) {
+	var out struct {
+		Profiles []Profile `json:"profiles"`
+	}
+	q := "all=1"
+	if discordID != "" {
+		q = "discord_id=" + url.QueryEscape(discordID)
+	}
+	err := a.do(ctx, "GET", "/api/ffc/bot/profiles?"+q, nil, &out)
+	return out.Profiles, err
+}
+
+type ServerBattle struct {
+	ID           int64     `json:"id"`
+	HostPID      uint32    `json:"host_pid"`
+	GuestPID     uint32    `json:"guest_pid"`
+	HostDiscord  string    `json:"host_discord"`
+	GuestDiscord string    `json:"guest_discord"`
+	HostName     string    `json:"host_name"`
+	GuestName    string    `json:"guest_name"`
+	MType        int       `json:"mtype"`
+	StartedAt    time.Time `json:"started_at"`
+	EndedAt      time.Time `json:"ended_at"`
+	DurationS    int64     `json:"duration_s"`
+	EndReason    string    `json:"end_reason"`
+}
+
+func (a *ServerAPI) Battles(ctx context.Context, after int64, limit int) ([]ServerBattle, error) {
+	var out struct {
+		Battles []ServerBattle `json:"battles"`
+	}
+	err := a.do(ctx, "GET", fmt.Sprintf("/api/ffc/bot/battles?after=%d&limit=%d", after, limit), nil, &out)
+	return out.Battles, err
+}
+
+type Playtime struct {
+	ActiveS int64 `json:"active_s"`
+	MatchS  int64 `json:"match_s"`
+}
+
+type PlaytimeAll struct {
+	All   Playtime         `json:"all"`
+	Week  Playtime         `json:"last_7_days"`
+	Today Playtime         `json:"today"`
+	Days  map[string]int64 `json:"days"`
+}
+
+func (a *ServerAPI) Playtime(ctx context.Context, discordID string) (PlaytimeAll, error) {
+	var out PlaytimeAll
+	err := a.do(ctx, "GET", "/api/ffc/bot/playtime?discord_id="+url.QueryEscape(discordID), nil, &out)
+	return out, err
+}

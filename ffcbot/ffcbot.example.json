@@ -1,0 +1,19 @@
+{
+  "app_id": "1579236768094617702",
+  "token_file": "/etc/ffc/discord-token",
+  "api_base": "http://127.0.0.1",
+  "api_key_file": "/etc/ffc/bot-api-key",
+  "database_url": "postgres:///ffcbot?host=/var/run/postgresql",
+  "announce_links": true,
+  "weekly_post": {"enabled": true, "weekday": "Monday", "hour_utc": 18},
+  "guilds": [
+    {
+      "guild_id": "1579260158918533210",
+      "links_channel": "1579261255921836132",
+      "battle_channel": "1579262046266990698",
+      "leaderboard_channel": "1579262434668060794",
+      "modqueue_channel": "1579262626985148606",
+      "mod_role": "1579260848072032417"
+    }
+  ]
+}
