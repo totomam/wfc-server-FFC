@@ -207,7 +207,7 @@ func (c *Connection) StartDiscordLink(discordID, friendCode string, now time.Tim
 	defer tx.Rollback(ctx) //nolint:errcheck
 
 	var gsbrcd, name string
-	err = tx.QueryRow(ctx, `SELECT u.gsbrcd, COALESCE(NULLIF(n.name, ''), u.last_ingamesn, '') FROM users u
+	err = tx.QueryRow(ctx, `SELECT u.gsbrcd, COALESCE(NULLIF(u.last_ingamesn, ''), NULLIF(n.name, ''), '') FROM users u
 		LEFT JOIN ffc_lb_names n ON n.profile_id = u.profile_id WHERE u.profile_id = $1`, int64(pid)).Scan(&gsbrcd, &name)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return LinkStart{}, ErrLinkUnknownProfile
@@ -379,7 +379,7 @@ type DiscordProfile struct {
 func (c *Connection) DiscordProfiles(discordID string) ([]DiscordProfile, error) {
 	ctx, cancel := c.callCtx()
 	defer cancel()
-	rows, err := c.pool.Query(ctx, `SELECT l.profile_id, l.discord_id, COALESCE(NULLIF(n.name, ''), u.last_ingamesn, ''), COALESCE(u.gsbrcd, ''), l.device, l.linked_at
+	rows, err := c.pool.Query(ctx, `SELECT l.profile_id, l.discord_id, COALESCE(NULLIF(u.last_ingamesn, ''), NULLIF(n.name, ''), ''), COALESCE(u.gsbrcd, ''), l.device, l.linked_at
 		FROM ffc_discord_links l LEFT JOIN users u ON u.profile_id = l.profile_id LEFT JOIN ffc_lb_names n ON n.profile_id = l.profile_id
 		WHERE $1 = '' OR l.discord_id = $1 ORDER BY l.discord_id, l.linked_at`, discordID)
 	if err != nil {
