@@ -92,6 +92,9 @@ AND NOT EXISTS (SELECT 1 FROM ffc_restore_requests WHERE old_profile_id = users.
 AND NOT EXISTS (SELECT 1 FROM ffc_restore_requests WHERE new_user_id = users.user_id AND status = 'success' AND NOT undone)
 ORDER BY profile_id FOR UPDATE`
 
+	queryAlreadyRestored = `SELECT EXISTS(SELECT 1 FROM ffc_restore_requests WHERE status = 'success' AND NOT undone
+AND (old_profile_id = $1 OR new_user_id = $2))`
+
 	queryInsertRestoreRequest = `INSERT INTO ffc_restore_requests (old_profile_id, new_profile_id, new_user_id, status, reason, ip, ingame_name, friend_code)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`
 
@@ -271,6 +274,19 @@ func (c *Connection) SelfServiceRestore(name string, since time.Time, friendCode
 
 	candidate := candidates[0]
 	newPID := candidate.ProfileId
+
+	// A concurrent attempt that blocked on the row lock above got the row back from Postgres' READ COMMITTED
+	// recheck, which re-tests the locked row's new version but evaluates the NOT EXISTS sub-selects with the
+	// statement's OLD snapshot - so a row a concurrent winner has just restored can come back as a "candidate"
+	// under its restored id. This statement takes a fresh snapshot (the winner has committed by the time the lock
+	// was granted) and turns that case into the same answer as arriving a moment later: no_matching_profile.
+	var alreadyRestored bool
+	if err := tx.QueryRow(ctx, queryAlreadyRestored, newPID, candidate.UserId).Scan(&alreadyRestored); err != nil {
+		return SelfServiceRestoreResult{}, err
+	}
+	if alreadyRestored {
+		return SelfServiceRestoreResult{Reason: "no_matching_profile"}, nil
+	}
 
 	// reject records a rejection (now that a candidate profile is identified, there's something to key the audit
 	// row on) and commits - nothing else was written, but committing releases the row lock promptly rather than
