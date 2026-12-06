@@ -34,7 +34,8 @@ func TestFFCTblMainNaCaps(t *testing.T) {
 		{ffcField("rev1_name", "unicodeStringValue", strings.Repeat("N", 16)), true},
 		{ffcField("rev3_name", "unicodeStringValue", strings.Repeat("N", 17)), false},
 		{ffcField("rev5_name", "unicodeStringValue", strings.Repeat("N", 40)), false},
-		{ffcField("group1", "intValue", "0"), true},
+		{ffcField("group1", "intValue", "0"), false}, // SEC-151: 0 is menu index -1
+		{ffcField("group1", "intValue", "1"), true},
 		{ffcField("group1", "intValue", "8"), true},
 		{ffcField("group1", "intValue", "9"), false},
 		{ffcField("group2", "intValue", "-1"), false},

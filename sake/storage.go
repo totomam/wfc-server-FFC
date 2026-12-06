@@ -363,6 +363,15 @@ func createRecord(moduleName string, profileId uint32, gameInfo common.GameInfo,
 		}}
 	}
 
+	if table.CheckRecordFunc != nil {
+		if bad := table.CheckRecordFunc(record.Fields); bad != "" {
+			logging.Error(moduleName, "Create in table", aurora.Cyan(request.TableID), "refused: invalid value for field", aurora.Cyan(bad).String()+":", aurora.Cyan(record.Fields[bad].Value))
+			return StorageResponseBody{CreateRecordResponse: &CreateRecordResponse{
+				CreateRecordResult: ResultFieldTypeInvalid,
+			}}
+		}
+	}
+
 	record.GameId = gameInfo.GameID
 	record.TableId = request.TableID
 	record.RecordId = 0
@@ -484,6 +493,31 @@ func updateRecord(moduleName string, profileId uint32, gameInfo common.GameInfo,
 	record.TableId = request.TableID
 	record.RecordId = int32(request.RecordID)
 	record.OwnerId = int32(profileId)
+
+	if table.CheckRecordFunc != nil {
+		// An update may carry only some fields: check the record as it will be stored (stored fields with the
+		// input applied), so a slot's rules follow its rev_id_N even when rev_id_N itself isn't in this request.
+		stored, err := sakeStoredRecordFields(gameInfo.GameID, int32(profileId), request.TableID, record.RecordId)
+		if err != nil {
+			logging.Error(moduleName, "Failed to read the stored record for the update check:", err)
+			return StorageResponseBody{UpdateRecordResponse: &UpdateRecordResponse{
+				UpdateRecordResult: ResultDatabaseUnavailable,
+			}}
+		}
+		merged := make(map[string]database.SakeField, len(stored)+len(record.Fields))
+		for k, v := range stored {
+			merged[k] = v
+		}
+		for k, v := range record.Fields {
+			merged[k] = v
+		}
+		if bad := table.CheckRecordFunc(merged); bad != "" {
+			logging.Error(moduleName, "Update of record", aurora.Cyan(record.RecordId), "refused: invalid value for field", aurora.Cyan(bad).String()+":", aurora.Cyan(merged[bad].Value))
+			return StorageResponseBody{UpdateRecordResponse: &UpdateRecordResponse{
+				UpdateRecordResult: ResultFieldTypeInvalid,
+			}}
+		}
+	}
 
 	err := db.UpdateSakeRecord(record, int32(profileId))
 	if err != nil {
@@ -725,4 +759,14 @@ func (body *StorageResponseBody) setResultTag(xmlName string, result Result) {
 	default:
 		body.setExtraResultTag(xmlName, result)
 	}
+}
+
+// sakeStoredRecordFields returns the owner's stored record's fields (nil, nil if there is no such record: the update
+// itself then fails with RecordNotFound/NotOwned). A variable so tests can run without a database.
+var sakeStoredRecordFields = func(gameID int, ownerID int32, tableID string, recordID int32) (map[string]database.SakeField, error) {
+	records, err := db.GetSakeRecords(gameID, []int32{ownerID}, tableID, []int32{recordID}, nil, "")
+	if err != nil || len(records) == 0 {
+		return nil, err
+	}
+	return records[0].Fields, nil
 }

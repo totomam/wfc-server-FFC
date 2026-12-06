@@ -84,6 +84,9 @@ type SakeTable struct {
 	RequireAllFields bool
 	// If true, Sake will return a NoPermission error for requests that don't have a custom handler
 	Reserved bool
+	// Optional whole-record check for CreateRecord/UpdateRecord input (rules that span several fields). It gets the
+	// record as it will be stored and returns the first offending field name, or "" if the record is fine.
+	CheckRecordFunc func(fields map[string]database.SakeField) string
 	// Custom handler for SearchForRecords. Returns an array of response Sake records.
 	SearchForRecordsHandler func(string, StorageRequestCommon) ([]database.SakeRecord, bool)
 	// Field definitions for this table. The key is the field name.
@@ -100,11 +103,12 @@ func isFFCAiPolicy(value string) bool {
 	return err == nil && v >= 0 && v <= 5
 }
 
-// isFFCGroup: dental2ds group1/group2 index 4 tables of 9 entries in the game (ov007, FFC decomp NET-05/NET-39),
-// so only 0..8 is safe to serve to other players.
+// isFFCGroup: dental2ds group1/group2 index 4 tables of 9 entries in the game (ov007, FFC decomp NET-05/NET-39).
+// A real save holds 1..8: 0 becomes menu index -1 when the player's own record is loaded (decomp SEC-151), so only
+// 1..8 is accepted.
 func isFFCGroup(value string) bool {
 	v, err := strconv.Atoi(value)
-	return err == nil && v >= 0 && v <= 8
+	return err == nil && v >= 1 && v <= 8
 }
 
 // dental2ds tbl_main_na string caps (FFC decomp NET-39; client buffers: player_name 9, team_name 21, nicknames 16+NUL
@@ -129,28 +133,29 @@ var TableDefinitions = map[string]SakeTable{
 		Hardened:         true,
 		EnforceLimit:     true,
 		RequireAllFields: true,
+		CheckRecordFunc:  checkFFCTblMainNaRecord,
 		// The 82 fields CreateRecord writes (names and types from the game's ROM tables, FFC decomp
 		// docs/online/wiimmfi/tbl_main_na.json); Hardened rejects anything else so a client cannot add
 		// fields or change a field's type. battle_* are never sent by CreateRecord but GetSpecificRecords asks for them
 		// (Battle button). Note battle_win/lose/draw are self-reported by the owner (no server-side verification).
 		Fields: map[string]SakeFieldDefinition{
-			"player_level":  {Type: database.SakeFieldTypeInt},
-			"player_symbol": {Type: database.SakeFieldTypeInt},
+			"player_level":  {Type: database.SakeFieldTypeInt, IsValidFunc: isFFCPlayerLevel},
+			"player_symbol": {Type: database.SakeFieldTypeInt, IsValidFunc: isFFCPlayerSymbol},
 			"team_name":     {Type: database.SakeFieldTypeUnicodeString, LengthLimit: ffcTeamNameMax},
-			"formation":     {Type: database.SakeFieldTypeInt},
+			"formation":     {Type: database.SakeFieldTypeInt, IsValidFunc: isFFCFormation},
 			"ai_1":          {Type: database.SakeFieldTypeInt, IsValidFunc: isFFCAiPolicy},
 			"ai_2":          {Type: database.SakeFieldTypeInt, IsValidFunc: isFFCAiPolicy},
 			"ai_3":          {Type: database.SakeFieldTypeInt, IsValidFunc: isFFCAiPolicy},
 			"ai_4":          {Type: database.SakeFieldTypeInt, IsValidFunc: isFFCAiPolicy},
-			"team_rank":     {Type: database.SakeFieldTypeInt},
+			"team_rank":     {Type: database.SakeFieldTypeInt, IsValidFunc: isFFCTeamRank},
 			"group1":        {Type: database.SakeFieldTypeInt, IsValidFunc: isFFCGroup},
 			"group2":        {Type: database.SakeFieldTypeInt, IsValidFunc: isFFCGroup},
 			"player_name":   {Type: database.SakeFieldTypeUnicodeString, LengthLimit: ffcPlayerNameMax},
-			"rev_id_1":      {Type: database.SakeFieldTypeInt},
-			"rev_id_2":      {Type: database.SakeFieldTypeInt},
-			"rev_id_3":      {Type: database.SakeFieldTypeInt},
-			"rev_id_4":      {Type: database.SakeFieldTypeInt},
-			"rev_id_5":      {Type: database.SakeFieldTypeInt},
+			"rev_id_1":      {Type: database.SakeFieldTypeInt, IsValidFunc: isFFCRevID},
+			"rev_id_2":      {Type: database.SakeFieldTypeInt, IsValidFunc: isFFCRevID},
+			"rev_id_3":      {Type: database.SakeFieldTypeInt, IsValidFunc: isFFCRevID},
+			"rev_id_4":      {Type: database.SakeFieldTypeInt, IsValidFunc: isFFCRevID},
+			"rev_id_5":      {Type: database.SakeFieldTypeInt, IsValidFunc: isFFCRevID},
 			"rev1_name":     {Type: database.SakeFieldTypeUnicodeString, LengthLimit: ffcNicknameMax},
 			"rev1_rank":     {Type: database.SakeFieldTypeInt},
 			"rev1_bp":       {Type: database.SakeFieldTypeInt},
