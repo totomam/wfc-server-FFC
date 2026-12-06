@@ -104,6 +104,16 @@ type Config struct {
 	// BalanceEditor: the owner's balance editor page (own HTTPS listener, password login; package editor). Disabled
 	// unless <enabled>true</enabled>. CatalogDir is also read by POST /api/ffc/admin/table for the full overlay check.
 	BalanceEditor BalanceEditorConfig `xml:"balanceEditor"`
+
+	// DiscordBot: battle records, active playtime and Discord links for the FFC Discord bot (package ffcplay,
+	// api/ffc_bot.go). Off unless <enabled>true</enabled>. APIKeyPath: file holding the bot's own API key (header
+	// X-Bot-Key on /api/ffc/bot/*, loopback only); no file or an empty one = the bot API answers 404.
+	DiscordBot DiscordBotConfig `xml:"discordBot"`
+}
+
+type DiscordBotConfig struct {
+	Enabled    bool   `xml:"enabled"`
+	APIKeyPath string `xml:"apiKeyPath"`
 }
 
 // BalanceEditorConfig: every key optional; GetConfig fills the defaults below.

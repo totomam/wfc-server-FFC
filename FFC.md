@@ -250,3 +250,28 @@ Read-only JSON on the NAS HTTP port, no auth, CORS `*`; computed on read from `m
   parts first, manifest last (atomic renames); `display` adds/updates the modes.tsv row; counter <= installed refused
   unless `force`. `GET /api/ffc/admin/boot` lists manifests (counter, label, parts, missing, listed).
   Client: ffc-decomp `tools/online_upload.py`.
+
+## Discord bot data: battles, playtime, account links (ops 2026-12-06, server part of ffcbot/)
+- Off unless config.xml `<discordBot><enabled>true</enabled><apiKeyPath>/etc/ffc/bot-api-key</apiKeyPath></discordBot>`.
+  Tables are created either way (`database/ffc_play.go`); package `ffcplay` records, the bot (ffcbot/) reads.
+- Battles (`ffc_battles`): one row per RESV_OK pairing (any match type), written when it ends: `host_pid` = the side that
+  answered RESV_OK, `guest_pid` = the side that sent RESERVATION, `mtype` (0/1 Anybody, 2/3 friends), NATNEG pair result,
+  `connected` (result 1), `end_reason`: `left_match` (a player's GP status left 2/6, >= 10 s after NATNEG),
+  `disconnect`, `natneg_failed`, `no_natneg` (no result within 60 s), `superseded` (a new reservation), `timeout` (3 h),
+  `server_restart`. The server cannot see who won.
+- Playtime (`ffc_playtime_daily`, per profile per UTC day): in a match (status 2/6) counted up to 45 min per stretch,
+  searching (3) up to 10 min, menu only 3 min after the player's last non-keep-alive command; a 15 min gap or the
+  connection closing ends a stretch. Credited to the UTC day of the end of each interval; flushed every minute.
+- Links (`ffc_discord_links`, one Discord account -> many profiles, one account per profile): the bot asks for a
+  challenge with the player's friend code; the server checks the code's checksum against that profile, refuses a
+  profile linked to another account, and hands out a one-time friend code of profile id 999100000..999199999 (never
+  reissued within 30 days, valid 15 min, at most 3 open per account). When the profile sends addbuddy for that id
+  (adding the code in game, or the login friend-list sync), the link is made. The device kind ("melonDS" or "DS", never
+  the console owner's nickname) comes from the last NAS login of that console. A link follows its profile through a
+  self-service restore, its undo (which now needs force once the restored profile has a link, battles or playtime)
+  and the admin restore_fc.
+- Bot API: `/api/ffc/bot/*`, loopback only, header `X-Bot-Key` = contents of `apiKeyPath` (>= 32 characters; NOT the
+  admin apiSecret; failed keys share the admin 10/min limit). `POST link/start {"discord_id","friend_code"}`,
+  `GET link/status?id=`, `POST unlink {"discord_id","profile_id","mod"}`, `GET profiles?discord_id=|all=1`,
+  `GET battles?after=&limit=` (connected + ended only, with both Discord ids when linked), `GET playtime?discord_id=`.
+- Results, Elo, levels and the leaderboard live in the bot's own database (ffcbot/README.md), not here.

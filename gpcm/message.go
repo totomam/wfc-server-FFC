@@ -9,6 +9,7 @@ import (
 	"time"
 	"wwfc/common"
 	"wwfc/ffcmatch"
+	"wwfc/ffcplay"
 	"wwfc/logging"
 	"wwfc/qr2"
 
@@ -395,6 +396,11 @@ func (g *GameSpySession) mungeMatchReservationResult(cmd byte, toSession *GameSp
 
 	msgMatchData.ResvOK.PublicIP = uint32(searchId & 0xffffffff)
 	msgMatchData.ResvOK.PublicPort = uint16(searchId >> 32)
+
+	// FFC battle record (ffcplay): this profile accepted toProfileId's RESERVATION.
+	if toSession.Reservation.Reservation != nil && toSession.ReservationPID == g.User.ProfileId {
+		ffcplay.Reserved(g.User.ProfileId, toProfileId, toSession.Reservation.Reservation.MatchType)
+	}
 	return true
 }
 

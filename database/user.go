@@ -109,12 +109,25 @@ func (c *Connection) UpdateProfileID(user *User, newProfileId uint32) error {
 		return ErrProfileIDInUse
 	}
 
-	_, err = c.pool.Exec(ctx, UpdateUserProfileID, user.UserId, user.GsbrCode, newProfileId)
-	if err == nil {
-		user.ProfileId = newProfileId
+	tx, err := c.pool.Begin(ctx)
+	if err != nil {
+		return err
 	}
-
-	return err
+	defer tx.Rollback(ctx) //nolint:errcheck
+	if _, err = tx.Exec(ctx, UpdateUserProfileID, user.UserId, user.GsbrCode, newProfileId); err != nil {
+		return err
+	}
+	// A Discord link (ffc_play.go) follows the profile to its new id (admin restore_fc).
+	if user.ProfileId != 0 {
+		if _, err = tx.Exec(ctx, queryMoveDiscordLink, newProfileId, user.ProfileId); err != nil {
+			return err
+		}
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return err
+	}
+	user.ProfileId = newProfileId
+	return nil
 }
 
 func GetUniqueUserID() uint64 {

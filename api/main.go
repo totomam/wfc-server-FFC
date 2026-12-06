@@ -56,6 +56,12 @@ func StartServer(reload bool) {
 
 	// Start SQL
 	db = database.Start(config)
+
+	// FFC Discord bot API (ffc_bot.go): only with <discordBot><enabled> and a key file.
+	if config.DiscordBot.Enabled {
+		botAPIKey = loadBotAPIKey(config.DiscordBot.APIKeyPath)
+		botDB = &db
+	}
 	ffcbonus.NewsSource = ffcNews   // #76 in-game news (ffc_news.go)
 	ffcbonus.BadgeSource = ffcBadge // #78 Plaza ghost badges (ffc_badge.go)
 	ffcstats.Names = ffcLbNames     // #52 leaderboard names (ffc_lbnames.go)
@@ -120,4 +126,12 @@ func RegisterHandlers(mux *http.ServeMux) {
 	mux.HandleFunc("/api/ffc/admin/bans", adminGuard(HandleFFCAdminBans)) // active bans
 	mux.HandleFunc("/api/ffc/admin/lockdown", adminGuard(HandleFFCLockdown))
 	mux.HandleFunc("/api/ffc/admin/ui", adminGuard(HandleFFCAdminUI)) // read-only admin page
+
+	// FFC Discord bot (ffc_bot.go): loopback + bot key only.
+	mux.HandleFunc("/api/ffc/bot/link/start", botGuard(HandleFFCBotLinkStart))
+	mux.HandleFunc("/api/ffc/bot/link/status", botGuard(HandleFFCBotLinkStatus))
+	mux.HandleFunc("/api/ffc/bot/unlink", botGuard(HandleFFCBotUnlink))
+	mux.HandleFunc("/api/ffc/bot/profiles", botGuard(HandleFFCBotProfiles))
+	mux.HandleFunc("/api/ffc/bot/battles", botGuard(HandleFFCBotBattles))
+	mux.HandleFunc("/api/ffc/bot/playtime", botGuard(HandleFFCBotPlaytime))
 }

@@ -160,6 +160,14 @@
           <maxConnsPerIP>4</maxConnsPerIP>
      </balanceEditor>
 
+     <!-- FFC Discord bot data (FFC.md "Discord bot data"): records battles, active playtime and Discord account links
+          for ffcbot/. apiKeyPath = a file (chmod 600, owner the service user) holding the bot's own key, at least 32
+          characters, e.g. `openssl rand -hex 32`; the bot sends it as X-Bot-Key. Loopback only. -->
+     <discordBot>
+          <enabled>false</enabled>
+          <apiKeyPath>/etc/ffc/bot-api-key</apiKeyPath>
+     </discordBot>
+
      <eventReporting>
           <!-- Enable to log events to the "events" table in the database -->
           <logToDatabase>true</logToDatabase>

@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 	"wwfc/common"
+	"wwfc/ffcplay"
 	"wwfc/logging"
 	"wwfc/qr2"
 
@@ -89,6 +90,8 @@ func (g *GameSpySession) addFriend(command common.GameSpyCommand) {
 
 	fc := common.CalcFriendCodeString(uint32(newProfileId), g.User.GsbrCode[:4])
 	logging.Info(g.ModuleName, "Add friend:", aurora.Cyan(strNewProfileId), aurora.Cyan(fc))
+	// A Discord link challenge (ffcplay): the profile proves it is theirs by adding the one-time friend code.
+	ffcplay.Friend(g.User.ProfileId, g.User.UserId, uint32(newProfileId))
 
 	mutex.Lock()
 	defer mutex.Unlock()
@@ -231,6 +234,7 @@ func (g *GameSpySession) setStatus(command common.GameSpyCommand) {
 	}
 
 	qr2.ProcessGPStatusUpdate(g.User.ProfileId, g.QR2IP, status)
+	ffcplay.Status(g.User.ProfileId, status)
 
 	statusMsg := "|s|" + status + "|ss|" + statstring + "|ls|" + locstring + "|ip|0|p|0|qm|0"
 

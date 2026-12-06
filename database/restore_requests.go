@@ -120,7 +120,14 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`
 	EXISTS(SELECT 1 FROM sake_records WHERE owner_id = $1) OR
 	EXISTS(SELECT 1 FROM sake_ratings WHERE rater_profile_id = $1) OR
 	EXISTS(SELECT 1 FROM gamestats_public_data WHERE profile_id = $1) OR
-	EXISTS(SELECT 1 FROM mario_kart_wii_sake WHERE pid = $1)`
+	EXISTS(SELECT 1 FROM mario_kart_wii_sake WHERE pid = $1) OR
+	EXISTS(SELECT 1 FROM ffc_discord_links WHERE profile_id = $1) OR
+	EXISTS(SELECT 1 FROM ffc_battles WHERE host_pid = $1 OR guest_pid = $1) OR
+	EXISTS(SELECT 1 FROM ffc_playtime_daily WHERE profile_id = $1)`
+
+	// A Discord link (ffc_play.go) follows its profile through a restore and an undo, in the same transaction.
+	// Moving FROM $2 TO $1; the target never has a link of its own (queryProfileHasOtherTableData above).
+	queryMoveDiscordLink = `UPDATE ffc_discord_links SET profile_id = $1 WHERE profile_id = $2`
 )
 
 // txQuerier is satisfied by both pgx.Tx and *pgxpool.Pool, so profileHasOtherTableData can run either inside an
@@ -315,6 +322,9 @@ func (c *Connection) SelfServiceRestore(name string, since time.Time, friendCode
 		}
 		return SelfServiceRestoreResult{}, err
 	}
+	if _, err := tx.Exec(ctx, queryMoveDiscordLink, pid, newPID); err != nil {
+		return SelfServiceRestoreResult{}, err
+	}
 
 	if _, err := tx.Exec(ctx, queryInsertRestoreRequest, pid, newPID, candidate.UserId, "success", "", ip, name, friendCode); err != nil {
 		if isUniqueViolation(err) {
@@ -432,6 +442,9 @@ func (c *Connection) UndoRestore(id int64, force bool) (oldPID, newPID uint32, e
 		if isUniqueViolation(err) {
 			return oldPID, newPID, ErrProfileIDInUse
 		}
+		return oldPID, newPID, err
+	}
+	if _, err = tx.Exec(ctx, queryMoveDiscordLink, newPID, oldPID); err != nil {
 		return oldPID, newPID, err
 	}
 

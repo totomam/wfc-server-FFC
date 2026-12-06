@@ -9,6 +9,7 @@ import (
 	"wwfc/common"
 	"wwfc/database"
 	"wwfc/ffclockdown"
+	"wwfc/ffcplay"
 	"wwfc/logging"
 
 	"github.com/logrusorgru/aurora/v3"
@@ -174,6 +175,7 @@ func login(moduleName string, fields map[string][]byte) map[string]string {
 			ingamesn = devname
 		}
 		logging.Notice(moduleName, "Login (DS)", aurora.Cyan(token.UserID), aurora.Cyan(string(gsbrcd)), "devname:", aurora.Cyan(common.UTF16Decode(devname, endianness)), "name:", aurora.Cyan(ingamesnStr))
+		ffcplay.NoteDevice(token.UserID, common.UTF16Decode(devname, endianness)) // "melonDS" or "DS" for /link (ffcplay)
 
 	case true:
 		cfc, ok := fields["cfc"]

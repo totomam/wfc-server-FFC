@@ -7,6 +7,7 @@ import (
 	"wwfc/common"
 	"wwfc/database"
 	"wwfc/ffclimit"
+	"wwfc/ffcplay"
 	"wwfc/logging"
 	"wwfc/qr2"
 
@@ -81,6 +82,9 @@ func StartServer(reload bool) {
 
 	allowDefaultDolphinKeys = config.AllowDefaultDolphinKeys
 
+	// FFC Discord bot data (ffcplay): tables always exist (UpdateTables), recording only when enabled.
+	ffcplay.Configure(config.DiscordBot.Enabled, &db)
+
 	if reload {
 		err := loadState()
 		if err != nil {
@@ -104,6 +108,8 @@ func StartServer(reload bool) {
 }
 
 func Shutdown() {
+	ffcplay.Shutdown()
+
 	err := saveState()
 	if err != nil {
 		logging.Error("GPCM", "Failed to save state:", err)
@@ -137,6 +143,7 @@ func CloseConnection(index uint64) {
 			"profile_id": session.User.ProfileId,
 		})
 		session.presenceOffline()
+		ffcplay.Closed(session.User.ProfileId)
 	}
 
 	mutex.Lock()
@@ -265,12 +272,25 @@ func HandlePacket(index uint64, data []byte) {
 
 	// Commands must be handled in a certain order, not in the order supplied by the client
 
+	// FFC playtime (ffcplay): the time since this player's previous packet is credited before anything here
+	// changes their status. "ka" only = an idle console's keep-alive.
 	commands = session.handleCommand("ka", commands, func(command common.GameSpyCommand) {
 		_ = common.SendPacket(ServerName, session.ConnIndex, []byte(`\ka\\final\`))
 	})
 	commands = session.handleCommand("login", commands, session.login)
 	commands = session.handleCommand("wl:exlogin", commands, session.exLogin)
 	commands = session.ignoreCommand("logout", commands)
+
+	if session.LoggedIn && len(commands) != 0 {
+		keepAliveOnly := true
+		for _, c := range commands {
+			if c.Command != "ka" {
+				keepAliveOnly = false
+				break
+			}
+		}
+		ffcplay.Command(session.User.ProfileId, keepAliveOnly)
+	}
 
 	if len(commands) != 0 && !session.LoggedIn {
 		logging.Error(session.ModuleName, "Attempt to run command before login:", aurora.Cyan(commands[0]))

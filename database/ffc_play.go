@@ -1,0 +1,522 @@
+package database
+
+import (
+	"errors"
+	"strconv"
+	"time"
+	"wwfc/common"
+
+	"github.com/jackc/pgx/v4"
+)
+
+// FFC battle records, active playtime and Discord links (package ffcplay records them; api/ffc_bot.go serves
+// them to the Discord bot on loopback). Nothing here is written unless config.xml <discordBot><enabled> is true.
+//
+//   ffc_battles              one row per friend/Anybody match the server saw reserved (RESV_OK), written when it
+//                            ends: NATNEG pair result, whether it connected, when it ended and why.
+//   ffc_playtime_daily       active seconds per profile per UTC day (idle menu time not counted, see ffcplay).
+//   ffc_discord_links        profile -> Discord account (one account, many profiles; one account per profile).
+//   ffc_discord_link_requests a /link attempt: the player adds the one-time challenge friend code in game; the
+//                            server sees that addbuddy from the profile and completes the link.
+
+const ffcPlayTables = `
+CREATE TABLE IF NOT EXISTS public.ffc_battles (
+	id bigserial PRIMARY KEY,
+	host_pid bigint NOT NULL,
+	guest_pid bigint NOT NULL,
+	mtype smallint NOT NULL,
+	reserved_at timestamp without time zone NOT NULL,
+	natneg_result smallint,
+	natneg_at timestamp without time zone,
+	connected boolean NOT NULL DEFAULT false,
+	ended_at timestamp without time zone,
+	end_reason character varying NOT NULL DEFAULT '' CHECK (LENGTH(end_reason) <= 32)
+);
+CREATE INDEX IF NOT EXISTS ffc_battles_host_idx ON public.ffc_battles (host_pid);
+CREATE INDEX IF NOT EXISTS ffc_battles_guest_idx ON public.ffc_battles (guest_pid);
+
+CREATE TABLE IF NOT EXISTS public.ffc_playtime_daily (
+	profile_id bigint NOT NULL,
+	day date NOT NULL,
+	active_s integer NOT NULL DEFAULT 0,
+	match_s integer NOT NULL DEFAULT 0,
+	search_s integer NOT NULL DEFAULT 0,
+	lobby_s integer NOT NULL DEFAULT 0,
+	PRIMARY KEY (profile_id, day)
+);
+
+CREATE TABLE IF NOT EXISTS public.ffc_discord_links (
+	profile_id bigint PRIMARY KEY,
+	discord_id character varying NOT NULL CHECK (discord_id ~ '^[0-9]{1,20}$'),
+	device character varying NOT NULL DEFAULT '' CHECK (LENGTH(device) <= 16),
+	linked_at timestamp without time zone NOT NULL DEFAULT (now() AT TIME ZONE 'UTC')
+);
+CREATE INDEX IF NOT EXISTS ffc_discord_links_discord_idx ON public.ffc_discord_links (discord_id);
+
+CREATE TABLE IF NOT EXISTS public.ffc_discord_link_requests (
+	id bigserial PRIMARY KEY,
+	discord_id character varying NOT NULL CHECK (discord_id ~ '^[0-9]{1,20}$'),
+	profile_id bigint NOT NULL,
+	challenge_pid bigint NOT NULL,
+	created_at timestamp without time zone NOT NULL,
+	expires_at timestamp without time zone NOT NULL,
+	done_at timestamp without time zone
+);
+CREATE INDEX IF NOT EXISTS ffc_discord_link_requests_challenge_idx ON public.ffc_discord_link_requests (challenge_pid, created_at);
+CREATE INDEX IF NOT EXISTS ffc_discord_link_requests_profile_idx ON public.ffc_discord_link_requests (profile_id);`
+
+// Challenge profile ids: a range no real profile uses (real ones are 6xxxxxxxx and 1000000000+, server-made
+// ghosts 999000001+). A challenge id is never reissued within ChallengeReuseAfter.
+const (
+	ChallengePIDMin     = 999100000
+	ChallengePIDMax     = 999199999
+	ChallengeTTL        = 15 * time.Minute
+	ChallengeReuseAfter = 30 * 24 * time.Hour
+	// Per Discord account: open (unexpired, not done) requests at once.
+	maxOpenLinkRequests = 3
+)
+
+var (
+	ErrLinkBadFriendCode   = errors.New("bad_friend_code")
+	ErrLinkUnknownProfile  = errors.New("unknown_profile")
+	ErrLinkOtherAccount    = errors.New("linked_to_other_account")
+	ErrLinkAlreadyLinked   = errors.New("already_linked")
+	ErrLinkTooManyRequests = errors.New("too_many_requests")
+	ErrLinkNoChallenge     = errors.New("no_free_challenge")
+	ErrBadDiscordID        = errors.New("bad_discord_id")
+)
+
+func (c *Connection) CreateFFCPlayTables() error {
+	ctx, cancel := c.migrateCtx()
+	defer cancel()
+	_, err := c.pool.Exec(ctx, ffcPlayTables)
+	return err
+}
+
+// ValidDiscordID: a Discord snowflake as decimal text.
+func ValidDiscordID(s string) bool {
+	if len(s) == 0 || len(s) > 20 {
+		return false
+	}
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	_, err := strconv.ParseUint(s, 10, 64)
+	return err == nil
+}
+
+// IsChallengePID: cheap range check for gpcm's addbuddy hot path.
+func IsChallengePID(pid uint32) bool {
+	return pid >= ChallengePIDMin && pid <= ChallengePIDMax
+}
+
+type Battle struct {
+	ID           int64      `json:"id"`
+	HostPID      uint32     `json:"host_pid"`
+	GuestPID     uint32     `json:"guest_pid"`
+	MType        int        `json:"mtype"`
+	ReservedAt   time.Time  `json:"reserved_at"`
+	NatnegResult *int       `json:"natneg_result"`
+	NatnegAt     *time.Time `json:"natneg_at"`
+	Connected    bool       `json:"connected"`
+	EndedAt      *time.Time `json:"ended_at"`
+	EndReason    string     `json:"end_reason"`
+}
+
+func (c *Connection) InsertBattle(b Battle) (int64, error) {
+	ctx, cancel := c.callCtx()
+	defer cancel()
+	var id int64
+	err := c.pool.QueryRow(ctx, `INSERT INTO ffc_battles (host_pid, guest_pid, mtype, reserved_at, natneg_result, natneg_at, connected, ended_at, end_reason)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+		int64(b.HostPID), int64(b.GuestPID), b.MType, b.ReservedAt.UTC(), b.NatnegResult, utcPtr(b.NatnegAt), b.Connected, utcPtr(b.EndedAt), truncate(b.EndReason, 32)).Scan(&id)
+	return id, err
+}
+
+func fcDigits(s string) string {
+	out := make([]byte, 0, 12)
+	for i := 0; i < len(s); i++ {
+		if s[i] >= '0' && s[i] <= '9' {
+			out = append(out, s[i])
+		}
+	}
+	return string(out)
+}
+
+func utcPtr(t *time.Time) *time.Time {
+	if t == nil {
+		return nil
+	}
+	u := t.UTC()
+	return &u
+}
+
+func truncate(s string, n int) string {
+	if len(s) > n {
+		return s[:n]
+	}
+	return s
+}
+
+// AddPlaytime adds seconds to a profile's row for day (UTC date).
+func (c *Connection) AddPlaytime(pid uint32, day time.Time, active, match, search, lobby int) error {
+	ctx, cancel := c.callCtx()
+	defer cancel()
+	_, err := c.pool.Exec(ctx, `INSERT INTO ffc_playtime_daily (profile_id, day, active_s, match_s, search_s, lobby_s)
+		VALUES ($1, $2::date, $3, $4, $5, $6)
+		ON CONFLICT (profile_id, day) DO UPDATE SET active_s = ffc_playtime_daily.active_s + EXCLUDED.active_s,
+			match_s = ffc_playtime_daily.match_s + EXCLUDED.match_s, search_s = ffc_playtime_daily.search_s + EXCLUDED.search_s,
+			lobby_s = ffc_playtime_daily.lobby_s + EXCLUDED.lobby_s`,
+		int64(pid), day.UTC().Format("2006-01-02"), active, match, search, lobby)
+	return err
+}
+
+type LinkStart struct {
+	RequestID      int64     `json:"request_id"`
+	ProfileID      uint32    `json:"profile_id"`
+	Name           string    `json:"name"`
+	ChallengeCode  string    `json:"challenge_code"`
+	ExpiresAt      time.Time `json:"expires_at"`
+	AlreadyYours   bool      `json:"already_yours"`
+	PlayerGameCode string    `json:"-"`
+}
+
+// StartDiscordLink checks friendCode, refuses a profile linked to another account, and issues a challenge id.
+func (c *Connection) StartDiscordLink(discordID, friendCode string, now time.Time) (LinkStart, error) {
+	if !ValidDiscordID(discordID) {
+		return LinkStart{}, ErrBadDiscordID
+	}
+	digits := fcDigits(friendCode)
+	if len(digits) != 12 {
+		return LinkStart{}, ErrLinkBadFriendCode
+	}
+	fc, _ := strconv.ParseUint(digits, 10, 64)
+	pid := uint32(fc & 0xffffffff)
+	if pid == 0 {
+		return LinkStart{}, ErrLinkBadFriendCode
+	}
+	now = now.UTC()
+	ctx, cancel := c.callCtx()
+	defer cancel()
+	tx, err := c.pool.Begin(ctx)
+	if err != nil {
+		return LinkStart{}, err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+
+	var gsbrcd, name string
+	err = tx.QueryRow(ctx, `SELECT u.gsbrcd, COALESCE(NULLIF(n.name, ''), u.last_ingamesn, '') FROM users u
+		LEFT JOIN ffc_lb_names n ON n.profile_id = u.profile_id WHERE u.profile_id = $1`, int64(pid)).Scan(&gsbrcd, &name)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return LinkStart{}, ErrLinkUnknownProfile
+	}
+	if err != nil {
+		return LinkStart{}, err
+	}
+	if len(gsbrcd) < 4 {
+		return LinkStart{}, ErrLinkUnknownProfile
+	}
+	if p, ok := common.FriendCodePID(digits, gsbrcd[:4]); !ok || p != pid {
+		return LinkStart{}, ErrLinkBadFriendCode
+	}
+
+	var owner string
+	err = tx.QueryRow(ctx, `SELECT discord_id FROM ffc_discord_links WHERE profile_id = $1`, int64(pid)).Scan(&owner)
+	if err == nil {
+		if owner == discordID {
+			return LinkStart{ProfileID: pid, Name: name, AlreadyYours: true}, ErrLinkAlreadyLinked
+		}
+		return LinkStart{}, ErrLinkOtherAccount
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return LinkStart{}, err
+	}
+
+	var open int
+	if err = tx.QueryRow(ctx, `SELECT count(*) FROM ffc_discord_link_requests WHERE discord_id = $1 AND done_at IS NULL AND expires_at > $2`,
+		discordID, now).Scan(&open); err != nil {
+		return LinkStart{}, err
+	}
+	if open >= maxOpenLinkRequests {
+		return LinkStart{}, ErrLinkTooManyRequests
+	}
+
+	// Serialize challenge allocation (two /link at once must not get the same id).
+	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(7203105)`); err != nil {
+		return LinkStart{}, err
+	}
+	var challenge int64
+	err = tx.QueryRow(ctx, `SELECT g FROM generate_series($1::bigint, $2::bigint) g
+		WHERE NOT EXISTS (SELECT 1 FROM ffc_discord_link_requests r WHERE r.challenge_pid = g AND r.created_at > $3)
+		AND NOT EXISTS (SELECT 1 FROM users WHERE profile_id = g)
+		ORDER BY random() LIMIT 1`, int64(ChallengePIDMin), int64(ChallengePIDMax), now.Add(-ChallengeReuseAfter)).Scan(&challenge)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return LinkStart{}, ErrLinkNoChallenge
+	}
+	if err != nil {
+		return LinkStart{}, err
+	}
+	expires := now.Add(ChallengeTTL)
+	var id int64
+	if err = tx.QueryRow(ctx, `INSERT INTO ffc_discord_link_requests (discord_id, profile_id, challenge_pid, created_at, expires_at)
+		VALUES ($1, $2, $3, $4, $5) RETURNING id`, discordID, int64(pid), challenge, now, expires).Scan(&id); err != nil {
+		return LinkStart{}, err
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return LinkStart{}, err
+	}
+	return LinkStart{
+		RequestID:     id,
+		ProfileID:     pid,
+		Name:          name,
+		ChallengeCode: common.CalcFriendCodeString(uint32(challenge), gsbrcd[:4]),
+		ExpiresAt:     expires,
+	}, nil
+}
+
+// CompleteDiscordLink: profile pid added challenge as a friend. Links it when an open request matches. linked is
+// false (nil error) when nothing matched (expired, already done, someone else's challenge).
+func (c *Connection) CompleteDiscordLink(pid, challenge uint32, device string, now time.Time) (linked bool, discordID string, err error) {
+	now = now.UTC()
+	ctx, cancel := c.callCtx()
+	defer cancel()
+	tx, err := c.pool.Begin(ctx)
+	if err != nil {
+		return false, "", err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	var reqID int64
+	err = tx.QueryRow(ctx, `SELECT id, discord_id FROM ffc_discord_link_requests
+		WHERE profile_id = $1 AND challenge_pid = $2 AND done_at IS NULL AND expires_at > $3
+		ORDER BY id DESC LIMIT 1 FOR UPDATE`, int64(pid), int64(challenge), now).Scan(&reqID, &discordID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, "", nil
+	}
+	if err != nil {
+		return false, "", err
+	}
+	tag, err := tx.Exec(ctx, `INSERT INTO ffc_discord_links (profile_id, discord_id, device, linked_at) VALUES ($1, $2, $3, $4)
+		ON CONFLICT (profile_id) DO NOTHING`, int64(pid), discordID, truncate(device, 16), now)
+	if err != nil {
+		return false, "", err
+	}
+	if _, err = tx.Exec(ctx, `UPDATE ffc_discord_link_requests SET done_at = $2 WHERE id = $1`, reqID, now); err != nil {
+		return false, "", err
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return false, "", err
+	}
+	return tag.RowsAffected() == 1, discordID, nil
+}
+
+type LinkRequestStatus struct {
+	RequestID int64      `json:"request_id"`
+	DiscordID string     `json:"discord_id"`
+	ProfileID uint32     `json:"profile_id"`
+	State     string     `json:"state"` // pending | linked | expired | failed
+	ExpiresAt time.Time  `json:"expires_at"`
+	DoneAt    *time.Time `json:"done_at"`
+}
+
+func (c *Connection) DiscordLinkRequest(id int64, now time.Time) (LinkRequestStatus, error) {
+	ctx, cancel := c.callCtx()
+	defer cancel()
+	var s LinkRequestStatus
+	var pid int64
+	var owner *string
+	err := c.pool.QueryRow(ctx, `SELECT r.id, r.discord_id, r.profile_id, r.expires_at, r.done_at, l.discord_id
+		FROM ffc_discord_link_requests r LEFT JOIN ffc_discord_links l ON l.profile_id = r.profile_id WHERE r.id = $1`, id).
+		Scan(&s.RequestID, &s.DiscordID, &pid, &s.ExpiresAt, &s.DoneAt, &owner)
+	if err != nil {
+		return s, err
+	}
+	s.ProfileID = uint32(pid)
+	switch {
+	case s.DoneAt != nil && owner != nil && *owner == s.DiscordID:
+		s.State = "linked"
+	case s.DoneAt != nil:
+		s.State = "failed" // challenge seen but the profile was meanwhile linked to someone else / unlinked
+	case now.UTC().After(s.ExpiresAt):
+		s.State = "expired"
+	default:
+		s.State = "pending"
+	}
+	return s, nil
+}
+
+// UnlinkDiscord removes pid's link. discordID "" = any owner (moderator unlink); otherwise only if it is theirs.
+func (c *Connection) UnlinkDiscord(pid uint32, discordID string) (bool, error) {
+	ctx, cancel := c.callCtx()
+	defer cancel()
+	var tagRows int64
+	if discordID == "" {
+		tag, err := c.pool.Exec(ctx, `DELETE FROM ffc_discord_links WHERE profile_id = $1`, int64(pid))
+		if err != nil {
+			return false, err
+		}
+		tagRows = tag.RowsAffected()
+	} else {
+		tag, err := c.pool.Exec(ctx, `DELETE FROM ffc_discord_links WHERE profile_id = $1 AND discord_id = $2`, int64(pid), discordID)
+		if err != nil {
+			return false, err
+		}
+		tagRows = tag.RowsAffected()
+	}
+	return tagRows == 1, nil
+}
+
+type DiscordProfile struct {
+	ProfileID  uint32    `json:"profile_id"`
+	DiscordID  string    `json:"discord_id"`
+	Name       string    `json:"name"`
+	FriendCode string    `json:"friend_code"`
+	Device     string    `json:"device"`
+	LinkedAt   time.Time `json:"linked_at"`
+}
+
+// DiscordProfiles: the profiles linked to discordID ("" = every link).
+func (c *Connection) DiscordProfiles(discordID string) ([]DiscordProfile, error) {
+	ctx, cancel := c.callCtx()
+	defer cancel()
+	rows, err := c.pool.Query(ctx, `SELECT l.profile_id, l.discord_id, COALESCE(NULLIF(n.name, ''), u.last_ingamesn, ''), COALESCE(u.gsbrcd, ''), l.device, l.linked_at
+		FROM ffc_discord_links l LEFT JOIN users u ON u.profile_id = l.profile_id LEFT JOIN ffc_lb_names n ON n.profile_id = l.profile_id
+		WHERE $1 = '' OR l.discord_id = $1 ORDER BY l.discord_id, l.linked_at`, discordID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []DiscordProfile{}
+	for rows.Next() {
+		var p DiscordProfile
+		var pid int64
+		var gsbrcd string
+		if err := rows.Scan(&pid, &p.DiscordID, &p.Name, &gsbrcd, &p.Device, &p.LinkedAt); err != nil {
+			return nil, err
+		}
+		p.ProfileID = uint32(pid)
+		if len(gsbrcd) >= 4 {
+			p.FriendCode = common.CalcFriendCodeString(p.ProfileID, gsbrcd[:4])
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+type BotBattle struct {
+	ID           int64     `json:"id"`
+	HostPID      uint32    `json:"host_pid"`
+	GuestPID     uint32    `json:"guest_pid"`
+	HostDiscord  string    `json:"host_discord"`
+	GuestDiscord string    `json:"guest_discord"`
+	HostName     string    `json:"host_name"`
+	GuestName    string    `json:"guest_name"`
+	MType        int       `json:"mtype"`
+	StartedAt    time.Time `json:"started_at"`
+	EndedAt      time.Time `json:"ended_at"`
+	DurationS    int64     `json:"duration_s"`
+	EndReason    string    `json:"end_reason"`
+}
+
+// BattlesSince: connected, ended battles with id > after (oldest first), with the players' Discord ids when
+// linked (empty otherwise).
+func (c *Connection) BattlesSince(after int64, limit int) ([]BotBattle, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	ctx, cancel := c.callCtx()
+	defer cancel()
+	rows, err := c.pool.Query(ctx, `SELECT b.id, b.host_pid, b.guest_pid, COALESCE(lh.discord_id, ''), COALESCE(lg.discord_id, ''),
+		COALESCE(NULLIF(nh.name, ''), uh.last_ingamesn, ''), COALESCE(NULLIF(ng.name, ''), ug.last_ingamesn, ''),
+		b.mtype, COALESCE(b.natneg_at, b.reserved_at), b.ended_at, b.end_reason
+		FROM ffc_battles b
+		LEFT JOIN ffc_discord_links lh ON lh.profile_id = b.host_pid LEFT JOIN ffc_discord_links lg ON lg.profile_id = b.guest_pid
+		LEFT JOIN users uh ON uh.profile_id = b.host_pid LEFT JOIN users ug ON ug.profile_id = b.guest_pid
+		LEFT JOIN ffc_lb_names nh ON nh.profile_id = b.host_pid LEFT JOIN ffc_lb_names ng ON ng.profile_id = b.guest_pid
+		WHERE b.id > $1 AND b.connected AND b.ended_at IS NOT NULL ORDER BY b.id LIMIT $2`, after, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []BotBattle{}
+	for rows.Next() {
+		var b BotBattle
+		var h, g int64
+		if err := rows.Scan(&b.ID, &h, &g, &b.HostDiscord, &b.GuestDiscord, &b.HostName, &b.GuestName, &b.MType, &b.StartedAt, &b.EndedAt, &b.EndReason); err != nil {
+			return nil, err
+		}
+		b.HostPID, b.GuestPID = uint32(h), uint32(g)
+		b.DurationS = int64(b.EndedAt.Sub(b.StartedAt) / time.Second)
+		out = append(out, b)
+	}
+	return out, rows.Err()
+}
+
+type Playtime struct {
+	ActiveS int64 `json:"active_s"`
+	MatchS  int64 `json:"match_s"`
+	SearchS int64 `json:"search_s"`
+	LobbyS  int64 `json:"lobby_s"`
+}
+
+type DiscordPlaytime struct {
+	All   Playtime `json:"all"`
+	Week  Playtime `json:"last_7_days"`
+	Today Playtime `json:"today"`
+	// Per UTC day active seconds (last 400 days), for per-day XP caps.
+	Days map[string]int64 `json:"days"`
+}
+
+// PlaytimeForDiscord sums the playtime of every profile linked to discordID.
+func (c *Connection) PlaytimeForDiscord(discordID string, now time.Time) (DiscordPlaytime, error) {
+	out := DiscordPlaytime{Days: map[string]int64{}}
+	ctx, cancel := c.callCtx()
+	defer cancel()
+	rows, err := c.pool.Query(ctx, `SELECT p.day, SUM(p.active_s), SUM(p.match_s), SUM(p.search_s), SUM(p.lobby_s)
+		FROM ffc_playtime_daily p JOIN ffc_discord_links l ON l.profile_id = p.profile_id
+		WHERE l.discord_id = $1 GROUP BY p.day`, discordID)
+	if err != nil {
+		return out, err
+	}
+	defer rows.Close()
+	today := now.UTC().Format("2006-01-02")
+	weekStart := now.UTC().AddDate(0, 0, -6).Format("2006-01-02")
+	horizon := now.UTC().AddDate(0, 0, -400).Format("2006-01-02")
+	for rows.Next() {
+		var day time.Time
+		var p Playtime
+		if err := rows.Scan(&day, &p.ActiveS, &p.MatchS, &p.SearchS, &p.LobbyS); err != nil {
+			return out, err
+		}
+		d := day.Format("2006-01-02")
+		add := func(t *Playtime) {
+			t.ActiveS += p.ActiveS
+			t.MatchS += p.MatchS
+			t.SearchS += p.SearchS
+			t.LobbyS += p.LobbyS
+		}
+		add(&out.All)
+		if d >= weekStart {
+			add(&out.Week)
+		}
+		if d == today {
+			add(&out.Today)
+		}
+		if d >= horizon {
+			out.Days[d] = p.ActiveS
+		}
+	}
+	return out, rows.Err()
+}
+
+// SweepLinkRequests deletes finished/expired link requests older than ChallengeReuseAfter (they only exist to
+// keep challenge ids from being reissued).
+func (c *Connection) SweepLinkRequests(now time.Time) (int64, error) {
+	ctx, cancel := c.callCtx()
+	defer cancel()
+	tag, err := c.pool.Exec(ctx, `DELETE FROM ffc_discord_link_requests WHERE created_at < $1`, now.UTC().Add(-ChallengeReuseAfter))
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
+}

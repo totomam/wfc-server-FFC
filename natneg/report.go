@@ -5,6 +5,7 @@ import (
 	"net"
 	"strconv"
 	"strings"
+	"wwfc/ffcplay"
 	"wwfc/logging"
 	"wwfc/qr2"
 
@@ -54,6 +55,12 @@ func (session *NATNEGSession) handleReport(conn net.PacketConn, addr net.Addr, b
 				result = otherResult
 			}
 			session.logSameHomeOutcome(moduleName, clientIndex, connecting.Index, result)
+			// FFC battle record (ffcplay): the pair's NATNEG outcome.
+			if pidA, okA := qr2.ProfileIDByAddr(client.ServerIP); okA {
+				if pidB, okB := qr2.ProfileIDByAddr(connecting.ServerIP); okB {
+					ffcplay.NatnegResultAddr(pidA, pidB, result)
+				}
+			}
 			if !isValidIPv4Port(client.ServerIP) || !isValidIPv4Port(connecting.ServerIP) {
 				logging.Error(moduleName, "Report with invalid server IP", aurora.Cyan(client.ServerIP), aurora.Cyan(connecting.ServerIP))
 			} else {

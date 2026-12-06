@@ -216,6 +216,11 @@ func (c *Connection) UpdateTables() {
 		logging.Error("DATABASE", "Failed to create the ffc_restore_requests table:", err)
 	}
 
+	// FFC battles, playtime and Discord links (ffc_play.go; recorded only with <discordBot><enabled>).
+	if err = c.CreateFFCPlayTables(); err != nil {
+		logging.Error("DATABASE", "Failed to create the FFC battle/playtime/Discord tables:", err)
+	}
+
 	// Code audit of release 2dcfbc3, tier 2 item 7. Last: every column it references (last_ip_address,
 	// last_ingamesn, has_ban, ng_device_id) is only guaranteed to exist once the migrations above it have run.
 	c.updateUsersUserIDGsbrcdConstraint()
