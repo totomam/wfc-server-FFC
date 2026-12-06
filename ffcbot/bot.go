@@ -48,7 +48,7 @@ func (b *Bot) ctx() (context.Context, context.CancelFunc) {
 
 var commands = []*discordgo.ApplicationCommand{
 	{Name: "link", Description: "Link your Fossil Fighters: Champions profile to this Discord account", Options: []*discordgo.ApplicationCommandOption{
-		{Type: discordgo.ApplicationCommandOptionString, Name: "friend_code", Description: "Your in-game friend code, e.g. 1234-5678-9012", Required: true},
+		{Type: discordgo.ApplicationCommandOptionString, Name: "friend_code", Description: "Your in-game friend code (12 digits), e.g. 123456 789012", Required: true},
 	}},
 	{Name: "unlink", Description: "Unlink one of your profiles", Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionString, Name: "friend_code", Description: "Which profile (needed when you linked more than one)"},
@@ -190,7 +190,7 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 }
 
 var linkErrors = map[string]string{
-	"bad_friend_code":         "That isn't a valid friend code. Use the 12-digit code from the game's friend roster.",
+	"bad_friend_code":         "That isn't a valid friend code. Enter your own 12-digit friend code from the game, e.g. 123456 789012.",
 	"unknown_profile":         "No profile with that friend code has connected to this server yet. Connect once, then try again.",
 	"linked_to_other_account": "That profile is linked to another Discord account. If it's yours, ask a mod.",
 	"too_many_requests":       "You have 3 link attempts open. Finish one or wait 15 minutes.",
@@ -224,10 +224,14 @@ func (b *Bot) cmdLink(i *discordgo.InteractionCreate, g *GuildConfig, opts []*di
 	if err := b.store.AddLinkRequest(ctx, LinkRequest{RequestID: res.RequestID, DiscordID: user, GuildID: i.GuildID, ProfileID: res.ProfileID, CreatedAt: b.now()}); err != nil {
 		log.Printf("store link request: %v", err)
 	}
-	b.replyEphemeral(i, fmt.Sprintf("To prove **%s** is yours, add this friend code in the game, then connect to Nintendo WFC:\n"+
-		"# %s\nDo it %s (15 minutes). You can delete that friend afterwards.\n"+
-		"ℹ️ Once linked, your battles against other linked players are posted in <#%s> with the result, and count for the public leaderboard.",
-		escapeName(res.Name), res.ChallengeCode, ts(res.ExpiresAt, "R"), g.BattleChannel))
+	b.replyEphemeral(i, fmt.Sprintf("**Link %s to your Discord: 3 steps, within 15 minutes**\n"+
+		"**1.** In Fossil Fighters: Champions, add this friend code to your friend roster:\n"+
+		"# %s\n"+
+		"**2.** Go online: connect to Nintendo Wi-Fi Connection from the game's Wi-Fi menu. Reaching the online menu is enough; you don't need to battle.\n"+
+		"**3.** Wait for the ✅ message in this channel. It appears within a minute of you connecting.\n"+
+		"If 15 minutes pass first, run /link again for a new code. You can delete this friend afterwards.\n"+
+		"ℹ️ Once linked, your battles against other linked players are posted in <#%s> and count for the public leaderboard.",
+		escapeName(res.Name), fmtFC(res.ChallengeCode), g.BattleChannel))
 }
 
 // pickProfile: the profile matching friendCode, or the only one when friendCode is empty.
@@ -249,7 +253,7 @@ func pickProfile(ps []Profile, friendCode string) (*Profile, string) {
 		}
 		var lines []string
 		for _, p := range ps {
-			lines = append(lines, fmt.Sprintf("• %s · %s", escapeName(p.Name), p.FriendCode))
+			lines = append(lines, fmt.Sprintf("• %s · %s", escapeName(p.Name), fmtFC(p.FriendCode)))
 		}
 		return nil, "More than one profile is linked; say which friend code:\n" + strings.Join(lines, "\n")
 	}
@@ -279,7 +283,7 @@ func (b *Bot) cmdUnlink(i *discordgo.InteractionCreate, opts []*discordgo.Applic
 		b.replyEphemeral(i, "Couldn't unlink that profile. Try again in a minute.")
 		return
 	}
-	b.replyEphemeral(i, fmt.Sprintf("Unlinked **%s** (%s). Your rating and match history stay.", escapeName(p.Name), p.FriendCode))
+	b.replyEphemeral(i, fmt.Sprintf("Unlinked **%s** (%s). Your rating and match history stay.", escapeName(p.Name), fmtFC(p.FriendCode)))
 }
 
 func (b *Bot) cmdUnlinkPlayer(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {
@@ -950,4 +954,19 @@ func (b *Bot) loop(every time.Duration, f func()) {
 	for range tk.C {
 		f()
 	}
+}
+
+// fmtFC shows a friend code the way the game does: two groups of six digits ("123456 789012").
+// Anything that isn't 12 digits is returned unchanged.
+func fmtFC(code string) string {
+	d := strings.Map(func(r rune) rune {
+		if r >= '0' && r <= '9' {
+			return r
+		}
+		return -1
+	}, code)
+	if len(d) != 12 {
+		return code
+	}
+	return d[:6] + " " + d[6:]
 }
