@@ -15,6 +15,7 @@ import (
 	"time"
 	"wwfc/common"
 	"wwfc/ffcboot"
+	"wwfc/ffccollect"
 	"wwfc/logging"
 
 	"github.com/logrusorgru/aurora/v3"
@@ -70,6 +71,7 @@ func dlsBoot(moduleName string, fields map[string][]byte) []byte {
 	if bootSameAs(fields["attr2"], data) {
 		answer, how = []byte("SAME"), "SAME"
 	}
+	ffccollect.Download(ffccollect.KindBoot, filepath.Base(path)+" "+how, fields["userid"])
 	if n := bootRepeatCount(bootRepeatKey(path, tag, data), time.Now()); n > bootRepeatQuiet {
 		if n == bootRepeatQuiet+1 {
 			logging.Warn(moduleName, "Boot: player", aurora.Cyan(tag), "asks", aurora.Cyan(filepath.Base(path)), "repeatedly (same manifest, full or SAME answers; further repeats are not logged)")
@@ -141,6 +143,7 @@ func dlsBootPart(moduleName string, fields map[string][]byte) []byte {
 	}
 	if chunk == 0 {
 		logging.Info(moduleName, "Boot: part", aurora.Cyan(name), aurora.Cyan(len(data)), "bytes, player", aurora.Cyan(bootPlayerTag(fields)))
+		ffccollect.Download(ffccollect.KindPackage, name, fields["userid"])
 	}
 	hi := min(lo+size, len(data))
 	return data[lo:hi]

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"wwfc/common"
 	"wwfc/database"
+	"wwfc/ffccollect"
 	"wwfc/ffclimit"
 	"wwfc/ffcplay"
 	"wwfc/logging"
@@ -86,6 +87,7 @@ func StartServer(reload bool) {
 	// <ffcStats><enabled> also runs it (search log, battle end details; ffc_stats.go).
 	ffcplay.SetStats(config.FFCStats.Enabled)
 	ffcplay.Configure(config.DiscordBot.Enabled || config.FFCStats.Enabled, &db)
+	configureStats(config.FFCStats)
 
 	if reload {
 		err := loadState()
@@ -109,8 +111,39 @@ func StartServer(reload bool) {
 	})
 }
 
+// configureStats starts the dashboard counters (ffccollect) with <ffcStats>; the country database is optional.
+func configureStats(sc common.FFCStatsConfig) {
+	if !sc.Enabled {
+		return
+	}
+	opts := ffccollect.Options{BackupDir: sc.BackupDir, BackupGlob: sc.BackupGlob}
+	if sc.CountryDB != "" {
+		if mm, err := ffccollect.OpenMMDB(sc.CountryDB); err != nil {
+			logging.Error("GPCM", "Country database not loaded (country totals off):", err)
+		} else {
+			opts.Countries = mm
+		}
+	}
+	ffccollect.SetOnline(loggedInCount)
+	ffccollect.Configure(true, &db, opts)
+}
+
+// loggedInCount: GPCM sessions that finished logging in (the dashboard's "online now").
+func loggedInCount() int {
+	mutex.Lock()
+	defer mutex.Unlock()
+	n := 0
+	for _, s := range sessions {
+		if s != nil && s.LoggedIn {
+			n++
+		}
+	}
+	return n
+}
+
 func Shutdown() {
 	ffcplay.Shutdown()
+	ffccollect.Shutdown()
 
 	err := saveState()
 	if err != nil {

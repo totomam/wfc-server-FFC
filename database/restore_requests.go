@@ -190,6 +190,7 @@ type SelfServiceRestoreResult struct {
 	GsbrCode     string
 	Reason       string
 	RequestID    int64
+	Candidates   int // ambiguous_profile: how many fresh profiles matched the name (stats; no names)
 }
 
 func (c *Connection) CreateRestoreRequestsTable() error {
@@ -269,7 +270,7 @@ func (c *Connection) SelfServiceRestore(name string, since time.Time, friendCode
 		if err := tx.Commit(ctx); err != nil {
 			return SelfServiceRestoreResult{}, err
 		}
-		return SelfServiceRestoreResult{Reason: "ambiguous_profile", RequestID: firstID}, nil
+		return SelfServiceRestoreResult{Reason: "ambiguous_profile", RequestID: firstID, Candidates: len(candidates)}, nil
 	}
 
 	candidate := candidates[0]

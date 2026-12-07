@@ -12,6 +12,7 @@ import (
 	"wwfc/common"
 	"wwfc/database"
 	"wwfc/ffcbonus"
+	"wwfc/ffccollect"
 	"wwfc/logging"
 
 	"github.com/logrusorgru/aurora/v3"
@@ -210,6 +211,7 @@ func dlsContents(ctx context.Context, moduleName string, fields map[string][]byt
 			if err != nil {
 				return nil
 			}
+			ffccollect.Download(downloadKind(want), want, fields["userid"])
 			return data
 		}
 	}
@@ -225,6 +227,21 @@ func dlsMotd(moduleName string, fields map[string][]byte) []byte {
 		return []byte{}
 	}
 	return []byte(s)
+}
+
+// downloadKind: the dashboard's kind for a Bonus Data list entry by its content id (ffc-decomp s74-online): 1-64
+// Bonus Data gifts, 65-99 news (modded package and generated), 165-180 mail; anything else counts as bonus.
+func downloadKind(name string) string {
+	id, err := strconv.Atoi(name)
+	switch {
+	case err != nil:
+		return ffccollect.KindBonus
+	case id >= 65 && id <= 99:
+		return ffccollect.KindNews
+	case id >= 165 && id <= 180:
+		return ffccollect.KindMail
+	}
+	return ffccollect.KindBonus
 }
 
 func isValidRHGameCode(rhgamecd string) bool {

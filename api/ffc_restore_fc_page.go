@@ -3,6 +3,7 @@ package api
 import (
 	"net/http"
 	"strconv"
+	"wwfc/ffccollect"
 )
 
 // Self-service friend-code restore page (audit 2026-11-30, companion to HandleFFCSelfRestoreFC).
@@ -154,6 +155,9 @@ func HandleFFCRestoreFCPage(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Allow", "GET, HEAD")
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
+	}
+	if r.Method == http.MethodGet {
+		ffccollect.RestorePageView()
 	}
 	body := []byte(withSourceFooter(ffcRestoreFCHTML))
 	h := w.Header()

@@ -10,6 +10,7 @@ import (
 
 	"wwfc/common"
 	"wwfc/database"
+	"wwfc/ffccollect"
 	"wwfc/ffclimit"
 	"wwfc/logging"
 
@@ -195,6 +196,7 @@ func HandleFFCSelfRestoreFC(w http.ResponseWriter, r *http.Request) {
 	// per-IP limit anyway (Allow's left operand of || always ran, regardless of the right side's state).
 	if !ffclimit.Allow(ffclimit.FFCRestoreFC, ipKey) || !ffclimit.Allow(ffclimit.FFCRestoreFCDaily, ipKey) || !ffclimit.Allow(ffclimit.FFCRestoreFCGlobal, "global") {
 		logging.Warn("API", "Self-service restore rate limited")
+		ffccollect.RestoreRateLimited()
 		replyError(w, ffcRestoreGenericErrorStatus, ffcRestoreGenericError)
 		return
 	}
@@ -223,9 +225,11 @@ func HandleFFCSelfRestoreFC(w http.ResponseWriter, r *http.Request) {
 		// but neither is countable/filterable without reading raw log files or paging through every row by
 		// hand. This makes "how many of each rejection reason today" a query against the events table.
 		logging.Event("ffc_self_restore_rejected", map[string]any{"throwaway_profile_id": result.NewProfileID, "reason": result.Reason})
+		ffccollect.RestoreRejected(ffcRestoreCategory(result.Reason), result.Reason == "ambiguous_profile", result.Candidates)
 		replyRestoreRejected(w, ffcRestoreCategory(result.Reason), ffcRestoreRef(result.RequestID))
 		return
 	}
+	ffccollect.RestoreSucceeded()
 
 	logging.Notice("API", "Self-service restored friend code: profile", aurora.Cyan(result.NewProfileID), "->", aurora.Cyan(result.OldProfileID),
 		"gsbrcd", aurora.Cyan(result.GsbrCode))

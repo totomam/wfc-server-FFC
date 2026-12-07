@@ -13,6 +13,7 @@ import (
 	"unicode/utf16"
 	"wwfc/common"
 	"wwfc/database"
+	"wwfc/ffccollect"
 	"wwfc/ffclimit"
 	"wwfc/logging"
 	"wwfc/qr2"
@@ -429,6 +430,7 @@ func (g *GameSpySession) login(command common.GameSpyCommand) {
 			"ip_address":   g.RemoteAddr,
 		},
 	)
+	ffccollect.Login(g.RemoteAddr) // daily login count; country total only with <ffcStats><countryDB>
 	g.presenceOnline()
 }
 

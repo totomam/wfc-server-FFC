@@ -53,6 +53,11 @@ func (d ServerDay) Date(t time.Time) time.Time {
 	return time.Date(s.Year(), s.Month(), s.Day(), 0, 0, 0, 0, time.UTC)
 }
 
+// Bounds: the start (inclusive) and end (exclusive) instants of the server day containing t.
+func (d ServerDay) Bounds(t time.Time) (from, to time.Time) {
+	return d.start(t), d.NextReset(t)
+}
+
 // NextReset: the first reset strictly after t.
 func (d ServerDay) NextReset(t time.Time) time.Time {
 	s := d.start(t)
