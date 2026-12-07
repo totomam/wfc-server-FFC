@@ -77,14 +77,14 @@ func TestSeasonXP(t *testing.T) {
 func TestRankRoleMigrationAndOrder(t *testing.T) {
 	guild := []*discordgo.Role{
 		{ID: "e", Name: "@everyone", Position: 0},
-		{ID: "l5", Name: "FFC Level 5", Position: 3},
-		{ID: "l10", Name: "FFC Level 10", Position: 4},
-		{ID: "renamed", Name: "Veterans", Position: 5},       // a level role a mod renamed: still ours (stored id)
+		{ID: "l5", Name: "FFC Level 5", Position: 3},         // stored first-system role: deleted
+		{ID: "cur", Name: "FFC Level 7", Position: 4},        // a CURRENT level role (same name pattern): never deleted
+		{ID: "renamed", Name: "Veterans", Position: 5},       // a stored role a mod renamed: still ours (stored id)
 		{ID: "mine", Name: "FFC Level Up Club", Position: 6}, // a mod's own role: not ours, kept
 		{ID: "bot", Name: "FFC BOT", Position: 20},
 	}
-	got := OldLevelRoles(guild, map[int]string{15: "renamed"})
-	if strings.Join(got, ",") != "l10,l5,renamed" {
+	got := OldLevelRoles(guild, map[int]string{5: "l5", 15: "renamed"})
+	if strings.Join(got, ",") != "l5,renamed" {
 		t.Fatal(got)
 	}
 	// Freshly created rank roles all sit at position 1-ish in creation order: reorder so Rank 10 is highest.
@@ -127,8 +127,8 @@ func TestSeasonEndText(t *testing.T) {
 	}
 	names := map[string]string{"l": "Tyra", "k": "toto *x*"}
 	s := SeasonEndText(1, rs, names)
-	if !strings.HasPrefix(s, "**Season 1 ended**") || !strings.Contains(s, "1. Tyra · Rank 8 · 11000 XP") ||
-		!strings.Contains(s, `2. toto \*x\* · Rank 8 · 10000 XP`) || strings.Contains(s, "11. ") || !strings.Contains(s, "Season 2 has started") {
+	if !strings.HasPrefix(s, "**Season 1 ended**") || !strings.Contains(s, "1. Tyra · Level 8 · 11000 XP") ||
+		!strings.Contains(s, `2. toto \*x\* · Level 8 · 10000 XP`) || strings.Contains(s, "11. ") || !strings.Contains(s, "Season 2 has started") {
 		t.Fatal(s)
 	}
 	if !strings.Contains(SeasonEndText(3, []SeasonResult{{"a", 0, 1}}, nil), "Nobody earned XP") {

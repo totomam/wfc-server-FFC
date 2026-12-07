@@ -413,13 +413,13 @@ func (b *Bot) cmdProfile(i *discordgo.InteractionCreate, g *GuildConfig, opts []
 	}
 	fmt.Fprintf(&sb, "Playtime: %.1f h (%.1f h in the last 7 days)\n", float64(pt.All.ActiveS)/3600, float64(pt.Week.ActiveS)/3600)
 	if rank < MaxRank {
-		fmt.Fprintf(&sb, "Season %d: Rank %d · %d XP (%d XP to Rank %d)\n", season.N, rank, xp, XPToNext(xp), rank+1)
+		fmt.Fprintf(&sb, "Season %d: Level %d · %d XP (%d XP to Level %d)\n", season.N, rank, xp, XPToNext(xp), rank+1)
 	} else {
-		fmt.Fprintf(&sb, "Season %d: Rank %d · %d XP (top rank)\n", season.N, rank, xp)
+		fmt.Fprintf(&sb, "Season %d: Level %d · %d XP (top level)\n", season.N, rank, xp)
 	}
 	if season.N > 1 {
 		if r, ok, _ := b.store.SeasonResultOf(ctx, season.N-1, target); ok {
-			fmt.Fprintf(&sb, "Season %d final rank: %d (%d XP)\n", season.N-1, r.Rank, r.XP)
+			fmt.Fprintf(&sb, "Season %d final level: %d (%d XP)\n", season.N-1, r.Rank, r.XP)
 		}
 	}
 	var names []string
@@ -1007,7 +1007,8 @@ func (b *Bot) syncRanks() {
 	}
 }
 
-// ensureRankRoles: deletes the old level roles once, creates any missing "FFC Rank N" role, keeps Rank 10 highest.
+// ensureRankRoles: deletes the first system's stored level roles once, creates any missing "FFC Level N" role, renames
+// existing ones to their current name (e.g. "FFC Rank N" -> "FFC Level N") so members keep them, keeps Level 10 highest.
 func (b *Bot) ensureRankRoles(ctx context.Context, guildID string) (map[int]string, error) {
 	existing, err := b.s.GuildRoles(guildID)
 	if err != nil {
@@ -1036,8 +1037,17 @@ func (b *Bot) ensureRankRoles(ctx context.Context, guildID string) (map[int]stri
 		present[r.ID] = true
 	}
 	created := false
+	names := map[string]string{}
+	for _, r := range existing {
+		names[r.ID] = r.Name
+	}
 	for rank := 1; rank <= MaxRank; rank++ {
 		if id, ok := roles[rank]; ok && present[id] {
+			if want := RankRoleName(rank); names[id] != want {
+				if _, err := b.s.GuildRoleEdit(guildID, id, &discordgo.RoleParams{Name: want}); err != nil {
+					log.Printf("rename role %s to %q in %s: %v", id, want, guildID, err)
+				}
+			}
 			continue
 		}
 		hoist, mentionable := false, false

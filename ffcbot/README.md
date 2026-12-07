@@ -31,19 +31,20 @@ database. No privileged gateway intents; it cannot read chat.
   key alone still means that hour in UTC): Discord names as plain text (server nickname, else display name), rating
   and rated session W–L–D, players with 5+ rated sessions and one in the last 30 days.
 - `/profile [@user]`: rating, leaderboard place, session W–L–D (rated), battle W–L–D (every confirmed battle), active
-  playtime, season rank and XP, last season's final rank, in-game names.
-- XP and ranks (per SEASON): playtime XP = 36 XP per active hour (1 XP per 100 s), at most 144 XP (4 hours) per
+  playtime, season level and XP, last season's final level, in-game names.
+- XP and levels (per SEASON; called "rank" in the code): playtime XP = 36 XP per active hour (1 XP per 100 s), at most 144 XP (4 hours) per
   server day (days = the game server's playtime rows); match XP per RATED session by its result: win 100, draw 30,
   loss 10 (the session winner is whoever won more battles; sessions over a daily cap, voided, expired or didn't
-  finish give none, so match XP has the same daily limits as rating, and a void takes it back). Ranks by season XP
-  (config `rank_xp`, one table so it can be retuned after real data; default `DefaultRankXP` in ranks.go): Rank 1 = 0
+  finish give none, so match XP has the same daily limits as rating, and a void takes it back). Levels by season XP
+  (config `rank_xp`, one table so it can be retuned after real data; default `DefaultRankXP` in ranks.go): Level 1 = 0
   (every linked player), 2 = 100, 3 = 225, 4 = 450, 5 = 900, 6 = 1,800, 7 = 3,600, 8 = 6,300, 9 = 11,700,
-  10 = 21,500. Basis (owner 2026-12-07): Rank 10 = "2 hours a day, every day, for the whole season": 72 XP of
+  10 = 21,500. Basis (owner 2026-12-07): Level 10 = "2 hours a day, every day, for the whole season": 72 XP of
   playtime + ~3 rated sessions at a 50% win rate (55 XP each) ≈ 237 XP a day x ~91 days ≈ 21,600 XP; players who win
   more get there earlier. Roles
-  "FFC Rank 1" .. "FFC Rank 10" are created under the bot's role, ordered so Rank 10 is highest; each linked member
-  holds exactly their current rank's role (checked every 15 min). On first start after this change the bot deletes
-  the old "FFC Level N" roles it had created.
+  "FFC Level 1" .. "FFC Level 10" are created under the bot's role, ordered so Level 10 is highest; each linked member
+  holds exactly their current level's role (checked every 15 min). Existing roles are renamed in place (e.g. "FFC Rank N" ->
+  "FFC Level N"), so members keep them; the bot only ever deletes roles of the first level system by their stored
+  id, never by name.
 - Seasons: quarters starting Jan 1, Apr 1, Jul 1, Oct 1 at the server day's reset (06:00 America/New_York),
   except Season 1, which runs from launch to `seasons.first_season_end` (default 2027-04-01: the Jan 1 2027 reset
   is skipped once). At a season start XP and ranks go back to 0 / Rank 1, roles follow right away, and the bot posts

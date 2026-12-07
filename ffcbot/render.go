@@ -295,18 +295,18 @@ func TopSeason(rs []SeasonResult, n int) []SeasonResult {
 // SeasonEndText: the season-end post (Discord names as plain text; players with 0 XP are left out).
 func SeasonEndText(season int, rs []SeasonResult, names map[string]string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "**Season %d ended** — final ranks, top 10 by season XP:\n", season)
+	fmt.Fprintf(&b, "**Season %d ended** — final levels, top 10 by season XP:\n", season)
 	n := 0
 	for _, r := range TopSeason(rs, 10) {
 		if r.XP <= 0 {
 			continue
 		}
 		n++
-		fmt.Fprintf(&b, "%d. %s · Rank %d · %d XP\n", n, escapeName(names[r.DiscordID]), r.Rank, r.XP)
+		fmt.Fprintf(&b, "%d. %s · Level %d · %d XP\n", n, escapeName(names[r.DiscordID]), r.Rank, r.XP)
 	}
 	if n == 0 {
 		b.WriteString("Nobody earned XP this season.\n")
 	}
-	fmt.Fprintf(&b, "-# Season %d has started: everyone is back to Rank 1. Elo ratings carry over.", season+1)
+	fmt.Fprintf(&b, "-# Season %d has started: everyone is back to Level 1. Elo ratings carry over.", season+1)
 	return b.String()
 }

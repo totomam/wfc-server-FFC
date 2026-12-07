@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"regexp"
 	"sort"
 	"strconv"
 	"time"
@@ -21,8 +20,9 @@ import (
 //     cap, voided, expired, didn't finish) give none, so match XP has the same daily limits as rating (3 rated
 //     sessions per pair, 20 per player per server day); a void takes the XP back on the next replay.
 //
-// Ranks 1-10 by XP earned in the current season (RankXP; config "rank_xp" overrides the table); every linked player
-// is at least Rank 1. One Discord role per rank, "FFC Rank 1" .. "FFC Rank 10", created by the bot below its own role
+// Levels 1-10 (called "rank" in the code) by XP earned in the current season (RankXP; config "rank_xp" overrides the
+// table); every linked player is at least Level 1. One Discord role per level, "FFC Level 1" .. "FFC Level 10",
+// created by the bot below its own role
 // and ordered so Rank 10 is highest; each linked member holds exactly the role of their current rank.
 //
 // Basis of the default table (owner, 2026-12-07): Rank 10 = "2 hours a day, every day, for the whole season".
@@ -38,9 +38,9 @@ const (
 	XPWin          = 100
 	XPDraw         = 30
 	XPLoss         = 10
-	XPPerDayCap    = 144 // 4 h at 36 XP/h
-	SecondsPerXP   = 100 // 36 XP per active hour
-	RankRolePrefix = "FFC Rank "
+	XPPerDayCap    = 144          // 4 h at 36 XP/h
+	SecondsPerXP   = 100          // 36 XP per active hour
+	RankRolePrefix = "FFC Level " // shown to players as levels (owner 2026-12-07); code keeps the name "rank"
 	MaxRank        = 10
 )
 
@@ -198,13 +198,12 @@ func MatchXP(p *PlayerRating) int {
 	return p.Wins*XPWin + p.Draws*XPDraw + p.Losses*XPLoss
 }
 
-// RankRoleName: "FFC Rank 3".
+// RankRoleName: "FFC Level 3".
 func RankRoleName(rank int) string { return RankRolePrefix + strconv.Itoa(rank) }
 
-var oldLevelRole = regexp.MustCompile(`^FFC Level [0-9]+$`)
-
-// OldLevelRoles: the ids of the old "FFC Level N" roles the bot created (stored ids, plus roles with exactly that
-// name pattern), to delete when moving to ranks.
+// OldLevelRoles: the ids of the roles of the FIRST level system that the bot stored, to delete once. Matched by
+// stored id only, never by name: the current level roles are also called "FFC Level N" (owner renamed ranks back to
+// levels, 2026-12-07) and must never be deleted.
 func OldLevelRoles(guildRoles []*discordgo.Role, stored map[int]string) []string {
 	known := map[string]bool{}
 	for _, id := range stored {
@@ -212,7 +211,7 @@ func OldLevelRoles(guildRoles []*discordgo.Role, stored map[int]string) []string
 	}
 	var out []string
 	for _, r := range guildRoles {
-		if known[r.ID] || oldLevelRole.MatchString(r.Name) {
+		if known[r.ID] {
 			out = append(out, r.ID)
 		}
 	}
