@@ -310,3 +310,20 @@ func SeasonEndText(season int, rs []SeasonResult, names map[string]string) strin
 	fmt.Fprintf(&b, "-# Season %d has started: everyone is back to Level 1. Elo ratings carry over.", season+1)
 	return b.String()
 }
+
+// eventLabels: plain-English names for /stats.
+var eventLabels = map[string]string{
+	EventLinkStarted: "Link attempts started", EventLinkDone: "Links completed", EventLinkExpired: "Link codes expired",
+	EventReportPosted: "Battle posts", EventReportAnswered: "Score reports", EventFinal: "Sessions settled",
+	EventDisputed: "Disputes", EventExpired: "Sessions expired (no reports)", EventVoided: "Voided by mods",
+}
+
+// StatsText renders /stats: every event kind, zeros included, in a fixed order.
+func StatsText(counts map[string]int) string {
+	var b strings.Builder
+	b.WriteString("**Bot activity, last 7 days**\n")
+	for _, k := range EventKinds {
+		fmt.Fprintf(&b, "%s: %d\n", eventLabels[k], counts[k])
+	}
+	return strings.TrimRight(b.String(), "\n")
+}

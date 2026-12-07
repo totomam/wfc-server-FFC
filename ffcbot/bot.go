@@ -68,6 +68,7 @@ var commands = []*discordgo.ApplicationCommand{
 	{Name: "void", Description: "Mods: void a match (within 7 days of its result)", Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionInteger, Name: "match", Description: "Match number (the #number on its post)", Required: true},
 	}},
+	{Name: "stats", Description: "Mods: bot activity in the last 7 days"},
 }
 
 func (b *Bot) onReady(s *discordgo.Session, r *discordgo.Ready) {
@@ -178,6 +179,8 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 			b.cmdHistory(i, g, d.Options)
 		case "void":
 			b.cmdVoid(i, g, d.Options)
+		case "stats":
+			b.cmdStats(i, g)
 		}
 	case discordgo.InteractionMessageComponent:
 		id := i.MessageComponentData().CustomID
@@ -230,6 +233,7 @@ func (b *Bot) cmdLink(i *discordgo.InteractionCreate, g *GuildConfig, opts []*di
 	if err := b.store.AddLinkRequest(ctx, LinkRequest{RequestID: res.RequestID, DiscordID: user, GuildID: i.GuildID, ProfileID: res.ProfileID, CreatedAt: b.now()}); err != nil {
 		log.Printf("store link request: %v", err)
 	}
+	b.event(ctx, EventLinkStarted, 0, i.GuildID)
 	b.replyEphemeral(i, fmt.Sprintf("**Link %s to your Discord: 3 steps, within 15 minutes**\n"+
 		"**1.** In Fossil Fighters: Champions, add this friend code to your friend roster:\n"+
 		"# %s\n"+
@@ -458,6 +462,22 @@ func (b *Bot) cmdLeaderboard(i *discordgo.InteractionCreate, g *GuildConfig) {
 	b.editReply(i, text)
 }
 
+// cmdStats: mods only; counts of each bot event in the last 7 days.
+func (b *Bot) cmdStats(i *discordgo.InteractionCreate, g *GuildConfig) {
+	if !IsMod(g, i.Member) {
+		b.replyEphemeral(i, "Only mods can do that.")
+		return
+	}
+	ctx, cancel := b.ctx()
+	defer cancel()
+	counts, err := b.store.EventCounts(ctx, b.now().Add(-7*24*time.Hour))
+	if err != nil {
+		b.replyEphemeral(i, "Couldn't read the stats.")
+		return
+	}
+	b.replyEphemeral(i, StatsText(counts))
+}
+
 func (b *Bot) cmdHistory(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {
 	if !IsMod(g, i.Member) {
 		b.replyEphemeral(i, "Only mods can do that.")
@@ -578,6 +598,14 @@ func (b *Bot) postBattle(ctx context.Context, sb ServerBattle) {
 		if err := b.store.AddPost(ctx, Post{MatchID: m.ID, GuildID: g.GuildID, Kind: "battle", ChannelID: msg.ChannelID, MessageID: msg.ID}); err != nil {
 			log.Printf("save post: %v", err)
 		}
+		b.event(ctx, EventReportPosted, m.ID, g.GuildID)
+	}
+}
+
+// event records a bot event; a failure is only logged.
+func (b *Bot) event(ctx context.Context, kind string, matchID int64, guildID string) {
+	if err := b.store.AddEvent(ctx, kind, matchID, guildID); err != nil {
+		log.Printf("event %s: %v", kind, err)
 	}
 }
 
@@ -692,6 +720,7 @@ func (b *Bot) applyClaim(ctx context.Context, i *discordgo.InteractionCreate, id
 	if err != nil {
 		return false
 	}
+	prev := m.Report.State
 	if !m.Report.Answer(side, claim, b.now()) {
 		b.followup(i, "This session is already settled.")
 		return false
@@ -701,12 +730,26 @@ func (b *Bot) applyClaim(ctx context.Context, i *discordgo.InteractionCreate, id
 		b.followup(i, "Couldn't save that. Try again.")
 		return false
 	}
-	b.afterChange(ctx, m)
+	b.event(ctx, EventReportAnswered, m.ID, i.GuildID)
+	b.afterChange(ctx, m, prev)
 	return true
 }
 
-// afterChange: replay ratings if a result changed, post to #mod-queue if disputed, re-render.
-func (b *Bot) afterChange(ctx context.Context, m *Match) {
+// afterChange: record the state change (prev -> now), replay ratings if a result changed, post to #mod-queue if
+// disputed, re-render.
+func (b *Bot) afterChange(ctx context.Context, m *Match, prev string) {
+	if m.Report.State != prev {
+		switch m.Report.State {
+		case StateFinal:
+			b.event(ctx, EventFinal, m.ID, "")
+		case StateDisputed:
+			b.event(ctx, EventDisputed, m.ID, "")
+		case StateExpired:
+			b.event(ctx, EventExpired, m.ID, "")
+		case StateVoid:
+			b.event(ctx, EventVoided, m.ID, "")
+		}
+	}
 	if m.Report.State == StateFinal || m.Report.State == StateVoid {
 		changed := b.replay(ctx)
 		if fresh, err := b.store.Match(ctx, m.ID); err == nil {
@@ -793,6 +836,7 @@ func (b *Bot) onModButton(i *discordgo.InteractionCreate, g *GuildConfig, custom
 		b.followup(i, "I can't find that match.")
 		return
 	}
+	prev := m.Report.State
 	if !m.Report.ModResolve(pick, i.Member.User.ID, b.now()) {
 		b.followup(i, "That match isn't waiting for a mod any more.")
 		return
@@ -802,7 +846,7 @@ func (b *Bot) onModButton(i *discordgo.InteractionCreate, g *GuildConfig, custom
 		return
 	}
 	log.Printf("mod %s settled match %d: %s", i.Member.User.ID, id, pick)
-	b.afterChange(ctx, m)
+	b.afterChange(ctx, m, prev)
 }
 
 func (b *Bot) cmdVoid(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {
@@ -821,6 +865,7 @@ func (b *Bot) cmdVoid(i *discordgo.InteractionCreate, g *GuildConfig, opts []*di
 		b.editReply(i, "No match with that number.")
 		return
 	}
+	prev := m.Report.State
 	if !m.Report.Void(i.Member.User.ID, b.now()) {
 		b.editReply(i, "That session can't be voided (already void, expired or skipped, or its result is more than 7 days old).")
 		return
@@ -830,7 +875,7 @@ func (b *Bot) cmdVoid(i *discordgo.InteractionCreate, g *GuildConfig, opts []*di
 		return
 	}
 	log.Printf("mod %s voided match %d", i.Member.User.ID, id)
-	b.afterChange(ctx, m)
+	b.afterChange(ctx, m, prev)
 	b.editReply(i, fmt.Sprintf("Match `#%d` voided; ratings recalculated.", id))
 }
 
@@ -844,12 +889,13 @@ func (b *Bot) tick() {
 	}
 	now := b.now()
 	for _, m := range ms {
+		prev := m.Report.State
 		if m.Report.Tick(now) {
 			if err := b.store.SaveReport(ctx, m); err != nil {
 				log.Printf("save tick %d: %v", m.ID, err)
 				continue
 			}
-			b.afterChange(ctx, m)
+			b.afterChange(ctx, m, prev)
 		}
 	}
 	cancel()
@@ -903,9 +949,12 @@ func (b *Bot) pollLinks() {
 		case "pending":
 			continue
 		case "linked":
+			b.event(ctx, EventLinkDone, 0, r.GuildID)
 			if b.cfg.AnnounceLinks {
 				b.announceLink(ctx, r)
 			}
+		default:
+			b.event(ctx, EventLinkExpired, 0, r.GuildID)
 		}
 		_ = b.store.SetLinkRequestState(ctx, r.RequestID, st.State)
 	}

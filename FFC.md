@@ -278,3 +278,32 @@ Read-only JSON on the NAS HTTP port, no auth, CORS `*`; computed on read from `m
   `GET link/status?id=`, `POST unlink {"discord_id","profile_id","mod"}`, `GET profiles?discord_id=|all=1`,
   `GET battles?after=&limit=` (connected + ended only, with both Discord ids when linked), `GET playtime?discord_id=`.
 - Results, Elo, levels and the leaderboard live in the bot's own database (ffcbot/README.md), not here.
+
+## Stats collection for the ops dashboard (ops 2026-12-07, owner: "Implement all")
+Off unless config.xml `<ffcStats><enabled>true</enabled>` (`backupDir` default `/var/backups`, `backupGlob` default
+`wwfc-*.sql.gz`, `countryDB` default empty). Turning it on also runs the ffcplay tracker (battles, playtime) even with
+`<discordBot>` off. Days are server days (`<discordBot><dayResetZone>/<dayResetHour>`, 06:00 America/New_York). Tables
+in database/ffc_stats.go; writes go through bounded queues off the game paths. No table stores an IP address.
+- `ffc_searches`: one row per Battle with Anyone search (GPCM status 3): started/ended, outcome `matched` (status 2/6
+  or the RESV_OK, with opponent and match type when known), `cancelled` (back to the menu), `disconnect`, `timeout`
+  (15 min), wait in ms. The ffcmatch hold is not separated out ("held" is not an outcome).
+- `ffc_battles.who_left`: `host`, `guest`, `both` (the other side had already left its match status) or `unknown`
+  (NATNEG failure, timeout, restart). Empty with stats off. The players' TCP round-trip time is measured in the
+  frontend process only (main.go logGPCMLoginRTT) and is not stored.
+- `ffc_downloads`: per day, kind (`bonus` ids 1-64, `news` 65-99, `mail` 165-180, `boot` manifest + answer, `package`
+  part) and item: requests and distinct players. Distinct players are counted in memory with a random per-day salt
+  and a hash of the DWC userid; only the count is stored. After a restart the day's distinct count starts again from
+  0 and the stored value never goes down (GREATEST), so it can undercount on a restart day.
+- `ffc_restore_funnel`: per day, restore page views, submits, successes, rejections by player-facing category,
+  rate-limited submits, ambiguous rejections and their total candidate count (no names).
+- `ffc_daily_snapshot`: per day, logins and peak online (sampled every minute), distinct players (profiles with a
+  playtime row), connected battle sessions, disk use of the working directory's filesystem and the newest backup's
+  age. Updated hourly, finalized right after the day's reset.
+- `ffc_country_daily` (only with `countryDB`, an OFFLINE .mmdb file such as DB-IP Lite read once at start by
+  ffccollect/mmdb.go): logins per day per country (`ZZ` = unknown). The login IP is looked up in memory and never
+  stored here; the privacy page says so only while it is on.
+- `GET /api/ffc/admin/stats_daily?days=N` (moderator, default 14, max 120): snapshots, downloads, restore funnel,
+  country totals and searches per day (counts by outcome, median wait, median wait of matched searches).
+- ffcbot `bot_events` (its own database): link_started/done/expired, report_posted/answered, final, disputed,
+  expired, voided, with the match id; mods see 7-day counts with `/stats`.
+

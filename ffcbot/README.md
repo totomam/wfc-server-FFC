@@ -51,7 +51,9 @@ database. No privileged gateway intents; it cannot read chat.
   "Season N ended — final ranks" (top 10 by season XP, Discord names as text) in the leaderboard channel; each
   player's final XP and rank are kept (`season_results`). `/profile` shows the current rank, season XP, XP to the
   next rank and last season's final rank. Elo is not reset by seasons.
-- Mods (configured role, or Administrator): `/history @user`, `/void`, the mod-queue buttons, `/unlink-player`.
+- Mods (configured role, or Administrator): `/history @user`, `/void`, the mod-queue buttons, `/unlink-player`,
+  `/stats` (bot activity in the last 7 days: link attempts, links, battle posts, score reports, settled, disputes,
+  expired, voided; from the `bot_events` table, which stores what happened and when, never message content).
 - It leaves any server that is not in `guilds`.
 
 ## Install (ops, on ffc-wfc)

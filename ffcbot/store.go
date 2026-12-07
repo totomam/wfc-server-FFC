@@ -69,6 +69,16 @@ UPDATE matches SET claim_a = CASE claim_a WHEN 'a' THEN 's1-0-0' WHEN 'b' THEN '
 	claim_b = CASE claim_b WHEN 'a' THEN 's1-0-0' WHEN 'b' THEN 's0-1-0' ELSE claim_b END,
 	outcome = CASE outcome WHEN 'a' THEN 's1-0-0' WHEN 'b' THEN 's0-1-0' ELSE outcome END
 	WHERE claim_a IN ('a', 'b') OR claim_b IN ('a', 'b') OR outcome IN ('a', 'b');
+
+-- 2026-12-07 bot events for the ops dashboard and /stats: what happened, never message content.
+CREATE TABLE IF NOT EXISTS bot_events (
+	id bigserial PRIMARY KEY,
+	at timestamptz NOT NULL DEFAULT now(),
+	kind text NOT NULL,
+	match_id bigint,
+	guild_id text NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS bot_events_at_idx ON bot_events (at);
 `
 
 func OpenStore(ctx context.Context, url string) (*Store, error) {
@@ -329,6 +339,52 @@ func (s *Store) PendingLinkRequests(ctx context.Context) ([]LinkRequest, error) 
 		}
 		r.ProfileID = uint32(pid)
 		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// Bot event kinds (bot_events; /stats and the ops dashboard).
+const (
+	EventLinkStarted    = "link_started"
+	EventLinkDone       = "link_done"
+	EventLinkExpired    = "link_expired"
+	EventReportPosted   = "report_posted"
+	EventReportAnswered = "report_answered"
+	EventDisputed       = "disputed"
+	EventExpired        = "expired"
+	EventVoided         = "voided"
+	EventFinal          = "final"
+)
+
+// EventKinds in display order.
+var EventKinds = []string{EventLinkStarted, EventLinkDone, EventLinkExpired, EventReportPosted, EventReportAnswered, EventFinal,
+	EventDisputed, EventExpired, EventVoided}
+
+// AddEvent records one event (matchID 0 = none).
+func (s *Store) AddEvent(ctx context.Context, kind string, matchID int64, guildID string) error {
+	var mid *int64
+	if matchID != 0 {
+		mid = &matchID
+	}
+	_, err := s.pool.Exec(ctx, `INSERT INTO bot_events (at, kind, match_id, guild_id) VALUES ($1, $2, $3, $4)`, time.Now().UTC(), kind, mid, guildID)
+	return err
+}
+
+// EventCounts: events per kind since since.
+func (s *Store) EventCounts(ctx context.Context, since time.Time) (map[string]int, error) {
+	rows, err := s.pool.Query(ctx, `SELECT kind, count(*) FROM bot_events WHERE at >= $1 GROUP BY kind`, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int{}
+	for rows.Next() {
+		var k string
+		var n int
+		if err := rows.Scan(&k, &n); err != nil {
+			return nil, err
+		}
+		out[k] = n
 	}
 	return out, rows.Err()
 }
