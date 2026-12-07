@@ -134,3 +134,28 @@ configured UTC rule, bot API "today" before/after the 2027-03-14 reset.
   roles reset to Rank 1. /profile: season rank, XP, XP to next rank, last season's final rank. Elo not reset.
 - New bot tables: rank_roles, member_ranks, season_results (level_roles/member_levels only read to delete old roles).
 
+
+## Stats collection batch (2026-12-07, on 8d75c5a = release 822ff02)
+Owner: "I agree with ALL the subagents findings. Implement all" (the missing-data audit's "start collecting" list).
+Commits: 5d0aae4 (config, tables, search log, battle who_left), f4188da (ffccollect: downloads, restore funnel,
+country totals, daily snapshot; hooks in gpcm, nas, api), c95004f (GET /api/ffc/admin/stats_daily, privacy line),
+ef1db94 (ffcbot bot_events + /stats, docs). Details: FFC.md "Stats collection for the ops dashboard".
+- Config: `<ffcStats><enabled>` default false (everything off; no behaviour change on install). `backupDir`
+  /var/backups, `backupGlob` wwfc-*.sql.gz, `countryDB` empty (= no country totals). Enabling stats also starts the
+  ffcplay tracker even with `<discordBot>` off.
+- Tables (created on start, empty until enabled): ffc_searches, ffc_downloads, ffc_restore_funnel,
+  ffc_daily_snapshot, ffc_country_daily; column ffc_battles.who_left (added with the ffc_play tables so InsertBattle
+  works in every test setup). ffcbot: bot_events (own database). database.SelfServiceRestoreResult gains Candidates.
+- Not done / limits: TCP RTT per battle side (measured only in the frontend process; needs an RPC change);
+  "held" search outcome (ffcmatch holds are not separated); distinct download players can undercount on a restart
+  day (in-memory per-day salted set, stored with GREATEST).
+- Ops to enable after install: config.xml `<ffcStats><enabled>true</enabled></ffcStats>` + restart at a quiet time.
+  Country totals additionally need an offline .mmdb readable by the wwfc user (e.g. DB-IP Lite country, ~10 MB) and
+  `<countryDB>`; the privacy page then mentions it. The wwfc sandbox can read /var/backups names/mtimes (files are
+  root 600: only stat is needed).
+- Tests (go1.26.11): gofmt clean except the pre-existing ffcstats/news.go; go vet ./... clean; go test ./... all 25
+  packages ok; DB tests on throwaway Postgres :55432 (FFC_TEST_PG=1) database/sake/api ok incl. new
+  TestFFCStatsPostgres; race x2 on ffcplay, ffccollect, gpcm, nas, natneg, common ok; api race: only the known
+  pre-existing TestFFCSelfRestoreEventsReachCallback race (same on 8d75c5a); the new api tests pass x5 under race.
+  ffcbot: vet, go test, -race ok; store tests (TestStorePostgres, TestStoreEventsPostgres) ok on a throwaway db.
+  govulncheck wwfc: the 2 known pgx findings (GO-2026-5004, GO-2026-4518), unchanged; ffcbot: none.
