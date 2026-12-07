@@ -25,6 +25,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("config: %v", err)
 	}
+	RankXP = cfg.RankTable()
 	token, err := readSecret("discord-token", cfg.TokenFile)
 	if err != nil {
 		log.Fatalf("token: %v", err)
@@ -63,7 +64,7 @@ func main() {
 	go b.loop(pollBattlesEvery, b.pollBattles)
 	go b.loop(pollLinksEvery, b.pollLinks)
 	go b.loop(tickEvery, b.tick)
-	go b.loop(levelSyncEvery, b.syncLevels)
+	go b.loop(rankSyncEvery, b.syncRanks)
 
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)

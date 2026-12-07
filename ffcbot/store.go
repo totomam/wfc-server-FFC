@@ -51,6 +51,12 @@ CREATE TABLE IF NOT EXISTS link_requests (
 );
 CREATE TABLE IF NOT EXISTS level_roles (guild_id text NOT NULL, step int NOT NULL, role_id text NOT NULL, PRIMARY KEY (guild_id, step));
 CREATE TABLE IF NOT EXISTS member_levels (guild_id text NOT NULL, discord_id text NOT NULL, step int NOT NULL, PRIMARY KEY (guild_id, discord_id));
+-- 2026-12-07 ranks + seasons (ranks.go); level_roles/member_levels are only read once, to delete the old roles.
+CREATE TABLE IF NOT EXISTS rank_roles (guild_id text NOT NULL, rank int NOT NULL, role_id text NOT NULL, PRIMARY KEY (guild_id, rank));
+CREATE TABLE IF NOT EXISTS member_ranks (guild_id text NOT NULL, discord_id text NOT NULL, rank int NOT NULL, season int NOT NULL,
+	PRIMARY KEY (guild_id, discord_id));
+CREATE TABLE IF NOT EXISTS season_results (season int NOT NULL, discord_id text NOT NULL, xp int NOT NULL, rank int NOT NULL,
+	PRIMARY KEY (season, discord_id));
 
 -- 2026-12-07 session scores (score.go). Idempotent: safe on every start.
 ALTER TABLE matches ADD COLUMN IF NOT EXISTS capped boolean NOT NULL DEFAULT false;
@@ -350,23 +356,105 @@ func (s *Store) LevelRoles(ctx context.Context, guildID string) (map[int]string,
 	return out, rows.Err()
 }
 
-func (s *Store) SetLevelRole(ctx context.Context, guildID string, step int, roleID string) error {
-	_, err := s.pool.Exec(ctx, `INSERT INTO level_roles (guild_id, step, role_id) VALUES ($1, $2, $3)
-		ON CONFLICT (guild_id, step) DO UPDATE SET role_id = EXCLUDED.role_id`, guildID, step, roleID)
-	return err
-}
-
-func (s *Store) MemberStep(ctx context.Context, guildID, discordID string) (int, bool, error) {
-	var step int
-	err := s.pool.QueryRow(ctx, `SELECT step FROM member_levels WHERE guild_id = $1 AND discord_id = $2`, guildID, discordID).Scan(&step)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return 0, false, nil
+// ClearLevelRoles forgets the old level roles of a guild (after they were deleted from it).
+func (s *Store) ClearLevelRoles(ctx context.Context, guildID string) error {
+	if _, err := s.pool.Exec(ctx, `DELETE FROM level_roles WHERE guild_id = $1`, guildID); err != nil {
+		return err
 	}
-	return step, err == nil, err
+	_, err := s.pool.Exec(ctx, `DELETE FROM member_levels WHERE guild_id = $1`, guildID)
+	return err
 }
 
-func (s *Store) SetMemberStep(ctx context.Context, guildID, discordID string, step int) error {
-	_, err := s.pool.Exec(ctx, `INSERT INTO member_levels (guild_id, discord_id, step) VALUES ($1, $2, $3)
-		ON CONFLICT (guild_id, discord_id) DO UPDATE SET step = EXCLUDED.step`, guildID, discordID, step)
+func (s *Store) RankRoles(ctx context.Context, guildID string) (map[int]string, error) {
+	rows, err := s.pool.Query(ctx, `SELECT rank, role_id FROM rank_roles WHERE guild_id = $1`, guildID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int]string{}
+	for rows.Next() {
+		var rank int
+		var id string
+		if err := rows.Scan(&rank, &id); err != nil {
+			return nil, err
+		}
+		out[rank] = id
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) SetRankRole(ctx context.Context, guildID string, rank int, roleID string) error {
+	_, err := s.pool.Exec(ctx, `INSERT INTO rank_roles (guild_id, rank, role_id) VALUES ($1, $2, $3)
+		ON CONFLICT (guild_id, rank) DO UPDATE SET role_id = EXCLUDED.role_id`, guildID, rank, roleID)
 	return err
+}
+
+// MemberRank: the rank (and season) last given to a member; known=false when never.
+func (s *Store) MemberRank(ctx context.Context, guildID, discordID string) (rank, season int, known bool, err error) {
+	err = s.pool.QueryRow(ctx, `SELECT rank, season FROM member_ranks WHERE guild_id = $1 AND discord_id = $2`, guildID, discordID).Scan(&rank, &season)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, 0, false, nil
+	}
+	return rank, season, err == nil, err
+}
+
+func (s *Store) SetMemberRank(ctx context.Context, guildID, discordID string, rank, season int) error {
+	_, err := s.pool.Exec(ctx, `INSERT INTO member_ranks (guild_id, discord_id, rank, season) VALUES ($1, $2, $3, $4)
+		ON CONFLICT (guild_id, discord_id) DO UPDATE SET rank = EXCLUDED.rank, season = EXCLUDED.season`, guildID, discordID, rank, season)
+	return err
+}
+
+// RatedSessionCounts: rated sessions per player that started in [from, to) (zero from = no lower bound).
+func (s *Store) RatedSessionCounts(ctx context.Context, from, to time.Time) (map[string]int, error) {
+	rows, err := s.pool.Query(ctx, `SELECT d, count(*) FROM (
+		SELECT a_discord AS d FROM matches WHERE state = 'final' AND rated AND ($1::timestamptz IS NULL OR started_at >= $1) AND started_at < $2
+		UNION ALL
+		SELECT b_discord FROM matches WHERE state = 'final' AND rated AND ($1::timestamptz IS NULL OR started_at >= $1) AND started_at < $2
+	) x GROUP BY d`, nullTime(from), to)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int{}
+	for rows.Next() {
+		var id string
+		var n int
+		if err := rows.Scan(&id, &n); err != nil {
+			return nil, err
+		}
+		out[id] = n
+	}
+	return out, rows.Err()
+}
+
+// SeasonResult is a player's final XP and rank in an ended season.
+type SeasonResult struct {
+	DiscordID string
+	XP, Rank  int
+}
+
+// SaveSeasonResults stores an ended season's final XP and ranks (idempotent).
+func (s *Store) SaveSeasonResults(ctx context.Context, season int, rs []SeasonResult) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	for _, r := range rs {
+		if _, err := tx.Exec(ctx, `INSERT INTO season_results (season, discord_id, xp, rank) VALUES ($1, $2, $3, $4)
+			ON CONFLICT (season, discord_id) DO UPDATE SET xp = EXCLUDED.xp, rank = EXCLUDED.rank`, season, r.DiscordID, r.XP, r.Rank); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
+}
+
+// SeasonResultOf: a player's result in season; ok=false when none.
+func (s *Store) SeasonResultOf(ctx context.Context, season int, discordID string) (SeasonResult, bool, error) {
+	r := SeasonResult{DiscordID: discordID}
+	err := s.pool.QueryRow(ctx, `SELECT xp, rank FROM season_results WHERE season = $1 AND discord_id = $2`, season, discordID).Scan(&r.XP, &r.Rank)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return r, false, nil
+	}
+	return r, err == nil, err
 }

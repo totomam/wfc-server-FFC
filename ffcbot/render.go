@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -273,5 +274,39 @@ func LeaderboardText(board []*PlayerRating, names map[string]string, limit int) 
 		fmt.Fprintf(&b, "%d. %s · %d · %d–%d–%d\n", i+1, escapeName(names[p.DiscordID]), int(p.Rating+0.5), p.Wins, p.Losses, p.Draws)
 	}
 	fmt.Fprintf(&b, "-# %d rated sessions and one in the last 30 days to appear.", LeaderboardMinN)
+	return b.String()
+}
+
+// TopSeason: results by season XP, highest first (ties by id), at most n.
+func TopSeason(rs []SeasonResult, n int) []SeasonResult {
+	out := append([]SeasonResult(nil), rs...)
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].XP != out[j].XP {
+			return out[i].XP > out[j].XP
+		}
+		return out[i].DiscordID < out[j].DiscordID
+	})
+	if len(out) > n {
+		out = out[:n]
+	}
+	return out
+}
+
+// SeasonEndText: the season-end post (Discord names as plain text; players with 0 XP are left out).
+func SeasonEndText(season int, rs []SeasonResult, names map[string]string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "**Season %d ended** — final ranks, top 10 by season XP:\n", season)
+	n := 0
+	for _, r := range TopSeason(rs, 10) {
+		if r.XP <= 0 {
+			continue
+		}
+		n++
+		fmt.Fprintf(&b, "%d. %s · Rank %d · %d XP\n", n, escapeName(names[r.DiscordID]), r.Rank, r.XP)
+	}
+	if n == 0 {
+		b.WriteString("Nobody earned XP this season.\n")
+	}
+	fmt.Fprintf(&b, "-# Season %d has started: everyone is back to Rank 1. Elo ratings carry over.", season+1)
 	return b.String()
 }

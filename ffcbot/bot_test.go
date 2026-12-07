@@ -416,19 +416,46 @@ func TestBoardRules(t *testing.T) {
 
 // ---------------------------------------------------------------- levels
 
-func TestLevels(t *testing.T) {
-	if LevelFor(0) != 1 || LevelFor(99) != 1 || LevelFor(100) != 2 || LevelFor(1000) != 5 || LevelFor(4500) != 10 {
-		t.Fatal(LevelFor(100), LevelFor(1000), LevelFor(4500))
+func TestRanksAndPlayXP(t *testing.T) {
+	if RankXP != DefaultRankXP || DefaultRankXP != [MaxRank]int{0, 50, 125, 250, 500, 1000, 2000, 3500, 6500, 12000} {
+		t.Fatal(RankXP)
 	}
-	if XPPerDayCap != 240 || PlayXP(map[string]int64{"2026-12-01": 10 * 3600, "2026-12-02": 30 * 60, "2026-12-03": 59}) != 240+30 {
-		t.Fatal(PlayXP(map[string]int64{"2026-12-01": 10 * 3600, "2026-12-02": 30 * 60}))
+	for _, c := range []struct{ xp, rank, next int }{
+		{0, 1, 50}, {49, 1, 1}, {50, 2, 75}, {124, 2, 1}, {125, 3, 125}, {250, 4, 250}, {499, 4, 1}, {500, 5, 500},
+		{1000, 6, 1000}, {2000, 7, 1500}, {3499, 7, 1}, {3500, 8, 3000}, {6500, 9, 5500}, {11999, 9, 1}, {12000, 10, 0},
+		{1 << 30, 10, 0},
+	} {
+		if RankFor(c.xp) != c.rank || XPToNext(c.xp) != c.next {
+			t.Errorf("xp %d: rank %d next %d, want %d %d", c.xp, RankFor(c.xp), XPToNext(c.xp), c.rank, c.next)
+		}
 	}
-	if PlayXP(map[string]int64{"2026-12-01": 4 * 3600}) != 240 || PlayXP(map[string]int64{"2026-12-01": 4*3600 - 60}) != 239 {
+	// The basis: 3 rated sessions + ~75 active minutes every day of a ~91-day season reaches Rank 10.
+	daily := 3*XPPerRatedSession + 75
+	if RankFor(daily*91) != MaxRank || RankFor(daily*80) == MaxRank {
+		t.Fatal(daily * 91)
+	}
+	if XPPerDayCap != 240 || PlayXP(map[string]int64{"2026-12-01": 10 * 3600, "2026-12-02": 30 * 60, "2026-12-03": 59}, "", "") != 240+30 {
+		t.Fatal("play xp")
+	}
+	if PlayXP(map[string]int64{"2026-12-01": 4 * 3600}, "", "") != 240 || PlayXP(map[string]int64{"2026-12-01": 4*3600 - 60}, "", "") != 239 {
 		t.Fatal("4 h cap")
 	}
-	if RoleStep(4) != 0 || RoleStep(5) != 5 || RoleStep(14) != 10 || RoleStep(99) != 50 {
-		t.Fatal("steps")
+	// Day range [from, to).
+	days := map[string]int64{"2027-03-31": 600, "2027-04-01": 1200, "2027-06-30": 60, "2027-07-01": 6000}
+	if PlayXP(days, "2027-04-01", "2027-07-01") != 21 || PlayXP(days, "", "2027-04-01") != 10 {
+		t.Fatal(PlayXP(days, "2027-04-01", "2027-07-01"), PlayXP(days, "", "2027-04-01"))
 	}
+	if RankRoleName(10) != "FFC Rank 10" {
+		t.Fatal(RankRoleName(10))
+	}
+}
+
+// matchXP: a player's match XP over the whole replay (season scoping: ranks_test.go).
+func matchXP(p *PlayerRating) int {
+	if p == nil {
+		return 0
+	}
+	return XPPerRatedSession * p.Rated
 }
 
 func TestMatchXPOnlyFromRatedSessions(t *testing.T) {
@@ -441,20 +468,20 @@ func TestMatchXPOnlyFromRatedSessions(t *testing.T) {
 		m(5, "x", "y", sc(1, 0, 0), t0.Add(4*time.Minute)), // capped: no XP
 	}
 	players, d := Replay(in)
-	if !d[5].Capped || TotalXP(nil, players["x"]) != 3*XPPerRatedSession || TotalXP(nil, players["y"]) != 3*XPPerRatedSession {
-		t.Fatal(TotalXP(nil, players["x"]), d[5])
+	if !d[5].Capped || matchXP(players["x"]) != 3*XPPerRatedSession || matchXP(players["y"]) != 3*XPPerRatedSession {
+		t.Fatal(matchXP(players["x"]), d[5])
 	}
 	// Playtime XP adds on top, per-day capped.
-	if TotalXP(map[string]int64{"2026-12-06": 5 * 3600}, players["x"]) != 240+60 {
+	if PlayXP(map[string]int64{"2026-12-06": 5 * 3600}, "", "")+matchXP(players["x"]) != 240+60 {
 		t.Fatal("playtime + match XP")
 	}
 	// Voiding session 1 (dropping it from the replay) takes its XP back and lets session 5 be rated instead.
 	players, d = Replay(in[1:])
-	if !d[5].Rated || TotalXP(nil, players["x"]) != 3*XPPerRatedSession {
-		t.Fatal(d[5], TotalXP(nil, players["x"]))
+	if !d[5].Rated || matchXP(players["x"]) != 3*XPPerRatedSession {
+		t.Fatal(d[5], matchXP(players["x"]))
 	}
 	players, _ = Replay(in[2:3]) // only the DNF
-	if TotalXP(nil, players["x"]) != 0 {
+	if matchXP(players["x"]) != 0 {
 		t.Fatal("DNF gave XP")
 	}
 	// Player cap: 22 rated-looking sessions in one server day -> 20 rated -> 400 match XP.
@@ -463,10 +490,10 @@ func TestMatchXPOnlyFromRatedSessions(t *testing.T) {
 		many = append(many, m(int64(100+i), "x", fmt.Sprintf("p%02d", i), sc(1, 0, 0), t0.Add(time.Duration(i)*time.Minute)))
 	}
 	players, _ = Replay(many)
-	if TotalXP(nil, players["x"]) != PlayerDailyRated*XPPerRatedSession {
-		t.Fatal(TotalXP(nil, players["x"]))
+	if matchXP(players["x"]) != PlayerDailyRated*XPPerRatedSession {
+		t.Fatal(matchXP(players["x"]))
 	}
-	if TotalXP(nil, nil) != 0 {
+	if matchXP(nil) != 0 {
 		t.Fatal("nil player")
 	}
 }

@@ -7,6 +7,8 @@
   "announce_links": true,
   "weekly_post": {"enabled": true, "weekday": "Monday", "hour": 13, "zone": "America/New_York"},
   "rating_day": {"zone": "America/New_York", "reset_hour": 6},
+  "seasons": {"first_season_end": "2027-04-01"},
+  "rank_xp": [0, 50, 125, 250, 500, 1000, 2000, 3500, 6500, 12000],
   "guilds": [
     {
       "guild_id": "1579260158918533210",

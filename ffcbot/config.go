@@ -22,9 +22,32 @@ type Config struct {
 	AnnounceLinks bool          `json:"announce_links"`
 	WeeklyPost    WeeklyPost    `json:"weekly_post"`
 	RatingDay     RatingDay     `json:"rating_day"`
+	Seasons       Seasons       `json:"seasons"`
+	RankXPTable   []int         `json:"rank_xp,omitempty"` // season XP for Rank 1..10; empty = DefaultRankXP
 	Guilds        []GuildConfig `json:"guilds"`
 
-	dayOf DayFunc // from RatingDay, set by Validate
+	dayOf   DayFunc    // from RatingDay, set by Validate
+	seasons SeasonRule // from RatingDay + Seasons, set by Validate
+}
+
+// Seasons: XP seasons (ranks.go). Quarters start at the rating day's reset (06:00 America/New_York by default);
+// Season 1 runs from launch to FirstSeasonEnd ("YYYY-MM-DD", a quarter start; default 2027-04-01).
+type Seasons struct {
+	FirstSeasonEnd string `json:"first_season_end"`
+}
+
+const DefaultFirstSeasonEnd = "2027-04-01"
+
+// SeasonRule: the configured season rule (the default one before Validate).
+func (c *Config) SeasonRule() SeasonRule {
+	if c.seasons.Loc == nil {
+		r, err := NewSeasonRule(DefaultDayZone, DefaultDayResetHour, DefaultFirstSeasonEnd)
+		if err != nil {
+			panic(err)
+		}
+		return r
+	}
+	return c.seasons
 }
 
 // RatingDay: when the server day of the rating caps starts (serverday.go). Missing fields take the defaults
@@ -135,6 +158,20 @@ func (c *Config) Validate() error {
 	} else {
 		c.dayOf = f
 	}
+	if len(c.RankXPTable) > 0 {
+		if err := ValidRankXP(c.RankXPTable); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	first := c.Seasons.FirstSeasonEnd
+	if first == "" {
+		first = DefaultFirstSeasonEnd
+	}
+	if r, err := NewSeasonRule(zone, hour, first); err != nil {
+		errs = append(errs, fmt.Errorf("seasons: %w", err))
+	} else {
+		c.seasons = r
+	}
 	if w := &c.WeeklyPost; w.Enabled {
 		if _, ok := weekdays[strings.ToLower(w.Weekday)]; !ok {
 			errs = append(errs, errors.New("weekly_post.weekday is not a weekday name"))
@@ -207,4 +244,14 @@ func (w *WeeklyPost) Due(now time.Time) (string, bool) {
 	}
 	l := now.In(w.loc)
 	return l.Format("2006-01-02"), l.Weekday() == weekdays[strings.ToLower(w.Weekday)] && l.Hour() >= w.hour
+}
+
+// RankTable: the rank thresholds to use (the config's rank_xp, else DefaultRankXP). Validate must have accepted it.
+func (c *Config) RankTable() [MaxRank]int {
+	if len(c.RankXPTable) != MaxRank {
+		return DefaultRankXP
+	}
+	var t [MaxRank]int
+	copy(t[:], c.RankXPTable)
+	return t
 }

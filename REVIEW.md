@@ -122,3 +122,15 @@ Tests: go vet clean, gofmt clean (except the pre-existing ffcstats/news.go), go 
 api) on the throwaway Postgres ok, -race -count=3 on ffcplay, common, gpcm, natneg ok. New tests: split across the
 winter reset, no split at UTC midnight, spring-forward and fall-back Sundays, capped stretch credits nothing, a
 configured UTC rule, bot API "today" before/after the 2027-03-14 reset.
+
+## 2026-12-07: ranks 1-10 and quarterly seasons (bot only; replaces levels)
+- Season XP = playtime (1/active min, max 240 per server day) + 20 per rated session started in the season.
+- Ranks by season XP: 0 / 50 / 125 / 250 / 500 / 1,000 / 2,000 / 3,500 / 6,500 / 12,000 (config `rank_xp`, default
+  ranks.go DefaultRankXP; basis: Rank 10 = 3 rated sessions + ~75 active min every day ≈ 135 XP x ~91 days).
+- Roles "FFC Rank 1..10" (Rank 10 highest, kept in their slot under the bot's role), exactly one per linked member;
+  the old "FFC Level N" roles the bot made are deleted on the first sync (stored ids + exact name pattern).
+- Seasons: quarters at 06:00 America/New_York; Season 1 = launch -> 2027-04-01 06:00 ET (`seasons.first_season_end`).
+  At a season start: final XP/ranks saved (season_results), "Season N ended" top-10 post in the leaderboard channel,
+  roles reset to Rank 1. /profile: season rank, XP, XP to next rank, last season's final rank. Elo not reset.
+- New bot tables: rank_roles, member_ranks, season_results (level_roles/member_levels only read to delete old roles).
+

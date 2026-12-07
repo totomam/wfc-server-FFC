@@ -87,7 +87,7 @@ func TestStorePostgres(t *testing.T) {
 	if m1.Rated || m1.DeltaA != 0 || m1.Capped || m2.DeltaA != 20 || int(m2.AfterA) != 1020 || !m2.Rated {
 		t.Fatalf("%+v %+v", m1, m2)
 	}
-	if r, _ := s.Ratings(ctx); r["x"].Rated != 1 || TotalXP(nil, r["x"]) != XPPerRatedSession {
+	if r, _ := s.Ratings(ctx); r["x"].Rated != 1 || matchXP(r["x"]) != XPPerRatedSession {
 		t.Fatal("void must take the session's match XP back", r["x"])
 	}
 	// A multi-battle session with draws: per-battle numbers, draws in ratings, XP battles.
@@ -113,8 +113,8 @@ func TestStorePostgres(t *testing.T) {
 		r["x"].BattleDraws != 2 || r["z"].BattleWins != 2 {
 		t.Fatalf("%+v %+v", r["x"], r["z"])
 	}
-	if TotalXP(nil, r["x"]) != 2*XPPerRatedSession { // 2 rated sessions, however many battles
-		t.Fatal(TotalXP(nil, r["x"]))
+	if matchXP(r["x"]) != 2*XPPerRatedSession { // 2 rated sessions, however many battles
+		t.Fatal(matchXP(r["x"]))
 	}
 	// A short session is stored as skipped and never offered for reports.
 	sk := mk(4, "x", "y", t0.Add(6*time.Hour))
@@ -151,15 +151,56 @@ func TestStorePostgres(t *testing.T) {
 	if rs, _ := s.PendingLinkRequests(ctx); len(rs) != 0 {
 		t.Fatal(rs)
 	}
-	s.SetLevelRole(ctx, "g", 5, "r5") //nolint:errcheck
-	s.SetMemberStep(ctx, "g", "x", 5) //nolint:errcheck
-	if st, ok, _ := s.MemberStep(ctx, "g", "x"); !ok || st != 5 {
-		t.Fatal(st, ok)
-	}
-	if roles, _ := s.LevelRoles(ctx, "g"); roles[5] != "r5" {
+	// Ranks: roles, member ranks, season results; the old level roles are forgotten after migration.
+	s.pool.Exec(ctx, `INSERT INTO level_roles (guild_id, step, role_id) VALUES ('g', 5, 'old5')`) //nolint:errcheck
+	if roles, _ := s.LevelRoles(ctx, "g"); roles[5] != "old5" {
 		t.Fatal(roles)
 	}
-
+	if err := s.ClearLevelRoles(ctx, "g"); err != nil {
+		t.Fatal(err)
+	}
+	if roles, _ := s.LevelRoles(ctx, "g"); len(roles) != 0 {
+		t.Fatal(roles)
+	}
+	s.SetRankRole(ctx, "g", 3, "r3")     //nolint:errcheck
+	s.SetMemberRank(ctx, "g", "x", 3, 2) //nolint:errcheck
+	if rr, _ := s.RankRoles(ctx, "g"); rr[3] != "r3" {
+		t.Fatal(rr)
+	}
+	if rank, season, ok, _ := s.MemberRank(ctx, "g", "x"); !ok || rank != 3 || season != 2 {
+		t.Fatal(rank, season, ok)
+	}
+	if _, _, ok, _ := s.MemberRank(ctx, "g", "nobody"); ok {
+		t.Fatal("unknown member known")
+	}
+	if err := s.SaveSeasonResults(ctx, 1, []SeasonResult{{"x", 1234, 5}, {"y", 0, 1}}); err != nil {
+		t.Fatal(err)
+	}
+	s.SaveSeasonResults(ctx, 1, []SeasonResult{{"x", 1300, 5}}) //nolint:errcheck // idempotent overwrite
+	if r, ok, _ := s.SeasonResultOf(ctx, 1, "x"); !ok || r.XP != 1300 || r.Rank != 5 {
+		t.Fatal(r, ok)
+	}
+	if _, ok, _ := s.SeasonResultOf(ctx, 2, "x"); ok {
+		t.Fatal("season 2 result")
+	}
+	// Rated sessions per player in a window (season match XP); a void removes it on the next replay.
+	all, _ := s.RatedSessionCounts(ctx, time.Time{}, t0.Add(48*time.Hour))
+	if all["x"] != 2 || all["z"] != 2 || all["y"] != 0 {
+		t.Fatal(all)
+	}
+	late, _ := s.RatedSessionCounts(ctx, t0.Add(2*time.Hour), t0.Add(48*time.Hour))
+	if late["x"] != 1 || late["z"] != 1 {
+		t.Fatal(late)
+	}
+	m3, _ = s.Match(ctx, 3)
+	if !m3.Report.Void("mod", m3.Report.FinalAt.Add(time.Hour)) {
+		t.Fatal("void 3")
+	}
+	s.SaveReport(ctx, m3) //nolint:errcheck
+	replay()
+	if late, _ = s.RatedSessionCounts(ctx, t0.Add(2*time.Hour), t0.Add(48*time.Hour)); late["x"] != 0 || late["z"] != 0 {
+		t.Fatal("void kept the session's XP", late)
+	}
 	// Migration: an old single-battle answer ('a'/'b') becomes a one-battle score on the next start; re-running is a no-op.
 	if _, err := s.pool.Exec(ctx, `UPDATE matches SET claim_a = 'b', claim_b = 'b', outcome = 'b' WHERE id = 2`); err != nil {
 		t.Fatal(err)

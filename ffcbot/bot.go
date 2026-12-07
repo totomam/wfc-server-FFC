@@ -21,7 +21,8 @@ type Bot struct {
 	store *Store
 	now   func() time.Time
 
-	mu sync.Mutex // match state changes (buttons, mod actions, ticker) one at a time
+	mu     sync.Mutex // match state changes (buttons, mod actions, ticker) one at a time
+	rankMu sync.Mutex // rank role syncs one at a time (the 15-min loop and a season rollover)
 
 	namesMu sync.Mutex
 	names   map[string]nameEntry // guild:user -> display name
@@ -36,7 +37,7 @@ const (
 	pollBattlesEvery = 10 * time.Second
 	pollLinksEvery   = 2 * time.Second
 	tickEvery        = time.Minute
-	levelSyncEvery   = 15 * time.Minute
+	rankSyncEvery    = 15 * time.Minute
 	nameTTL          = 10 * time.Minute
 )
 
@@ -389,8 +390,10 @@ func (b *Bot) cmdProfile(i *discordgo.InteractionCreate, g *GuildConfig, opts []
 	}
 	ratings, _ := b.store.Ratings(ctx)
 	p := ratings[target]
-	xp := TotalXP(pt.Days, p)
-	level := LevelFor(xp)
+	season := b.cfg.SeasonRule().At(b.now())
+	counts, _ := b.store.RatedSessionCounts(ctx, season.Start, season.End)
+	xp := b.cfg.SeasonRule().SeasonXP(season, pt.Days, counts[target])
+	rank := RankFor(xp)
 	board := Board(ratings, b.now())
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "**%s**\n", escapeName(b.displayName(g.GuildID, target)))
@@ -409,8 +412,16 @@ func (b *Bot) cmdProfile(i *discordgo.InteractionCreate, g *GuildConfig, opts []
 		fmt.Fprintf(&sb, "Battles (W–L–D): %d–%d–%d\n", p.BattleWins, p.BattleLosses, p.BattleDraws)
 	}
 	fmt.Fprintf(&sb, "Playtime: %.1f h (%.1f h in the last 7 days)\n", float64(pt.All.ActiveS)/3600, float64(pt.Week.ActiveS)/3600)
-	next := XPForLevel(level + 1)
-	fmt.Fprintf(&sb, "Level %d · %d XP (level %d at %d)\n", level, xp, level+1, next)
+	if rank < MaxRank {
+		fmt.Fprintf(&sb, "Season %d: Rank %d · %d XP (%d XP to Rank %d)\n", season.N, rank, xp, XPToNext(xp), rank+1)
+	} else {
+		fmt.Fprintf(&sb, "Season %d: Rank %d · %d XP (top rank)\n", season.N, rank, xp)
+	}
+	if season.N > 1 {
+		if r, ok, _ := b.store.SeasonResultOf(ctx, season.N-1, target); ok {
+			fmt.Fprintf(&sb, "Season %d final rank: %d (%d XP)\n", season.N-1, r.Rank, r.XP)
+		}
+	}
 	var names []string
 	for _, pr := range ps {
 		names = append(names, escapeName(pr.Name))
@@ -844,6 +855,7 @@ func (b *Bot) tick() {
 	cancel()
 	b.mu.Unlock()
 	b.weekly()
+	b.seasonRollover()
 }
 
 func (b *Bot) weekly() {
@@ -921,13 +933,11 @@ func (b *Bot) announceLink(ctx context.Context, r LinkRequest) {
 	}
 }
 
-// syncLevels gives each linked member their level role.
-func (b *Bot) syncLevels() {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-	defer cancel()
+// linkedPlayers: every Discord account with a linked profile.
+func (b *Bot) linkedPlayers(ctx context.Context) ([]string, error) {
 	ps, err := b.api.Profiles(ctx, "")
 	if err != nil {
-		return
+		return nil, err
 	}
 	users := map[string]bool{}
 	for _, p := range ps {
@@ -938,41 +948,86 @@ func (b *Bot) syncLevels() {
 		ids = append(ids, id)
 	}
 	sort.Strings(ids)
-	ratings, err := b.store.Ratings(ctx)
+	return ids, nil
+}
+
+// seasonXPs: every listed player's XP in season s.
+func (b *Bot) seasonXPs(ctx context.Context, s Season, ids []string) (map[string]int, error) {
+	rule := b.cfg.SeasonRule()
+	end := s.End
+	counts, err := b.store.RatedSessionCounts(ctx, s.Start, end)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]int{}
+	for _, id := range ids {
+		pt, err := b.api.Playtime(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		out[id] = rule.SeasonXP(s, pt.Days, counts[id])
+	}
+	return out, nil
+}
+
+// syncRanks gives each linked member the role of their current rank (exactly one rank role).
+func (b *Bot) syncRanks() {
+	b.rankMu.Lock()
+	defer b.rankMu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	ids, err := b.linkedPlayers(ctx)
 	if err != nil {
 		return
 	}
+	season := b.cfg.SeasonRule().At(b.now())
+	xps, err := b.seasonXPs(ctx, season, ids)
+	if err != nil {
+		log.Printf("season xp: %v", err)
+		return
+	}
 	for _, g := range b.cfg.Guilds {
-		roles, err := b.ensureLevelRoles(ctx, g.GuildID)
+		roles, err := b.ensureRankRoles(ctx, g.GuildID)
 		if err != nil {
-			log.Printf("level roles in %s: %v", g.GuildID, err)
+			log.Printf("rank roles in %s: %v", g.GuildID, err)
 			continue
 		}
 		for _, id := range ids {
-			pt, err := b.api.Playtime(ctx, id)
-			if err != nil {
-				continue
-			}
-			step := RoleStep(LevelFor(TotalXP(pt.Days, ratings[id])))
-			if have, known, _ := b.store.MemberStep(ctx, g.GuildID, id); known && have == step {
+			rank := RankFor(xps[id])
+			if have, hs, known, _ := b.store.MemberRank(ctx, g.GuildID, id); known && have == rank && hs == season.N {
 				continue
 			}
 			mem, err := b.s.GuildMember(g.GuildID, id)
 			if err != nil {
 				continue
 			}
-			b.applyStep(g.GuildID, mem, roles, step)
-			_ = b.store.SetMemberStep(ctx, g.GuildID, id, step)
+			b.applyRank(g.GuildID, mem, roles, rank)
+			_ = b.store.SetMemberRank(ctx, g.GuildID, id, rank, season.N)
 		}
 	}
 }
 
-func (b *Bot) ensureLevelRoles(ctx context.Context, guildID string) (map[int]string, error) {
-	roles, err := b.store.LevelRoles(ctx, guildID)
+// ensureRankRoles: deletes the old level roles once, creates any missing "FFC Rank N" role, keeps Rank 10 highest.
+func (b *Bot) ensureRankRoles(ctx context.Context, guildID string) (map[int]string, error) {
+	existing, err := b.s.GuildRoles(guildID)
 	if err != nil {
 		return nil, err
 	}
-	existing, err := b.s.GuildRoles(guildID)
+	if old, err := b.store.LevelRoles(ctx, guildID); err == nil {
+		dels := OldLevelRoles(existing, old)
+		for _, id := range dels {
+			if err := b.s.GuildRoleDelete(guildID, id); err != nil {
+				log.Printf("delete old level role %s in %s: %v", id, guildID, err)
+			}
+		}
+		if len(old) > 0 || len(dels) > 0 {
+			_ = b.store.ClearLevelRoles(ctx, guildID)
+			if existing, err = b.s.GuildRoles(guildID); err != nil {
+				return nil, err
+			}
+		}
+	}
+	roles, err := b.store.RankRoles(ctx, guildID)
 	if err != nil {
 		return nil, err
 	}
@@ -980,40 +1035,107 @@ func (b *Bot) ensureLevelRoles(ctx context.Context, guildID string) (map[int]str
 	for _, r := range existing {
 		present[r.ID] = true
 	}
-	for _, step := range LevelRoleSteps {
-		if id, ok := roles[step]; ok && present[id] {
+	created := false
+	for rank := 1; rank <= MaxRank; rank++ {
+		if id, ok := roles[rank]; ok && present[id] {
 			continue
 		}
 		hoist, mentionable := false, false
-		r, err := b.s.GuildRoleCreate(guildID, &discordgo.RoleParams{Name: RolePrefix + strconv.Itoa(step), Hoist: &hoist, Mentionable: &mentionable})
+		r, err := b.s.GuildRoleCreate(guildID, &discordgo.RoleParams{Name: RankRoleName(rank), Hoist: &hoist, Mentionable: &mentionable})
 		if err != nil {
 			return nil, err
 		}
-		roles[step] = r.ID
-		if err := b.store.SetLevelRole(ctx, guildID, step, r.ID); err != nil {
+		roles[rank] = r.ID
+		created = true
+		if err := b.store.SetRankRole(ctx, guildID, rank, r.ID); err != nil {
 			return nil, err
+		}
+	}
+	if created {
+		if existing, err = b.s.GuildRoles(guildID); err != nil {
+			return nil, err
+		}
+	}
+	if order := RankRoleOrder(existing, roles); order != nil {
+		if _, err := b.s.GuildRoleReorder(guildID, order); err != nil {
+			log.Printf("order rank roles in %s: %v", guildID, err)
 		}
 	}
 	return roles, nil
 }
 
-func (b *Bot) applyStep(guildID string, mem *discordgo.Member, roles map[int]string, step int) {
+// applyRank: the member ends up with exactly the role of rank among the rank roles.
+func (b *Bot) applyRank(guildID string, mem *discordgo.Member, roles map[int]string, rank int) {
 	has := map[string]bool{}
 	for _, r := range mem.Roles {
 		has[r] = true
 	}
-	for s, rid := range roles {
+	for r, rid := range roles {
 		switch {
-		case s == step && !has[rid]:
+		case r == rank && !has[rid]:
 			if err := b.s.GuildMemberRoleAdd(guildID, mem.User.ID, rid); err != nil {
-				log.Printf("add level role: %v", err)
+				log.Printf("add rank role: %v", err)
 			}
-		case s != step && has[rid]:
+		case r != rank && has[rid]:
 			if err := b.s.GuildMemberRoleRemove(guildID, mem.User.ID, rid); err != nil {
-				log.Printf("remove level role: %v", err)
+				log.Printf("remove rank role: %v", err)
 			}
 		}
 	}
+}
+
+// seasonRollover: when a new season has started, store the ended season's final XP and ranks, post its top 10 in
+// each leaderboard channel, and move every member to their new rank (Rank 1 at the start).
+func (b *Bot) seasonRollover() {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	rule := b.cfg.SeasonRule()
+	cur := rule.At(b.now())
+	stored, err := b.store.Meta(ctx, "season")
+	if err != nil {
+		return
+	}
+	last, _ := strconv.Atoi(stored)
+	if stored == "" || last >= cur.N {
+		if stored == "" {
+			_ = b.store.SetMeta(ctx, "season", strconv.Itoa(cur.N))
+		}
+		return
+	}
+	ended := rule.ByNumber(last)
+	ids, err := b.linkedPlayers(ctx)
+	if err != nil {
+		return
+	}
+	xps, err := b.seasonXPs(ctx, ended, ids)
+	if err != nil {
+		log.Printf("season %d xp: %v", ended.N, err)
+		return
+	}
+	var rs []SeasonResult
+	for _, id := range ids {
+		rs = append(rs, SeasonResult{DiscordID: id, XP: xps[id], Rank: RankFor(xps[id])})
+	}
+	if err := b.store.SaveSeasonResults(ctx, ended.N, rs); err != nil {
+		log.Printf("save season %d: %v", ended.N, err)
+		return
+	}
+	if err := b.store.SetMeta(ctx, "season", strconv.Itoa(cur.N)); err != nil {
+		return
+	}
+	for _, g := range b.cfg.Guilds {
+		names := map[string]string{}
+		for _, r := range TopSeason(rs, 10) {
+			names[r.DiscordID] = b.displayName(g.GuildID, r.DiscordID)
+		}
+		if _, err := b.s.ChannelMessageSendComplex(g.LeaderboardChannel, &discordgo.MessageSend{
+			Content: SeasonEndText(ended.N, rs, names), AllowedMentions: noMentions(),
+		}); err != nil {
+			log.Printf("season post in %s: %v", g.GuildID, err)
+		}
+	}
+	log.Printf("season %d ended, season %d started", ended.N, cur.N)
+	b.syncRanks()
 }
 
 func (b *Bot) loop(every time.Duration, f func()) {

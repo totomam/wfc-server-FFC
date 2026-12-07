@@ -30,14 +30,24 @@ database. No privileged gateway intents; it cannot read chat.
 - Leaderboard (`/leaderboard`, weekly post `weekly_post`: default Monday 13:00 America/New_York; the old `hour_utc`
   key alone still means that hour in UTC): Discord names as plain text (server nickname, else display name), rating
   and rated session W–L–D, players with 5+ rated sessions and one in the last 30 days.
-- `/profile [@user]`: rating, rank, session W–L–D (rated), battle W–L–D (every confirmed battle), active playtime,
-  level, in-game names.
-- Levels: playtime XP = 1 XP per active minute, at most 240 XP (4 hours) per day (days = the game server's playtime
-  rows, i.e. server days); match XP = 20 XP per RATED session (a rated drawn session counts; sessions over a daily
-  cap, voided, expired or didn't finish give none, so match XP has the same daily limits as rating, and a void takes
-  it back). Level n needs 50·n·(n−1) XP (2 at 100, 5 at 1000, 10 at 4500). The bot creates roles
-  "FFC Level 5/10/15/20/30/40/50" under its own role and gives each linked member only the highest one reached
-  (checked every 15 min).
+- `/profile [@user]`: rating, leaderboard place, session W–L–D (rated), battle W–L–D (every confirmed battle), active
+  playtime, season rank and XP, last season's final rank, in-game names.
+- XP and ranks (per SEASON): playtime XP = 1 XP per active minute, at most 240 XP (4 hours) per server day (days =
+  the game server's playtime rows); match XP = 20 XP per RATED session (a rated drawn session counts; sessions over
+  a daily cap, voided, expired or didn't finish give none, so match XP has the same daily limits as rating, and a
+  void takes it back). Ranks by season XP (config `rank_xp`, one table so it can be retuned after real data;
+  default `DefaultRankXP` in ranks.go): Rank 1 = 0 (every linked player), 2 = 50, 3 = 125, 4 = 250, 5 = 500,
+  6 = 1,000, 7 = 2,000, 8 = 3,500, 9 = 6,500, 10 = 12,000. Basis: Rank 10 = "3 battles per day, every day, for the
+  whole season": 3 rated sessions x 20 XP + ~75 active minutes ≈ 135 XP a day x ~91 days ≈ 12,300 XP. Roles
+  "FFC Rank 1" .. "FFC Rank 10" are created under the bot's role, ordered so Rank 10 is highest; each linked member
+  holds exactly their current rank's role (checked every 15 min). On first start after this change the bot deletes
+  the old "FFC Level N" roles it had created.
+- Seasons: quarters starting Jan 1, Apr 1, Jul 1, Oct 1 at the server day's reset (06:00 America/New_York),
+  except Season 1, which runs from launch to `seasons.first_season_end` (default 2027-04-01: the Jan 1 2027 reset
+  is skipped once). At a season start XP and ranks go back to 0 / Rank 1, roles follow right away, and the bot posts
+  "Season N ended — final ranks" (top 10 by season XP, Discord names as text) in the leaderboard channel; each
+  player's final XP and rank are kept (`season_results`). `/profile` shows the current rank, season XP, XP to the
+  next rank and last season's final rank. Elo is not reset by seasons.
 - Mods (configured role, or Administrator): `/history @user`, `/void`, the mod-queue buttons, `/unlink-player`.
 - It leaves any server that is not in `guilds`.
 
