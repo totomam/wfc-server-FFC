@@ -98,22 +98,32 @@ func BattleText(m *Match) string {
 		if !ok {
 			return vs + ref
 		}
-		icon := "🏆"
-		if sc.A == sc.B {
-			icon = "🤝"
-		}
-		line := icon + " " + scoreText(m, sc)
-		if !m.Rated {
-			return fmt.Sprintf("%s · not rated (daily limit: %d rated battles per pair per day)%s", line, PairDailyRated, ref)
-		}
-		line += fmt.Sprintf(" · %s %d (%s) · %s %d (%s)", mention(m.A), int(m.AfterA+0.5), signed(m.DeltaA),
-			mention(m.B), int(m.AfterB+0.5), signed(m.DeltaB))
-		if m.UnratedN > 0 {
-			line += fmt.Sprintf(" (%d unrated: daily limit)", m.UnratedN)
-		}
-		return line + ref
+		return FinalLine(m, sc) + ref
 	}
 	return vs + ref
+}
+
+// FinalLine: "🏆 @W won 3–2 vs @L (1 draw) · @W 1032 (+16) · @L 984 (−16)" for a decided session (winner = more
+// battle wins), "🤝 @A 2–2 @B (1 draw) · @A … · @B …" for a drawn one, "(unrated: daily limit)" when capped.
+func FinalLine(m *Match, sc Score) string {
+	draws := ""
+	if sc.D > 0 {
+		draws = " (" + plural(sc.D, "draw", "draws") + ")"
+	}
+	w, l, ww, lw, dw, dl, rw, rl := m.A, m.B, sc.A, sc.B, m.DeltaA, m.DeltaB, m.AfterA, m.AfterB
+	if sc.B > sc.A {
+		w, l, ww, lw, dw, dl, rw, rl = m.B, m.A, sc.B, sc.A, m.DeltaB, m.DeltaA, m.AfterB, m.AfterA
+	}
+	var line string
+	if ww == lw {
+		line = fmt.Sprintf("🤝 %s %d–%d %s%s", mention(m.A), sc.A, sc.B, mention(m.B), draws)
+	} else {
+		line = fmt.Sprintf("🏆 %s won %d–%d vs %s%s", mention(w), ww, lw, mention(l), draws)
+	}
+	if !m.Rated {
+		return line + " (unrated: daily limit)"
+	}
+	return line + fmt.Sprintf(" · %s %d (%s) · %s %d (%s)", mention(w), int(rw+0.5), signed(dw), mention(l), int(rl+0.5), signed(dl))
 }
 
 func BattleButtons(m *Match) []discordgo.MessageComponent {
@@ -249,19 +259,19 @@ func escapeName(s string) string {
 	return out
 }
 
-// LeaderboardText: board rows with names already resolved (names[discord id], plain text). Record = rated battles W–L–D.
+// LeaderboardText: board rows with names already resolved (names[discord id], plain text). Record = rated sessions W–L–D.
 func LeaderboardText(board []*PlayerRating, names map[string]string, limit int) string {
 	if len(board) == 0 {
-		return fmt.Sprintf("No one on the board yet: it takes %d rated battles, with one in the last 30 days.", LeaderboardMinN)
+		return fmt.Sprintf("No one on the board yet: it takes %d rated sessions, with one in the last 30 days.", LeaderboardMinN)
 	}
 	var b strings.Builder
-	b.WriteString("**FFC leaderboard** (Elo · W–L–D)\n")
+	b.WriteString("**FFC leaderboard** (Elo · sessions W–L–D)\n")
 	for i, p := range board {
 		if i >= limit {
 			break
 		}
 		fmt.Fprintf(&b, "%d. %s · %d · %d–%d–%d\n", i+1, escapeName(names[p.DiscordID]), int(p.Rating+0.5), p.Wins, p.Losses, p.Draws)
 	}
-	fmt.Fprintf(&b, "-# %d rated battles and one in the last 30 days to appear.", LeaderboardMinN)
+	fmt.Fprintf(&b, "-# %d rated sessions and one in the last 30 days to appear.", LeaderboardMinN)
 	return b.String()
 }

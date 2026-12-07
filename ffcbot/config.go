@@ -21,14 +21,44 @@ type Config struct {
 	DatabaseURL   string        `json:"database_url"`
 	AnnounceLinks bool          `json:"announce_links"`
 	WeeklyPost    WeeklyPost    `json:"weekly_post"`
+	RatingDay     RatingDay     `json:"rating_day"`
 	Guilds        []GuildConfig `json:"guilds"`
+
+	dayOf DayFunc // from RatingDay, set by Validate
 }
 
+// RatingDay: when the server day of the rating caps starts (serverday.go). Missing fields take the defaults
+// ("America/New_York", 6).
+type RatingDay struct {
+	Zone      string `json:"zone"`
+	ResetHour *int   `json:"reset_hour"`
+}
+
+// DayOf: the server-day function (the default one before Validate).
+func (c *Config) DayOf() DayFunc {
+	if c.dayOf == nil {
+		return defaultServerDay
+	}
+	return c.dayOf
+}
+
+// WeeklyPost: the weekly leaderboard post, at Hour:00 on Weekday in Zone (default Monday 13:00 America/New_York, the
+// server's own time zone). The old "hour_utc" key is still read: alone, it means that hour in UTC.
 type WeeklyPost struct {
 	Enabled bool   `json:"enabled"`
-	Weekday string `json:"weekday"`  // e.g. "Monday"
-	HourUTC int    `json:"hour_utc"` // 0..23
+	Weekday string `json:"weekday"` // e.g. "Monday"
+	Hour    *int   `json:"hour"`    // 0..23, local to Zone
+	Zone    string `json:"zone"`    // IANA zone
+	HourUTC *int   `json:"hour_utc,omitempty"`
+
+	loc  *time.Location
+	hour int
 }
+
+const (
+	DefaultWeeklyHour = 13
+	DefaultWeeklyZone = "America/New_York"
+)
 
 // GuildConfig: the only servers the bot stays in. Every id is a Discord snowflake.
 type GuildConfig struct {
@@ -93,12 +123,42 @@ func (c *Config) Validate() error {
 		}
 		seen[g.GuildID] = true
 	}
-	if c.WeeklyPost.Enabled {
-		if _, ok := weekdays[strings.ToLower(c.WeeklyPost.Weekday)]; !ok {
+	zone, hour := c.RatingDay.Zone, DefaultDayResetHour
+	if zone == "" {
+		zone = DefaultDayZone
+	}
+	if c.RatingDay.ResetHour != nil {
+		hour = *c.RatingDay.ResetHour
+	}
+	if f, err := ServerDay(zone, hour); err != nil {
+		errs = append(errs, fmt.Errorf("rating_day: %w", err))
+	} else {
+		c.dayOf = f
+	}
+	if w := &c.WeeklyPost; w.Enabled {
+		if _, ok := weekdays[strings.ToLower(w.Weekday)]; !ok {
 			errs = append(errs, errors.New("weekly_post.weekday is not a weekday name"))
 		}
-		if c.WeeklyPost.HourUTC < 0 || c.WeeklyPost.HourUTC > 23 {
-			errs = append(errs, errors.New("weekly_post.hour_utc must be 0..23"))
+		zone, hour := w.Zone, DefaultWeeklyHour
+		switch {
+		case w.Hour != nil:
+			hour = *w.Hour
+		case w.HourUTC != nil: // old config: an hour in UTC
+			hour = *w.HourUTC
+			if zone == "" {
+				zone = "UTC"
+			}
+		}
+		if zone == "" {
+			zone = DefaultWeeklyZone
+		}
+		if hour < 0 || hour > 23 {
+			errs = append(errs, errors.New("weekly_post.hour must be 0..23"))
+		}
+		if loc, err := time.LoadLocation(zone); err != nil {
+			errs = append(errs, fmt.Errorf("weekly_post.zone: %w", err))
+		} else {
+			w.loc, w.hour = loc, hour
 		}
 	}
 	return errors.Join(errs...)
@@ -137,4 +197,14 @@ func readSecret(credName, file string) (string, error) {
 		return "", fmt.Errorf("%s is empty", credName)
 	}
 	return s, nil
+}
+
+// Due: whether the weekly post is due at now (the configured weekday, at or after the hour, in the configured zone),
+// and that local date as the once-a-week key. Validate must have run.
+func (w *WeeklyPost) Due(now time.Time) (string, bool) {
+	if !w.Enabled || w.loc == nil {
+		return "", false
+	}
+	l := now.In(w.loc)
+	return l.Format("2006-01-02"), l.Weekday() == weekdays[strings.ToLower(w.Weekday)] && l.Hour() >= w.hour
 }

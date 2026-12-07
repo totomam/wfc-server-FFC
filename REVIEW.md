@@ -85,21 +85,26 @@ go to every configured server where both players are members.
 - The modded-ROM Elo (`/api/ffc/leaderboard`, match_results) and this bot's Elo are separate ratings.
 - The throwaway Postgres cluster (scratchpad/pgtest, port 55432) is stopped; restart with pg_ctl -D scratchpad/pgtest/data -o "-p 55432 -k scratchpad/pgtest -c listen_addresses=127.0.0.1" start to rerun DB tests.
 
-## 2026-12-07: session score reports (bot only)
-Owner decision after the first live data: one server battle record is a whole SESSION (55 min of nothing between
+## 2026-12-07: session score reports (bot) + server day
+Owner decisions after the first live data: one server battle record is a whole SESSION (55 min of nothing between
 connect and leave in the owner's own test; rematches are console to console). The bot now:
 - posts once per session of >= 2 minutes (shorter = stored as `skipped`, no post);
 - asks for a score: "Report score" opens a Discord modal (My wins / Their wins / Draws, 0-20 each, empty = 0, total
   >= 1) plus "Didn't finish"; claims are stored in the session's A/B frame as `s<a>-<b>-<d>` or `dnf` (score.go);
   equal claims = agreement, everything else (24 h rule, 7-day expiry, dispute, void) unchanged;
 - mod queue: "Use <A>'s score / Use <B>'s score / Void";
-- Elo per battle (draw 0.5), fixed neutral battle order inside a session, the 3-per-pair-per-UTC-day cap counts
-  battles; W/L/D in /profile and the leaderboard; board needs 5 rated battles; XP 20 per confirmed battle.
-- Bot DB migration on start (idempotent): matches.rated_n/unrated_n, ratings.draws; old 'a'/'b' answers become
-  one-battle scores.
-No wwfc change. Tests: `go vet` clean, gofmt clean, `go test ./...` 26 tests pass, `-race -count=3` ok, store test on
-the throwaway Postgres ok (incl. migrating the earlier schema left in that database, run twice).
+- Elo per SESSION: more battle wins = session win, equal wins (incl. draws only) = 0.5; K 40 for 10 rated sessions
+  then 20; caps per server day: 3 rated sessions per pair, 20 per player; capped sessions recorded, unrated;
+  session W-L-D and battle W-L-D in /profile, session W-L-D on the board (5 rated sessions to appear); XP 20 per
+  confirmed battle;
+- server day = 06:00 America/New_York (config `rating_day`, IANA zone so it follows DST, tzdata embedded);
+  weekly post Monday 13:00 America/New_York (config `weekly_post.hour` + `zone`; old `hour_utc` still read as UTC).
+  OPS: the live /etc/ffcbot/ffcbot.json still has `"hour_utc": 18` (= Monday 18:00 UTC); change it to
+  `"hour": 13, "zone": "America/New_York"` when deploying.
+- Bot DB migration on start (idempotent): matches.capped, ratings.draws/battle_wins/battle_losses/battle_draws; old
+  'a'/'b' answers become one-battle scores.
+Tests: `go vet` clean, gofmt clean, `go test ./...` 29 tests pass, `-race -count=3` ok, store test on the throwaway
+Postgres ok both on a database holding the earlier schema and on a fresh one.
 Unsure: Discord modal limits used here (title/labels <= 45 chars, 3 short text inputs, max_length 2) are within the
 documented limits but not yet seen live; a modal submit is acknowledged with a deferred message update, which
 Discord allows for modals opened from a message component.
-

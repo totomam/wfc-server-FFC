@@ -396,15 +396,18 @@ func (b *Bot) cmdProfile(i *discordgo.InteractionCreate, g *GuildConfig, opts []
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "**%s**\n", escapeName(b.displayName(g.GuildID, target)))
 	if p == nil || p.Rated == 0 {
-		fmt.Fprintf(&sb, "Rating: 1000 (no rated battles yet)\n")
+		fmt.Fprintf(&sb, "Rating: 1000 (no rated sessions yet)\n")
 	} else {
 		rank := RankOf(board, target)
-		rankText := fmt.Sprintf("not on the board yet (%d rated battles, one in the last 30 days)", LeaderboardMinN)
+		rankText := fmt.Sprintf("not on the board yet (%d rated sessions, one in the last 30 days)", LeaderboardMinN)
 		if rank > 0 {
 			rankText = "#" + strconv.Itoa(rank)
 		}
-		fmt.Fprintf(&sb, "Rating: %d · Rank: %s\nRecord (W–L–D): %d–%d–%d (%d rated battles)\n", int(p.Rating+0.5), rankText,
+		fmt.Fprintf(&sb, "Rating: %d · Rank: %s\nSessions (W–L–D): %d–%d–%d (%d rated)\n", int(p.Rating+0.5), rankText,
 			p.Wins, p.Losses, p.Draws, p.Rated)
+	}
+	if p != nil && p.BattleWins+p.BattleLosses+p.BattleDraws > 0 {
+		fmt.Fprintf(&sb, "Battles (W–L–D): %d–%d–%d\n", p.BattleWins, p.BattleLosses, p.BattleDraws)
 	}
 	fmt.Fprintf(&sb, "Playtime: %.1f h (%.1f h in the last 7 days)\n", float64(pt.All.ActiveS)/3600, float64(pt.Week.ActiveS)/3600)
 	next := XPForLevel(level + 1)
@@ -725,7 +728,7 @@ func (b *Bot) replay(ctx context.Context) []int64 {
 	for _, m := range finals {
 		in = append(in, RatedInput{ID: m.ID, A: m.A, B: m.B, Outcome: m.Report.Outcome, StartedAt: m.StartedAt})
 	}
-	players, deltas := Replay(in)
+	players, deltas := ReplayWith(in, b.cfg.DayOf())
 	changed, err := b.store.SaveReplay(ctx, players, deltas, finals)
 	if err != nil {
 		log.Printf("replay save: %v", err)
@@ -849,13 +852,12 @@ func (b *Bot) weekly() {
 	if !w.Enabled {
 		return
 	}
-	now := b.now().UTC()
-	if now.Weekday() != weekdays[strings.ToLower(w.Weekday)] || now.Hour() < w.HourUTC {
+	today, due := w.Due(b.now())
+	if !due {
 		return
 	}
 	ctx, cancel := b.ctx()
 	defer cancel()
-	today := now.Format("2006-01-02")
 	if last, _ := b.store.Meta(ctx, "weekly_last"); last == today {
 		return
 	}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -69,22 +70,6 @@ func TestScoreForm(t *testing.T) {
 		if msg != "" || m != c.wm || tt != c.wt || d != c.wd {
 			t.Fatalf("%+v -> %d %d %d %q", c, m, tt, d, msg)
 		}
-	}
-}
-
-func TestBattlesOrder(t *testing.T) {
-	got := strings.Join(Battles(Score{3, 2, 1}), "")
-	if got != "abdaba" {
-		t.Fatal(got)
-	}
-	if g := strings.Join(Battles(Score{2, 0, 0}), ""); g != "aa" {
-		t.Fatal(g)
-	}
-	if g := strings.Join(Battles(Score{1, 1, 2}), ""); g != "abdd" {
-		t.Fatal(g)
-	}
-	if g := strings.Join(Battles(Score{0, 3, 1}), ""); g != "bdbb" {
-		t.Fatal(g)
 	}
 }
 
@@ -267,7 +252,7 @@ func TestEloBasics(t *testing.T) {
 	if math.Abs(players["x"].Rating-1020) > 1e-9 || math.Abs(players["y"].Rating-980) > 1e-9 {
 		t.Fatal(players["x"].Rating, players["y"].Rating)
 	}
-	if d[1].DeltaA != 20 || d[1].DeltaB != -20 || !d[1].Rated || d[1].RatedN != 1 || d[1].UnratedN != 0 {
+	if d[1].DeltaA != 20 || d[1].DeltaB != -20 || !d[1].Rated || d[1].Capped {
 		t.Fatalf("%+v", d[1])
 	}
 	if players["x"].Wins != 1 || players["y"].Losses != 1 {
@@ -275,45 +260,52 @@ func TestEloBasics(t *testing.T) {
 	}
 }
 
-func TestEloDraw(t *testing.T) {
-	players, d := Replay([]RatedInput{m(1, "x", "y", sc(0, 0, 1), t0)})
-	if players["x"].Rating != 1000 || players["y"].Rating != 1000 || d[1].DeltaA != 0 || !d[1].Rated {
-		t.Fatal(players["x"], d[1])
+func TestEloSessionResult(t *testing.T) {
+	for _, c := range []struct {
+		s    Score
+		want float64
+	}{{Score{3, 2, 0}, 1}, {Score{2, 3, 4}, 0}, {Score{2, 2, 1}, 0.5}, {Score{0, 0, 3}, 0.5}, {Score{1, 0, 5}, 1}} {
+		if SessionResult(c.s) != c.want {
+			t.Fatal(c)
+		}
 	}
-	if players["x"].Draws != 1 || players["y"].Draws != 1 || players["x"].Rated != 1 {
-		t.Fatal("draw record")
+	// 3-2 is ONE win for Elo: the same change as 1-0.
+	_, big := Replay([]RatedInput{m(1, "x", "y", sc(3, 2, 1), t0)})
+	_, one := Replay([]RatedInput{m(1, "x", "y", sc(1, 0, 0), t0)})
+	if big[1] != one[1] {
+		t.Fatal(big[1], one[1])
 	}
-	// A draw against a stronger player gains rating.
-	players, _ = Replay([]RatedInput{m(1, "x", "y", sc(1, 0, 0), t0), m(2, "y", "x", sc(0, 0, 1), t0.Add(48*time.Hour))})
+	// Battle record counts every battle; session record counts the session.
+	players, _ := Replay([]RatedInput{m(1, "x", "y", sc(3, 2, 1), t0)})
+	x := players["x"]
+	if x.Wins != 1 || x.Losses != 0 || x.Rated != 1 || x.BattleWins != 3 || x.BattleLosses != 2 || x.BattleDraws != 1 {
+		t.Fatalf("%+v", x)
+	}
+	if y := players["y"]; y.Losses != 1 || y.BattleWins != 2 || y.BattleLosses != 3 || y.BattleDraws != 1 {
+		t.Fatalf("%+v", y)
+	}
+}
+
+func TestEloDrawnSession(t *testing.T) {
+	for _, o := range []string{sc(0, 0, 2), sc(2, 2, 0), sc(1, 1, 3)} {
+		players, d := Replay([]RatedInput{m(1, "x", "y", o, t0)})
+		if players["x"].Rating != 1000 || players["y"].Rating != 1000 || d[1].DeltaA != 0 || !d[1].Rated {
+			t.Fatal(o, players["x"], d[1])
+		}
+		if players["x"].Draws != 1 || players["y"].Draws != 1 || players["x"].Rated != 1 {
+			t.Fatal("draw record", o)
+		}
+	}
+	// A drawn session against a stronger player gains rating.
+	players, _ := Replay([]RatedInput{m(1, "x", "y", sc(1, 0, 0), t0), m(2, "y", "x", sc(1, 1, 0), t0.Add(48*time.Hour))})
 	if !(players["y"].Rating > 980) {
 		t.Fatal("draw vs stronger", players["y"].Rating)
 	}
 }
 
-func TestEloPerBattleWithinSession(t *testing.T) {
-	// 2-1 with 0 draws: battles a b a (rated, cap 3) = three separate games, not one.
-	players, d := Replay([]RatedInput{m(1, "x", "y", sc(2, 1, 0), t0)})
-	if players["x"].Rated != 3 || players["x"].Wins != 2 || players["x"].Losses != 1 || d[1].RatedN != 3 {
-		t.Fatal(players["x"], d[1])
-	}
-	// Hand replay of a, b, a with K 40.
-	ra, rb := 1000.0, 1000.0
-	for _, res := range []float64{1, 0, 1} {
-		ea := expected(ra, rb)
-		da := 40 * (res - ea)
-		ra, rb = ra+da, rb-da
-	}
-	if math.Abs(players["x"].Rating-ra) > 1e-9 || math.Abs(players["y"].Rating-rb) > 1e-9 {
-		t.Fatal(players["x"].Rating, ra)
-	}
-	if d[1].DeltaA != int(math.Round(ra-1000)) {
-		t.Fatal(d[1].DeltaA, ra-1000)
-	}
-}
-
 func TestEloKSwitchesAfter10(t *testing.T) {
 	var in []RatedInput
-	// x plays 10 rated battles against 10 different fresh opponents (no pair cap), then an 11th.
+	// x plays 10 rated sessions against 10 different fresh opponents, then an 11th.
 	for i := 0; i < 11; i++ {
 		in = append(in, m(int64(i+1), "x", "o"+string(rune('a'+i)), sc(0, 1, 0), t0.Add(time.Duration(i)*time.Hour)))
 	}
@@ -328,15 +320,15 @@ func TestEloKSwitchesAfter10(t *testing.T) {
 	}
 }
 
-func TestEloDNFSelfAndDailyBattleCap(t *testing.T) {
+func TestEloDNFSelfAndPairCap(t *testing.T) {
 	in := []RatedInput{
 		m(1, "x", "y", ClaimDNF, t0),
 		m(2, "x", "x", sc(1, 0, 0), t0),
-		m(10, "x", "y", sc(2, 0, 0), t0.Add(time.Minute)),   // battles 1-2 of the day: rated
-		m(11, "y", "x", sc(1, 1, 1), t0.Add(2*time.Minute)), // battle 3 rated (b... order a b d -> a), 4-5 unrated
-		m(12, "x", "y", sc(1, 0, 0), t0.Add(3*time.Minute)), // battle 6: unrated
-		m(20, "y", "x", sc(1, 0, 0), t0.Add(24*time.Hour)),  // next UTC day: rated again (reversed sides too)
 	}
+	for i := 0; i < 5; i++ { // 5 sessions of one pair on one UTC day: 3 rated, 2 capped
+		in = append(in, m(int64(10+i), "x", "y", sc(2, 1, 0), t0.Add(time.Duration(i)*time.Minute)))
+	}
+	in = append(in, m(20, "y", "x", sc(1, 0, 0), t0.Add(24*time.Hour))) // next UTC day: rated again (reversed sides too)
 	players, d := Replay(in)
 	if _, ok := d[1]; ok {
 		t.Fatal("DNF rated")
@@ -344,19 +336,48 @@ func TestEloDNFSelfAndDailyBattleCap(t *testing.T) {
 	if _, ok := d[2]; ok {
 		t.Fatal("self match rated")
 	}
-	if d[10].RatedN != 2 || d[10].UnratedN != 0 || d[11].RatedN != 1 || d[11].UnratedN != 2 || d[12].Rated || d[12].UnratedN != 1 {
-		t.Fatal("daily cap", d[10], d[11], d[12])
+	if !d[10].Rated || !d[11].Rated || !d[12].Rated || d[13].Rated || !d[13].Capped || d[14].Rated || !d[14].Capped {
+		t.Fatal("pair cap", d[12], d[13], d[14])
+	}
+	if d[13].AfterA != d[12].AfterA || d[13].DeltaA != 0 {
+		t.Fatal("capped session changed ratings", d[13])
 	}
 	if !d[20].Rated || players["x"].Rated != 4 {
 		t.Fatal("next day", d[20], players["x"].Rated)
 	}
-	// Session 11 = y(A) won its first battle (the only rated one): x lost it.
-	if players["x"].Wins != 2 || players["x"].Losses != 2 || players["x"].Draws != 0 {
-		t.Fatal("record", players["x"])
+	// Capped sessions still count their battles: 5 sessions x 2-1 for x, plus the 0-1 next day.
+	if x := players["x"]; x.BattleWins != 10 || x.BattleLosses != 6 || x.Wins != 3 || x.Losses != 1 {
+		t.Fatalf("%+v", x)
 	}
 }
 
-func TestEloVoidReplayChangesLaterDeltas(t *testing.T) {
+func TestEloPlayerDailyCap(t *testing.T) {
+	// x plays 22 sessions on one UTC day against 22 different opponents: the first 20 are rated, 21 and 22 capped.
+	var in []RatedInput
+	for i := 0; i < 22; i++ {
+		in = append(in, m(int64(i+1), "x", fmt.Sprintf("o%02d", i), sc(1, 0, 0), t0.Add(time.Duration(i)*time.Minute)))
+	}
+	// o20 also plays someone else the same day: their session is rated (only x is over the cap).
+	in = append(in, m(100, "o20", "z", sc(1, 0, 0), t0.Add(time.Hour)))
+	players, d := Replay(in)
+	if players["x"].Rated != PlayerDailyRated || !d[20].Rated || d[21].Rated || !d[21].Capped || d[22].Rated {
+		t.Fatal(players["x"].Rated, d[20], d[21], d[22])
+	}
+	if !d[100].Rated {
+		t.Fatal("other player's session capped", d[100])
+	}
+	if players["o20"].Rated != 1 || players["o20"].BattleLosses != 1 {
+		t.Fatalf("%+v", players["o20"]) // capped session vs x: battles count, not rated
+	}
+	// The next UTC day starts a new budget.
+	in = append(in, m(200, "x", "o00", sc(1, 0, 0), t0.Add(30*time.Hour)))
+	_, d = Replay(in)
+	if !d[200].Rated {
+		t.Fatal("next day", d[200])
+	}
+}
+
+func TestEloVoidReplayWithCaps(t *testing.T) {
 	all := []RatedInput{m(1, "x", "y", sc(1, 0, 0), t0), m(2, "x", "z", sc(1, 0, 0), t0.Add(time.Hour))}
 	_, d1 := Replay(all)
 	_, d2 := Replay(all[1:]) // session 1 voided
@@ -366,12 +387,15 @@ func TestEloVoidReplayChangesLaterDeltas(t *testing.T) {
 	if d2[2].AfterA != 1020 {
 		t.Fatal(d2[2])
 	}
-	// Voiding an early session also frees its pair/day budget for a later one.
-	cap3 := []RatedInput{m(1, "x", "y", sc(3, 0, 0), t0), m(2, "x", "y", sc(1, 0, 0), t0.Add(time.Hour))}
-	_, before := Replay(cap3)
-	_, after := Replay(cap3[1:])
-	if before[2].Rated || !after[2].Rated {
-		t.Fatal("budget", before[2], after[2])
+	// Voiding one of a pair's first 3 sessions of the day frees the budget: the 4th becomes rated.
+	var four []RatedInput
+	for i := 0; i < 4; i++ {
+		four = append(four, m(int64(i+1), "x", "y", sc(1, 0, 0), t0.Add(time.Duration(i)*time.Minute)))
+	}
+	_, before := Replay(four)
+	_, after := Replay(append([]RatedInput{}, four[1:]...))
+	if before[4].Rated || !before[4].Capped || !after[4].Rated {
+		t.Fatal("budget", before[4], after[4])
 	}
 }
 
@@ -381,11 +405,11 @@ func TestBoardRules(t *testing.T) {
 		in = append(in, m(int64(i+1), "x", "p"+string(rune('a'+i)), sc(1, 0, 0), t0.Add(-time.Duration(i)*time.Hour)))
 		in = append(in, m(int64(i+100), "y", "q"+string(rune('a'+i)), sc(1, 0, 0), t0.Add(-40*24*time.Hour)))
 	}
-	// "w": 5 rated battles from two sessions against one opponent over two days (3 + 2).
-	in = append(in, m(200, "w", "v", sc(2, 1, 0), t0.Add(-30*time.Hour)), m(201, "w", "v", sc(1, 0, 1), t0.Add(-2*time.Hour)))
+	// "w": one session with many battles is still 1 rated session: not on the board.
+	in = append(in, m(200, "w", "v", sc(9, 8, 3), t0.Add(-2*time.Hour)))
 	players, _ := Replay(in)
 	board := Board(players, t0)
-	if RankOf(board, "x") == 0 || RankOf(board, "y") != 0 || RankOf(board, "w") == 0 || players["w"].Rated != 5 {
+	if RankOf(board, "x") == 0 || RankOf(board, "y") != 0 || RankOf(board, "w") != 0 || players["w"].Rated != 1 {
 		t.Fatal(board, players["w"])
 	}
 }
@@ -444,25 +468,32 @@ func TestRender(t *testing.T) {
 		t.Fatal(btns)
 	}
 	mt.Report = Report{State: StateFinal, Outcome: sc(3, 2, 1)}
-	mt.Rated, mt.RatedN, mt.DeltaA, mt.DeltaB, mt.AfterA, mt.AfterB = true, 3, 16, -16, 1032, 984
-	want := "🏆 <@111> 3–2 <@222> (1 draw) · <@111> 1032 (+16) · <@222> 984 (−16) · `#7`"
+	mt.Rated, mt.DeltaA, mt.DeltaB, mt.AfterA, mt.AfterB = true, 16, -16, 1032, 984
+	want := "🏆 <@111> won 3–2 vs <@222> (1 draw) · <@111> 1032 (+16) · <@222> 984 (−16) · `#7`"
 	if s := BattleText(mt); s != want {
-		t.Fatalf("%q", s)
-	}
-	mt.UnratedN = 3
-	if s := BattleText(mt); s != "🏆 <@111> 3–2 <@222> (1 draw) · <@111> 1032 (+16) · <@222> 984 (−16) (3 unrated: daily limit) · `#7`" {
 		t.Fatalf("%q", s)
 	}
 	if len(BattleButtons(mt)) != 0 {
 		t.Fatal("buttons on a final session")
 	}
-	mt.Report.Outcome = sc(1, 1, 2)
-	if s := BattleText(mt); !strings.HasPrefix(s, "🤝 <@111> 1–1 <@222> (2 draws)") {
+	mt.Report.Outcome = sc(1, 4, 0) // B won: B first
+	mt.DeltaA, mt.DeltaB, mt.AfterA, mt.AfterB = -16, 16, 984, 1016
+	if s := BattleText(mt); s != "🏆 <@222> won 4–1 vs <@111> · <@222> 1016 (+16) · <@111> 984 (−16) · `#7`" {
+		t.Fatalf("%q", s)
+	}
+	mt.Report.Outcome = sc(2, 2, 1)
+	mt.DeltaA, mt.DeltaB, mt.AfterA, mt.AfterB = 0, 0, 1000, 1000
+	if s := BattleText(mt); s != "🤝 <@111> 2–2 <@222> (1 draw) · <@111> 1000 (±0) · <@222> 1000 (±0) · `#7`" {
+		t.Fatalf("%q", s)
+	}
+	mt.Report.Outcome = sc(0, 0, 2)
+	if s := BattleText(mt); !strings.HasPrefix(s, "🤝 <@111> 0–0 <@222> (2 draws)") {
 		t.Fatal(s)
 	}
-	mt.Rated, mt.UnratedN = false, 4
-	if s := BattleText(mt); !strings.Contains(s, "not rated (daily limit") {
-		t.Fatal(s)
+	mt.Report.Outcome = sc(3, 2, 1)
+	mt.Rated, mt.Capped = false, true
+	if s := BattleText(mt); s != "🏆 <@111> won 3–2 vs <@222> (1 draw) (unrated: daily limit) · `#7`" {
+		t.Fatalf("%q", s)
 	}
 	mt.Report = Report{State: StateFinal, Outcome: ClaimDNF}
 	if s := BattleText(mt); !strings.Contains(s, "didn't finish") {
@@ -483,7 +514,7 @@ func TestRender(t *testing.T) {
 	if s := escapeName("@everyone *bold*"); strings.Contains(s, "@everyone") && !strings.Contains(s, `\@`) {
 		t.Fatal(s)
 	}
-	board := []*PlayerRating{{DiscordID: "1", Rating: 1043.4, Wins: 5, Losses: 1, Draws: 2}}
+	board := []*PlayerRating{{DiscordID: "1", Rating: 1043.4, Wins: 5, Losses: 1, Draws: 2, BattleWins: 30}}
 	if s := LeaderboardText(board, map[string]string{"1": "Tyra"}, 20); !strings.Contains(s, "1. Tyra · 1043 · 5–1–2") {
 		t.Fatal(s)
 	}

@@ -82,29 +82,3 @@ func ParseScoreForm(mine, theirs, draws string) (m, t, d int, msg string) {
 	}
 	return v[0], v[1], v[2], ""
 }
-
-// Battle results inside a session, for the Elo replay.
-const (
-	BattleA    = "a" // A won
-	BattleB    = "b" // B won
-	BattleDraw = "d" // draw
-)
-
-// Battles expands a session score into a fixed battle order. The server can't see the order the battles were
-// played in, so the bot uses a neutral one: it cycles A-win, B-win, draw, taking one of each that is left, until all
-// are used. 3-2-1 -> a b d a b a; 2-0-0 -> a a; 1-1-2 -> a b d d. Deterministic, so a replay always gives the
-// same ratings.
-func Battles(s Score) []string {
-	left := [3]int{s.A, s.B, s.D}
-	kinds := [3]string{BattleA, BattleB, BattleDraw}
-	out := make([]string, 0, s.Total())
-	for len(out) < s.Total() {
-		for k := range kinds {
-			if left[k] > 0 {
-				out = append(out, kinds[k])
-				left[k]--
-			}
-		}
-	}
-	return out
-}

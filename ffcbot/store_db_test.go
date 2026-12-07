@@ -84,7 +84,7 @@ func TestStorePostgres(t *testing.T) {
 	}
 	m1, _ = s.Match(ctx, 1)
 	m2, _ := s.Match(ctx, 2)
-	if m1.Rated || m1.DeltaA != 0 || m1.RatedN != 0 || m2.DeltaA != 20 || int(m2.AfterA) != 1020 || m2.RatedN != 1 {
+	if m1.Rated || m1.DeltaA != 0 || m1.Capped || m2.DeltaA != 20 || int(m2.AfterA) != 1020 || !m2.Rated {
 		t.Fatalf("%+v %+v", m1, m2)
 	}
 	if n, _ := s.ConfirmedBattles(ctx, "x"); n != 1 {
@@ -104,15 +104,16 @@ func TestStorePostgres(t *testing.T) {
 	s.SaveReport(ctx, m3) //nolint:errcheck
 	replay()
 	m3, _ = s.Match(ctx, 3)
-	// t0 + 4 h is a new UTC day; battles a b d a d: the first 3 are rated, 2 are over the pair's daily limit.
-	if m3.Report.Outcome != "s2-1-2" || m3.RatedN != 3 || m3.UnratedN != 2 {
+	// z (A) won 2-1 with 2 draws: one rated session win for z.
+	if m3.Report.Outcome != "s2-1-2" || !m3.Rated || m3.Capped || m3.DeltaA <= 0 {
 		t.Fatalf("%+v", m3)
 	}
 	r, _ = s.Ratings(ctx)
-	if r["x"].Draws != 1 || r["z"].Draws != 1 || r["x"].Rated != 4 {
+	if r["x"].Rated != 2 || r["x"].Wins != 1 || r["x"].Losses != 1 || r["x"].BattleWins != 2 || r["x"].BattleLosses != 2 ||
+		r["x"].BattleDraws != 2 || r["z"].BattleWins != 2 {
 		t.Fatalf("%+v %+v", r["x"], r["z"])
 	}
-	if n, _ := s.ConfirmedBattles(ctx, "x"); n != 6 { // 1 (session 2) + 5 (session 3, rated or not)
+	if n, _ := s.ConfirmedBattles(ctx, "x"); n != 6 { // 1 (session 2) + 5 (session 3)
 		t.Fatal(n)
 	}
 	// A short session is stored as skipped and never offered for reports.

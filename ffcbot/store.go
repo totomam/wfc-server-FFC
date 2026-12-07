@@ -53,9 +53,11 @@ CREATE TABLE IF NOT EXISTS level_roles (guild_id text NOT NULL, step int NOT NUL
 CREATE TABLE IF NOT EXISTS member_levels (guild_id text NOT NULL, discord_id text NOT NULL, step int NOT NULL, PRIMARY KEY (guild_id, discord_id));
 
 -- 2026-12-07 session scores (score.go). Idempotent: safe on every start.
-ALTER TABLE matches ADD COLUMN IF NOT EXISTS rated_n int NOT NULL DEFAULT 0;
-ALTER TABLE matches ADD COLUMN IF NOT EXISTS unrated_n int NOT NULL DEFAULT 0;
+ALTER TABLE matches ADD COLUMN IF NOT EXISTS capped boolean NOT NULL DEFAULT false;
 ALTER TABLE ratings ADD COLUMN IF NOT EXISTS draws int NOT NULL DEFAULT 0;
+ALTER TABLE ratings ADD COLUMN IF NOT EXISTS battle_wins int NOT NULL DEFAULT 0;
+ALTER TABLE ratings ADD COLUMN IF NOT EXISTS battle_losses int NOT NULL DEFAULT 0;
+ALTER TABLE ratings ADD COLUMN IF NOT EXISTS battle_draws int NOT NULL DEFAULT 0;
 -- Old single-battle answers ('a' = A won, 'b' = B won) become one-battle session scores.
 UPDATE matches SET claim_a = CASE claim_a WHEN 'a' THEN 's1-0-0' WHEN 'b' THEN 's0-1-0' ELSE claim_a END,
 	claim_b = CASE claim_b WHEN 'a' THEN 's1-0-0' WHEN 'b' THEN 's0-1-0' ELSE claim_b END,
@@ -106,13 +108,13 @@ type Match struct {
 	DurationS          int
 	Report             Report
 	Rated              bool
-	RatedN, UnratedN   int // battles rated / over the pair's daily limit
+	Capped             bool // final, not rated: a daily cap was reached
 	DeltaA, DeltaB     int
 	AfterA, AfterB     float64
 }
 
 const matchCols = `id, a_discord, b_discord, a_pid, b_pid, mtype, started_at, ended_at, duration_s, claim_a, claim_b, first_at, state,
-	outcome, final_at, final_by, voided_by, rated, delta_a, delta_b, after_a, after_b, created_at, rated_n, unrated_n`
+	outcome, final_at, final_by, voided_by, rated, delta_a, delta_b, after_a, after_b, created_at, capped`
 
 func scanMatch(row pgx.Row) (*Match, error) {
 	var m Match
@@ -120,7 +122,7 @@ func scanMatch(row pgx.Row) (*Match, error) {
 	var first, final *time.Time
 	err := row.Scan(&m.ID, &m.A, &m.B, &apid, &bpid, &m.MType, &m.StartedAt, &m.EndedAt, &m.DurationS, &m.Report.ClaimA, &m.Report.ClaimB,
 		&first, &m.Report.State, &m.Report.Outcome, &final, &m.Report.FinalBy, &m.Report.VoidedBy, &m.Rated, &m.DeltaA, &m.DeltaB,
-		&m.AfterA, &m.AfterB, &m.Report.CreatedAt, &m.RatedN, &m.UnratedN)
+		&m.AfterA, &m.AfterB, &m.Report.CreatedAt, &m.Capped)
 	if err != nil {
 		return nil, err
 	}
@@ -232,34 +234,36 @@ func (s *Store) SaveReplay(ctx context.Context, players map[string]*PlayerRating
 		return nil, err
 	}
 	for _, p := range players {
-		if _, err := tx.Exec(ctx, `INSERT INTO ratings (discord_id, rating, rated, wins, losses, draws, last_rated_at) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-			p.DiscordID, p.Rating, p.Rated, p.Wins, p.Losses, p.Draws, nullTime(p.LastRatedAt)); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO ratings (discord_id, rating, rated, wins, losses, draws, battle_wins, battle_losses,
+			battle_draws, last_rated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`, p.DiscordID, p.Rating, p.Rated, p.Wins, p.Losses,
+			p.Draws, p.BattleWins, p.BattleLosses, p.BattleDraws, nullTime(p.LastRatedAt)); err != nil {
 			return nil, err
 		}
 	}
 	var changed []int64
 	for _, m := range finals {
 		d := deltas[m.ID]
-		if d.Rated == m.Rated && d.RatedN == m.RatedN && d.UnratedN == m.UnratedN && d.DeltaA == m.DeltaA && d.DeltaB == m.DeltaB &&
+		if d.Rated == m.Rated && d.Capped == m.Capped && d.DeltaA == m.DeltaA && d.DeltaB == m.DeltaB &&
 			int(d.AfterA) == int(m.AfterA) && int(d.AfterB) == int(m.AfterB) {
 			continue
 		}
-		if _, err := tx.Exec(ctx, `UPDATE matches SET rated = $2, delta_a = $3, delta_b = $4, after_a = $5, after_b = $6, rated_n = $7,
-			unrated_n = $8 WHERE id = $1`, m.ID, d.Rated, d.DeltaA, d.DeltaB, d.AfterA, d.AfterB, d.RatedN, d.UnratedN); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE matches SET rated = $2, delta_a = $3, delta_b = $4, after_a = $5, after_b = $6, capped = $7
+			WHERE id = $1`, m.ID, d.Rated, d.DeltaA, d.DeltaB, d.AfterA, d.AfterB, d.Capped); err != nil {
 			return nil, err
 		}
 		changed = append(changed, m.ID)
 	}
 	// Sessions no longer final (voided) lose their numbers.
-	if _, err := tx.Exec(ctx, `UPDATE matches SET rated = false, delta_a = 0, delta_b = 0, rated_n = 0, unrated_n = 0
-		WHERE state <> 'final' AND (rated OR unrated_n <> 0)`); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE matches SET rated = false, delta_a = 0, delta_b = 0, capped = false
+		WHERE state <> 'final' AND (rated OR capped)`); err != nil {
 		return nil, err
 	}
 	return changed, tx.Commit(ctx)
 }
 
 func (s *Store) Ratings(ctx context.Context) (map[string]*PlayerRating, error) {
-	rows, err := s.pool.Query(ctx, `SELECT discord_id, rating, rated, wins, losses, draws, last_rated_at FROM ratings`)
+	rows, err := s.pool.Query(ctx, `SELECT discord_id, rating, rated, wins, losses, draws, battle_wins, battle_losses, battle_draws,
+		last_rated_at FROM ratings`)
 	if err != nil {
 		return nil, err
 	}
@@ -268,7 +272,8 @@ func (s *Store) Ratings(ctx context.Context) (map[string]*PlayerRating, error) {
 	for rows.Next() {
 		var p PlayerRating
 		var last *time.Time
-		if err := rows.Scan(&p.DiscordID, &p.Rating, &p.Rated, &p.Wins, &p.Losses, &p.Draws, &last); err != nil {
+		if err := rows.Scan(&p.DiscordID, &p.Rating, &p.Rated, &p.Wins, &p.Losses, &p.Draws, &p.BattleWins, &p.BattleLosses,
+			&p.BattleDraws, &last); err != nil {
 			return nil, err
 		}
 		if last != nil {
