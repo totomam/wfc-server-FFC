@@ -53,6 +53,7 @@ func StartServer(reload bool) {
 	if config.PersonalDataRetentionDays != nil {
 		privacyRetentionDays = *config.PersonalDataRetentionDays // privacy page (ffc_info_pages.go)
 	}
+	privacyCountryTotals = config.FFCStats.Enabled && config.FFCStats.CountryDB != ""
 
 	// Start SQL
 	db = database.Start(config)
@@ -125,7 +126,8 @@ func RegisterHandlers(mux *http.ServeMux) {
 	mux.HandleFunc("/api/ffc/admin/alts", adminGuard(HandleFFCAlts))      // shared console / IP groups
 	mux.HandleFunc("/api/ffc/admin/bans", adminGuard(HandleFFCAdminBans)) // active bans
 	mux.HandleFunc("/api/ffc/admin/lockdown", adminGuard(HandleFFCLockdown))
-	mux.HandleFunc("/api/ffc/admin/ui", adminGuard(HandleFFCAdminUI)) // read-only admin page
+	mux.HandleFunc("/api/ffc/admin/ui", adminGuard(HandleFFCAdminUI))                  // read-only admin page
+	mux.HandleFunc("/api/ffc/admin/stats_daily", adminGuard(HandleFFCAdminStatsDaily)) // dashboard stats (ffc_stats_daily.go)
 
 	// FFC Discord bot (ffc_bot.go): loopback + bot key only.
 	mux.HandleFunc("/api/ffc/bot/link/start", botGuard(HandleFFCBotLinkStart))

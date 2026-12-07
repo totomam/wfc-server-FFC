@@ -166,7 +166,7 @@ own code.</li>
 <li>Team Plaza teams and game records you upload.</li>
 <li>Server logs: connections, logins and errors, with IP addresses.</li>
 <li>If you use the restore page: the friend code and in-game name you entered, and your IP address.</li>
-</ul>
+{{COUNTRY}}</ul>
 <h2>How long</h2>
 <ul>
 <li>Your last IP address and in-game name on your profile are erased after {{RETENTION}} without a login (kept longer
@@ -209,6 +209,14 @@ func HandleFFCPrivacyPage(w http.ResponseWriter, r *http.Request) {
 	writeStaticPage(w, r, withSourceFooter(ffcPrivacyPage(privacyRetentionDays)), "default-src 'none'; style-src 'unsafe-inline'")
 }
 
+// privacyCountryTotals: <ffcStats> with a <countryDB> keeps daily login totals per country; the notice says so only
+// then (set in StartServer).
+var privacyCountryTotals = false
+
+const privacyCountryLine = `<li>How many logins came from each country per day: your IP address is looked up in an offline list when you
+log in and only the country's daily count is kept, never your address or your location.</li>
+`
+
 // privacyRetentionDays is config.xml personalDataRetentionDays (set in StartServer; GetConfig fills the default).
 var privacyRetentionDays = 365
 
@@ -219,6 +227,11 @@ func ffcPrivacyPage(days int) string {
 		period = "1 day"
 	}
 	page := ffcPrivacyHTML
+	country := ""
+	if privacyCountryTotals {
+		country = privacyCountryLine
+	}
+	page = strings.ReplaceAll(page, "{{COUNTRY}}", country)
 	if days <= 0 {
 		// purge disabled: say so plainly instead of naming a period that isn't enforced
 		page = strings.ReplaceAll(page, "are erased after {{RETENTION}}", "are not erased automatically at the moment")
