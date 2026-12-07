@@ -2,28 +2,31 @@ package main
 
 import "time"
 
-// Battle report state machine (owner decisions 2026-12-06). Pure: no I/O; store.go persists, discord.go renders.
+// Session report state machine (owner decisions 2026-12-06/07). Pure: no I/O; store.go persists, render.go renders.
 //
-//   - Each of the two players may press I won / I lost / Didn't finish. A press is the player's CLAIM of the outcome:
-//     "won" by A claims A, "lost" by A claims B, "dnf" claims no result. A player may change their answer until the
-//     match is final.
-//   - Both answered and the claims agree -> final with that outcome.
-//   - Both answered and disagree -> disputed: a mod picks A won / B won / void in #mod-queue.
+// One report covers a whole session (everything two friends played between connecting and leaving, see score.go).
+//   - Each of the two players may submit a score (my wins / their wins / draws) or press Didn't finish. That is the
+//     player's CLAIM, stored in the A/B frame (score.go). A player may change it until the session is final.
+//   - Both answered and the claims are identical -> final with that claim as the outcome.
+//   - Both answered and they differ (different scores, or a score against Didn't finish) -> disputed: a mod picks
+//     "use A's score" / "use B's score" / void in #mod-queue.
 //   - One answered and the other said nothing for ReportWindow (24 h) after the first answer -> the answer counts.
-//   - Nobody answered within ExpireAfter (7 days) of the battle's end -> expired, nothing counts.
-//   - A final match can be voided by a mod within VoidWindow (7 days) of becoming final.
+//   - Nobody answered within ExpireAfter (7 days) of the session's end -> expired, nothing counts.
+//   - A final session can be voided by a mod within VoidWindow (7 days) of becoming final.
+//   - Sessions shorter than MinSessionS are stored as skipped and never posted.
 
 const (
 	ReportWindow = 24 * time.Hour
 	ExpireAfter  = 7 * 24 * time.Hour
 	VoidWindow   = 7 * 24 * time.Hour
+	MinSessionS  = 120 // shorter sessions are skipped (no post): a 30 s connect-and-drop is not a battle
 )
 
-// Claim / outcome values.
+// Sides and the non-score claim values (score claims: score.go).
 const (
 	ClaimNone = ""    // no answer yet
-	ClaimA    = "a"   // player A won
-	ClaimB    = "b"   // player B won
+	ClaimA    = "a"   // side A (the session's host)
+	ClaimB    = "b"   // side B (the guest)
 	ClaimDNF  = "dnf" // didn't finish: no result, no rating change
 )
 
@@ -35,6 +38,7 @@ const (
 	StateFinal    = "final"    // outcome decided (Outcome: a, b or dnf)
 	StateExpired  = "expired"  // nobody answered in 7 days
 	StateVoid     = "void"     // a mod voided it
+	StateSkipped  = "skipped"  // session shorter than MinSessionS: stored, never posted
 )
 
 // Report is one match's report data (store.go's matches row).
@@ -44,27 +48,11 @@ type Report struct {
 	ClaimB    string // what player B said
 	FirstAt   time.Time
 	State     string
-	Outcome   string
+	Outcome   string // the final claim: a score claim ("s3-2-1") or ClaimDNF
 	FinalAt   time.Time
 	FinalBy   string // "players", "timeout", "mod:<discord id>"
 	VoidedBy  string
 	CreatedAt time.Time
-}
-
-// ClaimFor turns a button press into a claim. side: "a" or "b" (which player pressed), answer: won/lost/dnf.
-func ClaimFor(side, answer string) string {
-	switch answer {
-	case "dnf":
-		return ClaimDNF
-	case "won":
-		return side
-	case "lost":
-		if side == ClaimA {
-			return ClaimB
-		}
-		return ClaimA
-	}
-	return ClaimNone
 }
 
 // Open: still accepting player answers.
@@ -133,14 +121,21 @@ func (r *Report) finish(outcome, by string, at time.Time) {
 	r.FinalAt = at
 }
 
-// ModResolve: a mod settles a disputed match (outcome a, b or "void").
-func (r *Report) ModResolve(outcome, modID string, now time.Time) bool {
+// ModResolve: a mod settles a disputed session: pick ClaimA = use A's claim, ClaimB = use B's claim, or "void".
+func (r *Report) ModResolve(pick, modID string, now time.Time) bool {
 	if r.State != StateDisputed {
 		return false
 	}
-	switch outcome {
+	switch pick {
 	case ClaimA, ClaimB:
-		r.finish(outcome, "mod:"+modID, now)
+		claim := r.ClaimA
+		if pick == ClaimB {
+			claim = r.ClaimB
+		}
+		if claim == ClaimNone {
+			return false
+		}
+		r.finish(claim, "mod:"+modID, now)
 	case StateVoid:
 		r.State = StateVoid
 		r.VoidedBy = modID

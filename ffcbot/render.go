@@ -37,55 +37,81 @@ func minutes(s int) string {
 	return strconv.Itoa(m) + " min"
 }
 
-// claimText: what a claim says, for the waiting line.
-func claimText(m *Match, claim string) string {
-	switch claim {
-	case ClaimA:
-		return mention(m.A) + " won"
-	case ClaimB:
-		return mention(m.B) + " won"
-	case ClaimDNF:
-		return "it didn't finish"
+// plural: "1 draw" / "2 draws".
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
 	}
-	return ""
+	return strconv.Itoa(n) + " " + many
 }
 
-// BattleText renders a #battle-reports post.
+// scoreText: "@A 3–2 @B (1 draw)" in the session's A/B frame.
+func scoreText(m *Match, sc Score) string {
+	t := fmt.Sprintf("%s %d–%d %s", mention(m.A), sc.A, sc.B, mention(m.B))
+	if sc.D > 0 {
+		t += " (" + plural(sc.D, "draw", "draws") + ")"
+	}
+	return t
+}
+
+// claimText: what a claim says, for the waiting line and the mod queue.
+func claimText(m *Match, claim string) string {
+	if claim == ClaimDNF {
+		return "it didn't finish"
+	}
+	if sc, ok := ParseClaim(claim); ok {
+		return scoreText(m, sc)
+	}
+	return "nothing yet"
+}
+
+// BattleText renders a #battle-reports post for one session.
 func BattleText(m *Match) string {
 	vs := mention(m.A) + " vs " + mention(m.B)
 	ref := fmt.Sprintf(" · `#%d`", m.ID)
 	r := m.Report
+	head := fmt.Sprintf("⚔️ **%s** · %s · %s", vs, ts(m.StartedAt, "f"), minutes(m.DurationS))
 	switch r.State {
 	case StatePending:
-		return fmt.Sprintf("⚔️ **%s** · %s · %s\nWho won? Only the two players can answer.%s", vs, ts(m.StartedAt, "f"), minutes(m.DurationS), ref)
+		return head + "\nReport the score for the **whole session**: every battle you two played before disconnecting. " +
+			"Only the two players can answer." + ref
 	case StateWaiting:
 		who, silent, claim := m.A, m.B, r.ClaimA
 		if r.ClaimA == ClaimNone {
 			who, silent, claim = m.B, m.A, r.ClaimB
 		}
-		return fmt.Sprintf("⚔️ **%s** · %s · %s\n%s says %s. Counts %s unless %s disagrees.%s", vs, ts(m.StartedAt, "f"), minutes(m.DurationS),
+		return fmt.Sprintf("%s\n%s reported %s. Counts %s unless %s reports something different.%s", head,
 			mention(who), claimText(m, claim), ts(r.FirstAt.Add(ReportWindow), "R"), mention(silent), ref)
 	case StateDisputed:
-		return "⚠️ " + vs + " · the answers disagree, sent to the mods" + ref
+		return "⚠️ " + vs + " · the two reports differ, sent to the mods" + ref
 	case StateExpired:
-		return "⌛ " + vs + " · no answer within 7 days, not counted" + ref
+		return "⌛ " + vs + " · no report within 7 days, not counted" + ref
 	case StateVoid:
 		return "🚫 " + vs + " · voided by a mod" + ref
+	case StateSkipped:
+		return "⏭️ " + vs + " · under 2 minutes, not posted" + ref
 	case StateFinal:
-		switch r.Outcome {
-		case ClaimDNF:
+		if r.Outcome == ClaimDNF {
 			return "➖ " + vs + " · didn't finish · no rating change" + ref
-		case ClaimA, ClaimB:
-			w, l, dw, dl, rw, rl := m.A, m.B, m.DeltaA, m.DeltaB, m.AfterA, m.AfterB
-			if r.Outcome == ClaimB {
-				w, l, dw, dl, rw, rl = m.B, m.A, m.DeltaB, m.DeltaA, m.AfterB, m.AfterA
-			}
-			if !m.Rated {
-				return fmt.Sprintf("🏆 %s beat %s · not rated (only %d rated matches per pair per day)%s", mention(w), mention(l), PairDailyRated, ref)
-			}
-			return fmt.Sprintf("🏆 %s beat %s · %s %d (%s) · %s %d (%s)%s", mention(w), mention(l), mention(w), int(rw+0.5), signed(dw),
-				mention(l), int(rl+0.5), signed(dl), ref)
 		}
+		sc, ok := ParseClaim(r.Outcome)
+		if !ok {
+			return vs + ref
+		}
+		icon := "🏆"
+		if sc.A == sc.B {
+			icon = "🤝"
+		}
+		line := icon + " " + scoreText(m, sc)
+		if !m.Rated {
+			return fmt.Sprintf("%s · not rated (daily limit: %d rated battles per pair per day)%s", line, PairDailyRated, ref)
+		}
+		line += fmt.Sprintf(" · %s %d (%s) · %s %d (%s)", mention(m.A), int(m.AfterA+0.5), signed(m.DeltaA),
+			mention(m.B), int(m.AfterB+0.5), signed(m.DeltaB))
+		if m.UnratedN > 0 {
+			line += fmt.Sprintf(" (%d unrated: daily limit)", m.UnratedN)
+		}
+		return line + ref
 	}
 	return vs + ref
 }
@@ -96,19 +122,76 @@ func BattleButtons(m *Match) []discordgo.MessageComponent {
 	}
 	id := strconv.FormatInt(m.ID, 10)
 	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
-		discordgo.Button{Label: "I won", Style: discordgo.SuccessButton, CustomID: "rep:" + id + ":won"},
-		discordgo.Button{Label: "I lost", Style: discordgo.DangerButton, CustomID: "rep:" + id + ":lost"},
+		discordgo.Button{Label: "Report score", Style: discordgo.PrimaryButton, CustomID: "rep:" + id + ":score"},
 		discordgo.Button{Label: "Didn't finish", Style: discordgo.SecondaryButton, CustomID: "rep:" + id + ":dnf"},
 	}}}
 }
 
-// ModQueueText: the #mod-queue post for a disputed match.
+// Score form (Discord modal): custom ids, so the submit handler can find the match and the three boxes.
+const (
+	scoreModalPrefix = "score:"
+	fieldMine        = "mine"
+	fieldTheirs      = "theirs"
+	fieldDraws       = "draws"
+)
+
+// ScoreModal is the form a player fills in after pressing Report score. prev pre-fills it with the player's own
+// earlier claim (from their point of view), if any.
+func ScoreModal(matchID int64, side, prev string) *discordgo.InteractionResponseData {
+	var mine, theirs, draws string
+	if sc, ok := ParseClaim(prev); ok {
+		m, t := sc.A, sc.B
+		if side == ClaimB {
+			m, t = t, m
+		}
+		mine, theirs, draws = strconv.Itoa(m), strconv.Itoa(t), strconv.Itoa(sc.D)
+	}
+	box := func(id, lbl, val string) discordgo.MessageComponent {
+		return discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.TextInput{
+			CustomID: id, Label: lbl, Style: discordgo.TextInputShort, Placeholder: "0", Value: val,
+			Required: false, MaxLength: 2,
+		}}}
+	}
+	return &discordgo.InteractionResponseData{
+		CustomID: scoreModalPrefix + strconv.FormatInt(matchID, 10),
+		Title:    "Score for the whole session",
+		Components: []discordgo.MessageComponent{
+			box(fieldMine, "My wins", mine),
+			box(fieldTheirs, "Their wins", theirs),
+			box(fieldDraws, "Draws", draws),
+		},
+	}
+}
+
+// ModalValues collects text-input values by custom id from a modal submit's components.
+func ModalValues(comps []discordgo.MessageComponent) map[string]string {
+	out := map[string]string{}
+	var walk func([]discordgo.MessageComponent)
+	walk = func(cs []discordgo.MessageComponent) {
+		for _, c := range cs {
+			switch v := c.(type) {
+			case *discordgo.ActionsRow:
+				walk(v.Components)
+			case discordgo.ActionsRow:
+				walk(v.Components)
+			case *discordgo.TextInput:
+				out[v.CustomID] = v.Value
+			case discordgo.TextInput:
+				out[v.CustomID] = v.Value
+			}
+		}
+	}
+	walk(comps)
+	return out
+}
+
+// ModQueueText: the #mod-queue post for a disputed session.
 func ModQueueText(m *Match) string {
-	base := fmt.Sprintf("Disputed match `#%d`: %s vs %s · %s · %s\n%s says %s · %s says %s", m.ID, mention(m.A), mention(m.B),
+	base := fmt.Sprintf("Disputed session `#%d`: %s vs %s · %s · %s\n%s reported %s\n%s reported %s", m.ID, mention(m.A), mention(m.B),
 		ts(m.StartedAt, "f"), minutes(m.DurationS), mention(m.A), claimText(m, m.Report.ClaimA), mention(m.B), claimText(m, m.Report.ClaimB))
 	switch m.Report.State {
 	case StateDisputed:
-		return base + "\nPick the result:"
+		return base + "\nPick which report to use:"
 	case StateFinal:
 		return base + "\n✅ Settled by " + modOf(m.Report.FinalBy) + ": " + claimText(m, m.Report.Outcome)
 	case StateVoid:
@@ -130,8 +213,8 @@ func ModQueueButtons(m *Match, nameA, nameB string) []discordgo.MessageComponent
 	}
 	id := strconv.FormatInt(m.ID, 10)
 	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
-		discordgo.Button{Label: label(nameA + " won"), Style: discordgo.PrimaryButton, CustomID: "mod:" + id + ":a"},
-		discordgo.Button{Label: label(nameB + " won"), Style: discordgo.PrimaryButton, CustomID: "mod:" + id + ":b"},
+		discordgo.Button{Label: label("Use " + nameA + "'s score"), Style: discordgo.PrimaryButton, CustomID: "mod:" + id + ":a"},
+		discordgo.Button{Label: label("Use " + nameB + "'s score"), Style: discordgo.PrimaryButton, CustomID: "mod:" + id + ":b"},
 		discordgo.Button{Label: "Void", Style: discordgo.SecondaryButton, CustomID: "mod:" + id + ":void"},
 	}}}
 }
@@ -166,19 +249,19 @@ func escapeName(s string) string {
 	return out
 }
 
-// LeaderboardText: board rows with names already resolved (names[discord id], plain text).
+// LeaderboardText: board rows with names already resolved (names[discord id], plain text). Record = rated battles W–L–D.
 func LeaderboardText(board []*PlayerRating, names map[string]string, limit int) string {
 	if len(board) == 0 {
-		return fmt.Sprintf("No one on the board yet: it takes %d rated matches, with one in the last 30 days.", LeaderboardMinN)
+		return fmt.Sprintf("No one on the board yet: it takes %d rated battles, with one in the last 30 days.", LeaderboardMinN)
 	}
 	var b strings.Builder
-	b.WriteString("**FFC leaderboard** (Elo)\n")
+	b.WriteString("**FFC leaderboard** (Elo · W–L–D)\n")
 	for i, p := range board {
 		if i >= limit {
 			break
 		}
-		fmt.Fprintf(&b, "%d. %s · %d · %d–%d\n", i+1, escapeName(names[p.DiscordID]), int(p.Rating+0.5), p.Wins, p.Losses)
+		fmt.Fprintf(&b, "%d. %s · %d · %d–%d–%d\n", i+1, escapeName(names[p.DiscordID]), int(p.Rating+0.5), p.Wins, p.Losses, p.Draws)
 	}
-	fmt.Fprintf(&b, "-# %d rated matches and one in the last 30 days to appear.", LeaderboardMinN)
+	fmt.Fprintf(&b, "-# %d rated battles and one in the last 30 days to appear.", LeaderboardMinN)
 	return b.String()
 }

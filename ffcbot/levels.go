@@ -7,13 +7,14 @@ import (
 // Levels (owner: levels from playtime + matches; numbers chosen by ops 2026-12-06, documented in README.md):
 //   - 1 XP per minute of ACTIVE playtime (the server already leaves idle menu time out), at most XPPerDayCap per UTC
 //     day from playtime, so leaving a game connected all day earns no more than two hours of play;
-//   - 20 XP per confirmed match (final with a winner, rated or not: the pair/day rating cap does not cut XP);
+//   - 20 XP per confirmed battle: every battle (win, loss or draw) in a final session score, rated or not (the
+//     pair/day rating cap does not cut XP); "didn't finish" gives none;
 //   - level n needs 50*n*(n-1) XP in total: level 2 at 100, 3 at 300, 4 at 600, 5 at 1000, 10 at 4500, 20 at 19000.
 //
 // Level roles: the bot creates "FFC Level 5", "FFC Level 10", ... (LevelRoleSteps) below its own role and gives each
 // linked member only the highest step reached.
 const (
-	XPPerMatch   = 20
+	XPPerBattle  = 20
 	XPPerDayCap  = 120
 	MaxLevel     = 100
 	RolePrefix   = "FFC Level "

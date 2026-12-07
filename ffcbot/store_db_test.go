@@ -41,8 +41,8 @@ func TestStorePostgres(t *testing.T) {
 		if err != nil || m.Report.State != StatePending || !m.Report.EndedAt.Equal(m.EndedAt) {
 			t.Fatal(m, err)
 		}
-		m.Report.Answer(ClaimA, ClaimA, t0.Add(2*time.Hour))
-		m.Report.Answer(ClaimB, ClaimA, t0.Add(2*time.Hour))
+		m.Report.Answer(ClaimA, ScoreClaim(ClaimA, 1, 0, 0), t0.Add(2*time.Hour))
+		m.Report.Answer(ClaimB, ScoreClaim(ClaimB, 0, 1, 0), t0.Add(2*time.Hour))
 		if err := s.SaveReport(ctx, m); err != nil {
 			t.Fatal(err)
 		}
@@ -84,13 +84,51 @@ func TestStorePostgres(t *testing.T) {
 	}
 	m1, _ = s.Match(ctx, 1)
 	m2, _ := s.Match(ctx, 2)
-	if m1.Rated || m1.DeltaA != 0 || m2.DeltaA != 20 || int(m2.AfterA) != 1020 {
+	if m1.Rated || m1.DeltaA != 0 || m1.RatedN != 0 || m2.DeltaA != 20 || int(m2.AfterA) != 1020 || m2.RatedN != 1 {
 		t.Fatalf("%+v %+v", m1, m2)
 	}
-	if n, _ := s.ConfirmedCount(ctx, "x"); n != 1 {
+	if n, _ := s.ConfirmedBattles(ctx, "x"); n != 1 {
 		t.Fatal(n)
 	}
-	if h, _ := s.History(ctx, "x", 10); len(h) != 2 || h[0].ID != 2 {
+	// A multi-battle session with draws: per-battle numbers, draws in ratings, XP battles.
+	m3 := mk(3, "z", "x", t0.Add(4*time.Hour))
+	if ok, err := s.InsertMatch(ctx, m3); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	m3, _ = s.Match(ctx, 3)
+	m3.Report.Answer(ClaimA, ScoreClaim(ClaimA, 2, 1, 2), t0.Add(5*time.Hour))
+	m3.Report.Tick(t0.Add(5*time.Hour + ReportWindow)) // one report + 24 h silence
+	if m3.Report.State != StateFinal {
+		t.Fatal(m3.Report)
+	}
+	s.SaveReport(ctx, m3) //nolint:errcheck
+	replay()
+	m3, _ = s.Match(ctx, 3)
+	// t0 + 4 h is a new UTC day; battles a b d a d: the first 3 are rated, 2 are over the pair's daily limit.
+	if m3.Report.Outcome != "s2-1-2" || m3.RatedN != 3 || m3.UnratedN != 2 {
+		t.Fatalf("%+v", m3)
+	}
+	r, _ = s.Ratings(ctx)
+	if r["x"].Draws != 1 || r["z"].Draws != 1 || r["x"].Rated != 4 {
+		t.Fatalf("%+v %+v", r["x"], r["z"])
+	}
+	if n, _ := s.ConfirmedBattles(ctx, "x"); n != 6 { // 1 (session 2) + 5 (session 3, rated or not)
+		t.Fatal(n)
+	}
+	// A short session is stored as skipped and never offered for reports.
+	sk := mk(4, "x", "y", t0.Add(6*time.Hour))
+	sk.DurationS = 30
+	sk.Report.State = StateSkipped
+	if ok, err := s.InsertMatch(ctx, sk); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	if got, _ := s.Match(ctx, 4); got.Report.State != StateSkipped {
+		t.Fatal(got.Report.State)
+	}
+	if open, _ := s.OpenMatches(ctx); len(open) != 0 {
+		t.Fatal("skipped or settled sessions listed as open", open)
+	}
+	if h, _ := s.History(ctx, "x", 10); len(h) != 4 || h[0].ID != 4 {
 		t.Fatal(h)
 	}
 	// Posts, meta, link requests, levels.
@@ -119,5 +157,20 @@ func TestStorePostgres(t *testing.T) {
 	}
 	if roles, _ := s.LevelRoles(ctx, "g"); roles[5] != "r5" {
 		t.Fatal(roles)
+	}
+
+	// Migration: an old single-battle answer ('a'/'b') becomes a one-battle score on the next start; re-running is a no-op.
+	if _, err := s.pool.Exec(ctx, `UPDATE matches SET claim_a = 'b', claim_b = 'b', outcome = 'b' WHERE id = 2`); err != nil {
+		t.Fatal(err)
+	}
+	for k := 0; k < 2; k++ {
+		s2, err := OpenStore(ctx, url)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s2.Close()
+	}
+	if m2, _ = s.Match(ctx, 2); m2.Report.ClaimA != "s0-1-0" || m2.Report.ClaimB != "s0-1-0" || m2.Report.Outcome != "s0-1-0" {
+		t.Fatalf("%+v", m2.Report)
 	}
 }

@@ -186,6 +186,11 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 		case strings.HasPrefix(id, "mod:"):
 			b.onModButton(i, g, id)
 		}
+	case discordgo.InteractionModalSubmit:
+		d := i.ModalSubmitData()
+		if strings.HasPrefix(d.CustomID, scoreModalPrefix) {
+			b.onScoreSubmit(i, d)
+		}
 	}
 }
 
@@ -383,22 +388,23 @@ func (b *Bot) cmdProfile(i *discordgo.InteractionCreate, g *GuildConfig, opts []
 		return
 	}
 	ratings, _ := b.store.Ratings(ctx)
-	confirmed, _ := b.store.ConfirmedCount(ctx, target)
-	xp := PlayXP(pt.Days) + XPPerMatch*confirmed
+	battles, _ := b.store.ConfirmedBattles(ctx, target)
+	xp := PlayXP(pt.Days) + XPPerBattle*battles
 	level := LevelFor(xp)
 	p := ratings[target]
 	board := Board(ratings, b.now())
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "**%s**\n", escapeName(b.displayName(g.GuildID, target)))
 	if p == nil || p.Rated == 0 {
-		fmt.Fprintf(&sb, "Rating: 1000 (no rated matches yet)\n")
+		fmt.Fprintf(&sb, "Rating: 1000 (no rated battles yet)\n")
 	} else {
 		rank := RankOf(board, target)
-		rankText := fmt.Sprintf("not on the board yet (%d rated matches, one in the last 30 days)", LeaderboardMinN)
+		rankText := fmt.Sprintf("not on the board yet (%d rated battles, one in the last 30 days)", LeaderboardMinN)
 		if rank > 0 {
 			rankText = "#" + strconv.Itoa(rank)
 		}
-		fmt.Fprintf(&sb, "Rating: %d · Rank: %s\nRecord: %d–%d (%d rated)\n", int(p.Rating+0.5), rankText, p.Wins, p.Losses, p.Rated)
+		fmt.Fprintf(&sb, "Rating: %d · Rank: %s\nRecord (W–L–D): %d–%d–%d (%d rated battles)\n", int(p.Rating+0.5), rankText,
+			p.Wins, p.Losses, p.Draws, p.Rated)
 	}
 	fmt.Fprintf(&sb, "Playtime: %.1f h (%.1f h in the last 7 days)\n", float64(pt.All.ActiveS)/3600, float64(pt.Week.ActiveS)/3600)
 	next := XPForLevel(level + 1)
@@ -527,11 +533,17 @@ func (b *Bot) postBattle(ctx context.Context, sb ServerBattle) {
 	m := &Match{ID: sb.ID, A: sb.HostDiscord, B: sb.GuestDiscord, APID: sb.HostPID, BPID: sb.GuestPID, MType: sb.MType,
 		StartedAt: sb.StartedAt, EndedAt: sb.EndedAt, DurationS: int(sb.DurationS)}
 	m.Report = Report{EndedAt: sb.EndedAt, State: StatePending}
+	if m.DurationS < MinSessionS {
+		m.Report.State = StateSkipped // a connect-and-drop, not a battle: recorded, never posted
+	}
 	ok, err := b.store.InsertMatch(ctx, m)
 	if err != nil || !ok {
 		if err != nil {
 			log.Printf("insert match %d: %v", sb.ID, err)
 		}
+		return
+	}
+	if m.Report.State == StateSkipped {
 		return
 	}
 	for _, g := range b.cfg.Guilds {
@@ -582,17 +594,18 @@ func (b *Bot) ackUpdate(i *discordgo.InteractionCreate) {
 	}
 }
 
-// onReportButton: checks first (answer within Discord's 3 s), then the change under b.mu.
+// onReportButton: "score" opens the score form (a modal must be the first response, so no ack before it);
+// "dnf" records Didn't finish. Checks first (answer within Discord's 3 s), then the change under b.mu.
 func (b *Bot) onReportButton(i *discordgo.InteractionCreate, customID string) {
 	_, id, answer, ok := parseCustomID(customID)
-	if !ok || (answer != "won" && answer != "lost" && answer != "dnf") {
+	if !ok || (answer != "score" && answer != "dnf") {
 		return
 	}
 	ctx, cancel := b.ctx()
 	defer cancel()
 	m, err := b.store.Match(ctx, id)
 	if err != nil {
-		b.replyEphemeral(i, "I can't find that match.")
+		b.replyEphemeral(i, "I can't find that session.")
 		return
 	}
 	side := SideOf(m, i.Member.User.ID)
@@ -601,26 +614,82 @@ func (b *Bot) onReportButton(i *discordgo.InteractionCreate, customID string) {
 		return
 	}
 	if !m.Report.Open() {
-		b.replyEphemeral(i, "This match is already settled.")
+		b.replyEphemeral(i, "This session is already settled.")
+		return
+	}
+	if answer == "score" {
+		prev := m.Report.ClaimA
+		if side == ClaimB {
+			prev = m.Report.ClaimB
+		}
+		if err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
+			Type: discordgo.InteractionResponseModal, Data: ScoreModal(m.ID, side, prev),
+		}); err != nil {
+			log.Printf("score form %d: %v", id, err)
+		}
 		return
 	}
 	b.ackUpdate(i)
+	b.applyClaim(ctx, i, id, side, ClaimDNF)
+}
 
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if m, err = b.store.Match(ctx, id); err != nil {
+// onScoreSubmit: the score form came back. Validate, then record the claim in the session's A/B frame.
+func (b *Bot) onScoreSubmit(i *discordgo.InteractionCreate, d discordgo.ModalSubmitInteractionData) {
+	id, err := strconv.ParseInt(strings.TrimPrefix(d.CustomID, scoreModalPrefix), 10, 64)
+	if err != nil {
 		return
 	}
-	if !m.Report.Answer(side, ClaimFor(side, answer), b.now()) {
-		b.followup(i, "This match is already settled.")
+	v := ModalValues(d.Components)
+	mine, theirs, draws, msg := ParseScoreForm(v[fieldMine], v[fieldTheirs], v[fieldDraws])
+	if msg != "" {
+		b.replyEphemeral(i, msg+" Press **Report score** again to fix it.")
 		return
+	}
+	ctx, cancel := b.ctx()
+	defer cancel()
+	m, err := b.store.Match(ctx, id)
+	if err != nil {
+		b.replyEphemeral(i, "I can't find that session.")
+		return
+	}
+	side := SideOf(m, i.Member.User.ID)
+	if side == "" {
+		b.replyEphemeral(i, "This isn't your match.")
+		return
+	}
+	if !m.Report.Open() {
+		b.replyEphemeral(i, "This session is already settled.")
+		return
+	}
+	b.ackUpdate(i) // a modal opened from a message button may update that message
+	if b.applyClaim(ctx, i, id, side, ScoreClaim(side, mine, theirs, draws)) {
+		saved := fmt.Sprintf("Saved: you %d, them %d", mine, theirs)
+		if draws > 0 {
+			saved += ", " + plural(draws, "draw", "draws")
+		}
+		b.followup(i, saved+". You can change it until the session is settled.")
+	}
+}
+
+// applyClaim records side's claim on session id under b.mu and re-renders. ok=false when it wasn't recorded.
+func (b *Bot) applyClaim(ctx context.Context, i *discordgo.InteractionCreate, id int64, side, claim string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	m, err := b.store.Match(ctx, id)
+	if err != nil {
+		return false
+	}
+	if !m.Report.Answer(side, claim, b.now()) {
+		b.followup(i, "This session is already settled.")
+		return false
 	}
 	if err := b.store.SaveReport(ctx, m); err != nil {
 		log.Printf("save report %d: %v", id, err)
 		b.followup(i, "Couldn't save that. Try again.")
-		return
+		return false
 	}
 	b.afterChange(ctx, m)
+	return true
 }
 
 // afterChange: replay ratings if a result changed, post to #mod-queue if disputed, re-render.
@@ -740,7 +809,7 @@ func (b *Bot) cmdVoid(i *discordgo.InteractionCreate, g *GuildConfig, opts []*di
 		return
 	}
 	if !m.Report.Void(i.Member.User.ID, b.now()) {
-		b.editReply(i, "That match can't be voided (already void or expired, or its result is more than 7 days old).")
+		b.editReply(i, "That session can't be voided (already void, expired or skipped, or its result is more than 7 days old).")
 		return
 	}
 	if err := b.store.SaveReport(ctx, m); err != nil {
@@ -879,8 +948,8 @@ func (b *Bot) syncLevels() {
 			if err != nil {
 				continue
 			}
-			confirmed, _ := b.store.ConfirmedCount(ctx, id)
-			step := RoleStep(LevelFor(PlayXP(pt.Days) + XPPerMatch*confirmed))
+			battles, _ := b.store.ConfirmedBattles(ctx, id)
+			step := RoleStep(LevelFor(PlayXP(pt.Days) + XPPerBattle*battles))
 			if have, known, _ := b.store.MemberStep(ctx, g.GuildID, id); known && have == step {
 				continue
 			}

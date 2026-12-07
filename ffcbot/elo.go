@@ -6,43 +6,48 @@ import (
 	"time"
 )
 
-// Elo (owner decisions 2026-12-06): one rating per Discord account, start 1000; K = 40 for a player's first 10 rated
-// matches, then 20 (each side uses its own K, so the two changes can differ); "didn't finish" changes nothing; only the
-// first 3 decided matches of a pair per UTC day (by battle start) are rated, later ones are recorded but not rated; the
-// same Discord account on both sides is never rated (the bot never posts such a battle). Ratings are a chronological
-// replay of every final decided match, so a mod void simply drops a match and replays.
+// Elo (owner decisions 2026-12-06/07): one rating per Discord account, start 1000. Every BATTLE is its own rated game
+// (a session score of 3-2 with 1 draw is six games, in the order score.go's Battles gives): win 1, draw 0.5, loss 0;
+// K = 40 for a player's first 10 rated battles, then 20 (each side uses its own K, so the two changes can differ).
+// "Didn't finish" changes nothing. Only the first 3 battles of a pair per UTC day (by session start, then session id,
+// then battle order) are rated; later ones are recorded but not rated. The same Discord account on both sides is
+// never rated (the bot never posts such a session). Ratings are a chronological replay of every final session, so a
+// mod void simply drops a session and replays.
 const (
 	StartRating     = 1000.0
 	KNew            = 40.0
 	KSettled        = 20.0
 	ProvisionalN    = 10
-	PairDailyRated  = 3
-	LeaderboardMinN = 5
+	PairDailyRated  = 3 // rated battles per pair per UTC day
+	LeaderboardMinN = 5 // rated battles to appear on the board
 	ActiveWindow    = 30 * 24 * time.Hour
 )
 
-// RatedInput is one final match for the replay.
+// RatedInput is one final session for the replay.
 type RatedInput struct {
 	ID        int64
 	A, B      string // Discord ids
-	Outcome   string // ClaimA / ClaimB (anything else is skipped)
+	Outcome   string // a score claim (score.go); anything else (dnf) is skipped
 	StartedAt time.Time
 }
 
-// MatchDelta is the replay result for one match.
+// MatchDelta is the replay result for one session.
 type MatchDelta struct {
-	Rated          bool
-	DeltaA, DeltaB int     // rounded change shown to players
-	AfterA, AfterB float64 // ratings after this match
+	Rated          bool    // at least one battle of the session was rated
+	RatedN         int     // battles rated
+	UnratedN       int     // battles over the pair's daily limit (recorded, not rated)
+	DeltaA, DeltaB int     // total rounded change over the session's rated battles
+	AfterA, AfterB float64 // ratings after the session
 }
 
-// PlayerRating is a player's state after the replay.
+// PlayerRating is a player's state after the replay (W/L/D count rated battles).
 type PlayerRating struct {
 	DiscordID   string
 	Rating      float64
-	Rated       int // rated matches played
-	Wins        int // rated wins
-	Losses      int // rated losses
+	Rated       int // rated battles played
+	Wins        int
+	Losses      int
+	Draws       int
 	LastRatedAt time.Time
 }
 
@@ -62,7 +67,7 @@ func pairKey(a, b string) string {
 	return a + ":" + b
 }
 
-// Replay rates matches in battle-start order (ties by id).
+// Replay rates sessions in start order (ties by id), each session battle by battle.
 func Replay(in []RatedInput) (map[string]*PlayerRating, map[int64]MatchDelta) {
 	ms := append([]RatedInput(nil), in...)
 	sort.Slice(ms, func(i, j int) bool {
@@ -83,41 +88,57 @@ func Replay(in []RatedInput) (map[string]*PlayerRating, map[int64]MatchDelta) {
 	perPairDay := map[string]int{}
 	deltas := map[int64]MatchDelta{}
 	for _, m := range ms {
-		if m.A == m.B || (m.Outcome != ClaimA && m.Outcome != ClaimB) {
+		sc, ok := ParseClaim(m.Outcome)
+		if m.A == m.B || !ok {
 			continue
 		}
 		key := pairKey(m.A, m.B) + "@" + m.StartedAt.UTC().Format("2006-01-02")
-		perPairDay[key]++
 		pa, pb := get(m.A), get(m.B)
-		if perPairDay[key] > PairDailyRated {
-			deltas[m.ID] = MatchDelta{AfterA: pa.Rating, AfterB: pb.Rating}
-			continue
+		var d MatchDelta
+		var sumA, sumB float64
+		for _, res := range Battles(sc) {
+			perPairDay[key]++
+			if perPairDay[key] > PairDailyRated {
+				d.UnratedN++
+				continue
+			}
+			sa := 0.5
+			switch res {
+			case BattleA:
+				sa = 1
+				pa.Wins++
+				pb.Losses++
+			case BattleB:
+				sa = 0
+				pb.Wins++
+				pa.Losses++
+			default:
+				pa.Draws++
+				pb.Draws++
+			}
+			ea := expected(pa.Rating, pb.Rating)
+			da := kFor(pa.Rated) * (sa - ea)
+			db := kFor(pb.Rated) * ((1 - sa) - (1 - ea))
+			pa.Rating += da
+			pb.Rating += db
+			sumA += da
+			sumB += db
+			pa.Rated++
+			pb.Rated++
+			d.RatedN++
 		}
-		sa := 0.0
-		if m.Outcome == ClaimA {
-			sa = 1
+		if d.RatedN > 0 {
+			d.Rated = true
+			pa.LastRatedAt, pb.LastRatedAt = m.StartedAt, m.StartedAt
 		}
-		ea := expected(pa.Rating, pb.Rating)
-		da := kFor(pa.Rated) * (sa - ea)
-		db := kFor(pb.Rated) * ((1 - sa) - (1 - ea))
-		pa.Rating += da
-		pb.Rating += db
-		pa.Rated++
-		pb.Rated++
-		if sa == 1 {
-			pa.Wins++
-			pb.Losses++
-		} else {
-			pb.Wins++
-			pa.Losses++
-		}
-		pa.LastRatedAt, pb.LastRatedAt = m.StartedAt, m.StartedAt
-		deltas[m.ID] = MatchDelta{Rated: true, DeltaA: int(math.Round(da)), DeltaB: int(math.Round(db)), AfterA: pa.Rating, AfterB: pb.Rating}
+		d.DeltaA, d.DeltaB = int(math.Round(sumA)), int(math.Round(sumB))
+		d.AfterA, d.AfterB = pa.Rating, pb.Rating
+		deltas[m.ID] = d
 	}
 	return players, deltas
 }
 
-// Board is the leaderboard order: >= LeaderboardMinN rated matches and one in the last ActiveWindow, by rating.
+// Board is the leaderboard order: >= LeaderboardMinN rated battles and one in the last ActiveWindow, by rating.
 func Board(players map[string]*PlayerRating, now time.Time) []*PlayerRating {
 	var out []*PlayerRating
 	for _, p := range players {

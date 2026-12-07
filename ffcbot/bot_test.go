@@ -13,64 +13,172 @@ import (
 
 var t0 = time.Date(2026, 12, 6, 20, 0, 0, 0, time.UTC)
 
+// ---------------------------------------------------------------- session scores (score.go)
+
+// sc: a claim in the A/B frame.
+func sc(a, b, d int) string { return Score{a, b, d}.Claim() }
+
+func TestScoreClaimRoundTrip(t *testing.T) {
+	if c := sc(3, 2, 1); c != "s3-2-1" {
+		t.Fatal(c)
+	}
+	if s, ok := ParseClaim("s3-2-1"); !ok || s != (Score{3, 2, 1}) || s.Total() != 6 {
+		t.Fatal(s, ok)
+	}
+	for _, bad := range []string{"", "dnf", "a", "s", "s1-2", "s1-2-3-4", "s01-0-0", "s-1-0-0", "s0-0-0", "s21-0-0", "x1-0-0", "s1-0-a"} {
+		if _, ok := ParseClaim(bad); ok {
+			t.Fatal("accepted", bad)
+		}
+	}
+}
+
+func TestScoreNormalisation(t *testing.T) {
+	// A (host) says "I won 3, they won 2, 1 draw"; B says "I won 2, they won 3, 1 draw": the same claim.
+	if ScoreClaim(ClaimA, 3, 2, 1) != sc(3, 2, 1) || ScoreClaim(ClaimB, 2, 3, 1) != sc(3, 2, 1) {
+		t.Fatal(ScoreClaim(ClaimA, 3, 2, 1), ScoreClaim(ClaimB, 2, 3, 1))
+	}
+	if ScoreClaim(ClaimB, 3, 2, 0) != sc(2, 3, 0) {
+		t.Fatal("B frame")
+	}
+}
+
+func TestScoreForm(t *testing.T) {
+	for _, c := range []struct {
+		m, t, d     string
+		wm, wt, wd  int
+		wantErrPart string
+	}{
+		{"3", "2", "1", 3, 2, 1, ""},
+		{" 2 ", "", "", 2, 0, 0, ""}, // spaces trimmed, empty = 0
+		{"", "", "4", 0, 0, 4, ""},   // draws only is fine
+		{"20", "20", "20", 20, 20, 20, ""},
+		{"", "", "", 0, 0, 0, "Didn't finish"},
+		{"0", "0", "0", 0, 0, 0, "Didn't finish"},
+		{"21", "0", "0", 0, 0, 0, "My wins"},
+		{"1", "-1", "0", 0, 0, 0, "Their wins"},
+		{"1", "0", "x", 0, 0, 0, "Draws"},
+		{"1.5", "0", "0", 0, 0, 0, "My wins"},
+	} {
+		m, tt, d, msg := ParseScoreForm(c.m, c.t, c.d)
+		if c.wantErrPart != "" {
+			if !strings.Contains(msg, c.wantErrPart) {
+				t.Fatalf("%+v -> %q", c, msg)
+			}
+			continue
+		}
+		if msg != "" || m != c.wm || tt != c.wt || d != c.wd {
+			t.Fatalf("%+v -> %d %d %d %q", c, m, tt, d, msg)
+		}
+	}
+}
+
+func TestBattlesOrder(t *testing.T) {
+	got := strings.Join(Battles(Score{3, 2, 1}), "")
+	if got != "abdaba" {
+		t.Fatal(got)
+	}
+	if g := strings.Join(Battles(Score{2, 0, 0}), ""); g != "aa" {
+		t.Fatal(g)
+	}
+	if g := strings.Join(Battles(Score{1, 1, 2}), ""); g != "abdd" {
+		t.Fatal(g)
+	}
+	if g := strings.Join(Battles(Score{0, 3, 1}), ""); g != "bdbb" {
+		t.Fatal(g)
+	}
+}
+
+func TestModalValues(t *testing.T) {
+	comps := []discordgo.MessageComponent{
+		&discordgo.ActionsRow{Components: []discordgo.MessageComponent{&discordgo.TextInput{CustomID: fieldMine, Value: "3"}}},
+		discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.TextInput{CustomID: fieldTheirs, Value: "2"}}},
+		&discordgo.ActionsRow{Components: []discordgo.MessageComponent{&discordgo.TextInput{CustomID: fieldDraws, Value: ""}}},
+	}
+	v := ModalValues(comps)
+	if v[fieldMine] != "3" || v[fieldTheirs] != "2" || v[fieldDraws] != "" {
+		t.Fatal(v)
+	}
+	// The form: 3 boxes, title and labels inside Discord's 45-character limits, pre-filled from the player's own frame.
+	f := ScoreModal(9, ClaimB, sc(3, 2, 1))
+	if f.CustomID != "score:9" || len(f.Components) != 3 || len([]rune(f.Title)) > 45 {
+		t.Fatal(f)
+	}
+	vals := ModalValues(f.Components)
+	if vals[fieldMine] != "2" || vals[fieldTheirs] != "3" || vals[fieldDraws] != "1" {
+		t.Fatal(vals) // B's view of A 3-2 B
+	}
+}
+
 // ---------------------------------------------------------------- report state machine
 
 func newReport() *Report { return &Report{EndedAt: t0, State: StatePending} }
 
 func TestReportAgree(t *testing.T) {
 	r := newReport()
-	r.Answer(ClaimA, ClaimFor(ClaimA, "won"), t0.Add(time.Minute))
+	r.Answer(ClaimA, ScoreClaim(ClaimA, 3, 2, 1), t0.Add(time.Minute))
 	if r.State != StateWaiting {
 		t.Fatal(r.State)
 	}
-	r.Answer(ClaimB, ClaimFor(ClaimB, "lost"), t0.Add(2*time.Minute))
-	if r.State != StateFinal || r.Outcome != ClaimA || r.FinalBy != "players" {
+	r.Answer(ClaimB, ScoreClaim(ClaimB, 2, 3, 1), t0.Add(2*time.Minute)) // same score from B's side
+	if r.State != StateFinal || r.Outcome != sc(3, 2, 1) || r.FinalBy != "players" {
 		t.Fatalf("%+v", r)
 	}
-	if r.Answer(ClaimB, ClaimA, t0.Add(3*time.Minute)) {
+	if r.Answer(ClaimB, sc(1, 0, 0), t0.Add(3*time.Minute)) {
 		t.Fatal("answer accepted after final")
 	}
 }
 
-func TestReportDNFBoth(t *testing.T) {
+func TestReportDNFCombos(t *testing.T) {
 	r := newReport()
-	r.Answer(ClaimB, ClaimFor(ClaimB, "dnf"), t0)
-	r.Answer(ClaimA, ClaimFor(ClaimA, "dnf"), t0)
+	r.Answer(ClaimB, ClaimDNF, t0)
+	r.Answer(ClaimA, ClaimDNF, t0)
 	if r.State != StateFinal || r.Outcome != ClaimDNF {
-		t.Fatalf("%+v", r)
+		t.Fatalf("both dnf: %+v", r)
+	}
+	r = newReport()
+	r.Answer(ClaimA, ClaimDNF, t0)
+	r.Tick(t0.Add(ReportWindow))
+	if r.State != StateFinal || r.Outcome != ClaimDNF || r.FinalBy != "timeout" {
+		t.Fatalf("one dnf + 24h: %+v", r)
+	}
+	r = newReport()
+	r.Answer(ClaimA, ClaimDNF, t0)
+	r.Answer(ClaimB, sc(1, 0, 0), t0)
+	if r.State != StateDisputed {
+		t.Fatalf("dnf vs score: %+v", r)
 	}
 }
 
 func TestReport24hRule(t *testing.T) {
 	r := newReport()
 	first := t0.Add(10 * time.Minute)
-	r.Answer(ClaimB, ClaimFor(ClaimB, "won"), first)
+	r.Answer(ClaimB, ScoreClaim(ClaimB, 2, 1, 0), first)
 	if r.Tick(first.Add(ReportWindow - time.Second)) {
 		t.Fatal("finished before 24 h")
 	}
 	// The silent player may still answer inside the window (here: agreeing).
 	r2 := *r
-	r2.Answer(ClaimA, ClaimFor(ClaimA, "lost"), first.Add(23*time.Hour))
-	if r2.State != StateFinal || r2.Outcome != ClaimB || r2.FinalBy != "players" {
+	r2.Answer(ClaimA, ScoreClaim(ClaimA, 1, 2, 0), first.Add(23*time.Hour))
+	if r2.State != StateFinal || r2.Outcome != sc(1, 2, 0) || r2.FinalBy != "players" {
 		t.Fatalf("%+v", r2)
 	}
-	if !r.Tick(first.Add(ReportWindow)) || r.State != StateFinal || r.Outcome != ClaimB || r.FinalBy != "timeout" || !r.FinalAt.Equal(first.Add(ReportWindow)) {
+	if !r.Tick(first.Add(ReportWindow)) || r.State != StateFinal || r.Outcome != sc(1, 2, 0) || r.FinalBy != "timeout" || !r.FinalAt.Equal(first.Add(ReportWindow)) {
 		t.Fatalf("%+v", r)
 	}
 }
 
-func TestReportChangeOfMind(t *testing.T) {
+func TestReportResubmitLatestWins(t *testing.T) {
 	r := newReport()
-	r.Answer(ClaimA, ClaimFor(ClaimA, "won"), t0)
-	r.Answer(ClaimA, ClaimFor(ClaimA, "lost"), t0.Add(time.Minute)) // A corrects themself
-	r.Answer(ClaimB, ClaimFor(ClaimB, "won"), t0.Add(2*time.Minute))
-	if r.State != StateFinal || r.Outcome != ClaimB {
+	r.Answer(ClaimA, sc(2, 0, 0), t0)
+	r.Answer(ClaimA, sc(2, 1, 0), t0.Add(time.Minute)) // A corrects themself
+	r.Answer(ClaimB, sc(2, 1, 0), t0.Add(2*time.Minute))
+	if r.State != StateFinal || r.Outcome != sc(2, 1, 0) {
 		t.Fatalf("%+v", r)
 	}
 	// The 24 h window counts from the FIRST answer, not the correction.
 	r = newReport()
-	r.Answer(ClaimA, ClaimFor(ClaimA, "won"), t0)
-	r.Answer(ClaimA, ClaimFor(ClaimA, "dnf"), t0.Add(20*time.Hour))
+	r.Answer(ClaimA, sc(1, 0, 0), t0)
+	r.Answer(ClaimA, ClaimDNF, t0.Add(20*time.Hour))
 	r.Tick(t0.Add(ReportWindow))
 	if r.State != StateFinal || r.Outcome != ClaimDNF {
 		t.Fatalf("%+v", r)
@@ -79,12 +187,12 @@ func TestReportChangeOfMind(t *testing.T) {
 
 func TestReportDisputeAndMod(t *testing.T) {
 	r := newReport()
-	r.Answer(ClaimA, ClaimFor(ClaimA, "won"), t0)
-	r.Answer(ClaimB, ClaimFor(ClaimB, "won"), t0)
+	r.Answer(ClaimA, sc(3, 1, 0), t0)
+	r.Answer(ClaimB, sc(2, 2, 0), t0)
 	if r.State != StateDisputed {
 		t.Fatal(r.State)
 	}
-	if r.Answer(ClaimA, ClaimB, t0) {
+	if r.Answer(ClaimA, sc(2, 2, 0), t0) {
 		t.Fatal("answer accepted while disputed")
 	}
 	if r.Tick(t0.Add(30 * 24 * time.Hour)) {
@@ -93,17 +201,23 @@ func TestReportDisputeAndMod(t *testing.T) {
 	if r.ModResolve("x", "9", t0) {
 		t.Fatal("bad pick accepted")
 	}
-	if !r.ModResolve(ClaimB, "999", t0.Add(time.Hour)) || r.State != StateFinal || r.Outcome != ClaimB || r.FinalBy != "mod:999" {
-		t.Fatalf("%+v", r)
+	if !r.ModResolve(ClaimB, "999", t0.Add(time.Hour)) || r.State != StateFinal || r.Outcome != sc(2, 2, 0) || r.FinalBy != "mod:999" {
+		t.Fatalf("use B's score: %+v", r)
 	}
 	if r.ModResolve(ClaimA, "999", t0) {
 		t.Fatal("second mod resolve accepted")
 	}
 	r2 := newReport()
 	r2.Answer(ClaimA, ClaimDNF, t0)
-	r2.Answer(ClaimB, ClaimA, t0)
-	if !r2.ModResolve(StateVoid, "7", t0) || r2.State != StateVoid {
-		t.Fatalf("%+v", r2)
+	r2.Answer(ClaimB, sc(1, 0, 0), t0)
+	if !r2.ModResolve(ClaimA, "7", t0) || r2.Outcome != ClaimDNF {
+		t.Fatalf("use A's dnf: %+v", r2)
+	}
+	r3 := newReport()
+	r3.Answer(ClaimA, ClaimDNF, t0)
+	r3.Answer(ClaimB, sc(1, 0, 0), t0)
+	if !r3.ModResolve(StateVoid, "7", t0) || r3.State != StateVoid {
+		t.Fatalf("%+v", r3)
 	}
 }
 
@@ -115,18 +229,22 @@ func TestReportExpiry(t *testing.T) {
 	if !r.Tick(t0.Add(ExpireAfter)) || r.State != StateExpired {
 		t.Fatal(r.State)
 	}
-	if r.Answer(ClaimA, ClaimA, t0.Add(ExpireAfter+time.Minute)) {
+	if r.Answer(ClaimA, sc(1, 0, 0), t0.Add(ExpireAfter+time.Minute)) {
 		t.Fatal("answer after expiry")
 	}
 	if r.Void("1", t0) {
 		t.Fatal("expired match voided")
 	}
+	sk := &Report{EndedAt: t0, State: StateSkipped}
+	if sk.Open() || sk.Answer(ClaimA, sc(1, 0, 0), t0) || sk.Tick(t0.Add(ExpireAfter)) || sk.Void("1", t0) {
+		t.Fatalf("skipped session changed: %+v", sk)
+	}
 }
 
 func TestReportVoidWindow(t *testing.T) {
 	r := newReport()
-	r.Answer(ClaimA, ClaimA, t0)
-	r.Answer(ClaimB, ClaimA, t0)
+	r.Answer(ClaimA, sc(1, 0, 0), t0)
+	r.Answer(ClaimB, sc(1, 0, 0), t0)
 	if r.Void("1", r.FinalAt.Add(VoidWindow+time.Second)) {
 		t.Fatal("voided after the window")
 	}
@@ -145,11 +263,11 @@ func m(id int64, a, b, outcome string, at time.Time) RatedInput {
 }
 
 func TestEloBasics(t *testing.T) {
-	players, d := Replay([]RatedInput{m(1, "x", "y", ClaimA, t0)})
+	players, d := Replay([]RatedInput{m(1, "x", "y", sc(1, 0, 0), t0)})
 	if math.Abs(players["x"].Rating-1020) > 1e-9 || math.Abs(players["y"].Rating-980) > 1e-9 {
 		t.Fatal(players["x"].Rating, players["y"].Rating)
 	}
-	if d[1].DeltaA != 20 || d[1].DeltaB != -20 || !d[1].Rated {
+	if d[1].DeltaA != 20 || d[1].DeltaB != -20 || !d[1].Rated || d[1].RatedN != 1 || d[1].UnratedN != 0 {
 		t.Fatalf("%+v", d[1])
 	}
 	if players["x"].Wins != 1 || players["y"].Losses != 1 {
@@ -157,34 +275,68 @@ func TestEloBasics(t *testing.T) {
 	}
 }
 
+func TestEloDraw(t *testing.T) {
+	players, d := Replay([]RatedInput{m(1, "x", "y", sc(0, 0, 1), t0)})
+	if players["x"].Rating != 1000 || players["y"].Rating != 1000 || d[1].DeltaA != 0 || !d[1].Rated {
+		t.Fatal(players["x"], d[1])
+	}
+	if players["x"].Draws != 1 || players["y"].Draws != 1 || players["x"].Rated != 1 {
+		t.Fatal("draw record")
+	}
+	// A draw against a stronger player gains rating.
+	players, _ = Replay([]RatedInput{m(1, "x", "y", sc(1, 0, 0), t0), m(2, "y", "x", sc(0, 0, 1), t0.Add(48*time.Hour))})
+	if !(players["y"].Rating > 980) {
+		t.Fatal("draw vs stronger", players["y"].Rating)
+	}
+}
+
+func TestEloPerBattleWithinSession(t *testing.T) {
+	// 2-1 with 0 draws: battles a b a (rated, cap 3) = three separate games, not one.
+	players, d := Replay([]RatedInput{m(1, "x", "y", sc(2, 1, 0), t0)})
+	if players["x"].Rated != 3 || players["x"].Wins != 2 || players["x"].Losses != 1 || d[1].RatedN != 3 {
+		t.Fatal(players["x"], d[1])
+	}
+	// Hand replay of a, b, a with K 40.
+	ra, rb := 1000.0, 1000.0
+	for _, res := range []float64{1, 0, 1} {
+		ea := expected(ra, rb)
+		da := 40 * (res - ea)
+		ra, rb = ra+da, rb-da
+	}
+	if math.Abs(players["x"].Rating-ra) > 1e-9 || math.Abs(players["y"].Rating-rb) > 1e-9 {
+		t.Fatal(players["x"].Rating, ra)
+	}
+	if d[1].DeltaA != int(math.Round(ra-1000)) {
+		t.Fatal(d[1].DeltaA, ra-1000)
+	}
+}
+
 func TestEloKSwitchesAfter10(t *testing.T) {
 	var in []RatedInput
-	// x plays 10 rated matches against 10 different fresh opponents (no pair cap), then an 11th.
+	// x plays 10 rated battles against 10 different fresh opponents (no pair cap), then an 11th.
 	for i := 0; i < 11; i++ {
-		in = append(in, m(int64(i+1), "x", "o"+string(rune('a'+i)), ClaimB, t0.Add(time.Duration(i)*time.Hour)))
+		in = append(in, m(int64(i+1), "x", "o"+string(rune('a'+i)), sc(0, 1, 0), t0.Add(time.Duration(i)*time.Hour)))
 	}
 	players, d := Replay(in)
 	if players["x"].Rated != 11 {
 		t.Fatal(players["x"].Rated)
 	}
-	// 11th match: x (settled) uses K 20, the fresh opponent K 40, so the two changes differ.
+	// 11th: x (settled) uses K 20, the fresh opponent K 40, so the two changes differ by about 2x.
 	last := d[11]
-	ex := expected(players["x"].Rating-float64(last.DeltaA), 1000)
-	_ = ex
 	if last.DeltaA >= 0 || last.DeltaB <= 0 || -last.DeltaA*2 > last.DeltaB+1 || -last.DeltaA*2 < last.DeltaB-1 {
 		t.Fatalf("K not switched: %+v", last)
 	}
 }
 
-func TestEloDNFAndSelfAndPairCap(t *testing.T) {
+func TestEloDNFSelfAndDailyBattleCap(t *testing.T) {
 	in := []RatedInput{
 		m(1, "x", "y", ClaimDNF, t0),
-		m(2, "x", "x", ClaimA, t0),
+		m(2, "x", "x", sc(1, 0, 0), t0),
+		m(10, "x", "y", sc(2, 0, 0), t0.Add(time.Minute)),   // battles 1-2 of the day: rated
+		m(11, "y", "x", sc(1, 1, 1), t0.Add(2*time.Minute)), // battle 3 rated (b... order a b d -> a), 4-5 unrated
+		m(12, "x", "y", sc(1, 0, 0), t0.Add(3*time.Minute)), // battle 6: unrated
+		m(20, "y", "x", sc(1, 0, 0), t0.Add(24*time.Hour)),  // next UTC day: rated again (reversed sides too)
 	}
-	for i := 0; i < 5; i++ {
-		in = append(in, m(int64(10+i), "x", "y", ClaimA, t0.Add(time.Duration(i)*time.Minute)))
-	}
-	in = append(in, m(20, "y", "x", ClaimA, t0.Add(24*time.Hour))) // next UTC day: rated again (reversed sides too)
 	players, d := Replay(in)
 	if _, ok := d[1]; ok {
 		t.Fatal("DNF rated")
@@ -192,42 +344,49 @@ func TestEloDNFAndSelfAndPairCap(t *testing.T) {
 	if _, ok := d[2]; ok {
 		t.Fatal("self match rated")
 	}
-	rated := 0
-	for i := 10; i < 15; i++ {
-		if d[int64(i)].Rated {
-			rated++
-		}
-	}
-	if rated != PairDailyRated || d[13].Rated || d[14].Rated {
-		t.Fatal("pair cap", rated, d[13], d[14])
+	if d[10].RatedN != 2 || d[10].UnratedN != 0 || d[11].RatedN != 1 || d[11].UnratedN != 2 || d[12].Rated || d[12].UnratedN != 1 {
+		t.Fatal("daily cap", d[10], d[11], d[12])
 	}
 	if !d[20].Rated || players["x"].Rated != 4 {
 		t.Fatal("next day", d[20], players["x"].Rated)
 	}
+	// Session 11 = y(A) won its first battle (the only rated one): x lost it.
+	if players["x"].Wins != 2 || players["x"].Losses != 2 || players["x"].Draws != 0 {
+		t.Fatal("record", players["x"])
+	}
 }
 
 func TestEloVoidReplayChangesLaterDeltas(t *testing.T) {
-	all := []RatedInput{m(1, "x", "y", ClaimA, t0), m(2, "x", "z", ClaimA, t0.Add(time.Hour))}
+	all := []RatedInput{m(1, "x", "y", sc(1, 0, 0), t0), m(2, "x", "z", sc(1, 0, 0), t0.Add(time.Hour))}
 	_, d1 := Replay(all)
-	_, d2 := Replay(all[1:]) // match 1 voided
+	_, d2 := Replay(all[1:]) // session 1 voided
 	if d1[2].DeltaA == d2[2].DeltaA && d1[2].AfterA == d2[2].AfterA {
-		t.Fatal("void did not change the later match")
+		t.Fatal("void did not change the later session")
 	}
 	if d2[2].AfterA != 1020 {
 		t.Fatal(d2[2])
+	}
+	// Voiding an early session also frees its pair/day budget for a later one.
+	cap3 := []RatedInput{m(1, "x", "y", sc(3, 0, 0), t0), m(2, "x", "y", sc(1, 0, 0), t0.Add(time.Hour))}
+	_, before := Replay(cap3)
+	_, after := Replay(cap3[1:])
+	if before[2].Rated || !after[2].Rated {
+		t.Fatal("budget", before[2], after[2])
 	}
 }
 
 func TestBoardRules(t *testing.T) {
 	var in []RatedInput
 	for i := 0; i < 5; i++ { // "x" 5 rated, recent; "y" 5 rated (old); fresh opponents
-		in = append(in, m(int64(i+1), "x", "p"+string(rune('a'+i)), ClaimA, t0.Add(-time.Duration(i)*time.Hour)))
-		in = append(in, m(int64(i+100), "y", "q"+string(rune('a'+i)), ClaimA, t0.Add(-40*24*time.Hour)))
+		in = append(in, m(int64(i+1), "x", "p"+string(rune('a'+i)), sc(1, 0, 0), t0.Add(-time.Duration(i)*time.Hour)))
+		in = append(in, m(int64(i+100), "y", "q"+string(rune('a'+i)), sc(1, 0, 0), t0.Add(-40*24*time.Hour)))
 	}
+	// "w": 5 rated battles from two sessions against one opponent over two days (3 + 2).
+	in = append(in, m(200, "w", "v", sc(2, 1, 0), t0.Add(-30*time.Hour)), m(201, "w", "v", sc(1, 0, 1), t0.Add(-2*time.Hour)))
 	players, _ := Replay(in)
 	board := Board(players, t0)
-	if len(board) != 1 || board[0].DiscordID != "x" || RankOf(board, "x") != 1 || RankOf(board, "y") != 0 {
-		t.Fatal(board)
+	if RankOf(board, "x") == 0 || RankOf(board, "y") != 0 || RankOf(board, "w") == 0 || players["w"].Rated != 5 {
+		t.Fatal(board, players["w"])
 	}
 }
 
@@ -265,54 +424,73 @@ func TestPermissions(t *testing.T) {
 	if IsMod(nil, &discordgo.Member{Roles: []string{"555"}}) || IsMod(g, nil) {
 		t.Fatal("nil")
 	}
-	for _, c := range []struct{ side, ans, want string }{{"a", "won", "a"}, {"a", "lost", "b"}, {"b", "won", "b"}, {"b", "lost", "a"}, {"b", "dnf", "dnf"}, {"a", "x", ""}} {
-		if ClaimFor(c.side, c.ans) != c.want {
-			t.Fatal(c)
-		}
-	}
-	if _, _, _, ok := parseCustomID("rep:12:won"); !ok {
+	if _, _, a, ok := parseCustomID("rep:12:score"); !ok || a != "score" {
 		t.Fatal("parse")
 	}
-	if _, _, _, ok := parseCustomID("rep:x:won"); ok {
+	if _, _, _, ok := parseCustomID("rep:x:dnf"); ok {
 		t.Fatal("parse bad id")
 	}
 }
 
 func TestRender(t *testing.T) {
 	mt := &Match{ID: 7, A: "111", B: "222", StartedAt: t0, DurationS: 725, Report: Report{State: StatePending, EndedAt: t0}}
-	if s := BattleText(mt); !strings.Contains(s, "<@111> vs <@222>") || !strings.Contains(s, "12 min") || len(BattleButtons(mt)) != 1 {
+	if s := BattleText(mt); !strings.Contains(s, "<@111> vs <@222>") || !strings.Contains(s, "12 min") || !strings.Contains(s, "whole session") {
 		t.Fatal(s)
 	}
-	mt.Report = Report{State: StateFinal, Outcome: ClaimA}
-	mt.Rated, mt.DeltaA, mt.DeltaB, mt.AfterA, mt.AfterB = true, 16, -16, 1032, 984
-	want := "🏆 <@111> beat <@222> · <@111> 1032 (+16) · <@222> 984 (−16) · `#7`"
+	btns := BattleButtons(mt)
+	row := btns[0].(discordgo.ActionsRow)
+	if len(btns) != 1 || len(row.Components) != 2 || row.Components[0].(discordgo.Button).CustomID != "rep:7:score" ||
+		row.Components[1].(discordgo.Button).CustomID != "rep:7:dnf" {
+		t.Fatal(btns)
+	}
+	mt.Report = Report{State: StateFinal, Outcome: sc(3, 2, 1)}
+	mt.Rated, mt.RatedN, mt.DeltaA, mt.DeltaB, mt.AfterA, mt.AfterB = true, 3, 16, -16, 1032, 984
+	want := "🏆 <@111> 3–2 <@222> (1 draw) · <@111> 1032 (+16) · <@222> 984 (−16) · `#7`"
 	if s := BattleText(mt); s != want {
 		t.Fatalf("%q", s)
 	}
+	mt.UnratedN = 3
+	if s := BattleText(mt); s != "🏆 <@111> 3–2 <@222> (1 draw) · <@111> 1032 (+16) · <@222> 984 (−16) (3 unrated: daily limit) · `#7`" {
+		t.Fatalf("%q", s)
+	}
 	if len(BattleButtons(mt)) != 0 {
-		t.Fatal("buttons on a final match")
+		t.Fatal("buttons on a final session")
 	}
-	mt.Report.Outcome = ClaimB
-	if s := BattleText(mt); !strings.HasPrefix(s, "🏆 <@222> beat <@111> · <@222> 984 (−16)") {
+	mt.Report.Outcome = sc(1, 1, 2)
+	if s := BattleText(mt); !strings.HasPrefix(s, "🤝 <@111> 1–1 <@222> (2 draws)") {
 		t.Fatal(s)
 	}
-	mt.Rated = false
-	if s := BattleText(mt); !strings.Contains(s, "not rated") {
+	mt.Rated, mt.UnratedN = false, 4
+	if s := BattleText(mt); !strings.Contains(s, "not rated (daily limit") {
 		t.Fatal(s)
 	}
-	mt.Report = Report{State: StateWaiting, ClaimB: ClaimA, FirstAt: t0}
-	if s := BattleText(mt); !strings.Contains(s, "<@222> says <@111> won") || !strings.Contains(s, "unless <@111> disagrees") {
+	mt.Report = Report{State: StateFinal, Outcome: ClaimDNF}
+	if s := BattleText(mt); !strings.Contains(s, "didn't finish") {
+		t.Fatal(s)
+	}
+	mt.Report = Report{State: StateWaiting, ClaimB: sc(0, 2, 0), FirstAt: t0}
+	if s := BattleText(mt); !strings.Contains(s, "<@222> reported <@111> 0–2 <@222>") || !strings.Contains(s, "unless <@111> reports something different") {
+		t.Fatal(s)
+	}
+	mt.Report = Report{State: StateSkipped}
+	if s := BattleText(mt); !strings.Contains(s, "under 2 minutes") || len(BattleButtons(mt)) != 0 {
+		t.Fatal(s)
+	}
+	mt.Report = Report{State: StateDisputed, ClaimA: sc(3, 1, 0), ClaimB: ClaimDNF}
+	if s := ModQueueText(mt); !strings.Contains(s, "<@111> reported <@111> 3–1 <@222>") || !strings.Contains(s, "<@222> reported it didn't finish") {
 		t.Fatal(s)
 	}
 	if s := escapeName("@everyone *bold*"); strings.Contains(s, "@everyone") && !strings.Contains(s, `\@`) {
 		t.Fatal(s)
 	}
-	board := []*PlayerRating{{DiscordID: "1", Rating: 1043.4, Wins: 5, Losses: 1}}
-	if s := LeaderboardText(board, map[string]string{"1": "Tyra"}, 20); !strings.Contains(s, "1. Tyra · 1043 · 5–1") {
+	board := []*PlayerRating{{DiscordID: "1", Rating: 1043.4, Wins: 5, Losses: 1, Draws: 2}}
+	if s := LeaderboardText(board, map[string]string{"1": "Tyra"}, 20); !strings.Contains(s, "1. Tyra · 1043 · 5–1–2") {
 		t.Fatal(s)
 	}
-	if len(ModQueueButtons(&Match{ID: 3, Report: Report{State: StateDisputed}}, strings.Repeat("n", 100), "b")) != 1 {
-		t.Fatal("mod buttons")
+	mb := ModQueueButtons(&Match{ID: 3, Report: Report{State: StateDisputed}}, strings.Repeat("n", 100), "Bo")
+	r := mb[0].(discordgo.ActionsRow)
+	if len(mb) != 1 || len([]rune(r.Components[0].(discordgo.Button).Label)) > 80 || r.Components[1].(discordgo.Button).Label != "Use Bo's score" {
+		t.Fatal(mb)
 	}
 }
 
