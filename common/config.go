@@ -114,6 +114,10 @@ type Config struct {
 type DiscordBotConfig struct {
 	Enabled    bool   `xml:"enabled"`
 	APIKeyPath string `xml:"apiKeyPath"`
+	// The server day for playtime rows and the bot API's today/7-day totals (serverday.go): starts at DayResetHour:00 in
+	// DayResetZone (IANA). Defaults America/New_York and 6.
+	DayResetZone string `xml:"dayResetZone"`
+	DayResetHour *int   `xml:"dayResetHour"`
 }
 
 // BalanceEditorConfig: every key optional; GetConfig fills the defaults below.
@@ -265,6 +269,8 @@ func GetConfig() Config {
 	}
 
 	config.BalanceEditor.SetDefaults()
+
+	applyDayConfig(&config.DiscordBot)
 
 	if config.LogOutput == "" {
 		config.LogOutput = "StdOutAndFile"

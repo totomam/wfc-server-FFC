@@ -259,9 +259,12 @@ Read-only JSON on the NAS HTTP port, no auth, CORS `*`; computed on read from `m
   `connected` (result 1), `end_reason`: `left_match` (a player's GP status left 2/6, >= 10 s after NATNEG),
   `disconnect`, `natneg_failed`, `no_natneg` (no result within 60 s), `superseded` (a new reservation), `timeout` (3 h),
   `server_restart`. The server cannot see who won.
-- Playtime (`ffc_playtime_daily`, per profile per UTC day): in a match (status 2/6) counted up to 45 min per stretch,
+- Playtime (`ffc_playtime_daily`, per profile per SERVER day: starts at `<discordBot><dayResetHour>` (default 6):00 in
+  `<dayResetZone>` (default America/New_York, follows daylight saving); rows written before 2026-12-07 are UTC days
+  and stay as they are): in a match (status 2/6) counted up to 45 min per stretch,
   searching (3) up to 10 min, menu only 3 min after the player's last non-keep-alive command; a 15 min gap or the
-  connection closing ends a stretch. Credited to the UTC day of the end of each interval; flushed every minute.
+  connection closing ends a stretch. Credited to the server day each part of an interval falls in (an interval that crosses the reset is split);
+  the bot API's `today` / `last_7_days` totals are server days too; flushed every minute.
 - Links (`ffc_discord_links`, one Discord account -> many profiles, one account per profile): the bot asks for a
   challenge with the player's friend code; the server checks the code's checksum against that profile, refuses a
   profile linked to another account, and hands out a one-time friend code of profile id 999100000..999199999 (never

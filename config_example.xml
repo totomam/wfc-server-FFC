@@ -166,6 +166,10 @@
      <discordBot>
           <enabled>false</enabled>
           <apiKeyPath>/etc/ffc/bot-api-key</apiKeyPath>
+          <!-- The server day (playtime rows, the bot API's today/7-day totals): starts at dayResetHour:00 in
+               dayResetZone (IANA name, follows daylight saving). Defaults: America/New_York, 6. -->
+          <dayResetZone>America/New_York</dayResetZone>
+          <dayResetHour>6</dayResetHour>
      </discordBot>
 
      <eventReporting>

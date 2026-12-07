@@ -109,3 +109,16 @@ Postgres ok both on a database holding the earlier schema and on a fresh one.
 Unsure: Discord modal limits used here (title/labels <= 45 chars, 3 short text inputs, max_length 2) are within the
 documented limits but not yet seen live; a modal submit is acknowledged with a deferred message update, which
 Discord allows for modals opened from a message component.
+
+## 2026-12-07: server day for playtime (wwfc, separate commit)
+- common/serverday.go: the server day rule (default 06:00 America/New_York, DST-aware, tzdata embedded);
+  config.xml `<discordBot><dayResetZone>America/New_York</dayResetZone><dayResetHour>6</dayResetHour>` (both
+  optional, those defaults; a bad value prints a warning and keeps the default, the server still starts).
+- ffcplay: ffc_playtime_daily.day is now the server day; a credited interval that crosses the reset is split
+  between the two days (before: the whole interval went to the UTC day of its end).
+- Bot API playtime `today` / `last_7_days` are server days.
+- Existing rows (Dec 6-7 2026, UTC days) are left as they are.
+Tests: go vet clean, gofmt clean (except the pre-existing ffcstats/news.go), go test ./... ok, DB tests (database, sake,
+api) on the throwaway Postgres ok, -race -count=3 on ffcplay, common, gpcm, natneg ok. New tests: split across the
+winter reset, no split at UTC midnight, spring-forward and fall-back Sundays, capped stretch credits nothing, a
+configured UTC rule, bot API "today" before/after the 2027-03-14 reset.

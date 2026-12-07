@@ -4,6 +4,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"wwfc/common"
 	"wwfc/database"
 )
 
@@ -13,24 +14,24 @@ func sec(n float64) float64 { return n }
 
 func TestPlaytimeLobbyGraceAndKeepAlive(t *testing.T) {
 	s := &playState{status: "1"}
-	s.advance(t0, false)                        // login-ish command
-	c := s.advance(t0.Add(2*time.Minute), true) // ka at +2 min: lobby within grace
+	s.advance(t0, false)                             // login-ish command
+	c := sum(s.advance(t0.Add(2*time.Minute), true)) // ka at +2 min: lobby within grace
 	if c.Lobby != 120 || c.Active != 120 {
 		t.Fatal("first ka", c)
 	}
-	c = s.advance(t0.Add(4*time.Minute), true) // ka at +4: only up to +3 min counts
+	c = sum(s.advance(t0.Add(4*time.Minute), true)) // ka at +4: only up to +3 min counts
 	if c.Lobby != 60 {
 		t.Fatal("second ka", c)
 	}
-	c = s.advance(t0.Add(6*time.Minute), true) // idle
+	c = sum(s.advance(t0.Add(6*time.Minute), true)) // idle
 	if c.Active != 0 || !c.Day.IsZero() {
 		t.Fatal("idle credited", c)
 	}
-	c = s.advance(t0.Add(7*time.Minute), false) // a real command: interval still idle (grace counts from last real)
+	c = sum(s.advance(t0.Add(7*time.Minute), false)) // a real command: interval still idle (grace counts from last real)
 	if c.Active != 0 {
 		t.Fatal("idle before real command credited", c)
 	}
-	c = s.advance(t0.Add(8*time.Minute), true)
+	c = sum(s.advance(t0.Add(8*time.Minute), true))
 	if c.Lobby != 60 {
 		t.Fatal("after real command", c)
 	}
@@ -42,7 +43,7 @@ func TestPlaytimeMatchCapAndGap(t *testing.T) {
 	s.setStatus("2")
 	total := 0.0
 	for i := 1; i <= 30; i++ { // 60 min of keep-alives every 2 min in a match
-		total += s.advance(t0.Add(time.Duration(i)*2*time.Minute), true).Match
+		total += sum(s.advance(t0.Add(time.Duration(i)*2*time.Minute), true)).Match
 	}
 	if total != matchCap.Seconds() {
 		t.Fatal("match cap", total)
@@ -50,12 +51,12 @@ func TestPlaytimeMatchCapAndGap(t *testing.T) {
 	// Leaving and re-entering a match starts a new stretch.
 	s.setStatus("1")
 	s.setStatus("6")
-	c := s.advance(t0.Add(62*time.Minute), true)
+	c := sum(s.advance(t0.Add(62*time.Minute), true))
 	if c.Match != 120 {
 		t.Fatal("new stretch", c)
 	}
 	// A 15-minute gap is not counted and resets the stretch.
-	c = s.advance(t0.Add(77*time.Minute), true)
+	c = sum(s.advance(t0.Add(77*time.Minute), true))
 	if c.Active != 0 {
 		t.Fatal("gap credited", c)
 	}
@@ -67,21 +68,106 @@ func TestPlaytimeSearchCap(t *testing.T) {
 	s.setStatus("3")
 	total := 0.0
 	for i := 1; i <= 7; i++ {
-		total += s.advance(t0.Add(time.Duration(i)*2*time.Minute), true).Search
+		total += sum(s.advance(t0.Add(time.Duration(i)*2*time.Minute), true)).Search
 	}
 	if total != searchCap.Seconds() {
 		t.Fatal("search cap", total)
 	}
 }
 
-func TestPlaytimeDayIsUTCOfEnd(t *testing.T) {
-	s := &playState{status: "2"}
-	end := time.Date(2026, 12, 7, 0, 0, 30, 0, time.UTC)
-	s.advance(end.Add(-time.Minute), false)
-	c := s.advance(end, true)
-	if c.Day != time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC) || c.Match != 60 {
-		t.Fatal(c)
+func TestPlaytimeServerDaySplit(t *testing.T) {
+	ny := common.CurrentServerDay() // default 06:00 America/New_York
+	if ny.Hour != common.DefaultDayResetHour || ny.Loc.String() != common.DefaultDayResetZone {
+		t.Fatal(ny)
 	}
+	day := func(s string) time.Time { d, _ := time.Parse("2006-01-02", s); return d }
+	// Winter: the reset is 11:00 UTC. 10 min in a match from 10:55 to 11:05 UTC: 5 min each side.
+	s := &playState{status: "2"}
+	s.advance(time.Date(2026, 12, 7, 10, 55, 0, 0, time.UTC), false)
+	cs := s.advance(time.Date(2026, 12, 7, 11, 5, 0, 0, time.UTC), true)
+	if len(cs) != 2 || cs[0].Day != day("2026-12-06") || cs[0].Match != 300 || cs[1].Day != day("2026-12-07") || cs[1].Match != 300 {
+		t.Fatal(cs)
+	}
+	// UTC midnight is NOT a boundary any more: 23:59 -> 00:01 UTC is all one server day (Dec 6 in New York).
+	s = &playState{status: "2"}
+	s.advance(time.Date(2026, 12, 6, 23, 59, 0, 0, time.UTC), false)
+	cs = s.advance(time.Date(2026, 12, 7, 0, 1, 0, 0, time.UTC), true)
+	if len(cs) != 1 || cs[0].Day != day("2026-12-06") || cs[0].Match != 120 {
+		t.Fatal(cs)
+	}
+	// Spring-forward Sunday 2027-03-14: the reset is 10:00 UTC (06:00 EDT); 09:58 -> 10:02 UTC splits 2+2 min.
+	s = &playState{status: "3"}
+	s.advance(time.Date(2027, 3, 14, 9, 58, 0, 0, time.UTC), false)
+	cs = s.advance(time.Date(2027, 3, 14, 10, 2, 0, 0, time.UTC), true)
+	if len(cs) != 2 || cs[0].Day != day("2027-03-13") || cs[0].Search != 120 || cs[1].Day != day("2027-03-14") || cs[1].Search != 120 {
+		t.Fatal(cs)
+	}
+	// Fall-back Sunday 2026-11-01: the reset is 11:00 UTC (06:00 EST). Menu grace 10:59 -> 11:02 (3 min) splits 1+2.
+	s = &playState{status: "1"}
+	s.advance(time.Date(2026, 11, 1, 10, 59, 0, 0, time.UTC), false)
+	cs = s.advance(time.Date(2026, 11, 1, 11, 5, 0, 0, time.UTC), true)
+	if len(cs) != 2 || cs[0].Day != day("2026-10-31") || cs[0].Lobby != 60 || cs[1].Day != day("2026-11-01") || cs[1].Lobby != 120 {
+		t.Fatal(cs)
+	}
+	// Only the CREDITED part is split: a match stretch already at its 45-min cap credits nothing across the reset.
+	s = &playState{status: "6", stretch: matchCap}
+	s.advance(time.Date(2026, 12, 7, 10, 55, 0, 0, time.UTC), false)
+	if cs = s.advance(time.Date(2026, 12, 7, 11, 5, 0, 0, time.UTC), true); len(cs) != 0 {
+		t.Fatal(cs)
+	}
+}
+
+func TestServerDayRule(t *testing.T) {
+	ny, err := common.NewServerDay("America/New_York", 6)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ at, day, next string }{
+		{"2026-12-07T10:59:59Z", "2026-12-06", "2026-12-07T11:00:00Z"},
+		{"2026-12-07T11:00:00Z", "2026-12-07", "2026-12-08T11:00:00Z"},
+		{"2027-03-13T11:00:00Z", "2027-03-13", "2027-03-14T10:00:00Z"}, // the next reset is already EDT
+		{"2027-07-01T09:59:00Z", "2027-06-30", "2027-07-01T10:00:00Z"},
+		{"2026-10-31T10:00:00Z", "2026-10-31", "2026-11-01T11:00:00Z"}, // the next reset is already EST
+	} {
+		at, _ := time.Parse(time.RFC3339, c.at)
+		if got := ny.Date(at).Format("2006-01-02"); got != c.day {
+			t.Errorf("%s: day %s, want %s", c.at, got, c.day)
+		}
+		if got := ny.NextReset(at).UTC().Format(time.RFC3339); got != c.next {
+			t.Errorf("%s: next %s, want %s", c.at, got, c.next)
+		}
+	}
+	if _, err := common.NewServerDay("Nowhere/X", 6); err == nil {
+		t.Fatal("bad zone")
+	}
+	if _, err := common.NewServerDay("UTC", -1); err == nil {
+		t.Fatal("bad hour")
+	}
+	// A configured rule replaces the default process-wide (and can be put back).
+	old := common.CurrentServerDay()
+	utc, _ := common.NewServerDay("UTC", 0)
+	common.SetServerDay(utc)
+	defer common.SetServerDay(old)
+	s := &playState{status: "2"}
+	s.advance(time.Date(2026, 12, 6, 23, 59, 0, 0, time.UTC), false)
+	if cs := s.advance(time.Date(2026, 12, 7, 0, 1, 0, 0, time.UTC), true); len(cs) != 2 {
+		t.Fatal("UTC rule", cs)
+	}
+}
+
+// sum adds up the credits of one advance (tests that don't care about the day split).
+func sum(cs []Credit) Credit {
+	var c Credit
+	for _, x := range cs {
+		c.Active += x.Active
+		c.Match += x.Match
+		c.Search += x.Search
+		c.Lobby += x.Lobby
+		if c.Day.IsZero() {
+			c.Day = x.Day
+		}
+	}
+	return c
 }
 
 type fakeStore struct {

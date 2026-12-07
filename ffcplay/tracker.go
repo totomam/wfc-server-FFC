@@ -101,7 +101,7 @@ func (tr *tracker) shutdown() {
 	}
 	now := tr.now()
 	for pid, s := range tr.play {
-		tr.addCredit(pid, s.advance(now, true))
+		tr.addCredit(pid, s.advance(now, true)...)
 	}
 	for k, b := range tr.battles {
 		tr.finishBattle(k, b, now, "server_restart")
@@ -193,7 +193,13 @@ func (tr *tracker) tick() {
 	}
 }
 
-func (tr *tracker) addCredit(pid uint32, c Credit) {
+func (tr *tracker) addCredit(pid uint32, cs ...Credit) {
+	for _, c := range cs {
+		tr.addOne(pid, c)
+	}
+}
+
+func (tr *tracker) addOne(pid uint32, c Credit) {
 	if c.Day.IsZero() {
 		return
 	}
@@ -260,7 +266,7 @@ func (tr *tracker) command(pid uint32, keepAliveOnly bool) {
 		return
 	}
 	if s := tr.clock(pid); s != nil {
-		tr.addCredit(pid, s.advance(tr.now(), keepAliveOnly))
+		tr.addCredit(pid, s.advance(tr.now(), keepAliveOnly)...)
 	}
 }
 
@@ -275,7 +281,7 @@ func (tr *tracker) status(pid uint32, status string) {
 	}
 	now := tr.now()
 	if s := tr.clock(pid); s != nil {
-		tr.addCredit(pid, s.advance(now, false))
+		tr.addCredit(pid, s.advance(now, false)...)
 		s.setStatus(status)
 	}
 	tr.battleStatus(pid, status, now)
@@ -292,7 +298,7 @@ func (tr *tracker) closed(pid uint32) {
 	}
 	now := tr.now()
 	if s := tr.play[pid]; s != nil {
-		tr.addCredit(pid, s.advance(now, true))
+		tr.addCredit(pid, s.advance(now, true)...)
 		delete(tr.play, pid)
 	}
 	for k, b := range tr.battles {

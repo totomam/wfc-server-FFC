@@ -14,7 +14,9 @@ import (
 //
 //   ffc_battles              one row per friend/Anybody match the server saw reserved (RESV_OK), written when it
 //                            ends: NATNEG pair result, whether it connected, when it ended and why.
-//   ffc_playtime_daily       active seconds per profile per UTC day (idle menu time not counted, see ffcplay).
+//   ffc_playtime_daily       active seconds per profile per SERVER day (common.CurrentServerDay, 06:00
+//                            America/New_York by default; rows written before 2026-12-07 are UTC days and are
+//                            left as they are). Idle menu time is not counted, see ffcplay.
 //   ffc_discord_links        profile -> Discord account (one account, many profiles; one account per profile).
 //   ffc_discord_link_requests a /link attempt: the player adds the one-time challenge friend code in game; the
 //                            server sees that addbuddy from the profile and completes the link.
@@ -160,7 +162,7 @@ func truncate(s string, n int) string {
 	return s
 }
 
-// AddPlaytime adds seconds to a profile's row for day (UTC date).
+// AddPlaytime adds seconds to a profile's row for day (a server day's date, given as UTC midnight).
 func (c *Connection) AddPlaytime(pid uint32, day time.Time, active, match, search, lobby int) error {
 	ctx, cancel := c.callCtx()
 	defer cancel()
@@ -463,7 +465,7 @@ type DiscordPlaytime struct {
 	All   Playtime `json:"all"`
 	Week  Playtime `json:"last_7_days"`
 	Today Playtime `json:"today"`
-	// Per UTC day active seconds (last 400 days), for per-day XP caps.
+	// Per server day active seconds (last 400 days), for per-day XP caps.
 	Days map[string]int64 `json:"days"`
 }
 
@@ -479,9 +481,11 @@ func (c *Connection) PlaytimeForDiscord(discordID string, now time.Time) (Discor
 		return out, err
 	}
 	defer rows.Close()
-	today := now.UTC().Format("2006-01-02")
-	weekStart := now.UTC().AddDate(0, 0, -6).Format("2006-01-02")
-	horizon := now.UTC().AddDate(0, 0, -400).Format("2006-01-02")
+	// "today" and the last 7 days are server days (common.CurrentServerDay).
+	todayDate := common.CurrentServerDay().Date(now)
+	today := todayDate.Format("2006-01-02")
+	weekStart := todayDate.AddDate(0, 0, -6).Format("2006-01-02")
+	horizon := todayDate.AddDate(0, 0, -400).Format("2006-01-02")
 	for rows.Next() {
 		var day time.Time
 		var p Playtime

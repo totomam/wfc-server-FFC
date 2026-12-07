@@ -147,19 +147,31 @@ func TestFFCPlayPostgres(t *testing.T) {
 	if len(mine) != 1 || mine[0].HostDiscord != "111" || mine[0].GuestDiscord != "" || mine[0].DurationS != 900 || mine[0].GuestName != "Dino" {
 		t.Fatalf("%+v", mine)
 	}
-	if err := db.AddPlaytime(pidA, now, 100, 80, 10, 10); err != nil {
+	today := common.CurrentServerDay().Date(now) // rows are keyed by server day (ffcplay passes these dates)
+	if err := db.AddPlaytime(pidA, today, 100, 80, 10, 10); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AddPlaytime(pidA, now, 50, 50, 0, 0); err != nil {
+	if err := db.AddPlaytime(pidA, today, 50, 50, 0, 0); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AddPlaytime(pidA, now.AddDate(0, 0, -10), 1000, 1000, 0, 0); err != nil {
+	if err := db.AddPlaytime(pidA, today.AddDate(0, 0, -10), 1000, 1000, 0, 0); err != nil {
 		t.Fatal(err)
 	}
 	pt, err := db.PlaytimeForDiscord("111", now)
 	if err != nil || pt.All.ActiveS != 1150 || pt.Week.ActiveS != 150 || pt.Today.MatchS != 130 || len(pt.Days) != 2 {
 		t.Fatalf("%+v %v", pt, err)
 	}
+	// "today" is the server day: on the spring-forward Sunday 2027-03-14 the day turns at 10:00 UTC (06:00 EDT).
+	sat, sun := time.Date(2027, 3, 13, 0, 0, 0, 0, time.UTC), time.Date(2027, 3, 14, 0, 0, 0, 0, time.UTC)
+	db.AddPlaytime(pidA, sat, 7, 7, 0, 0)   //nolint:errcheck
+	db.AddPlaytime(pidA, sun, 11, 11, 0, 0) //nolint:errcheck
+	if pt, _ := db.PlaytimeForDiscord("111", time.Date(2027, 3, 14, 9, 59, 0, 0, time.UTC)); pt.Today.ActiveS != 7 {
+		t.Fatalf("before the reset: %+v", pt.Today)
+	}
+	if pt, _ := db.PlaytimeForDiscord("111", time.Date(2027, 3, 14, 10, 0, 0, 0, time.UTC)); pt.Today.ActiveS != 11 || pt.Week.ActiveS != 18 {
+		t.Fatalf("after the reset: %+v %+v", pt.Today, pt.Week)
+	}
+	db.pool.Exec(db.ctx, `DELETE FROM ffc_playtime_daily WHERE profile_id = $1 AND day >= '2027-01-01'`, pidA) //nolint:errcheck
 
 	// Unlink: only the owner, or a moderator.
 	if ok, _ := db.UnlinkDiscord(pidA, "222"); ok {

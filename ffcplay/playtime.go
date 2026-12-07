@@ -1,5 +1,6 @@
 // Package ffcplay records, for the Discord bot (api/ffc_bot.go), what the server can see of FFC play: battles
-// (RESV_OK pairings, their NATNEG result and when they ended), active playtime per profile per UTC day, and
+// (RESV_OK pairings, their NATNEG result and when they ended), active playtime per profile per SERVER day
+// (common.CurrentServerDay: 06:00 America/New_York by default; rows written before 2026-12-07 are UTC days), and
 // Discord link challenges seen in addbuddy. Everything is off unless config.xml <discordBot><enabled> is true
 // (Configure). The GPCM/NATNEG hooks only touch memory under a short mutex; database writes go through one
 // writer goroutine with a bounded queue (a full queue drops the write with a warning, it never blocks a hook).
@@ -7,6 +8,7 @@ package ffcplay
 
 import (
 	"time"
+	"wwfc/common"
 )
 
 // GPCM status values (FFC, observed on the live server 2026-12):
@@ -30,9 +32,9 @@ const (
 
 func inMatch(status string) bool { return status == "2" || status == "6" }
 
-// Credit is seconds credited to one UTC day.
+// Credit is seconds credited to one server day.
 type Credit struct {
-	Day                          time.Time // UTC midnight
+	Day                          time.Time // the server day's date, as UTC midnight
 	Active, Match, Search, Lobby float64
 }
 
@@ -44,15 +46,11 @@ type playState struct {
 	stretch   time.Duration
 }
 
-func dayOf(t time.Time) time.Time {
-	u := t.UTC()
-	return time.Date(u.Year(), u.Month(), u.Day(), 0, 0, 0, 0, time.UTC)
-}
-
 // advance credits the time since the last event under the current status, then records an event at t.
-// keepAlive: the event is only a "ka". It returns the credit (zero Day when nothing was credited).
-func (s *playState) advance(t time.Time, keepAlive bool) Credit {
-	var c Credit
+// keepAlive: the event is only a "ka". It returns the credits, one per server day the credited time falls in (a
+// stretch that crosses the day reset is split between the two days); nil when nothing was credited.
+func (s *playState) advance(t time.Time, keepAlive bool) []Credit {
+	var out []Credit
 	if !s.lastEvent.IsZero() {
 		d := t.Sub(s.lastEvent)
 		if d < 0 {
@@ -61,35 +59,33 @@ func (s *playState) advance(t time.Time, keepAlive bool) Credit {
 		if d >= gapReset {
 			s.stretch = 0
 		} else if d > 0 {
-			var got time.Duration
+			// The credited part of [lastEvent, t]: match/search count from lastEvent (up to the stretch cap), the
+			// menu counts [max(lastEvent, lastReal), min(t, lastReal+lobbyGrace)].
+			var from, to time.Time
+			kind := kindLobby
 			switch {
 			case inMatch(s.status):
-				got = capped(d, matchCap, s.stretch)
+				kind = kindMatch
+				from, to = s.lastEvent, s.lastEvent.Add(capped(d, matchCap, s.stretch))
 				s.stretch += d
-				c.Match = got.Seconds()
 			case s.status == "3":
-				got = capped(d, searchCap, s.stretch)
+				kind = kindSearch
+				from, to = s.lastEvent, s.lastEvent.Add(capped(d, searchCap, s.stretch))
 				s.stretch += d
-				c.Search = got.Seconds()
 			default:
 				if !s.lastReal.IsZero() {
-					from := s.lastEvent
+					from = s.lastEvent
 					if s.lastReal.After(from) {
 						from = s.lastReal
 					}
-					to := t
+					to = t
 					if end := s.lastReal.Add(lobbyGrace); end.Before(to) {
 						to = end
 					}
-					if to.After(from) {
-						got = to.Sub(from)
-					}
 				}
-				c.Lobby = got.Seconds()
 			}
-			c.Active = got.Seconds()
-			if got > 0 {
-				c.Day = dayOf(t)
+			if to.After(from) {
+				out = splitCredit(from, to, kind, common.CurrentServerDay())
 			}
 		}
 	}
@@ -97,7 +93,37 @@ func (s *playState) advance(t time.Time, keepAlive bool) Credit {
 	if !keepAlive {
 		s.lastReal = t
 	}
-	return c
+	return out
+}
+
+const (
+	kindLobby = iota
+	kindMatch
+	kindSearch
+)
+
+// splitCredit turns the credited interval [from, to) into one Credit per server day it touches.
+func splitCredit(from, to time.Time, kind int, day common.ServerDay) []Credit {
+	var out []Credit
+	for from.Before(to) {
+		end := day.NextReset(from)
+		if end.After(to) {
+			end = to
+		}
+		sec := end.Sub(from).Seconds()
+		c := Credit{Day: day.Date(from), Active: sec}
+		switch kind {
+		case kindMatch:
+			c.Match = sec
+		case kindSearch:
+			c.Search = sec
+		default:
+			c.Lobby = sec
+		}
+		out = append(out, c)
+		from = end
+	}
+	return out
 }
 
 func capped(d, limit, used time.Duration) time.Duration {
