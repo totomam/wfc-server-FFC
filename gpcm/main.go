@@ -83,7 +83,9 @@ func StartServer(reload bool) {
 	allowDefaultDolphinKeys = config.AllowDefaultDolphinKeys
 
 	// FFC Discord bot data (ffcplay): tables always exist (UpdateTables), recording only when enabled.
-	ffcplay.Configure(config.DiscordBot.Enabled, &db)
+	// <ffcStats><enabled> also runs it (search log, battle end details; ffc_stats.go).
+	ffcplay.SetStats(config.FFCStats.Enabled)
+	ffcplay.Configure(config.DiscordBot.Enabled || config.FFCStats.Enabled, &db)
 
 	if reload {
 		err := loadState()

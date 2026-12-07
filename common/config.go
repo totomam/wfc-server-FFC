@@ -109,6 +109,24 @@ type Config struct {
 	// api/ffc_bot.go). Off unless <enabled>true</enabled>. APIKeyPath: file holding the bot's own API key (header
 	// X-Bot-Key on /api/ffc/bot/*, loopback only); no file or an empty one = the bot API answers 404.
 	DiscordBot DiscordBotConfig `xml:"discordBot"`
+
+	// FFCStats: aggregate statistics for the ops dashboard (packages ffccollect and ffcplay; FFC.md "Stats
+	// collection"). Off unless <enabled>true</enabled>. Records matchmaking searches, battle end details, Bonus
+	// Data / boot / news downloads per item, restore page funnel counts, a daily snapshot and (only with
+	// <countryDB>) daily login totals per country. Nothing per IP is stored.
+	FFCStats FFCStatsConfig `xml:"ffcStats"`
+}
+
+// FFCStatsConfig: every key optional; GetConfig fills BackupDir and BackupGlob.
+type FFCStatsConfig struct {
+	Enabled bool `xml:"enabled"`
+	// The daily snapshot's newest-backup age: newest file matching BackupGlob in BackupDir (read-only; only names
+	// and modification times are read). Defaults /var/backups and wwfc-*.sql.gz.
+	BackupDir  string `xml:"backupDir"`
+	BackupGlob string `xml:"backupGlob"`
+	// CountryDB: path of an OFFLINE MaxMind-format (.mmdb) country or city database, e.g. DB-IP Lite. Empty (the
+	// default) = no country totals. Looked up in memory at login; only per-day per-country counts are stored.
+	CountryDB string `xml:"countryDB"`
 }
 
 type DiscordBotConfig struct {
@@ -271,6 +289,13 @@ func GetConfig() Config {
 	config.BalanceEditor.SetDefaults()
 
 	applyDayConfig(&config.DiscordBot)
+
+	if config.FFCStats.BackupDir == "" {
+		config.FFCStats.BackupDir = "/var/backups"
+	}
+	if config.FFCStats.BackupGlob == "" {
+		config.FFCStats.BackupGlob = "wwfc-*.sql.gz"
+	}
 
 	if config.LogOutput == "" {
 		config.LogOutput = "StdOutAndFile"

@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS public.ffc_battles (
 );
 CREATE INDEX IF NOT EXISTS ffc_battles_host_idx ON public.ffc_battles (host_pid);
 CREATE INDEX IF NOT EXISTS ffc_battles_guest_idx ON public.ffc_battles (guest_pid);
+ALTER TABLE public.ffc_battles ADD COLUMN IF NOT EXISTS who_left character varying NOT NULL DEFAULT '' CHECK (LENGTH(who_left) <= 8);
 
 CREATE TABLE IF NOT EXISTS public.ffc_playtime_daily (
 	profile_id bigint NOT NULL,
@@ -125,15 +126,17 @@ type Battle struct {
 	Connected    bool       `json:"connected"`
 	EndedAt      *time.Time `json:"ended_at"`
 	EndReason    string     `json:"end_reason"`
+	WhoLeft      string     `json:"who_left"` // host, guest, both, unknown or "" (stats off)
 }
 
 func (c *Connection) InsertBattle(b Battle) (int64, error) {
 	ctx, cancel := c.callCtx()
 	defer cancel()
 	var id int64
-	err := c.pool.QueryRow(ctx, `INSERT INTO ffc_battles (host_pid, guest_pid, mtype, reserved_at, natneg_result, natneg_at, connected, ended_at, end_reason)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
-		int64(b.HostPID), int64(b.GuestPID), b.MType, b.ReservedAt.UTC(), b.NatnegResult, utcPtr(b.NatnegAt), b.Connected, utcPtr(b.EndedAt), truncate(b.EndReason, 32)).Scan(&id)
+	err := c.pool.QueryRow(ctx, `INSERT INTO ffc_battles (host_pid, guest_pid, mtype, reserved_at, natneg_result, natneg_at, connected, ended_at, end_reason, who_left)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
+		int64(b.HostPID), int64(b.GuestPID), b.MType, b.ReservedAt.UTC(), b.NatnegResult, utcPtr(b.NatnegAt), b.Connected, utcPtr(b.EndedAt), truncate(b.EndReason, 32),
+		truncate(b.WhoLeft, 8)).Scan(&id)
 	return id, err
 }
 

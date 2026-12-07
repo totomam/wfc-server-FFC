@@ -221,6 +221,11 @@ func (c *Connection) UpdateTables() {
 		logging.Error("DATABASE", "Failed to create the FFC battle/playtime/Discord tables:", err)
 	}
 
+	// FFC ops dashboard stats (ffc_stats.go; recorded only with <ffcStats><enabled>).
+	if err = c.CreateFFCStatsTables(); err != nil {
+		logging.Error("DATABASE", "Failed to create the FFC stats tables:", err)
+	}
+
 	// Code audit of release 2dcfbc3, tier 2 item 7. Last: every column it references (last_ip_address,
 	// last_ingamesn, has_ban, ng_device_id) is only guaranteed to exist once the migrations above it have run.
 	c.updateUsersUserIDGsbrcdConstraint()

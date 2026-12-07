@@ -172,6 +172,17 @@
           <dayResetHour>6</dayResetHour>
      </discordBot>
 
+     <!-- Aggregate stats for the ops dashboard (FFC.md "Stats collection"): matchmaking searches, battle end details,
+          downloads per Bonus Data / boot / news item, restore page funnel, a daily snapshot. Off by default.
+          Read-only admin view: GET /api/ffc/admin/stats_daily. countryDB = an OFFLINE .mmdb file (e.g. DB-IP Lite);
+          empty = no country totals. Only per-day per-country counts are stored, never IPs. -->
+     <ffcStats>
+          <enabled>false</enabled>
+          <backupDir>/var/backups</backupDir>
+          <backupGlob>wwfc-*.sql.gz</backupGlob>
+          <countryDB></countryDB>
+     </ffcStats>
+
      <eventReporting>
           <!-- Enable to log events to the "events" table in the database -->
           <logToDatabase>true</logToDatabase>

@@ -24,6 +24,8 @@ const (
 	battleMaxOpen = 3 * time.Hour    // still "in a match" after this: closed as timeout
 	maxBattles    = 4096             // open battles kept in memory
 	maxPlayers    = 20000            // profiles with a play clock
+	maxSearches   = 4096             // open Battle with Anyone searches kept in memory (stats)
+	searchMaxOpen = 15 * time.Minute // still searching after this: logged as a timeout
 	flushEvery    = time.Minute
 	queueSize     = 2048
 )
@@ -36,18 +38,27 @@ type battle struct {
 }
 
 type tracker struct {
-	mu      sync.Mutex
-	enabled bool
-	now     func() time.Time
-	play    map[uint32]*playState
-	pending map[uint32]map[time.Time]*Credit // profile -> day -> unflushed credit
-	battles map[[2]uint32]*battle            // ordered pair (host, guest)
-	devices map[uint64]deviceNote            // user id -> device kind seen at NAS login
-	queue   chan func(Store)
-	store   Store
-	swept   time.Time // last link-request sweep
-	stop    chan struct{}
-	done    chan struct{}
+	mu       sync.Mutex
+	enabled  bool
+	stats    bool               // <ffcStats><enabled>: also log searches and battle end details
+	searches map[uint32]*search // profile -> open Battle with Anyone search (stats)
+	now      func() time.Time
+	play     map[uint32]*playState
+	pending  map[uint32]map[time.Time]*Credit // profile -> day -> unflushed credit
+	battles  map[[2]uint32]*battle            // ordered pair (host, guest)
+	devices  map[uint64]deviceNote            // user id -> device kind seen at NAS login
+	queue    chan func(Store)
+	store    Store
+	swept    time.Time // last link-request sweep
+	stop     chan struct{}
+	done     chan struct{}
+}
+
+// search: one Battle with Anyone search (GPCM status 3) until it matches, goes back to the menu, disconnects or
+// times out. reserving: the player moved on to 5 (sending a RESERVATION) and the search ends with the RESV_OK.
+type search struct {
+	start     time.Time
+	reserving bool
 }
 
 type deviceNote struct {
@@ -59,12 +70,21 @@ var t = newTracker()
 
 func newTracker() *tracker {
 	return &tracker{
-		now:     time.Now,
-		play:    map[uint32]*playState{},
-		pending: map[uint32]map[time.Time]*Credit{},
-		battles: map[[2]uint32]*battle{},
-		devices: map[uint64]deviceNote{},
+		now:      time.Now,
+		play:     map[uint32]*playState{},
+		pending:  map[uint32]map[time.Time]*Credit{},
+		battles:  map[[2]uint32]*battle{},
+		devices:  map[uint64]deviceNote{},
+		searches: map[uint32]*search{},
 	}
+}
+
+// SetStats turns the stats extras on (matchmaking search rows, battle who_left). Call before Configure; they only
+// run while the tracker itself is enabled.
+func SetStats(on bool) {
+	t.mu.Lock()
+	t.stats = on
+	t.mu.Unlock()
 }
 
 // Configure turns recording on with store (nil or enabled=false: every hook is a no-op). Called once at start.
@@ -105,6 +125,9 @@ func (tr *tracker) shutdown() {
 	}
 	for k, b := range tr.battles {
 		tr.finishBattle(k, b, now, "server_restart")
+	}
+	for pid, s := range tr.searches {
+		tr.finishSearch(pid, s, now, database.SearchDisconnect, nil, nil)
 	}
 	tr.flushLocked()
 	tr.enabled = false
@@ -166,6 +189,11 @@ func (tr *tracker) tick() {
 	}
 	now := tr.now()
 	tr.expireBattles(now)
+	for pid, s := range tr.searches {
+		if now.Sub(s.start) >= searchMaxOpen {
+			tr.finishSearch(pid, s, now, database.SearchTimeout, nil, nil)
+		}
+	}
 	for pid, s := range tr.play {
 		if now.Sub(s.lastEvent) >= gapReset {
 			delete(tr.play, pid)
@@ -285,6 +313,57 @@ func (tr *tracker) status(pid uint32, status string) {
 		s.setStatus(status)
 	}
 	tr.battleStatus(pid, status, now)
+	if tr.stats {
+		tr.searchStatus(pid, status, now)
+	}
+}
+
+// searchStatus: 3 opens a search; 5 marks it reserving (the RESV_OK ends it as matched); 2/6 ends it as matched;
+// anything else (the menu) ends it as cancelled.
+func (tr *tracker) searchStatus(pid uint32, status string, now time.Time) {
+	s := tr.searches[pid]
+	switch {
+	case status == "3":
+		if s == nil && len(tr.searches) < maxSearches {
+			tr.searches[pid] = &search{start: now}
+		} else if s != nil {
+			s.reserving = false
+		}
+	case s == nil:
+	case status == "5":
+		s.reserving = true
+	case inMatch(status):
+		var opp *uint32
+		var mtype *int
+		for k, b := range tr.battles {
+			if k[0] == pid || k[1] == pid {
+				o := k[0]
+				if o == pid {
+					o = k[1]
+				}
+				m := b.b.MType
+				opp, mtype = &o, &m
+				break
+			}
+		}
+		tr.finishSearch(pid, s, now, database.SearchMatched, opp, mtype)
+	default:
+		tr.finishSearch(pid, s, now, database.SearchCancelled, nil, nil)
+	}
+}
+
+// finishSearch removes pid's search and queues its row.
+func (tr *tracker) finishSearch(pid uint32, s *search, now time.Time, outcome string, opp *uint32, mtype *int) {
+	delete(tr.searches, pid)
+	row := database.Search{ProfileID: pid, StartedAt: s.start, EndedAt: now, Outcome: outcome, WaitMS: int(now.Sub(s.start) / time.Millisecond),
+		MType: mtype, OpponentPID: opp}
+	tr.enqueue(func(st Store) {
+		if ins, ok := st.(interface{ InsertSearch(database.Search) error }); ok {
+			if err := ins.InsertSearch(row); err != nil {
+				logging.Error("FFCPLAY", "Search write failed:", err)
+			}
+		}
+	})
 }
 
 // Closed: profile pid's GPCM connection closed.
@@ -303,9 +382,21 @@ func (tr *tracker) closed(pid uint32) {
 	}
 	for k, b := range tr.battles {
 		if k[0] == pid || k[1] == pid {
+			b.b.WhoLeft = side(k, pid)
 			tr.finishBattle(k, b, now, "disconnect")
 		}
 	}
+	if s := tr.searches[pid]; s != nil {
+		tr.finishSearch(pid, s, now, database.SearchDisconnect, nil, nil)
+	}
+}
+
+// side: "host" or "guest" for pid in the ordered pair k.
+func side(k [2]uint32, pid uint32) string {
+	if k[0] == pid {
+		return "host"
+	}
+	return "guest"
 }
 
 // Reserved: host answered guest's RESERVATION with RESV_OK. mtype is the reservation's match type.
@@ -329,6 +420,17 @@ func (tr *tracker) reserved(host, guest uint32, mtype byte) {
 		return
 	}
 	tr.battles[[2]uint32{host, guest}] = &battle{b: database.Battle{HostPID: host, GuestPID: guest, MType: int(mtype), ReservedAt: now}}
+	if tr.stats {
+		for _, p := range [2]uint32{host, guest} {
+			if s := tr.searches[p]; s != nil {
+				o, m := host, int(mtype)
+				if o == p {
+					o = guest
+				}
+				tr.finishSearch(p, s, now, database.SearchMatched, &o, &m)
+			}
+		}
+	}
 }
 
 // NatnegResult: the NATNEG pair of profiles a and b finished with result (1 = connected).
@@ -401,6 +503,10 @@ func (tr *tracker) battleStatus(pid uint32, status string, now time.Time) {
 		if now.Sub(b.started) < endSettle {
 			continue
 		}
+		b.b.WhoLeft = side(k, pid)
+		if other := tr.play[k[1-i]]; other == nil || !inMatch(other.status) {
+			b.b.WhoLeft = "both"
+		}
 		tr.finishBattle(k, b, now, "left_match")
 	}
 }
@@ -422,6 +528,11 @@ func (tr *tracker) finishBattle(k [2]uint32, b *battle, now time.Time, reason st
 	end := now
 	b.b.EndedAt = &end
 	b.b.EndReason = reason
+	if !tr.stats {
+		b.b.WhoLeft = ""
+	} else if b.b.WhoLeft == "" {
+		b.b.WhoLeft = "unknown"
+	}
 	row := b.b
 	tr.enqueue(func(st Store) {
 		if _, err := st.InsertBattle(row); err != nil {
