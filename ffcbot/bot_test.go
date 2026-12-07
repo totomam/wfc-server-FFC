@@ -417,32 +417,35 @@ func TestBoardRules(t *testing.T) {
 // ---------------------------------------------------------------- levels
 
 func TestRanksAndPlayXP(t *testing.T) {
-	if RankXP != DefaultRankXP || DefaultRankXP != [MaxRank]int{0, 50, 125, 250, 500, 1000, 2000, 3500, 6500, 12000} {
+	if RankXP != DefaultRankXP || DefaultRankXP != [MaxRank]int{0, 100, 225, 450, 900, 1800, 3600, 6300, 11700, 21500} {
 		t.Fatal(RankXP)
 	}
 	for _, c := range []struct{ xp, rank, next int }{
-		{0, 1, 50}, {49, 1, 1}, {50, 2, 75}, {124, 2, 1}, {125, 3, 125}, {250, 4, 250}, {499, 4, 1}, {500, 5, 500},
-		{1000, 6, 1000}, {2000, 7, 1500}, {3499, 7, 1}, {3500, 8, 3000}, {6500, 9, 5500}, {11999, 9, 1}, {12000, 10, 0},
-		{1 << 30, 10, 0},
+		{0, 1, 100}, {99, 1, 1}, {100, 2, 125}, {225, 3, 225}, {450, 4, 450}, {900, 5, 900}, {1800, 6, 1800},
+		{3600, 7, 2700}, {6300, 8, 5400}, {11700, 9, 9800}, {21499, 9, 1}, {21500, 10, 0}, {1 << 30, 10, 0},
 	} {
 		if RankFor(c.xp) != c.rank || XPToNext(c.xp) != c.next {
 			t.Errorf("xp %d: rank %d next %d, want %d %d", c.xp, RankFor(c.xp), XPToNext(c.xp), c.rank, c.next)
 		}
 	}
-	// The basis: 3 rated sessions + ~75 active minutes every day of a ~91-day season reaches Rank 10.
-	daily := 3*XPPerRatedSession + 75
-	if RankFor(daily*91) != MaxRank || RankFor(daily*80) == MaxRank {
-		t.Fatal(daily * 91)
+	// The basis: 2 active hours (72 XP) + 3 rated sessions at a 50% win rate ((100+10)/2 each) every day of a
+	// ~91-day season reaches Rank 10; ~80 days does not.
+	daily := 2*3600/SecondsPerXP + 3*(XPWin+XPLoss)/2
+	if daily != 237 || RankFor(daily*91) != MaxRank || RankFor(daily*80) == MaxRank {
+		t.Fatal(daily)
 	}
-	if XPPerDayCap != 240 || PlayXP(map[string]int64{"2026-12-01": 10 * 3600, "2026-12-02": 30 * 60, "2026-12-03": 59}, "", "") != 240+30 {
+	if SessionXP(3, 2) != XPWin || SessionXP(2, 3) != XPLoss || SessionXP(2, 2) != XPDraw || SessionXP(0, 0) != XPDraw {
+		t.Fatal("session xp")
+	}
+	if XPPerDayCap != 144 || PlayXP(map[string]int64{"2026-12-01": 10 * 3600, "2026-12-02": 30 * 60, "2026-12-03": 59}, "", "") != 144+18 {
 		t.Fatal("play xp")
 	}
-	if PlayXP(map[string]int64{"2026-12-01": 4 * 3600}, "", "") != 240 || PlayXP(map[string]int64{"2026-12-01": 4*3600 - 60}, "", "") != 239 {
+	if PlayXP(map[string]int64{"2026-12-01": 4 * 3600}, "", "") != 144 || PlayXP(map[string]int64{"2026-12-01": 4*3600 - 100}, "", "") != 143 {
 		t.Fatal("4 h cap")
 	}
 	// Day range [from, to).
 	days := map[string]int64{"2027-03-31": 600, "2027-04-01": 1200, "2027-06-30": 60, "2027-07-01": 6000}
-	if PlayXP(days, "2027-04-01", "2027-07-01") != 21 || PlayXP(days, "", "2027-04-01") != 10 {
+	if PlayXP(days, "2027-04-01", "2027-07-01") != 12 || PlayXP(days, "", "2027-04-01") != 6 {
 		t.Fatal(PlayXP(days, "2027-04-01", "2027-07-01"), PlayXP(days, "", "2027-04-01"))
 	}
 	if RankRoleName(10) != "FFC Rank 10" {
@@ -451,46 +454,43 @@ func TestRanksAndPlayXP(t *testing.T) {
 }
 
 // matchXP: a player's match XP over the whole replay (season scoping: ranks_test.go).
-func matchXP(p *PlayerRating) int {
-	if p == nil {
-		return 0
-	}
-	return XPPerRatedSession * p.Rated
-}
+func matchXP(p *PlayerRating) int { return MatchXP(p) }
 
 func TestMatchXPOnlyFromRatedSessions(t *testing.T) {
 	// x: a rated win, a rated drawn session, a DNF, 3 more vs y the same server day (pair cap 3 -> 1 of them capped).
 	in := []RatedInput{
-		m(1, "x", "y", sc(5, 0, 0), t0), // many battles: still one session = 20 XP
+		m(1, "x", "y", sc(5, 0, 0), t0), // many battles: still one session = one win (x 100, y 10)
 		m(2, "x", "y", sc(1, 1, 0), t0.Add(time.Minute)),
 		m(3, "x", "y", ClaimDNF, t0.Add(2*time.Minute)),
 		m(4, "x", "y", sc(0, 1, 0), t0.Add(3*time.Minute)), // 3rd rated of the pair today
 		m(5, "x", "y", sc(1, 0, 0), t0.Add(4*time.Minute)), // capped: no XP
 	}
 	players, d := Replay(in)
-	if !d[5].Capped || matchXP(players["x"]) != 3*XPPerRatedSession || matchXP(players["y"]) != 3*XPPerRatedSession {
+	// x: win 100 + draw 30 + loss 10; y: loss 10 + draw 30 + win 100.
+	if !d[5].Capped || matchXP(players["x"]) != XPWin+XPDraw+XPLoss || matchXP(players["y"]) != XPWin+XPDraw+XPLoss {
 		t.Fatal(matchXP(players["x"]), d[5])
 	}
 	// Playtime XP adds on top, per-day capped.
-	if PlayXP(map[string]int64{"2026-12-06": 5 * 3600}, "", "")+matchXP(players["x"]) != 240+60 {
+	if PlayXP(map[string]int64{"2026-12-06": 5 * 3600}, "", "")+matchXP(players["x"]) != 144+140 {
 		t.Fatal("playtime + match XP")
 	}
 	// Voiding session 1 (dropping it from the replay) takes its XP back and lets session 5 be rated instead.
 	players, d = Replay(in[1:])
-	if !d[5].Rated || matchXP(players["x"]) != 3*XPPerRatedSession {
+	// Sessions 2 (draw), 4 (x lost), 5 (x won) are rated now.
+	if !d[5].Rated || matchXP(players["x"]) != XPDraw+XPLoss+XPWin {
 		t.Fatal(d[5], matchXP(players["x"]))
 	}
 	players, _ = Replay(in[2:3]) // only the DNF
 	if matchXP(players["x"]) != 0 {
 		t.Fatal("DNF gave XP")
 	}
-	// Player cap: 22 rated-looking sessions in one server day -> 20 rated -> 400 match XP.
+	// Player cap: 22 won sessions in one server day -> 20 rated -> 20 x XPWin match XP.
 	var many []RatedInput
 	for i := 0; i < 22; i++ {
 		many = append(many, m(int64(100+i), "x", fmt.Sprintf("p%02d", i), sc(1, 0, 0), t0.Add(time.Duration(i)*time.Minute)))
 	}
 	players, _ = Replay(many)
-	if matchXP(players["x"]) != PlayerDailyRated*XPPerRatedSession {
+	if matchXP(players["x"]) != PlayerDailyRated*XPWin {
 		t.Fatal(matchXP(players["x"]))
 	}
 	if matchXP(nil) != 0 {

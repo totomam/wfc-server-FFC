@@ -404,13 +404,18 @@ func (s *Store) SetMemberRank(ctx context.Context, guildID, discordID string, ra
 	return err
 }
 
-// RatedSessionCounts: rated sessions per player that started in [from, to) (zero from = no lower bound).
-func (s *Store) RatedSessionCounts(ctx context.Context, from, to time.Time) (map[string]int, error) {
-	rows, err := s.pool.Query(ctx, `SELECT d, count(*) FROM (
-		SELECT a_discord AS d FROM matches WHERE state = 'final' AND rated AND ($1::timestamptz IS NULL OR started_at >= $1) AND started_at < $2
+// RatedSessionXP: match XP (win/draw/loss) per player from rated sessions that started in [from, to) (zero from = no lower bound).
+func (s *Store) RatedSessionXP(ctx context.Context, from, to time.Time) (map[string]int, error) {
+	// outcome is "s<A battle wins>-<B battle wins>-<draws>" from A's side (score.go); per side: more wins = XPWin,
+	// fewer = XPLoss, equal = XPDraw.
+	rows, err := s.pool.Query(ctx, `WITH r AS (
+		SELECT a_discord, b_discord, split_part(substr(outcome, 2), '-', 1)::int AS aw, split_part(substr(outcome, 2), '-', 2)::int AS bw
+		FROM matches WHERE state = 'final' AND rated AND outcome LIKE 's%' AND ($1::timestamptz IS NULL OR started_at >= $1) AND started_at < $2)
+	SELECT d, sum(xp)::int FROM (
+		SELECT a_discord AS d, CASE WHEN aw > bw THEN $3::int WHEN aw < bw THEN $5::int ELSE $4::int END AS xp FROM r
 		UNION ALL
-		SELECT b_discord FROM matches WHERE state = 'final' AND rated AND ($1::timestamptz IS NULL OR started_at >= $1) AND started_at < $2
-	) x GROUP BY d`, nullTime(from), to)
+		SELECT b_discord, CASE WHEN bw > aw THEN $3::int WHEN bw < aw THEN $5::int ELSE $4::int END FROM r
+	) x GROUP BY d`, nullTime(from), to, XPWin, XPDraw, XPLoss)
 	if err != nil {
 		return nil, err
 	}

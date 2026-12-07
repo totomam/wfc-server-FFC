@@ -87,7 +87,7 @@ func TestStorePostgres(t *testing.T) {
 	if m1.Rated || m1.DeltaA != 0 || m1.Capped || m2.DeltaA != 20 || int(m2.AfterA) != 1020 || !m2.Rated {
 		t.Fatalf("%+v %+v", m1, m2)
 	}
-	if r, _ := s.Ratings(ctx); r["x"].Rated != 1 || matchXP(r["x"]) != XPPerRatedSession {
+	if r, _ := s.Ratings(ctx); r["x"].Rated != 1 || matchXP(r["x"]) != SessionXP(r["x"].Wins, r["x"].Losses) {
 		t.Fatal("void must take the session's match XP back", r["x"])
 	}
 	// A multi-battle session with draws: per-battle numbers, draws in ratings, XP battles.
@@ -113,7 +113,7 @@ func TestStorePostgres(t *testing.T) {
 		r["x"].BattleDraws != 2 || r["z"].BattleWins != 2 {
 		t.Fatalf("%+v %+v", r["x"], r["z"])
 	}
-	if matchXP(r["x"]) != 2*XPPerRatedSession { // 2 rated sessions, however many battles
+	if matchXP(r["x"]) != r["x"].Wins*XPWin+r["x"].Losses*XPLoss || matchXP(r["z"]) < XPWin { // per session result, however many battles
 		t.Fatal(matchXP(r["x"]))
 	}
 	// A short session is stored as skipped and never offered for reports.
@@ -183,13 +183,14 @@ func TestStorePostgres(t *testing.T) {
 	if _, ok, _ := s.SeasonResultOf(ctx, 2, "x"); ok {
 		t.Fatal("season 2 result")
 	}
-	// Rated sessions per player in a window (season match XP); a void removes it on the next replay.
-	all, _ := s.RatedSessionCounts(ctx, time.Time{}, t0.Add(48*time.Hour))
-	if all["x"] != 2 || all["z"] != 2 || all["y"] != 0 {
-		t.Fatal(all)
+	// Match XP per player in a window (season match XP) agrees with the replay; a void removes it on the next replay.
+	all, _ := s.RatedSessionXP(ctx, time.Time{}, t0.Add(48*time.Hour))
+	rr, _ := s.Ratings(ctx)
+	if all["x"] != MatchXP(rr["x"]) || all["z"] != MatchXP(rr["z"]) || all["y"] != MatchXP(rr["y"]) || all["x"] == 0 {
+		t.Fatal(all, rr["x"], rr["z"])
 	}
-	late, _ := s.RatedSessionCounts(ctx, t0.Add(2*time.Hour), t0.Add(48*time.Hour))
-	if late["x"] != 1 || late["z"] != 1 {
+	late, _ := s.RatedSessionXP(ctx, t0.Add(2*time.Hour), t0.Add(48*time.Hour))
+	if late["x"] != XPLoss || late["z"] != XPWin { // session 3: z beat x 2-1
 		t.Fatal(late)
 	}
 	m3, _ = s.Match(ctx, 3)
@@ -198,7 +199,7 @@ func TestStorePostgres(t *testing.T) {
 	}
 	s.SaveReport(ctx, m3) //nolint:errcheck
 	replay()
-	if late, _ = s.RatedSessionCounts(ctx, t0.Add(2*time.Hour), t0.Add(48*time.Hour)); late["x"] != 0 || late["z"] != 0 {
+	if late, _ = s.RatedSessionXP(ctx, t0.Add(2*time.Hour), t0.Add(48*time.Hour)); late["x"] != 0 || late["z"] != 0 {
 		t.Fatal("void kept the session's XP", late)
 	}
 	// Migration: an old single-battle answer ('a'/'b') becomes a one-battle score on the next start; re-running is a no-op.

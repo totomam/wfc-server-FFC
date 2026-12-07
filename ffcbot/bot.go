@@ -391,7 +391,7 @@ func (b *Bot) cmdProfile(i *discordgo.InteractionCreate, g *GuildConfig, opts []
 	ratings, _ := b.store.Ratings(ctx)
 	p := ratings[target]
 	season := b.cfg.SeasonRule().At(b.now())
-	counts, _ := b.store.RatedSessionCounts(ctx, season.Start, season.End)
+	counts, _ := b.store.RatedSessionXP(ctx, season.Start, season.End)
 	xp := b.cfg.SeasonRule().SeasonXP(season, pt.Days, counts[target])
 	rank := RankFor(xp)
 	board := Board(ratings, b.now())
@@ -955,7 +955,7 @@ func (b *Bot) linkedPlayers(ctx context.Context) ([]string, error) {
 func (b *Bot) seasonXPs(ctx context.Context, s Season, ids []string) (map[string]int, error) {
 	rule := b.cfg.SeasonRule()
 	end := s.End
-	counts, err := b.store.RatedSessionCounts(ctx, s.Start, end)
+	counts, err := b.store.RatedSessionXP(ctx, s.Start, end)
 	if err != nil {
 		return nil, err
 	}

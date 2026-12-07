@@ -63,14 +63,14 @@ func TestSeasonBoundaries(t *testing.T) {
 func TestSeasonXP(t *testing.T) {
 	r := ny()
 	days := map[string]int64{
-		"2027-03-31": 5 * 3600, // last server day of Season 1 (capped at 240)
+		"2027-03-31": 5 * 3600, // last server day of Season 1 (capped at 144)
 		"2027-04-01": 30 * 60,  // first server day of Season 2
 		"2027-06-30": 60 * 60,
 		"2027-07-01": 600, // Season 3
 	}
 	s1, s2 := r.ByNumber(1), r.ByNumber(2)
-	if r.SeasonXP(s1, days, 2) != 240+40 || r.SeasonXP(s2, days, 1) != 30+60+20 {
-		t.Fatal(r.SeasonXP(s1, days, 2), r.SeasonXP(s2, days, 1))
+	if r.SeasonXP(s1, days, 2*XPWin) != 144+200 || r.SeasonXP(s2, days, XPDraw) != 18+36+30 {
+		t.Fatal(r.SeasonXP(s1, days, 2*XPWin), r.SeasonXP(s2, days, XPDraw))
 	}
 }
 
@@ -127,8 +127,8 @@ func TestSeasonEndText(t *testing.T) {
 	}
 	names := map[string]string{"l": "Tyra", "k": "toto *x*"}
 	s := SeasonEndText(1, rs, names)
-	if !strings.HasPrefix(s, "**Season 1 ended**") || !strings.Contains(s, "1. Tyra · Rank 9 · 11000 XP") ||
-		!strings.Contains(s, `2. toto \*x\* · Rank 9 · 10000 XP`) || strings.Contains(s, "11. ") || !strings.Contains(s, "Season 2 has started") {
+	if !strings.HasPrefix(s, "**Season 1 ended**") || !strings.Contains(s, "1. Tyra · Rank 8 · 11000 XP") ||
+		!strings.Contains(s, `2. toto \*x\* · Rank 8 · 10000 XP`) || strings.Contains(s, "11. ") || !strings.Contains(s, "Season 2 has started") {
 		t.Fatal(s)
 	}
 	if !strings.Contains(SeasonEndText(3, []SeasonResult{{"a", 0, 1}}, nil), "Nobody earned XP") {

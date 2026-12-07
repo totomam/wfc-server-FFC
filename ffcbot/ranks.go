@@ -13,10 +13,11 @@ import (
 // XP, ranks and seasons (owner decisions 2026-12-07).
 //
 // XP, earned per SEASON:
-//   - playtime XP: 1 XP per minute of ACTIVE playtime (the server already leaves idle menu time out), at most
-//     XPPerDayCap (240 = 4 hours) per server day. A day is one of the game server's ffc_playtime_daily rows (server
+//   - playtime XP: 36 XP per hour of ACTIVE playtime (1 XP per SecondsPerXP = 100 s; the server already leaves idle
+//     menu time out), at most XPPerDayCap (144 = 4 hours) per server day. A day is one of the game server's ffc_playtime_daily rows (server
 //     days from the 2026-12-07 server batch; older rows are UTC days);
-//   - match XP: XPPerRatedSession per RATED session (a rated drawn session counts). Unrated sessions (over a daily
+//   - match XP per RATED session by its result (owner 2026-12-07): win XPWin (100), draw XPDraw (30), loss XPLoss (10);
+//     the session winner is whoever won more battles (equal = draw). Unrated sessions (over a daily
 //     cap, voided, expired, didn't finish) give none, so match XP has the same daily limits as rating (3 rated
 //     sessions per pair, 20 per player per server day); a void takes the XP back on the next replay.
 //
@@ -24,25 +25,27 @@ import (
 // is at least Rank 1. One Discord role per rank, "FFC Rank 1" .. "FFC Rank 10", created by the bot below its own role
 // and ordered so Rank 10 is highest; each linked member holds exactly the role of their current rank.
 //
-// Basis of the default table (owner, 2026-12-07): Rank 10 = "3 battles per day, every day, for the whole season".
-// 3 rated sessions a day = 3 x 20 XP, plus about 75 active minutes of play around them = ~135 XP a day; a season
-// is ~91 days, so ~12,300 XP -> Rank 10 at 12,000. The lower ranks roughly double, so a player who shows up now and
-// then still climbs a few ranks. Retune "rank_xp" after real data.
+// Basis of the default table (owner, 2026-12-07): Rank 10 = "2 hours a day, every day, for the whole season".
+// 2 active hours = 72 XP, plus the ~3 rated sessions played in them; a player who wins half averages (100+10)/2 = 55
+// XP a session = 165; ~237 XP a day x ~91 days = ~21,600 -> Rank 10 at 21,500. Players who win more get there
+// earlier, players who lose more finish a rank or two lower. Retune "rank_xp" after real data.
 //
 // Seasons: quarters starting Jan 1, Apr 1, Jul 1 and Oct 1 at the server day's reset (06:00 America/New_York,
 // rating_day), except Season 1, which runs from launch to first_season_end (default 2027-04-01: the Jan 1 2027 reset
 // is skipped once). At a season start XP and ranks go back to 0 / Rank 1 and the bot posts the ended season's top 10.
 // Elo is NOT reset by seasons.
 const (
-	XPPerRatedSession = 20
-	XPPerDayCap       = 240
-	SecondsPerXP      = 60
-	RankRolePrefix    = "FFC Rank "
-	MaxRank           = 10
+	XPWin          = 100
+	XPDraw         = 30
+	XPLoss         = 10
+	XPPerDayCap    = 144 // 4 h at 36 XP/h
+	SecondsPerXP   = 100 // 36 XP per active hour
+	RankRolePrefix = "FFC Rank "
+	MaxRank        = 10
 )
 
 // DefaultRankXP[i] is the season XP needed for rank i+1 (see the basis above).
-var DefaultRankXP = [MaxRank]int{0, 50, 125, 250, 500, 1000, 2000, 3500, 6500, 12000}
+var DefaultRankXP = [MaxRank]int{0, 100, 225, 450, 900, 1800, 3600, 6300, 11700, 21500}
 
 // RankXP is the table in use (main sets it from the config's "rank_xp" before anything runs).
 var RankXP = DefaultRankXP
@@ -170,10 +173,29 @@ func PlayXP(days map[string]int64, from, to string) int {
 	return xp
 }
 
-// SeasonXP: a player's XP in season s from their playtime days and their rated sessions started in s.
-func (r SeasonRule) SeasonXP(s Season, days map[string]int64, ratedSessions int) int {
+// SeasonXP: a player's XP in season s from their playtime days and the match XP of their rated sessions started in s.
+func (r SeasonRule) SeasonXP(s Season, days map[string]int64, matchXP int) int {
 	from, to := s.dayKeys(r.Loc)
-	return PlayXP(days, from, to) + XPPerRatedSession*ratedSessions
+	return PlayXP(days, from, to) + matchXP
+}
+
+// SessionXP: match XP for one rated session from the player's side: battles won vs battles lost.
+func SessionXP(won, lost int) int {
+	switch {
+	case won > lost:
+		return XPWin
+	case won < lost:
+		return XPLoss
+	}
+	return XPDraw
+}
+
+// MatchXP: match XP from a player's rated session record.
+func MatchXP(p *PlayerRating) int {
+	if p == nil {
+		return 0
+	}
+	return p.Wins*XPWin + p.Draws*XPDraw + p.Losses*XPLoss
 }
 
 // RankRoleName: "FFC Rank 3".
