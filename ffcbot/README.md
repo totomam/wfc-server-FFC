@@ -32,9 +32,10 @@ database. No privileged gateway intents; it cannot read chat.
   and rated session W–L–D, players with 5+ rated sessions and one in the last 30 days.
 - `/profile [@user]`: rating, rank, session W–L–D (rated), battle W–L–D (every confirmed battle), active playtime,
   level, in-game names.
-- Levels: 1 XP per active minute (at most 120 XP per day from playtime, days = the game server's playtime rows, i.e.
-  server days) + 20 XP per confirmed battle (every battle of a final session score, rated or not; Didn't finish gives
-  none); level n needs 50·n·(n−1) XP (2 at 100, 5 at 1000, 10 at 4500). The bot creates roles
+- Levels: playtime XP = 1 XP per active minute, at most 240 XP (4 hours) per day (days = the game server's playtime
+  rows, i.e. server days); match XP = 20 XP per RATED session (a rated drawn session counts; sessions over a daily
+  cap, voided, expired or didn't finish give none, so match XP has the same daily limits as rating, and a void takes
+  it back). Level n needs 50·n·(n−1) XP (2 at 100, 5 at 1000, 10 at 4500). The bot creates roles
   "FFC Level 5/10/15/20/30/40/50" under its own role and gives each linked member only the highest one reached
   (checked every 15 min).
 - Mods (configured role, or Administrator): `/history @user`, `/void`, the mod-queue buttons, `/unlink-player`.

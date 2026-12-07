@@ -87,8 +87,8 @@ func TestStorePostgres(t *testing.T) {
 	if m1.Rated || m1.DeltaA != 0 || m1.Capped || m2.DeltaA != 20 || int(m2.AfterA) != 1020 || !m2.Rated {
 		t.Fatalf("%+v %+v", m1, m2)
 	}
-	if n, _ := s.ConfirmedBattles(ctx, "x"); n != 1 {
-		t.Fatal(n)
+	if r, _ := s.Ratings(ctx); r["x"].Rated != 1 || TotalXP(nil, r["x"]) != XPPerRatedSession {
+		t.Fatal("void must take the session's match XP back", r["x"])
 	}
 	// A multi-battle session with draws: per-battle numbers, draws in ratings, XP battles.
 	m3 := mk(3, "z", "x", t0.Add(4*time.Hour))
@@ -113,8 +113,8 @@ func TestStorePostgres(t *testing.T) {
 		r["x"].BattleDraws != 2 || r["z"].BattleWins != 2 {
 		t.Fatalf("%+v %+v", r["x"], r["z"])
 	}
-	if n, _ := s.ConfirmedBattles(ctx, "x"); n != 6 { // 1 (session 2) + 5 (session 3)
-		t.Fatal(n)
+	if TotalXP(nil, r["x"]) != 2*XPPerRatedSession { // 2 rated sessions, however many battles
+		t.Fatal(TotalXP(nil, r["x"]))
 	}
 	// A short session is stored as skipped and never offered for reports.
 	sk := mk(4, "x", "y", t0.Add(6*time.Hour))

@@ -95,8 +95,9 @@ connect and leave in the owner's own test; rematches are console to console). Th
 - mod queue: "Use <A>'s score / Use <B>'s score / Void";
 - Elo per SESSION: more battle wins = session win, equal wins (incl. draws only) = 0.5; K 40 for 10 rated sessions
   then 20; caps per server day: 3 rated sessions per pair, 20 per player; capped sessions recorded, unrated;
-  session W-L-D and battle W-L-D in /profile, session W-L-D on the board (5 rated sessions to appear); XP 20 per
-  confirmed battle;
+  session W-L-D and battle W-L-D in /profile, session W-L-D on the board (5 rated sessions to appear);
+- XP: playtime 1 per active minute, max 240 per day (4 h); match XP 20 per RATED session only (same daily caps as
+  rating; voids take it back via the replay);
 - server day = 06:00 America/New_York (config `rating_day`, IANA zone so it follows DST, tzdata embedded);
   weekly post Monday 13:00 America/New_York (config `weekly_post.hour` + `zone`; old `hour_utc` still read as UTC).
   OPS: the live /etc/ffcbot/ffcbot.json still has `"hour_utc": 18` (= Monday 18:00 UTC); change it to

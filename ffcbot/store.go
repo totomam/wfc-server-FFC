@@ -203,26 +203,6 @@ func (s *Store) History(ctx context.Context, discordID string, limit int) ([]*Ma
 	return s.queryMatches(ctx, `WHERE a_discord = $1 OR b_discord = $1 ORDER BY id DESC LIMIT $2`, discordID, limit)
 }
 
-// ConfirmedBattles: battles in a player's final session scores, rated or not (XP). Didn't finish counts none.
-func (s *Store) ConfirmedBattles(ctx context.Context, discordID string) (int, error) {
-	rows, err := s.pool.Query(ctx, `SELECT outcome FROM matches WHERE state = 'final' AND (a_discord = $1 OR b_discord = $1)`, discordID)
-	if err != nil {
-		return 0, err
-	}
-	defer rows.Close()
-	n := 0
-	for rows.Next() {
-		var o string
-		if err := rows.Scan(&o); err != nil {
-			return 0, err
-		}
-		if sc, ok := ParseClaim(o); ok {
-			n += sc.Total()
-		}
-	}
-	return n, rows.Err()
-}
-
 // SaveReplay stores ratings and per-match deltas; returns the ids whose shown numbers changed.
 func (s *Store) SaveReplay(ctx context.Context, players map[string]*PlayerRating, deltas map[int64]MatchDelta, finals []*Match) ([]int64, error) {
 	tx, err := s.pool.Begin(ctx)

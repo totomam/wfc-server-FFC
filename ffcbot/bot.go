@@ -388,10 +388,9 @@ func (b *Bot) cmdProfile(i *discordgo.InteractionCreate, g *GuildConfig, opts []
 		return
 	}
 	ratings, _ := b.store.Ratings(ctx)
-	battles, _ := b.store.ConfirmedBattles(ctx, target)
-	xp := PlayXP(pt.Days) + XPPerBattle*battles
-	level := LevelFor(xp)
 	p := ratings[target]
+	xp := TotalXP(pt.Days, p)
+	level := LevelFor(xp)
 	board := Board(ratings, b.now())
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "**%s**\n", escapeName(b.displayName(g.GuildID, target)))
@@ -939,6 +938,10 @@ func (b *Bot) syncLevels() {
 		ids = append(ids, id)
 	}
 	sort.Strings(ids)
+	ratings, err := b.store.Ratings(ctx)
+	if err != nil {
+		return
+	}
 	for _, g := range b.cfg.Guilds {
 		roles, err := b.ensureLevelRoles(ctx, g.GuildID)
 		if err != nil {
@@ -950,8 +953,7 @@ func (b *Bot) syncLevels() {
 			if err != nil {
 				continue
 			}
-			battles, _ := b.store.ConfirmedBattles(ctx, id)
-			step := RoleStep(LevelFor(PlayXP(pt.Days) + XPPerBattle*battles))
+			step := RoleStep(LevelFor(TotalXP(pt.Days, ratings[id])))
 			if have, known, _ := b.store.MemberStep(ctx, g.GuildID, id); known && have == step {
 				continue
 			}

@@ -4,24 +4,33 @@ import (
 	"sort"
 )
 
-// Levels (owner: levels from playtime + matches; numbers chosen by ops 2026-12-06, documented in README.md):
-//   - 1 XP per minute of ACTIVE playtime (the server already leaves idle menu time out), at most XPPerDayCap per day
-//     from playtime, so leaving a game connected all day earns no more than two hours of play. A "day" is one of the
-//     game server's ffc_playtime_daily rows: the server day (06:00 America/New_York) from the server batch that
-//     moves playtime days; rows written before it are UTC days;
-//   - 20 XP per confirmed battle: every battle (win, loss or draw) in a final session score, rated or not (the
-//     pair/day rating cap does not cut XP); "didn't finish" gives none;
+// Levels (owner decisions 2026-12-07; curve and role steps chosen by ops 2026-12-06, documented in README.md):
+//   - playtime XP: 1 XP per minute of ACTIVE playtime (the server already leaves idle menu time out), at most
+//     XPPerDayCap (240 = 4 hours) per day. A "day" is one of the game server's ffc_playtime_daily rows: the server day
+//     (06:00 America/New_York) from the server batch that moves playtime days; rows written before it are UTC days;
+//   - match XP: XPPerRatedSession per RATED session (a rated drawn session counts). Unrated sessions (over a daily
+//     cap, voided, expired, didn't finish) give none, so match XP has the same daily limits as rating (3 rated
+//     sessions per pair, 20 per player per server day), and a void takes the XP back on the next replay;
 //   - level n needs 50*n*(n-1) XP in total: level 2 at 100, 3 at 300, 4 at 600, 5 at 1000, 10 at 4500, 20 at 19000.
 //
 // Level roles: the bot creates "FFC Level 5", "FFC Level 10", ... (LevelRoleSteps) below its own role and gives each
 // linked member only the highest step reached.
 const (
-	XPPerBattle  = 20
-	XPPerDayCap  = 120
-	MaxLevel     = 100
-	RolePrefix   = "FFC Level "
-	SecondsPerXP = 60
+	XPPerRatedSession = 20
+	XPPerDayCap       = 240
+	MaxLevel          = 100
+	RolePrefix        = "FFC Level "
+	SecondsPerXP      = 60
 )
+
+// TotalXP: playtime XP (per-day capped) + match XP from rated sessions (PlayerRating.Rated; nil = none).
+func TotalXP(days map[string]int64, p *PlayerRating) int {
+	xp := PlayXP(days)
+	if p != nil {
+		xp += XPPerRatedSession * p.Rated
+	}
+	return xp
+}
 
 var LevelRoleSteps = []int{5, 10, 15, 20, 30, 40, 50}
 

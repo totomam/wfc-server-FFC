@@ -420,11 +420,54 @@ func TestLevels(t *testing.T) {
 	if LevelFor(0) != 1 || LevelFor(99) != 1 || LevelFor(100) != 2 || LevelFor(1000) != 5 || LevelFor(4500) != 10 {
 		t.Fatal(LevelFor(100), LevelFor(1000), LevelFor(4500))
 	}
-	if PlayXP(map[string]int64{"2026-12-01": 10 * 3600, "2026-12-02": 30 * 60, "2026-12-03": 59}) != XPPerDayCap+30 {
+	if XPPerDayCap != 240 || PlayXP(map[string]int64{"2026-12-01": 10 * 3600, "2026-12-02": 30 * 60, "2026-12-03": 59}) != 240+30 {
 		t.Fatal(PlayXP(map[string]int64{"2026-12-01": 10 * 3600, "2026-12-02": 30 * 60}))
+	}
+	if PlayXP(map[string]int64{"2026-12-01": 4 * 3600}) != 240 || PlayXP(map[string]int64{"2026-12-01": 4*3600 - 60}) != 239 {
+		t.Fatal("4 h cap")
 	}
 	if RoleStep(4) != 0 || RoleStep(5) != 5 || RoleStep(14) != 10 || RoleStep(99) != 50 {
 		t.Fatal("steps")
+	}
+}
+
+func TestMatchXPOnlyFromRatedSessions(t *testing.T) {
+	// x: a rated win, a rated drawn session, a DNF, 3 more vs y the same server day (pair cap 3 -> 1 of them capped).
+	in := []RatedInput{
+		m(1, "x", "y", sc(5, 0, 0), t0), // many battles: still one session = 20 XP
+		m(2, "x", "y", sc(1, 1, 0), t0.Add(time.Minute)),
+		m(3, "x", "y", ClaimDNF, t0.Add(2*time.Minute)),
+		m(4, "x", "y", sc(0, 1, 0), t0.Add(3*time.Minute)), // 3rd rated of the pair today
+		m(5, "x", "y", sc(1, 0, 0), t0.Add(4*time.Minute)), // capped: no XP
+	}
+	players, d := Replay(in)
+	if !d[5].Capped || TotalXP(nil, players["x"]) != 3*XPPerRatedSession || TotalXP(nil, players["y"]) != 3*XPPerRatedSession {
+		t.Fatal(TotalXP(nil, players["x"]), d[5])
+	}
+	// Playtime XP adds on top, per-day capped.
+	if TotalXP(map[string]int64{"2026-12-06": 5 * 3600}, players["x"]) != 240+60 {
+		t.Fatal("playtime + match XP")
+	}
+	// Voiding session 1 (dropping it from the replay) takes its XP back and lets session 5 be rated instead.
+	players, d = Replay(in[1:])
+	if !d[5].Rated || TotalXP(nil, players["x"]) != 3*XPPerRatedSession {
+		t.Fatal(d[5], TotalXP(nil, players["x"]))
+	}
+	players, _ = Replay(in[2:3]) // only the DNF
+	if TotalXP(nil, players["x"]) != 0 {
+		t.Fatal("DNF gave XP")
+	}
+	// Player cap: 22 rated-looking sessions in one server day -> 20 rated -> 400 match XP.
+	var many []RatedInput
+	for i := 0; i < 22; i++ {
+		many = append(many, m(int64(100+i), "x", fmt.Sprintf("p%02d", i), sc(1, 0, 0), t0.Add(time.Duration(i)*time.Minute)))
+	}
+	players, _ = Replay(many)
+	if TotalXP(nil, players["x"]) != PlayerDailyRated*XPPerRatedSession {
+		t.Fatal(TotalXP(nil, players["x"]))
+	}
+	if TotalXP(nil, nil) != 0 {
+		t.Fatal("nil player")
 	}
 }
 
