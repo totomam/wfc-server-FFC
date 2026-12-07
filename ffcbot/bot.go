@@ -33,8 +33,8 @@ type nameEntry struct {
 }
 
 const (
-	pollBattlesEvery = 30 * time.Second
-	pollLinksEvery   = 20 * time.Second
+	pollBattlesEvery = 10 * time.Second
+	pollLinksEvery   = 2 * time.Second
 	tickEvery        = time.Minute
 	levelSyncEvery   = 15 * time.Minute
 	nameTTL          = 10 * time.Minute
