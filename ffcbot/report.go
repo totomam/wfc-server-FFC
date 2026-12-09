@@ -14,12 +14,34 @@ import "time"
 //   - Nobody answered within ExpireAfter (7 days) of the session's end -> expired, nothing counts.
 //   - A final session can be voided by a mod within VoidWindow (7 days) of becoming final.
 //   - Sessions shorter than MinSessionS are stored as skipped and never posted.
+//   - The time rules are applied BEFORE an answer is recorded (2026-12-09 bug fix): an answer that arrives after the
+//     24 h window of a one-sided report (or after the 7-day expiry), before the minute tick ran or while the bot was
+//     down, is refused and the rule that already applied wins.
+//   - Modded ROM (both consoles reported every battle, match_results "confirmed"): the bot finalizes the session with
+//     that score itself (FinalBy "modded"); either player can still press Dispute for AutoDisputeWindow (24 h), which
+//     sends it to the mods.
+//   - Reminders (no pings, the post is edited): RemindBeforeWindow (6 h) before a one-sided report counts, and after
+//     RemindStaleAfter (3 days) without any report. A dispute still open after DisputeReminderAfter (48 h) is
+//     reminded once in the main server's mod queue.
 
 const (
-	ReportWindow = 24 * time.Hour
-	ExpireAfter  = 7 * 24 * time.Hour
-	VoidWindow   = 7 * 24 * time.Hour
-	MinSessionS  = 120 // shorter sessions are skipped (no post): a 30 s connect-and-drop is not a battle
+	ReportWindow         = 24 * time.Hour
+	ExpireAfter          = 7 * 24 * time.Hour
+	VoidWindow           = 7 * 24 * time.Hour
+	MinSessionS          = 120 // shorter sessions are skipped (no post): a 30 s connect-and-drop is not a battle
+	AutoDisputeWindow    = 24 * time.Hour
+	RemindBeforeWindow   = 6 * time.Hour
+	RemindStaleAfter     = 3 * 24 * time.Hour
+	DisputeReminderAfter = 48 * time.Hour
+
+	FinalByModded = "modded" // the modded ROM's confirmed per-battle reports decided the score
+)
+
+// Reminder kinds (Match.Reminder).
+const (
+	ReminderNone   = ""
+	ReminderWindow = "window" // a one-sided report counts in RemindBeforeWindow
+	ReminderStale  = "stale"  // nobody reported for RemindStaleAfter
 )
 
 // Sides and the non-score claim values (score claims: score.go).
@@ -50,9 +72,13 @@ type Report struct {
 	State     string
 	Outcome   string // the final claim: a score claim ("s3-2-1") or ClaimDNF
 	FinalAt   time.Time
-	FinalBy   string // "players", "timeout", "mod:<discord id>"
+	FinalBy   string // "players", "timeout", "mod:<discord id>", FinalByModded
 	VoidedBy  string
 	CreatedAt time.Time
+	// DisputedAt: when the answers first disagreed (or a modded result was disputed); DisputedBy: the player who
+	// disputed a modded result ("" for a normal dispute).
+	DisputedAt time.Time
+	DisputedBy string
 }
 
 // Open: still accepting player answers.
@@ -60,9 +86,15 @@ func (r *Report) Open() bool {
 	return r.State == StatePending || r.State == StateWaiting
 }
 
-// Answer records player side's claim at now and re-evaluates. ok=false when the match no longer takes answers.
+// Answer records player side's claim at now and re-evaluates. The time rules are applied first, so an answer after
+// the 24 h window of a one-sided report or after the expiry is refused (the state already changed). ok=false when the
+// match no longer takes answers.
 func (r *Report) Answer(side, claim string, now time.Time) bool {
-	if !r.Open() || (side != ClaimA && side != ClaimB) || claim == ClaimNone {
+	if (side != ClaimA && side != ClaimB) || claim == ClaimNone {
+		return false
+	}
+	r.evaluate(now)
+	if !r.Open() {
 		return false
 	}
 	if side == ClaimA {
@@ -95,6 +127,9 @@ func (r *Report) evaluate(now time.Time) {
 			r.finish(a, "players", now)
 		} else {
 			r.State = StateDisputed
+			if r.DisputedAt.IsZero() {
+				r.DisputedAt = now
+			}
 		}
 	case a != ClaimNone || b != ClaimNone:
 		r.State = StateWaiting
@@ -160,5 +195,72 @@ func (r *Report) Void(modID string, now time.Time) bool {
 	r.State = StateVoid
 	r.VoidedBy = modID
 	r.FinalAt = now
+	return true
+}
+
+// AutoFinal: the modded ROM's confirmed reports give the session's score; final at now (FinalBy "modded") unless a
+// player already answered. ok=false when the report isn't untouched and open.
+func (r *Report) AutoFinal(claim string, now time.Time) bool {
+	if !r.Open() || r.ClaimA != ClaimNone || r.ClaimB != ClaimNone {
+		return false
+	}
+	if _, ok := ParseClaim(claim); !ok {
+		return false
+	}
+	r.finish(claim, FinalByModded, now)
+	return true
+}
+
+// CanDisputeAuto: a modded result can still be disputed by a player at now.
+func (r *Report) CanDisputeAuto(now time.Time) bool {
+	return r.State == StateFinal && r.FinalBy == FinalByModded && now.Before(r.FinalAt.Add(AutoDisputeWindow))
+}
+
+// DisputeAuto: player userID disputes a modded result: it goes to the mods, with the modded score as claim A (the
+// mods keep it or void the session).
+func (r *Report) DisputeAuto(userID string, now time.Time) bool {
+	if !r.CanDisputeAuto(now) {
+		return false
+	}
+	r.ClaimA, r.ClaimB = r.Outcome, ClaimNone
+	r.State, r.DisputedAt, r.DisputedBy = StateDisputed, now, userID
+	r.Outcome, r.FinalBy, r.FinalAt = "", "", time.Time{}
+	return true
+}
+
+// ReminderDue: the reminder this report should show at now (ReminderWindow, ReminderStale or none).
+func (r *Report) ReminderDue(now time.Time) string {
+	switch r.State {
+	case StateWaiting:
+		if !now.Before(r.FirstAt.Add(ReportWindow - RemindBeforeWindow)) {
+			return ReminderWindow
+		}
+	case StatePending:
+		if !now.Before(r.EndedAt.Add(RemindStaleAfter)) {
+			return ReminderStale
+		}
+	}
+	return ReminderNone
+}
+
+// DisputeReminderDue: a dispute still open DisputeReminderAfter after it started.
+func (r *Report) DisputeReminderDue(now time.Time) bool {
+	return r.State == StateDisputed && !r.DisputedAt.IsZero() && !now.Before(r.DisputedAt.Add(DisputeReminderAfter))
+}
+
+// SetScore: a mod sets the session's score (a correction of a final result, or settling an open/disputed one).
+// claim is a score claim or ClaimDNF.
+func (r *Report) SetScore(claim, modID string, now time.Time) bool {
+	if claim != ClaimDNF {
+		if _, ok := ParseClaim(claim); !ok {
+			return false
+		}
+	}
+	switch r.State {
+	case StatePending, StateWaiting, StateDisputed, StateFinal, StateExpired:
+	default:
+		return false
+	}
+	r.finish(claim, "mod:"+modID, now)
 	return true
 }

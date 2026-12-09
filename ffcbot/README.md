@@ -61,8 +61,8 @@ database. No privileged gateway intents; it cannot read chat.
 - `guilds` in the config is the ALLOWLIST. Exactly one entry has `"main": true`: the main FFC server; the others are
   its offshoots. (Older configs: with no `main`, the first `trusted` guild is the main server, or the only guild
   when there is one; a warning is logged.) Channel ids and the mod role may be left out of the file: a server admin
-  (Manage Server) sets them with `/setup` (links, battle, leaderboard, mod queue and tournament channels, mod role,
-  weekly leaderboard scope); they are stored in `guild_settings` and win over the file.
+  (Manage Server) sets them with `/setup` (links, battle, leaderboard, mod queue, tournament and mod log channels, mod
+  role, weekly leaderboard scope; `post_rules` posts and pins the rules); they are stored in `guild_settings` and win over the file.
 - Ratings, XP, levels and the battle record are combined across all servers (one per Discord account). Level roles
   are given in every approved server the player is in.
 - Battle reports: ALWAYS posted in the main server's battle channel, which is the only copy that pings the two
@@ -111,8 +111,81 @@ database. No privileged gateway intents; it cannot read chat.
   it. Keep the bot's role above it (like the level roles). An announcement is posted.
 - Tables: `tournaments`, `tournament_players`, `tournament_matches`, `guild_settings`; `matches.t_id/t_key/t_rated`
   link a session to its set. All created by the idempotent schema on start.
-- Not yet: more than one tournament per server at a time, cross-server tournaments, double-elimination drop-out
-  mid-bracket other than forfeit, editing a decided set (mods: void the session or set-result before it's decided).
+- Not yet: more than one tournament per server at a time, cross-server tournaments. (Changed in v2, below: sets
+  take several sessions, decided sets can be corrected, check-in, `/tournament drop`, reminders.)
+
+## v2 (owner "Do all", 2026-12-09): fixes, rules and features
+No DMs anywhere; every reminder is an edit of an existing post (edits never ping).
+
+Rules and fixes
+- Tournament sets: the player with MORE battle wins takes the set once they have the required wins (a Bo1 session
+  of 2–1 decides it). An exact tie at or past the required wins (e.g. 2–2 in a Bo3) stays open, is flagged once to
+  the mods and keeps adding up the next sessions. Several sessions count for one set, also while an earlier one is
+  still being reported: the set's score is recomputed from all its final sessions in session order, up to the one
+  that decides it. A void (or a mod score change) of a session of a decided set recomputes it; if no later set that
+  depends on it was played, the bracket rolls back and re-resolves (old pairing posts say they changed), else the
+  mods are told. Mods correct a decided set with `/tournament set-result` under the same rule.
+- Reports: once the 24 h window has passed, the first player's report is final even if the bot's minute tick hasn't
+  run yet (a late second answer is refused); answers after the 7-day expiry are refused.
+- Rated status is FROZEN when a session is posted as final: a later void or a late-resolved earlier session can't
+  turn a posted rated session unrated (or the other way). A session resolved later (say a dispute from the morning
+  settled in the evening) counts against what is LEFT of that server day's caps after the frozen rated sessions.
+  Numbers (Elo deltas) may still move on a replay; the rated/capped label doesn't.
+- Battle polling: the poll cursor moves only after a battle is stored; a failed post is retried every tick
+  (`posted` column). Each session in the tick has its own timeout. A failed rating replay is retried each tick.
+- Labels: "(unrated tournament)", "(unrated: daily limit)", "(rating pending)" (replay not done yet).
+- Level roles: failures are retried, members who rejoin are re-checked (full check hourly), roles are applied at
+  4/s. The weekly post saves its "last sent" only after it was sent (per server). `/stats` needs main-server mod.
+  Ratings are shown rounded the same way everywhere. Text cuts never split a character. A 404 on a link request
+  marks it expired. Pairing posts are edited only when their text changes.
+
+Reminders and the mod log
+- Battle posts: ~18 h after a one-sided report (6 h before it counts) and 3 days after the session with no report,
+  the post gets a reminder line naming the players as text, no ping (`/settings reminders:false` = not named).
+- Disputes open for 48 h get one reminder line in the mod queue.
+- Tournaments: pairing posts show both friend codes and get a reminder line at half the play time and 1 h before
+  the deadline. Optional check-in: `/tournament create … check_in_minutes:N`; `/tournament start` then opens
+  check-in (one post pinging the signed-up players, a **Check in** button); it starts by itself when the time is up
+  with the players who checked in (fewer than 2 = cancelled), or early with a second `/tournament start`.
+  `/tournament drop`: a player leaves (before the start) or forfeits the rest (after).
+- Mod log (`log_channel`, config or `/setup`): every mod action (voids, mod-queue decisions, set-result, forfeits,
+  /match, /transfer, /unlink-player, /export, setup changes), forget-me requests, season rollovers, new game-server
+  bans; in the main server also the bot's start (with its version) and a game-server API/poll failure lasting over
+  5 minutes, then its recovery.
+
+New commands
+- `/help` (private), `/setup post_rules` (rules post, pinned when the bot may).
+- `/leaderboard [page]` (25 a page; "You are #k"); names show "DiscordName (in-game name)" when they differ.
+- `/h2h @player` (sessions W–L–D, battles, rated count). `/history [@user]`: your own sessions; main-server mods any.
+- `/profile`: also win/loss streak (2+), best rating, rival (most-played opponent) and past seasons' levels.
+- `/settings hide_from_leaderboard reminders`.
+- `/forget-me` (with a confirm button): unlinks every profile through the game-server API, replaces the account
+  in past sessions with a "(deleted player)" stand-in (opponents keep their results), deletes ratings, levels,
+  settings and season results, removes level/champion roles, replays ratings and logs it (not the reason).
+- Main-server mods: `/transfer old new` (moves the profile links through the API, rewrites sessions, tournament
+  rows, settings, season results; replays; moves the champion role), `/export` (two CSV files: ratings and sessions,
+  Discord ids only), `/match create @a @b a_wins b_wins [draws] [time]` (a session the server didn't see; negative id)
+  and `/match set-score session a_wins b_wins [draws]` (also corrects a final one; ratings replayed).
+- Game-server bans: banned players (an active ban on any linked profile) are hidden from leaderboards, their
+  sessions are stored as skipped ("banned"), they can't join tournaments and lose level and champion roles.
+- Modded ROM results: when the game server has confirmed modded-ROM battle reports (both consoles agreed) for a
+  session's two profiles in its time, the bot finalises the session with that score at once (no player answer
+  needed). Either player can **Dispute** it for 24 h (then it goes to the mod queue, the modded score shown as one
+  side: "Keep the modded result" or Void). The score form is prefilled from it when it exists.
+- SIGHUP reloads the config file (guilds, invite URL, announce_links, weekly post); new guilds' commands are
+  registered, servers no longer listed are left. Discord rate limits are logged.
+
+Database (idempotent, on start): `matches` + posted (existing rows true), skip_reason, frozen, reminder,
+reminder_named, disputed_at (backfilled for open disputes), disputed_by, modq_reminded, auto_window_done;
+`member_settings`; `guild_settings.log_channel`; `tournaments` + check_in_minutes, checkin_ends, checkin_channel,
+checkin_msg; `tournament_players.checked_in`; `tournament_matches` + remind_half, remind_hour, msg_hash,
+tie_flagged. Needs the game server's v2 bot API (`banned`, `transfer`, `results`, `banned`/`ign` fields): install
+the server first.
+
+Privacy: `/forget-me` deletes what the bot holds about a member except anonymous session rows (the opponent's
+result stays, with a "(deleted player)" stand-in that is not linked to the account). Discord keeps the messages the
+bot already posted; mods can delete those by hand. The game server's own records (battles, playtime) follow its
+privacy page.
 
 ## Install (ops, on ffc-wfc)
 1. Game server: release with the server part, then in `/opt/wfc/config.xml`
@@ -135,5 +208,7 @@ Rollback: `sudo systemctl disable --now ffcbot`; set `<enabled>false</enabled>` 
 ## Tests
 `go test ./...` (unit: score form/claims, report state machine, per-session Elo with draws and the pair/player caps,
 server day incl. DST dates, weekly post zone, levels, permissions, rendering, config, main/offshoot posting and permissions,
-double elimination incl. byes/reset/forfeits, Swiss pairing and Buchholz, set decisions, deadlines). Store test:
-`FFCBOT_TEST_PG=postgres://user:pass@host:port/throwawaydb go test -run Store ./...` (wipes that database's tables).
+double elimination incl. byes/reset/forfeits, Swiss pairing and Buchholz, set decisions, deadlines; v2: late and
+expired answers, modded results and disputes, reminders, frozen caps, set recompute and rollback, bounded Swiss
+pairing, check-in, leaderboard pages, head-to-head, profile extras, CSV export). Store tests:
+`FFCBOT_TEST_PG=postgres://user:pass@host:port/throwawaydb go test -run Postgres ./...` (wipes that database's tables).

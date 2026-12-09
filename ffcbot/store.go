@@ -79,6 +79,27 @@ CREATE TABLE IF NOT EXISTS bot_events (
 	guild_id text NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS bot_events_at_idx ON bot_events (at);
+
+-- 2026-12-09 v2 (audit fixes + features). Idempotent.
+-- posted: the battle post was made (retried each tick until it is; rows from before this column were posted).
+ALTER TABLE matches ADD COLUMN IF NOT EXISTS posted boolean NOT NULL DEFAULT true;
+ALTER TABLE matches ADD COLUMN IF NOT EXISTS skip_reason text NOT NULL DEFAULT '';
+-- frozen: the rated/capped status was fixed when the session was posted as final (elo.go).
+ALTER TABLE matches ADD COLUMN IF NOT EXISTS frozen boolean NOT NULL DEFAULT false;
+ALTER TABLE matches ADD COLUMN IF NOT EXISTS reminder text NOT NULL DEFAULT '';
+ALTER TABLE matches ADD COLUMN IF NOT EXISTS reminder_named boolean NOT NULL DEFAULT true;
+ALTER TABLE matches ADD COLUMN IF NOT EXISTS disputed_at timestamptz;
+ALTER TABLE matches ADD COLUMN IF NOT EXISTS disputed_by text NOT NULL DEFAULT '';
+ALTER TABLE matches ADD COLUMN IF NOT EXISTS modq_reminded boolean NOT NULL DEFAULT false;
+ALTER TABLE matches ADD COLUMN IF NOT EXISTS auto_window_done boolean NOT NULL DEFAULT false;
+-- Disputes from before disputed_at existed count from when they were made.
+UPDATE matches SET disputed_at = COALESCE(first_at, created_at) WHERE state = 'disputed' AND disputed_at IS NULL;
+CREATE TABLE IF NOT EXISTS member_settings (
+	discord_id text PRIMARY KEY,
+	hide_board boolean NOT NULL DEFAULT false,  -- hidden from leaderboards (rating kept)
+	reminders boolean NOT NULL DEFAULT true,    -- reminder lines name this player
+	updated_at timestamptz NOT NULL DEFAULT now()
+);
 `
 
 func OpenStore(ctx context.Context, url string) (*Store, error) {
@@ -127,21 +148,30 @@ type Match struct {
 	Capped             bool // final, not rated: a daily cap was reached
 	DeltaA, DeltaB     int
 	AfterA, AfterB     float64
-	TID                int64 // tournament this session decides a set of (0 = none)
-	TKey               int   // that set's key
-	TRated             bool  // the tournament's rated setting (true for ordinary sessions)
+	TID                int64  // tournament this session decides a set of (0 = none)
+	TKey               int    // that set's key
+	TRated             bool   // the tournament's rated setting (true for ordinary sessions)
+	Posted             bool   // the battle post was made (pollBattles retries until it is)
+	SkipReason         string // why a skipped session isn't posted: "short" (default) or "banned"
+	Frozen             bool   // rated/capped status fixed (elo.go)
+	Reminder           string // reminder shown on the post (report.go Reminder*)
+	ReminderNamed      bool   // the reminder line names the silent player (their /settings)
+	ModqReminded       bool   // the 48 h dispute reminder was posted
+	AutoWindowDone     bool   // the 24 h dispute window of a modded result is over (button removed)
 }
 
 const matchCols = `id, a_discord, b_discord, a_pid, b_pid, mtype, started_at, ended_at, duration_s, claim_a, claim_b, first_at, state,
-	outcome, final_at, final_by, voided_by, rated, delta_a, delta_b, after_a, after_b, created_at, capped, t_id, t_key, t_rated`
+	outcome, final_at, final_by, voided_by, rated, delta_a, delta_b, after_a, after_b, created_at, capped, t_id, t_key, t_rated,
+	posted, skip_reason, frozen, reminder, reminder_named, disputed_at, disputed_by, modq_reminded, auto_window_done`
 
 func scanMatch(row pgx.Row) (*Match, error) {
 	var m Match
 	var apid, bpid int64
-	var first, final *time.Time
+	var first, final, disputed *time.Time
 	err := row.Scan(&m.ID, &m.A, &m.B, &apid, &bpid, &m.MType, &m.StartedAt, &m.EndedAt, &m.DurationS, &m.Report.ClaimA, &m.Report.ClaimB,
 		&first, &m.Report.State, &m.Report.Outcome, &final, &m.Report.FinalBy, &m.Report.VoidedBy, &m.Rated, &m.DeltaA, &m.DeltaB,
-		&m.AfterA, &m.AfterB, &m.Report.CreatedAt, &m.Capped, &m.TID, &m.TKey, &m.TRated)
+		&m.AfterA, &m.AfterB, &m.Report.CreatedAt, &m.Capped, &m.TID, &m.TKey, &m.TRated,
+		&m.Posted, &m.SkipReason, &m.Frozen, &m.Reminder, &m.ReminderNamed, &disputed, &m.Report.DisputedBy, &m.ModqReminded, &m.AutoWindowDone)
 	if err != nil {
 		return nil, err
 	}
@@ -153,6 +183,9 @@ func scanMatch(row pgx.Row) (*Match, error) {
 	if final != nil {
 		m.Report.FinalAt = *final
 	}
+	if disputed != nil {
+		m.Report.DisputedAt = *disputed
+	}
 	return &m, nil
 }
 
@@ -163,9 +196,9 @@ func (s *Store) InsertMatch(ctx context.Context, m *Match) (bool, error) {
 	if state == "" {
 		state = StatePending
 	}
-	tag, err := s.pool.Exec(ctx, `INSERT INTO matches (id, a_discord, b_discord, a_pid, b_pid, mtype, started_at, ended_at, duration_s, state)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT (id) DO NOTHING`,
-		m.ID, m.A, m.B, int64(m.APID), int64(m.BPID), m.MType, m.StartedAt, m.EndedAt, m.DurationS, state)
+	tag, err := s.pool.Exec(ctx, `INSERT INTO matches (id, a_discord, b_discord, a_pid, b_pid, mtype, started_at, ended_at, duration_s, state,
+		posted, skip_reason) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) ON CONFLICT (id) DO NOTHING`,
+		m.ID, m.A, m.B, int64(m.APID), int64(m.BPID), m.MType, m.StartedAt, m.EndedAt, m.DurationS, state, state == StateSkipped, m.SkipReason)
 	if err != nil {
 		return false, err
 	}
@@ -187,9 +220,181 @@ func nullTime(t time.Time) *time.Time {
 func (s *Store) SaveReport(ctx context.Context, m *Match) error {
 	r := m.Report
 	_, err := s.pool.Exec(ctx, `UPDATE matches SET claim_a = $2, claim_b = $3, first_at = $4, state = $5, outcome = $6, final_at = $7,
-		final_by = $8, voided_by = $9 WHERE id = $1`, m.ID, r.ClaimA, r.ClaimB, nullTime(r.FirstAt), r.State, r.Outcome, nullTime(r.FinalAt),
-		r.FinalBy, r.VoidedBy)
+		final_by = $8, voided_by = $9, disputed_at = $10, disputed_by = $11 WHERE id = $1`, m.ID, r.ClaimA, r.ClaimB, nullTime(r.FirstAt),
+		r.State, r.Outcome, nullTime(r.FinalAt), r.FinalBy, r.VoidedBy, nullTime(r.DisputedAt), r.DisputedBy)
 	return err
+}
+
+// SetMatchFlags writes the bookkeeping columns (posted, reminders, auto window).
+func (s *Store) SetMatchFlags(ctx context.Context, m *Match) error {
+	_, err := s.pool.Exec(ctx, `UPDATE matches SET posted = $2, reminder = $3, reminder_named = $4, modq_reminded = $5, auto_window_done = $6
+		WHERE id = $1`, m.ID, m.Posted, m.Reminder, m.ReminderNamed, m.ModqReminded, m.AutoWindowDone)
+	return err
+}
+
+// UnpostedMatches: sessions whose battle post still has to be made (not skipped), newest ExpireAfter only.
+func (s *Store) UnpostedMatches(ctx context.Context, since time.Time) ([]*Match, error) {
+	return s.queryMatches(ctx, `WHERE NOT posted AND state <> 'skipped' AND ended_at >= $1 ORDER BY id`, since)
+}
+
+// DisputedMatches: every open dispute.
+func (s *Store) DisputedMatches(ctx context.Context) ([]*Match, error) {
+	return s.queryMatches(ctx, `WHERE state = 'disputed' ORDER BY id`)
+}
+
+// AutoWindowOpen: modded results whose dispute window hasn't been closed yet.
+func (s *Store) AutoWindowOpen(ctx context.Context) ([]*Match, error) {
+	return s.queryMatches(ctx, `WHERE state = 'final' AND final_by = $1 AND NOT auto_window_done ORDER BY id`, FinalByModded)
+}
+
+// NeedsReplay: a final session whose rated status isn't frozen yet (a replay failed or hasn't run).
+func (s *Store) NeedsReplay(ctx context.Context) (bool, error) {
+	var n int
+	err := s.pool.QueryRow(ctx, `SELECT count(*) FROM matches WHERE state = 'final' AND NOT frozen`).Scan(&n)
+	return n > 0, err
+}
+
+// NextManualID: an id for a session a mod enters by hand (/match create): negative, so it can never collide with the
+// game server's battle ids.
+func (s *Store) NextManualID(ctx context.Context) (int64, error) {
+	var id int64
+	err := s.pool.QueryRow(ctx, `SELECT LEAST(COALESCE(MIN(id), 0), 0) - 1 FROM matches`).Scan(&id)
+	return id, err
+}
+
+// SetSessions: every session attached to tournament set (tid, key), in session order.
+func (s *Store) SetSessions(ctx context.Context, tid int64, key int) ([]*Match, error) {
+	return s.queryMatches(ctx, `WHERE t_id = $1 AND t_key = $2 ORDER BY started_at, id`, tid, key)
+}
+
+// Between: final sessions between two Discord accounts (either side), oldest first.
+func (s *Store) Between(ctx context.Context, a, b string) ([]*Match, error) {
+	return s.queryMatches(ctx, `WHERE state = 'final' AND ((a_discord = $1 AND b_discord = $2) OR (a_discord = $2 AND b_discord = $1))
+		ORDER BY started_at, id`, a, b)
+}
+
+// FinalOf: a player's final sessions, oldest first.
+func (s *Store) FinalOf(ctx context.Context, id string) ([]*Match, error) {
+	return s.queryMatches(ctx, `WHERE state = 'final' AND (a_discord = $1 OR b_discord = $1) ORDER BY started_at, id`, id)
+}
+
+// AllMatches: every session (for /export), oldest first.
+func (s *Store) AllMatches(ctx context.Context) ([]*Match, error) {
+	return s.queryMatches(ctx, `ORDER BY started_at, id`)
+}
+
+// MemberSettings is a member_settings row (defaults when absent).
+type MemberSettings struct {
+	HideBoard bool
+	Reminders bool
+}
+
+func (s *Store) Settings(ctx context.Context, id string) (MemberSettings, error) {
+	ms := MemberSettings{Reminders: true}
+	err := s.pool.QueryRow(ctx, `SELECT hide_board, reminders FROM member_settings WHERE discord_id = $1`, id).Scan(&ms.HideBoard, &ms.Reminders)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return MemberSettings{Reminders: true}, nil
+	}
+	return ms, err
+}
+
+func (s *Store) SetSettings(ctx context.Context, id string, ms MemberSettings) error {
+	_, err := s.pool.Exec(ctx, `INSERT INTO member_settings (discord_id, hide_board, reminders, updated_at) VALUES ($1, $2, $3, now())
+		ON CONFLICT (discord_id) DO UPDATE SET hide_board = EXCLUDED.hide_board, reminders = EXCLUDED.reminders, updated_at = now()`,
+		id, ms.HideBoard, ms.Reminders)
+	return err
+}
+
+// HiddenFromBoard: every member who chose to be hidden from leaderboards.
+func (s *Store) HiddenFromBoard(ctx context.Context) (map[string]bool, error) {
+	rows, err := s.pool.Query(ctx, `SELECT discord_id FROM member_settings WHERE hide_board`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
+}
+
+// SeasonResultsOf: a player's final levels of every ended season, oldest first.
+func (s *Store) SeasonResultsOf(ctx context.Context, id string) ([]struct{ Season, XP, Rank int }, error) {
+	rows, err := s.pool.Query(ctx, `SELECT season, xp, rank FROM season_results WHERE discord_id = $1 ORDER BY season`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []struct{ Season, XP, Rank int }
+	for rows.Next() {
+		var r struct{ Season, XP, Rank int }
+		if err := rows.Scan(&r.Season, &r.XP, &r.Rank); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// discordIDColumns: every bot table column that holds a member's Discord id (rewritten by RewriteMember).
+var discordIDColumns = [][2]string{
+	{"matches", "a_discord"}, {"matches", "b_discord"}, {"matches", "voided_by"}, {"matches", "disputed_by"},
+	{"tournament_players", "discord_id"}, {"tournament_matches", "a"}, {"tournament_matches", "b"},
+	{"tournament_matches", "winner"}, {"tournament_matches", "loser"}, {"tournaments", "champion"},
+	{"tournaments", "created_by"}, {"guild_settings", "champion_holder"}, {"link_requests", "discord_id"},
+}
+
+// RewriteMember replaces Discord id from by to everywhere in the bot's tables, in one transaction, and moves or
+// drops the per-member rows: forget=true (to is a tombstone) deletes settings, levels and season results; otherwise
+// (a transfer) they move to to (to's own rows win on a clash). Ratings are rebuilt by the next replay.
+func (s *Store) RewriteMember(ctx context.Context, from, to string, forget bool) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	// Both accounts in the same tournament: keep to's row (else the key would clash).
+	if _, err := tx.Exec(ctx, `DELETE FROM tournament_players p WHERE discord_id = $1 AND EXISTS
+		(SELECT 1 FROM tournament_players q WHERE q.tournament_id = p.tournament_id AND q.discord_id = $2)`, from, to); err != nil {
+		return err
+	}
+	for _, tc := range discordIDColumns {
+		if _, err := tx.Exec(ctx, `UPDATE `+tc[0]+` SET `+tc[1]+` = $2 WHERE `+tc[1]+` = $1`, from, to); err != nil {
+			return err
+		}
+	}
+	// matches.final_by "mod:<id>" mentions a mod, not a player: left as is.
+	if forget {
+		for _, q := range []string{`DELETE FROM member_settings WHERE discord_id = $1`, `DELETE FROM member_ranks WHERE discord_id = $1`,
+			`DELETE FROM season_results WHERE discord_id = $1`, `DELETE FROM ratings WHERE discord_id = $1`,
+			`DELETE FROM member_levels WHERE discord_id = $1`} {
+			if _, err := tx.Exec(ctx, q, from); err != nil {
+				return err
+			}
+		}
+	} else {
+		if _, err := tx.Exec(ctx, `INSERT INTO member_settings (discord_id, hide_board, reminders) SELECT $2, hide_board, reminders
+			FROM member_settings WHERE discord_id = $1 ON CONFLICT (discord_id) DO NOTHING`, from, to); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO season_results (season, discord_id, xp, rank) SELECT season, $2, xp, rank
+			FROM season_results WHERE discord_id = $1 ON CONFLICT (season, discord_id) DO NOTHING`, from, to); err != nil {
+			return err
+		}
+		for _, q := range []string{`DELETE FROM member_settings WHERE discord_id = $1`, `DELETE FROM season_results WHERE discord_id = $1`,
+			`DELETE FROM member_ranks WHERE discord_id = $1`, `DELETE FROM ratings WHERE discord_id = $1`,
+			`DELETE FROM member_levels WHERE discord_id = $1`} {
+			if _, err := tx.Exec(ctx, q, from); err != nil {
+				return err
+			}
+		}
+	}
+	return tx.Commit(ctx)
 }
 
 func (s *Store) queryMatches(ctx context.Context, where string, args ...any) ([]*Match, error) {
@@ -242,15 +447,19 @@ func (s *Store) SaveReplay(ctx context.Context, players map[string]*PlayerRating
 	var changed []int64
 	for _, m := range finals {
 		d := deltas[m.ID]
-		if d.Rated == m.Rated && d.Capped == m.Capped && d.DeltaA == m.DeltaA && d.DeltaB == m.DeltaB &&
-			int(d.AfterA) == int(m.AfterA) && int(d.AfterB) == int(m.AfterB) {
+		if m.Frozen && d.Rated == m.Rated && d.Capped == m.Capped && d.DeltaA == m.DeltaA && d.DeltaB == m.DeltaB &&
+			Shown(d.AfterA) == Shown(m.AfterA) && Shown(d.AfterB) == Shown(m.AfterB) {
 			continue
 		}
-		if _, err := tx.Exec(ctx, `UPDATE matches SET rated = $2, delta_a = $3, delta_b = $4, after_a = $5, after_b = $6, capped = $7
-			WHERE id = $1`, m.ID, d.Rated, d.DeltaA, d.DeltaB, d.AfterA, d.AfterB, d.Capped); err != nil {
+		// Every final session's rated status is frozen from its first replay on (elo.go).
+		if _, err := tx.Exec(ctx, `UPDATE matches SET rated = $2, delta_a = $3, delta_b = $4, after_a = $5, after_b = $6, capped = $7,
+			frozen = true WHERE id = $1`, m.ID, d.Rated, d.DeltaA, d.DeltaB, d.AfterA, d.AfterB, d.Capped); err != nil {
 			return nil, err
 		}
-		changed = append(changed, m.ID)
+		if d.Rated != m.Rated || d.Capped != m.Capped || d.DeltaA != m.DeltaA || d.DeltaB != m.DeltaB ||
+			Shown(d.AfterA) != Shown(m.AfterA) || Shown(d.AfterB) != Shown(m.AfterB) {
+			changed = append(changed, m.ID)
+		}
 	}
 	// Sessions no longer final (voided) lose their numbers.
 	if _, err := tx.Exec(ctx, `UPDATE matches SET rated = false, delta_a = 0, delta_b = 0, capped = false
@@ -357,11 +566,14 @@ const (
 	EventExpired        = "expired"
 	EventVoided         = "voided"
 	EventFinal          = "final"
+	EventAutoFinal      = "auto_final"  // settled by the modded ROM's reports
+	EventModCreated     = "mod_created" // /match create
+	EventModScore       = "mod_score"   // /match set-score
 )
 
 // EventKinds in display order.
 var EventKinds = []string{EventLinkStarted, EventLinkDone, EventLinkExpired, EventReportPosted, EventReportAnswered, EventFinal,
-	EventDisputed, EventExpired, EventVoided}
+	EventAutoFinal, EventDisputed, EventExpired, EventVoided, EventModCreated, EventModScore}
 
 // AddEvent records one event (matchID 0 = none).
 func (s *Store) AddEvent(ctx context.Context, kind string, matchID int64, guildID string) error {

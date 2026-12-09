@@ -159,3 +159,27 @@ ef1db94 (ffcbot bot_events + /stats, docs). Details: FFC.md "Stats collection fo
   pre-existing TestFFCSelfRestoreEventsReachCallback race (same on 8d75c5a); the new api tests pass x5 under race.
   ffcbot: vet, go test, -race ok; store tests (TestStorePostgres, TestStoreEventsPostgres) ok on a throwaway db.
   govulncheck wwfc: the 2 known pgx findings (GO-2026-5004, GO-2026-4518), unchanged; ffcbot: none.
+
+## Bot v2 (2026-12-09, owner "Do all" on the combined bot audit; on a68ed32)
+Server commits first (each with tests): f26ddf9 (ffcplay: no 45-min in-match playtime cap), 28d4053 (bot API: own
+failed-auth limiter, `banned`/`ign`/`lb_name` profile fields, battle `host_banned`/`guest_banned`, GET banned,
+POST transfer, GET results). Then the bot commit. Details: ffcbot/README.md "v2".
+- Bugs fixed: tournament sets decided by more wins (exact ties flagged, keep adding up); poll cursor moves only after
+  a stored battle, posts retried; late second answer after the 24 h window and answers after expiry refused;
+  "(unrated tournament)" label, "(rating pending)" when a replay failed; voids/score changes recompute tournament
+  sets with rollback when nothing downstream was played (else mods are told), mods correct decided sets; several
+  sessions per set. Likely bugs: Ready acks first; rank-role retries and rejoin re-checks; one timeout per session
+  in the tick, replay retried. Nits: weekly_last after a successful post; 48 h dispute reminder; /stats via
+  CanModerate; rune-safe cuts; set-result text; bounded Swiss backtracking (20k steps, then greedy); one rounding
+  (Shown); elo.go comments; link request 404 = expired; pairing edits only on change.
+- Rule: rated/capped status frozen once a session is posted final; later-resolved earlier sessions use the rest of
+  the day's budget.
+- Features: /help, /setup post_rules and log_channel, mod log + startup + API failure/recovery alerts, reminder edits
+  (no pings, no DMs), /match create|set-score, game-server bans, /leaderboard pages + own place + IGN, /h2h,
+  /history own, /settings, /forget-me, /transfer, modded-ROM auto results with a 24 h Dispute and form prefill,
+  tournament check-in, drop, deadline reminders, friend codes on pairings, /profile extras, <t:…> timestamps,
+  SIGHUP reload, /export CSV, rate-limit logging.
+- Unsure / limits: modded results are looked up once, when the session is first posted (a report that reaches the
+  server later only prefills the form). /forget-me can't remove messages already posted. Rollback is refused (mods
+  told) when a later set was played; Swiss rollbacks only within the newest round. A transfer between two accounts
+  that played each other leaves those sessions with the same account on both sides (never rated, as before).

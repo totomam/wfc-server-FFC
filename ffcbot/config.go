@@ -106,6 +106,9 @@ type GuildConfig struct {
 	ModQueueChannel    string `json:"modqueue_channel,omitempty"`
 	TournamentChannel  string `json:"tournament_channel,omitempty"`
 	ModRole            string `json:"mod_role,omitempty"`
+	// LogChannel: the mod log (every mod action, season rollovers, bans; in the main server also the bot's start and
+	// health alerts). Optional; /setup can set it.
+	LogChannel string `json:"log_channel,omitempty"`
 	// WeeklyScope: the weekly leaderboard post in this server: "global" (everyone) or "server" (only this server's
 	// members). Empty = global in the main server, server in offshoots. /setup can override it.
 	WeeklyScope string `json:"weekly_scope,omitempty"`
@@ -185,7 +188,7 @@ func (c *Config) Validate() error {
 		}
 		for name, v := range map[string]string{"links_channel": g.LinksChannel, "battle_channel": g.BattleChannel,
 			"leaderboard_channel": g.LeaderboardChannel, "modqueue_channel": g.ModQueueChannel,
-			"tournament_channel": g.TournamentChannel, "mod_role": g.ModRole} {
+			"tournament_channel": g.TournamentChannel, "mod_role": g.ModRole, "log_channel": g.LogChannel} {
 			if v != "" && !isSnowflake(v) {
 				errs = append(errs, fmt.Errorf("guilds[%d].%s is not a Discord id", i, name))
 			}

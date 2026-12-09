@@ -133,7 +133,7 @@ func TournamentText(t *Tournament, ms []*TMatch, standings []Standing, names map
 }
 
 // PairingText: the post that tells two players to play their set.
-func PairingText(t *Tournament, m *TMatch) string {
+func PairingText(t *Tournament, m *TMatch, codes map[string]string) string {
 	head := fmt.Sprintf("🏟️ **%s** · %s · match %d", escapeName(t.Name), RoundLabel(m), m.Key+1)
 	if m.State == TMDone {
 		if m.Forfeit {
@@ -148,6 +148,21 @@ func PairingText(t *Tournament, m *TMatch) string {
 	line := fmt.Sprintf("%s vs %s · best of %d", mention(m.A), mention(m.B), t.BestOf)
 	if !m.Deadline.IsZero() {
 		line += " · play by " + ts(m.Deadline, "f")
+	}
+	if ca, cb := codes[m.A], codes[m.B]; ca != "" || cb != "" {
+		fc := func(c string) string {
+			if c == "" {
+				return "not linked"
+			}
+			return "`" + fmtFC(c) + "`"
+		}
+		line += "\nFriend codes: " + mention(m.A) + " " + fc(ca) + " · " + mention(m.B) + " " + fc(cb)
+	}
+	switch {
+	case m.RemindHour:
+		line += "\n⏰ Less than an hour left (" + ts(m.Deadline, "R") + ")."
+	case m.RemindHalf:
+		line += "\n⏰ Half the time is gone: the deadline is " + ts(m.Deadline, "R") + "."
 	}
 	ready := ""
 	switch {
@@ -173,5 +188,45 @@ func PairingButtons(t *Tournament, m *TMatch) []discordgo.MessageComponent {
 	}
 	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
 		discordgo.Button{Label: "Ready", Style: discordgo.SuccessButton, CustomID: fmt.Sprintf("trn:%d:%d", t.ID, m.Key)},
+	}}}
+}
+
+// CheckInText: the check-in post (who has checked in so far).
+func CheckInText(t *Tournament, ps []TPlayer) string {
+	var in, out []string
+	for _, p := range ps {
+		if p.CheckedIn {
+			in = append(in, mention(p.ID))
+		} else {
+			out = append(out, mention(p.ID))
+		}
+	}
+	text := fmt.Sprintf("🏟️ **%s** check-in", escapeName(t.Name))
+	if t.State == TStateCheckIn {
+		text += " is open until " + ts(t.CheckInEnds, "t") + " (" + ts(t.CheckInEnds, "R") + "). Press **Check in** to play; players who don't check in are left out."
+	} else {
+		text += " is closed."
+	}
+	text += fmt.Sprintf("\nChecked in (%d): %s", len(in), orNone(in))
+	if t.State == TStateCheckIn {
+		text += fmt.Sprintf("\nNot yet (%d): %s", len(out), orNone(out))
+	}
+	return truncRunes(text, 1950)
+}
+
+func orNone(xs []string) string {
+	if len(xs) == 0 {
+		return "none"
+	}
+	return strings.Join(xs, ", ")
+}
+
+// CheckInButtons: the Check in button while check-in is open.
+func CheckInButtons(t *Tournament) []discordgo.MessageComponent {
+	if t.State != TStateCheckIn {
+		return []discordgo.MessageComponent{}
+	}
+	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
+		discordgo.Button{Label: "Check in", Style: discordgo.SuccessButton, CustomID: fmt.Sprintf("tci:%d", t.ID)},
 	}}}
 }

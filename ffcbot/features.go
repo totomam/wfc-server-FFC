@@ -1,0 +1,829 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/csv"
+	"encoding/hex"
+	"fmt"
+	"log"
+	"runtime/debug"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/bwmarrin/discordgo"
+)
+
+// Features added with the 2026-12-09 audit (owner: "Do all"): bans, health alerts and the mod log, /help and the
+// rules post, /settings, /h2h, /forget-me, /transfer, /export, /match create and set-score, /profile extras.
+// No DMs anywhere (owner rule): everything is a channel post, an ephemeral reply or an edit that pings nobody.
+
+// ---------------------------------------------------------------- bans and in-game names (cached)
+
+const cacheTTL = 5 * time.Minute
+
+// refreshCaches reloads the banned Discord ids and in-game names from the game server (at most every cacheTTL) and
+// logs newly banned players in the mod logs.
+func (b *Bot) refreshCaches(ctx context.Context) {
+	b.cacheMu.Lock()
+	fresh := b.banned != nil && b.now().Sub(b.cacheAt) < cacheTTL
+	b.cacheMu.Unlock()
+	if fresh {
+		return
+	}
+	bl, err := b.api.Banned(ctx)
+	if err != nil {
+		return
+	}
+	ps, err := b.api.Profiles(ctx, "")
+	if err != nil {
+		return
+	}
+	banned := map[string]bool{}
+	for _, x := range bl {
+		banned[x.DiscordID] = true
+	}
+	igns := IGNMap(ps)
+	codes := map[string]string{}
+	for _, p := range ps {
+		if _, ok := codes[p.DiscordID]; !ok && p.FriendCode != "" {
+			codes[p.DiscordID] = p.FriendCode
+		}
+	}
+	b.cacheMu.Lock()
+	prev := b.banned
+	b.banned, b.ignOf, b.codeOf, b.cacheAt = banned, igns, codes, b.now()
+	b.cacheMu.Unlock()
+	if prev != nil {
+		for id := range banned {
+			if !prev[id] {
+				b.modLogAll(ctx, fmt.Sprintf("🔨 %s has a banned game profile: hidden from leaderboards, no battle posts, no tournaments, no level roles.", mention(id)))
+			}
+		}
+	}
+}
+
+// bannedSet: Discord ids with a banned linked profile.
+func (b *Bot) bannedSet(ctx context.Context) map[string]bool {
+	b.refreshCaches(ctx)
+	b.cacheMu.Lock()
+	defer b.cacheMu.Unlock()
+	out := make(map[string]bool, len(b.banned))
+	for k, v := range b.banned {
+		out[k] = v
+	}
+	return out
+}
+
+// ignMap: Discord id -> in-game name.
+func (b *Bot) ignMap(ctx context.Context) map[string]string {
+	b.refreshCaches(ctx)
+	b.cacheMu.Lock()
+	defer b.cacheMu.Unlock()
+	out := make(map[string]string, len(b.ignOf))
+	for k, v := range b.ignOf {
+		out[k] = v
+	}
+	return out
+}
+
+// IGNMap: each Discord account's in-game name: its first linked profile's save name (else its leaderboard name).
+func IGNMap(ps []Profile) map[string]string {
+	out := map[string]string{}
+	for _, p := range ps {
+		if out[p.DiscordID] != "" {
+			continue
+		}
+		n := strings.TrimSpace(p.IGN)
+		if n == "" {
+			n = strings.TrimSpace(p.Name)
+		}
+		out[p.DiscordID] = n
+	}
+	return out
+}
+
+// ---------------------------------------------------------------- mod log and health
+
+// modLog posts text (no pings) in a server's mod log channel, if it has one.
+func (b *Bot) modLog(ctx context.Context, guildID, text string) {
+	g := b.guild(guildID)
+	if g == nil || g.LogChannel == "" {
+		log.Printf("mod log (%s): %s", guildID, text)
+		return
+	}
+	if _, err := b.sendTo(g.LogChannel, truncRunes(text, 1900), nil, nil); err != nil {
+		log.Printf("mod log in %s: %v", guildID, err)
+	}
+}
+
+// modLogMain posts in the main server's mod log.
+func (b *Bot) modLogMain(ctx context.Context, text string) {
+	for _, g := range b.guildList() {
+		if g.Main {
+			b.modLog(ctx, g.GuildID, text)
+			return
+		}
+	}
+	log.Printf("mod log: %s", text)
+}
+
+// modLogAll posts in every server's mod log (season rollovers, bans).
+func (b *Bot) modLogAll(ctx context.Context, text string) {
+	for _, g := range b.guildList() {
+		b.modLog(ctx, g.GuildID, text)
+	}
+}
+
+// healthState tracks failures of the game API / bot database seen by the battle poll (every 10 s).
+type healthState struct {
+	mu           sync.Mutex
+	failingSince time.Time
+	what         string
+	alerted      bool
+}
+
+// HealthAlertAfter: how long polling must fail before the main mod log is told.
+const HealthAlertAfter = 5 * time.Minute
+
+// healthFail records a failed poll; after HealthAlertAfter of failures, one alert in the main mod log.
+func (b *Bot) healthFail(ctx context.Context, what string, err error) {
+	h := &b.health
+	h.mu.Lock()
+	now := b.now()
+	if h.failingSince.IsZero() {
+		h.failingSince, h.what = now, what
+	}
+	alert := !h.alerted && now.Sub(h.failingSince) >= HealthAlertAfter
+	if alert {
+		h.alerted = true
+	}
+	since := h.failingSince
+	h.mu.Unlock()
+	if alert {
+		b.modLogMain(ctx, fmt.Sprintf("⚠️ The %s has been failing since %s: battle reports are delayed. (%s)", what, ts(since, "t"), truncRunes(err.Error(), 200)))
+	}
+}
+
+// healthOK records a successful poll; after an alert, one recovery message.
+func (b *Bot) healthOK(ctx context.Context) {
+	h := &b.health
+	h.mu.Lock()
+	recovered := h.alerted
+	what := h.what
+	h.failingSince, h.alerted, h.what = time.Time{}, false, ""
+	h.mu.Unlock()
+	if recovered {
+		b.modLogMain(ctx, "✅ The "+what+" is answering again; battle reports are back to normal.")
+	}
+}
+
+// Version: the bot's build (VCS revision when built in the repo).
+func Version() string {
+	if bi, ok := debug.ReadBuildInfo(); ok {
+		rev, dirty := "", ""
+		for _, s := range bi.Settings {
+			switch s.Key {
+			case "vcs.revision":
+				rev = s.Value
+			case "vcs.modified":
+				if s.Value == "true" {
+					dirty = "+"
+				}
+			}
+		}
+		if len(rev) >= 7 {
+			return rev[:7] + dirty
+		}
+	}
+	return "dev"
+}
+
+// startupMessage: "bot started <version>, API ok, DB ok" in the main mod log.
+func (b *Bot) startupMessage() {
+	ctx, cancel := b.ctx()
+	defer cancel()
+	api, db := "ok", "ok"
+	if _, err := b.api.Banned(ctx); err != nil {
+		api = "NOT answering"
+	}
+	if _, err := b.store.Meta(ctx, "battle_cursor"); err != nil {
+		db = "NOT answering"
+	}
+	b.modLogMain(ctx, fmt.Sprintf("🤖 FFC BOT started %s · game API %s · database %s · %d server(s)", Version(), api, db, len(b.guildList())))
+}
+
+// ---------------------------------------------------------------- /help and the rules post
+
+// HelpText: the rules, for /help and the pinned rules post. Every time is a Discord timestamp or a duration.
+func HelpText(g *GuildConfig) string {
+	where := "this server's battle-report channel"
+	if g != nil && !g.Main {
+		where = "the main FFC server's battle-report channel (a copy without pings appears here too)"
+	}
+	return strings.Join([]string{
+		"**How FFC BOT works**",
+		"**Linking** · `/link <friend code>` gives you a one-time friend code. Add it in the game, connect to Wi-Fi, and your profile is linked. `/code` shows your friend codes; `/unlink` removes one.",
+		"**Battle reports** · When two linked players finish a session (everything you played before disconnecting), a post appears in " + where + ". Press **Report score**: **My wins** = battles *you* won, **Their wins** = battles your opponent won, **Draws** = drawn battles. Or press **Didn't finish**.",
+		"· Both answers match → the result counts. Only one player answers → it counts 24 h later unless the other disagrees (a reminder line appears 6 h before). Answers differ → the mods decide. Nobody answers in 7 days → it expires.",
+		"· Modded ROM: when both consoles report every battle, the score is filled in for you; press **Dispute** within 24 h if it's wrong.",
+		"**Rating (Elo)** · One rating per Discord account, start 1000. One change per session: whoever won more battles wins it (equal = a draw). Daily limits per server day (from 6 AM Eastern): 3 rated sessions with the same player, 20 in total; extra sessions still count in your battle record.",
+		"**Levels** · Levels 1–10 from season XP: 36 XP per active hour (up to 4 h a day) + 100 per rated session won, 30 per draw, 10 per loss. Seasons reset every quarter; Elo does not.",
+		"**Tournaments** · `/tournament join` when one is open. Play your set as a normal friend battle and report it as usual; first to the needed wins (best of 1/3/5) takes it. Press **Ready** on your pairing post.",
+		"**Your data** · `/profile`, `/h2h @player`, `/history` (your sessions), `/leaderboard`. `/settings` hides you from leaderboards or from reminder lines. `/forget-me` deletes your bot data.",
+	}, "\n")
+}
+
+func (b *Bot) cmdHelp(i *discordgo.InteractionCreate, g *GuildConfig) {
+	err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
+		Type: discordgo.InteractionResponseChannelMessageWithSource,
+		Data: &discordgo.InteractionResponseData{Flags: discordgo.MessageFlagsEphemeral, AllowedMentions: noMentions(),
+			Embeds: []*discordgo.MessageEmbed{{Description: truncRunes(HelpText(g), 4000)}}},
+	})
+	if err != nil {
+		log.Printf("help: %v", err)
+	}
+}
+
+// postRules posts the rules in the server's link and battle channels and pins them when the bot may. It returns a
+// line for the /setup reply.
+func (b *Bot) postRules(g *GuildConfig) string {
+	var out []string
+	seen := map[string]bool{}
+	for _, ch := range []string{g.LinksChannel, g.BattleChannel} {
+		if ch == "" || seen[ch] {
+			continue
+		}
+		seen[ch] = true
+		msg, err := b.s.ChannelMessageSendComplex(ch, &discordgo.MessageSend{
+			Embeds: []*discordgo.MessageEmbed{{Description: truncRunes(HelpText(g), 4000)}}, AllowedMentions: noMentions()})
+		if err != nil {
+			out = append(out, "couldn't post in <#"+ch+">")
+			continue
+		}
+		if err := b.s.ChannelMessagePin(ch, msg.ID); err != nil {
+			out = append(out, "posted in <#"+ch+"> (pin it by hand: I need Manage Messages to pin)")
+		} else {
+			out = append(out, "posted and pinned in <#"+ch+">")
+		}
+	}
+	if len(out) == 0 {
+		return "Rules: set a link or battle channel first."
+	}
+	return "Rules: " + strings.Join(out, "; ") + "."
+}
+
+// ---------------------------------------------------------------- /settings
+
+func (b *Bot) cmdSettings(i *discordgo.InteractionCreate, opts []*discordgo.ApplicationCommandInteractionDataOption) {
+	user := i.Member.User.ID
+	ctx, cancel := b.ctx()
+	defer cancel()
+	st, err := b.store.Settings(ctx, user)
+	if err != nil {
+		b.replyEphemeral(i, "Couldn't read your settings. Try again.")
+		return
+	}
+	changed := false
+	if v, ok := optBool(opts, "hide_from_leaderboard"); ok {
+		st.HideBoard, changed = v, true
+	}
+	if v, ok := optBool(opts, "reminders"); ok {
+		st.Reminders, changed = v, true
+	}
+	if changed {
+		if err := b.store.SetSettings(ctx, user, st); err != nil {
+			b.replyEphemeral(i, "Couldn't save that. Try again.")
+			return
+		}
+	}
+	b.replyEphemeral(i, SettingsText(st, changed))
+}
+
+// SettingsText: a member's settings for the /settings reply.
+func SettingsText(st MemberSettings, changed bool) string {
+	head := "**Your settings**"
+	if changed {
+		head = "**Saved.** Your settings"
+	}
+	board := "shown on leaderboards"
+	if st.HideBoard {
+		board = "hidden from leaderboards (your rating is kept)"
+	}
+	rem := "reminder lines name you (no pings)"
+	if !st.Reminders {
+		rem = "reminder lines don't name you"
+	}
+	return head + ":\n· " + board + "\n· " + rem
+}
+
+// ---------------------------------------------------------------- /h2h
+
+// H2H is a head-to-head record from a's side.
+type H2H struct {
+	Sessions, W, L, D, Rated int
+	BW, BL, BD               int
+}
+
+// HeadToHead: a's record against b over final sessions (DNF sessions count only as sessions played).
+func HeadToHead(ms []*Match, a string) H2H {
+	var h H2H
+	for _, m := range ms {
+		h.Sessions++
+		if m.Rated {
+			h.Rated++
+		}
+		sc, ok := ParseClaim(m.Report.Outcome)
+		if !ok {
+			continue
+		}
+		my, their := sc.A, sc.B
+		if m.A != a {
+			my, their = sc.B, sc.A
+		}
+		h.BW += my
+		h.BL += their
+		h.BD += sc.D
+		switch {
+		case my > their:
+			h.W++
+		case my < their:
+			h.L++
+		default:
+			h.D++
+		}
+	}
+	return h
+}
+
+func (b *Bot) cmdH2H(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {
+	other := optUser(b.s, opts, "user")
+	if other == nil {
+		b.replyEphemeral(i, "Pick a player.")
+		return
+	}
+	a := i.Member.User.ID
+	if vs := optUser(b.s, opts, "vs"); vs != nil {
+		a = vs.ID
+	}
+	if a == other.ID {
+		b.replyEphemeral(i, "Pick two different players.")
+		return
+	}
+	ctx, cancel := b.ctx()
+	defer cancel()
+	ms, err := b.store.Between(ctx, a, other.ID)
+	if err != nil {
+		b.replyEphemeral(i, "Couldn't read the sessions.")
+		return
+	}
+	h := HeadToHead(ms, a)
+	na, nb := escapeName(b.displayName(g.GuildID, a)), escapeName(b.displayName(g.GuildID, other.ID))
+	if h.Sessions == 0 {
+		b.replyEphemeral(i, fmt.Sprintf("**%s vs %s**: no settled sessions yet.", na, nb))
+		return
+	}
+	b.replyEphemeral(i, fmt.Sprintf("**%s vs %s**\nSessions (W–L–D): %d–%d–%d · %d rated · %d played\nBattles (W–L–D): %d–%d–%d",
+		na, nb, h.W, h.L, h.D, h.Rated, h.Sessions, h.BW, h.BL, h.BD))
+}
+
+// ---------------------------------------------------------------- /profile extras
+
+// ProfileExtras: streak, best rating, rival, from a player's final sessions (oldest first).
+type ProfileExtras struct {
+	StreakKind    string // "W" or "L" ("" = none: the last session was a draw, or none yet)
+	Streak        int
+	Best          float64 // best rating after a rated session (0 = none)
+	Rival         string  // most-played opponent
+	RivalSessions int
+	RivalW        int
+	RivalL        int
+	RivalD        int
+}
+
+// Extras computes ProfileExtras for id.
+func Extras(ms []*Match, id string) ProfileExtras {
+	var x ProfileExtras
+	type rec struct{ n, w, l, d int }
+	opp := map[string]*rec{}
+	var results []string
+	for _, m := range ms {
+		sc, ok := ParseClaim(m.Report.Outcome)
+		other, my, their, after := m.B, sc.A, sc.B, m.AfterA
+		if m.A != id {
+			other, my, their, after = m.A, sc.B, sc.A, m.AfterB
+		}
+		if m.Rated && after > x.Best {
+			x.Best = after
+		}
+		if IsTombstone(other) {
+			continue
+		}
+		r := opp[other]
+		if r == nil {
+			r = &rec{}
+			opp[other] = r
+		}
+		r.n++
+		if !ok {
+			results = append(results, "")
+			continue
+		}
+		switch {
+		case my > their:
+			r.w++
+			results = append(results, "W")
+		case my < their:
+			r.l++
+			results = append(results, "L")
+		default:
+			r.d++
+			results = append(results, "D")
+		}
+	}
+	for k := len(results) - 1; k >= 0; k-- {
+		r := results[k]
+		if r == "" {
+			continue // didn't finish: doesn't break or extend a streak
+		}
+		if r == "D" {
+			break
+		}
+		if x.StreakKind == "" {
+			x.StreakKind = r
+		}
+		if r != x.StreakKind {
+			break
+		}
+		x.Streak++
+	}
+	ids := make([]string, 0, len(opp))
+	for k := range opp {
+		ids = append(ids, k)
+	}
+	sort.Strings(ids)
+	for _, k := range ids {
+		r := opp[k]
+		if r.n > x.RivalSessions {
+			x.Rival, x.RivalSessions, x.RivalW, x.RivalL, x.RivalD = k, r.n, r.w, r.l, r.d
+		}
+	}
+	return x
+}
+
+// ExtrasText: the /profile lines for the extras.
+func ExtrasText(x ProfileExtras, rivalName string) string {
+	var lines []string
+	if x.Streak >= 2 {
+		word := "wins"
+		if x.StreakKind == "L" {
+			word = "losses"
+		}
+		lines = append(lines, fmt.Sprintf("Streak: %d %s in a row", x.Streak, word))
+	}
+	if x.Best > 0 {
+		lines = append(lines, fmt.Sprintf("Best rating: %d", Shown(x.Best)))
+	}
+	if x.Rival != "" && x.RivalSessions >= 2 {
+		lines = append(lines, fmt.Sprintf("Rival: %s (%d sessions, %d–%d–%d)", escapeName(rivalName), x.RivalSessions, x.RivalW, x.RivalL, x.RivalD))
+	}
+	return strings.Join(lines, "\n")
+}
+
+// ---------------------------------------------------------------- /forget-me
+
+// tombstonePrefix: the stand-in id of a member who used /forget-me (never a Discord snowflake).
+const tombstonePrefix = "forgotten-"
+
+// IsTombstone: id belongs to a deleted (forgotten) member.
+func IsTombstone(id string) bool { return strings.HasPrefix(id, tombstonePrefix) }
+
+// NewTombstone: a fresh stand-in id.
+func NewTombstone() string {
+	var b [6]byte
+	_, _ = rand.Read(b[:])
+	return tombstonePrefix + hex.EncodeToString(b[:])
+}
+
+func (b *Bot) cmdForgetMe(i *discordgo.InteractionCreate) {
+	user := i.Member.User.ID
+	err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
+		Type: discordgo.InteractionResponseChannelMessageWithSource,
+		Data: &discordgo.InteractionResponseData{Flags: discordgo.MessageFlagsEphemeral, AllowedMentions: noMentions(),
+			Content: "**Delete your FFC BOT data?** This unlinks every profile, deletes your rating, levels, settings and " +
+				"season results, and replaces your name in past sessions with \"(deleted player)\" (your opponents keep their " +
+				"results). It can't be undone.",
+			Components: []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
+				discordgo.Button{Label: "Delete my data", Style: discordgo.DangerButton, CustomID: "forget:" + user + ":yes"},
+			}}}},
+	})
+	if err != nil {
+		log.Printf("forget-me: %v", err)
+	}
+}
+
+func (b *Bot) onForgetConfirm(i *discordgo.InteractionCreate, customID string) {
+	parts := strings.Split(customID, ":")
+	user := i.Member.User.ID
+	if len(parts) != 3 || parts[1] != user || parts[2] != "yes" {
+		b.replyEphemeral(i, "That button isn't yours.")
+		return
+	}
+	b.ackUpdate(i)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	ps, err := b.api.Profiles(ctx, user)
+	if err != nil {
+		b.followup(i, "The game server didn't answer, nothing was deleted. Try again in a minute.")
+		return
+	}
+	for _, p := range ps {
+		if ok, err := b.api.Unlink(ctx, user, p.ProfileID, true); err != nil || !ok {
+			b.followup(i, "Couldn't unlink all your profiles, nothing else was deleted. Try again in a minute.")
+			return
+		}
+	}
+	b.removeMemberRoles(ctx, user)
+	tomb := NewTombstone()
+	b.mu.Lock()
+	err = b.store.RewriteMember(ctx, user, tomb, true)
+	if err == nil {
+		b.replayAndRender(ctx)
+	}
+	b.mu.Unlock()
+	if err != nil {
+		log.Printf("forget %s: %v", user, err)
+		b.followup(i, "Your profiles are unlinked, but deleting the rest failed. Please tell a mod.")
+		return
+	}
+	b.modLogMain(ctx, "🗑️ A player used /forget-me: profiles unlinked and bot data deleted.")
+	b.followup(i, "Done: your profiles are unlinked and your FFC BOT data is deleted.")
+}
+
+// removeMemberRoles takes every level role and the champion role from a member in every server.
+func (b *Bot) removeMemberRoles(ctx context.Context, user string) {
+	for _, g := range b.guildList() {
+		roles, err := b.store.RankRoles(ctx, g.GuildID)
+		if err == nil {
+			if mem, err := b.s.GuildMember(g.GuildID, user); err == nil {
+				b.applyRank(g.GuildID, mem, roles, 0)
+			}
+		}
+		if gs := b.guildSettings(g.GuildID); gs.ChampionRole != "" && gs.ChampionHolder == user {
+			_ = b.s.GuildMemberRoleRemove(g.GuildID, user, gs.ChampionRole)
+		}
+	}
+	b.reloadGuilds(ctx)
+}
+
+// replayAndRender replays ratings and re-renders every session whose numbers changed. Caller holds b.mu.
+func (b *Bot) replayAndRender(ctx context.Context) {
+	for _, id := range b.replay(ctx) {
+		if m, err := b.store.Match(ctx, id); err == nil {
+			b.render(ctx, m)
+		}
+	}
+}
+
+// ---------------------------------------------------------------- /transfer
+
+func (b *Bot) cmdTransfer(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {
+	if !CanModerate(g, i.Member) {
+		b.replyEphemeral(i, onlyModsText(g))
+		return
+	}
+	oldU, newU := optUser(b.s, opts, "old"), optUser(b.s, opts, "new")
+	if oldU == nil || newU == nil || oldU.ID == newU.ID {
+		b.replyEphemeral(i, "Pick two different accounts.")
+		return
+	}
+	b.defer_(i, true)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	moved, err := b.api.Transfer(ctx, oldU.ID, newU.ID)
+	if err != nil {
+		b.editReply(i, "The game server didn't answer, nothing was moved.")
+		return
+	}
+	b.mu.Lock()
+	err = b.store.RewriteMember(ctx, oldU.ID, newU.ID, false)
+	if err == nil {
+		b.replayAndRender(ctx)
+	}
+	b.mu.Unlock()
+	if err != nil {
+		log.Printf("transfer %s -> %s: %v", oldU.ID, newU.ID, err)
+		b.editReply(i, fmt.Sprintf("Moved %d profile link(s), but moving the bot history failed. Check the logs.", moved))
+		return
+	}
+	// The champion role follows; the old account loses its level roles (the next sync gives the new one its level).
+	for _, gc := range b.guildList() {
+		gs := b.guildSettings(gc.GuildID)
+		if gs.ChampionRole != "" && gs.ChampionHolder == newU.ID {
+			_ = b.s.GuildMemberRoleRemove(gc.GuildID, oldU.ID, gs.ChampionRole)
+			_ = b.s.GuildMemberRoleAdd(gc.GuildID, newU.ID, gs.ChampionRole)
+		}
+	}
+	b.removeMemberRoles(ctx, oldU.ID)
+	b.modLogMain(ctx, fmt.Sprintf("🔁 %s moved %s's profiles (%d) and history to %s.", mention(i.Member.User.ID), mention(oldU.ID), moved, mention(newU.ID)))
+	b.editReply(i, fmt.Sprintf("Moved %d profile link(s) and the history of %s to %s. Ratings recalculated.", moved, mention(oldU.ID), mention(newU.ID)))
+}
+
+// ---------------------------------------------------------------- /export
+
+// ExportCSV: the ratings and the sessions as two CSV files (Discord ids only; no profile ids or friend codes).
+func ExportCSV(ratings map[string]*PlayerRating, ms []*Match) (ratingsCSV, sessionsCSV []byte) {
+	var rb, sb bytes.Buffer
+	w := csv.NewWriter(&rb)
+	_ = w.Write([]string{"discord_id", "rating", "rated_sessions", "wins", "losses", "draws", "battle_wins", "battle_losses", "battle_draws", "last_rated_at"})
+	ids := make([]string, 0, len(ratings))
+	for id := range ratings {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		p := ratings[id]
+		last := ""
+		if !p.LastRatedAt.IsZero() {
+			last = p.LastRatedAt.UTC().Format(time.RFC3339)
+		}
+		_ = w.Write([]string{id, strconv.Itoa(Shown(p.Rating)), strconv.Itoa(p.Rated), strconv.Itoa(p.Wins), strconv.Itoa(p.Losses),
+			strconv.Itoa(p.Draws), strconv.Itoa(p.BattleWins), strconv.Itoa(p.BattleLosses), strconv.Itoa(p.BattleDraws), last})
+	}
+	w.Flush()
+	w = csv.NewWriter(&sb)
+	_ = w.Write([]string{"session", "a_discord", "b_discord", "started_at", "duration_s", "state", "outcome", "final_by", "rated", "capped",
+		"delta_a", "delta_b", "tournament"})
+	for _, m := range ms {
+		by := m.Report.FinalBy
+		if strings.HasPrefix(by, "mod:") {
+			by = "mod"
+		}
+		_ = w.Write([]string{strconv.FormatInt(m.ID, 10), m.A, m.B, m.StartedAt.UTC().Format(time.RFC3339), strconv.Itoa(m.DurationS),
+			m.Report.State, m.Report.Outcome, by, strconv.FormatBool(m.Rated), strconv.FormatBool(m.Capped), strconv.Itoa(m.DeltaA),
+			strconv.Itoa(m.DeltaB), strconv.FormatInt(m.TID, 10)})
+	}
+	w.Flush()
+	return rb.Bytes(), sb.Bytes()
+}
+
+func (b *Bot) cmdExport(i *discordgo.InteractionCreate, g *GuildConfig) {
+	if !CanModerate(g, i.Member) {
+		b.replyEphemeral(i, onlyModsText(g))
+		return
+	}
+	b.defer_(i, true)
+	ctx, cancel := b.ctx()
+	defer cancel()
+	ratings, err1 := b.store.Ratings(ctx)
+	ms, err2 := b.store.AllMatches(ctx)
+	if err1 != nil || err2 != nil {
+		b.editReply(i, "Couldn't read the data.")
+		return
+	}
+	rc, sc := ExportCSV(ratings, ms)
+	text := fmt.Sprintf("Export: %d players, %d sessions.", len(ratings), len(ms))
+	if _, err := b.s.InteractionResponseEdit(i.Interaction, &discordgo.WebhookEdit{Content: &text, AllowedMentions: noMentions(),
+		Files: []*discordgo.File{{Name: "ffc-ratings.csv", ContentType: "text/csv", Reader: bytes.NewReader(rc)},
+			{Name: "ffc-sessions.csv", ContentType: "text/csv", Reader: bytes.NewReader(sc)}}}); err != nil {
+		log.Printf("export: %v", err)
+	}
+	b.modLogMain(ctx, fmt.Sprintf("📤 %s exported the ratings and sessions.", mention(i.Member.User.ID)))
+}
+
+// ---------------------------------------------------------------- /match create, /match set-score
+
+var matchCommand = &discordgo.ApplicationCommand{
+	Name: "match", Description: "Main-server mods: enter or correct a session result",
+	Options: []*discordgo.ApplicationCommandOption{
+		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "create", Description: "Enter a session the server missed",
+			Options: []*discordgo.ApplicationCommandOption{
+				{Type: discordgo.ApplicationCommandOptionUser, Name: "a", Description: "Player A", Required: true},
+				{Type: discordgo.ApplicationCommandOptionUser, Name: "b", Description: "Player B", Required: true},
+				{Type: discordgo.ApplicationCommandOptionInteger, Name: "a_wins", Description: "Battles A won", Required: true, MinValue: ptrF(0), MaxValue: MaxPerField},
+				{Type: discordgo.ApplicationCommandOptionInteger, Name: "b_wins", Description: "Battles B won", Required: true, MinValue: ptrF(0), MaxValue: MaxPerField},
+				{Type: discordgo.ApplicationCommandOptionInteger, Name: "draws", Description: "Drawn battles", MinValue: ptrF(0), MaxValue: MaxPerField},
+				{Type: discordgo.ApplicationCommandOptionString, Name: "time", Description: "When it was played: YYYY-MM-DD HH:MM Eastern (default: now)"},
+			}},
+		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "set-score", Description: "Correct (or settle) a session's score",
+			Options: []*discordgo.ApplicationCommandOption{
+				{Type: discordgo.ApplicationCommandOptionInteger, Name: "match", Description: "Session number (the #number on its post)", Required: true},
+				{Type: discordgo.ApplicationCommandOptionInteger, Name: "a_wins", Description: "Battles the first-listed player won", Required: true, MinValue: ptrF(0), MaxValue: MaxPerField},
+				{Type: discordgo.ApplicationCommandOptionInteger, Name: "b_wins", Description: "Battles the second-listed player won", Required: true, MinValue: ptrF(0), MaxValue: MaxPerField},
+				{Type: discordgo.ApplicationCommandOptionInteger, Name: "draws", Description: "Drawn battles", MinValue: ptrF(0), MaxValue: MaxPerField},
+				{Type: discordgo.ApplicationCommandOptionBoolean, Name: "didnt_finish", Description: "The session didn't finish (no result)"},
+			}},
+	},
+}
+
+func (b *Bot) cmdMatch(i *discordgo.InteractionCreate, g *GuildConfig, d discordgo.ApplicationCommandInteractionData) {
+	if !CanModerate(g, i.Member) {
+		b.replyEphemeral(i, onlyModsText(g))
+		return
+	}
+	sub, opts := subOpts(d)
+	switch sub {
+	case "create":
+		b.matchCreate(i, opts)
+	case "set-score":
+		b.matchSetScore(i, opts)
+	}
+}
+
+func (b *Bot) matchCreate(i *discordgo.InteractionCreate, opts []*discordgo.ApplicationCommandInteractionDataOption) {
+	ua, ub := optUser(b.s, opts, "a"), optUser(b.s, opts, "b")
+	aw, bw, dr := int(optInt(opts, "a_wins")), int(optInt(opts, "b_wins")), int(optInt(opts, "draws"))
+	if ua == nil || ub == nil || ua.ID == ub.ID {
+		b.replyEphemeral(i, "Pick two different players.")
+		return
+	}
+	sc := Score{A: aw, B: bw, D: dr}
+	if sc.Total() == 0 {
+		b.replyEphemeral(i, "Enter at least one battle.")
+		return
+	}
+	at := b.now()
+	if raw := optString(opts, "time"); raw != "" {
+		t, err := time.ParseInLocation("2006-01-02 15:04", raw, b.zone())
+		if err != nil || t.After(b.now()) {
+			b.replyEphemeral(i, "Time must be a past time like `2026-12-08 21:30` (Eastern).")
+			return
+		}
+		at = t
+	}
+	b.defer_(i, true)
+	ctx, cancel := b.ctx()
+	defer cancel()
+	b.mu.Lock()
+	id, err := b.store.NextManualID(ctx)
+	if err != nil {
+		b.mu.Unlock()
+		b.editReply(i, "Couldn't create it. Try again.")
+		return
+	}
+	m := &Match{ID: id, A: ua.ID, B: ub.ID, StartedAt: at, EndedAt: at}
+	m.Report = Report{EndedAt: at, State: StatePending}
+	if _, err := b.store.InsertMatch(ctx, m); err != nil {
+		b.mu.Unlock()
+		b.editReply(i, "Couldn't create it. Try again.")
+		return
+	}
+	b.tournamentForSession(ctx, m)
+	prev := m.Report.State
+	m.Report.SetScore(sc.Claim(), i.Member.User.ID, b.now())
+	if err := b.store.SaveReport(ctx, m); err != nil {
+		b.mu.Unlock()
+		b.editReply(i, "Couldn't save the score. Try again.")
+		return
+	}
+	b.event(ctx, EventModCreated, m.ID, i.GuildID)
+	b.afterChange(ctx, m, prev)
+	b.mu.Unlock()
+	b.postMatch(ctx, m)
+	b.modLogMain(ctx, fmt.Sprintf("🛠️ %s entered session `#%d`: %s %d–%d %s (%s).", mention(i.Member.User.ID), m.ID, mention(ua.ID), aw, bw, mention(ub.ID),
+		plural(dr, "draw", "draws")))
+	b.editReply(i, fmt.Sprintf("Entered session `#%d`: %s %d–%d %s. Ratings recalculated.", m.ID, mention(ua.ID), aw, bw, mention(ub.ID)))
+}
+
+func (b *Bot) matchSetScore(i *discordgo.InteractionCreate, opts []*discordgo.ApplicationCommandInteractionDataOption) {
+	id := optInt(opts, "match")
+	aw, bw, dr := int(optInt(opts, "a_wins")), int(optInt(opts, "b_wins")), int(optInt(opts, "draws"))
+	claim := Score{A: aw, B: bw, D: dr}.Claim()
+	if dnf, _ := optBool(opts, "didnt_finish"); dnf {
+		claim = ClaimDNF
+	} else if aw+bw+dr == 0 {
+		b.replyEphemeral(i, "Enter at least one battle, or set didnt_finish.")
+		return
+	}
+	b.defer_(i, true)
+	ctx, cancel := b.ctx()
+	defer cancel()
+	b.mu.Lock()
+	m, err := b.store.Match(ctx, id)
+	if err != nil {
+		b.mu.Unlock()
+		b.editReply(i, "No session with that number.")
+		return
+	}
+	prev := m.Report.State
+	if !m.Report.SetScore(claim, i.Member.User.ID, b.now()) {
+		b.mu.Unlock()
+		b.editReply(i, "That session can't be changed (it was voided or never posted).")
+		return
+	}
+	if err := b.store.SaveReport(ctx, m); err != nil {
+		b.mu.Unlock()
+		b.editReply(i, "Couldn't save that. Try again.")
+		return
+	}
+	b.event(ctx, EventModScore, m.ID, i.GuildID)
+	b.afterChangeForce(ctx, m, prev, true)
+	b.mu.Unlock()
+	what := claimText(m, claim)
+	b.modLogMain(ctx, fmt.Sprintf("🛠️ %s set session `#%d` (%s vs %s) to %s.", mention(i.Member.User.ID), m.ID, mention(m.A), mention(m.B), what))
+	b.editReply(i, fmt.Sprintf("Session `#%d` set to %s. Ratings recalculated.", m.ID, what))
+}

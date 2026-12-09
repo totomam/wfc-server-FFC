@@ -277,7 +277,7 @@ func TestDecideSet(t *testing.T) {
 func TestApplySessionAccumulatesAndOrients(t *testing.T) {
 	m := &TMatch{A: "x", B: "y", State: TMPlayable, SessionID: 9}
 	// Session with y as host: y won 1, x won 0, 2 draws (draws don't count).
-	if ApplySession(3, m, "y", Score{A: 1, B: 0, D: 2}) || m.AWins != 0 || m.BWins != 1 || m.SessionID != 0 {
+	if ApplySession(3, m, "y", Score{A: 1, B: 0, D: 2}) || m.AWins != 0 || m.BWins != 1 {
 		t.Fatalf("%+v", m)
 	}
 	// Next session, x hosts: x 2, y 0 -> x reaches 2 first: x wins 2-1.
@@ -298,38 +298,41 @@ func TestDeadlineAction(t *testing.T) {
 	}
 	m := open()
 	m.ReadyA = true
-	if DeadlineAction(m, now) != ClaimA {
+	if DeadlineAction(m, now, false) != ClaimA {
 		t.Fatal("ready a")
 	}
 	m = open()
 	m.ReadyB = true
-	if DeadlineAction(m, now) != ClaimB {
+	if DeadlineAction(m, now, false) != ClaimB {
 		t.Fatal("ready b")
 	}
 	m = open()
-	if DeadlineAction(m, now) != "flag" {
+	if DeadlineAction(m, now, false) != "flag" {
 		t.Fatal("none ready")
 	}
 	m.ReadyA, m.ReadyB = true, true
-	if DeadlineAction(m, now) != "flag" {
+	if DeadlineAction(m, now, false) != "flag" {
 		t.Fatal("both ready")
 	}
 	m.Flagged = true
-	if DeadlineAction(m, now) != "" {
+	if DeadlineAction(m, now, false) != "" {
 		t.Fatal("flag once")
 	}
 	m = open()
-	m.SessionID = 5
-	if DeadlineAction(m, now) != "" {
-		t.Fatal("session in progress")
+	m.SessionID = 5 // informational only
+	if DeadlineAction(m, now, false) != "flag" {
+		t.Fatal("a final session attached doesn't block")
+	}
+	if DeadlineAction(open(), now, true) != "" {
+		t.Fatal("session still being reported")
 	}
 	m = open()
 	m.Deadline = now.Add(time.Hour)
-	if DeadlineAction(m, now) != "" {
+	if DeadlineAction(m, now, false) != "" {
 		t.Fatal("not passed")
 	}
 	m.Deadline = time.Time{}
-	if DeadlineAction(m, now) != "" {
+	if DeadlineAction(m, now, false) != "" {
 		t.Fatal("no deadline")
 	}
 }
@@ -346,8 +349,12 @@ func TestFindSetForPair(t *testing.T) {
 	if FindSetForPair(ms, "a", "c", t0.Add(-time.Minute)) != nil {
 		t.Fatal("a session before the set opened")
 	}
-	if FindSetForPair(ms, "a", "b", t0) != nil || FindSetForPair(ms, "d", "e", t0) != nil {
-		t.Fatal("done / attached")
+	if FindSetForPair(ms, "a", "b", t0) != nil {
+		t.Fatal("done")
+	}
+	// A set with a session already attached still takes the next session (multiple sessions per set).
+	if s := FindSetForPair(ms, "d", "e", t0); s == nil || s.Key != 2 {
+		t.Fatal("attached set must take more sessions")
 	}
 }
 
@@ -485,7 +492,7 @@ func TestTournamentTexts(t *testing.T) {
 		t.Fatal(s)
 	}
 	m := &TMatch{Key: 4, Bracket: BracketLosers, Round: 2, A: "x", B: "y", State: TMPlayable, AWins: 1, Deadline: t0}
-	p := PairingText(tr, m)
+	p := PairingText(tr, m, nil)
 	if !strings.Contains(p, "Losers R2 · match 5") || !strings.Contains(p, "best of 3") || !strings.Contains(p, "So far: 1–0") {
 		t.Fatal(p)
 	}
@@ -493,7 +500,7 @@ func TestTournamentTexts(t *testing.T) {
 		t.Fatal("ready button")
 	}
 	SetResult(m, 1, 2, "play")
-	if p := PairingText(tr, m); !strings.Contains(p, "<@y> beat <@x> 2–1") || len(PairingButtons(tr, m)) != 0 {
+	if p := PairingText(tr, m, nil); !strings.Contains(p, "<@y> beat <@x> 2–1") || len(PairingButtons(tr, m)) != 0 {
 		t.Fatal(p)
 	}
 	if l := MatchLabel(tr, m, "FFC Offshoot"); !strings.Contains(l, "Winter") || !strings.Contains(l, "(FFC Offshoot)") || !strings.Contains(l, "Bo3") {

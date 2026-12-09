@@ -12,7 +12,12 @@ import (
 
 // Text and buttons for posts. Pure (render_test.go).
 
-func mention(id string) string { return "<@" + id + ">" }
+func mention(id string) string {
+	if IsTombstone(id) {
+		return "(deleted player)"
+	}
+	return "<@" + id + ">"
+}
 
 func ts(t time.Time, style string) string { return fmt.Sprintf("<t:%d:%s>", t.Unix(), style) }
 
@@ -74,22 +79,40 @@ func BattleText(m *Match) string {
 	head := fmt.Sprintf("⚔️ **%s** · %s · %s", vs, ts(m.StartedAt, "f"), minutes(m.DurationS))
 	switch r.State {
 	case StatePending:
-		return head + "\nReport the score for the **whole session**: every battle you two played before disconnecting. " +
+		t := head + "\nReport the score for the **whole session**: every battle you two played before disconnecting. " +
 			"Only the two players can answer." + ref
+		if m.Reminder == ReminderStale {
+			t += "\n⏳ No report yet: this session expires " + ts(r.EndedAt.Add(ExpireAfter), "R") + " unless one of you reports."
+		}
+		return t
 	case StateWaiting:
 		who, silent, claim := m.A, m.B, r.ClaimA
 		if r.ClaimA == ClaimNone {
 			who, silent, claim = m.B, m.A, r.ClaimB
 		}
-		return fmt.Sprintf("%s\n%s reported %s. Counts %s unless %s reports something different.%s", head,
+		t := fmt.Sprintf("%s\n%s reported %s. Counts %s unless %s reports something different.%s", head,
 			mention(who), claimText(m, claim), ts(r.FirstAt.Add(ReportWindow), "R"), mention(silent), ref)
+		if m.Reminder == ReminderWindow {
+			name := "the other player"
+			if m.ReminderNamed {
+				name = mention(silent)
+			}
+			t += "\n⏳ This counts in about 6 h unless " + name + " disagrees."
+		}
+		return t
 	case StateDisputed:
+		if r.DisputedBy != "" {
+			return "⚠️ " + vs + " · " + mention(r.DisputedBy) + " disputed the modded-ROM result, sent to the mods" + ref
+		}
 		return "⚠️ " + vs + " · the two reports differ, sent to the mods" + ref
 	case StateExpired:
 		return "⌛ " + vs + " · no report within 7 days, not counted" + ref
 	case StateVoid:
 		return "🚫 " + vs + " · voided by a mod" + ref
 	case StateSkipped:
+		if m.SkipReason == "banned" {
+			return "⏭️ " + vs + " · not posted (a player is banned)" + ref
+		}
 		return "⏭️ " + vs + " · under 2 minutes, not posted" + ref
 	case StateFinal:
 		if r.Outcome == ClaimDNF {
@@ -99,13 +122,25 @@ func BattleText(m *Match) string {
 		if !ok {
 			return vs + ref
 		}
-		return FinalLine(m, sc) + ref
+		t := FinalLine(m, sc) + ref
+		if r.FinalBy == FinalByModded {
+			t += "\n🎮 Score from the modded ROM's battle reports."
+			if !m.AutoWindowDone {
+				t += " Wrong? Either player can press **Dispute** until " + ts(r.FinalAt.Add(AutoDisputeWindow), "f") + "."
+			}
+		}
+		if strings.HasPrefix(r.FinalBy, "mod:") && r.ClaimA == ClaimNone && r.ClaimB == ClaimNone {
+			t += "\n🛠️ Entered by a mod."
+		}
+		return t
 	}
 	return vs + ref
 }
 
 // FinalLine: "🏆 @W won 3–2 vs @L (1 draw) · @W 1032 (+16) · @L 984 (−16)" for a decided session (winner = more
-// battle wins), "🤝 @A 2–2 @B (1 draw) · @A … · @B …" for a drawn one, "(unrated: daily limit)" when capped.
+// battle wins), "🤝 @A 2–2 @B (1 draw) · @A … · @B …" for a drawn one. Not rated: "(unrated tournament)" for a set
+// of an unrated tournament, "(unrated: daily limit)" when a cap was reached, "(rating pending)" while the replay
+// hasn't run yet (it is retried every minute).
 func FinalLine(m *Match, sc Score) string {
 	draws := ""
 	if sc.D > 0 {
@@ -122,16 +157,27 @@ func FinalLine(m *Match, sc Score) string {
 		line = fmt.Sprintf("🏆 %s won %d–%d vs %s%s", mention(w), ww, lw, mention(l), draws)
 	}
 	if !m.Rated {
-		return line + " (unrated: daily limit)"
+		switch {
+		case m.TID != 0 && !m.TRated:
+			return line + " (unrated tournament)"
+		case m.Capped:
+			return line + " (unrated: daily limit)"
+		}
+		return line + " (rating pending)"
 	}
-	return line + fmt.Sprintf(" · %s %d (%s) · %s %d (%s)", mention(w), int(rw+0.5), signed(dw), mention(l), int(rl+0.5), signed(dl))
+	return line + fmt.Sprintf(" · %s %d (%s) · %s %d (%s)", mention(w), Shown(rw), signed(dw), mention(l), Shown(rl), signed(dl))
 }
 
 func BattleButtons(m *Match) []discordgo.MessageComponent {
+	id := strconv.FormatInt(m.ID, 10)
+	if m.Report.State == StateFinal && m.Report.FinalBy == FinalByModded && !m.AutoWindowDone {
+		return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
+			discordgo.Button{Label: "Dispute", Style: discordgo.DangerButton, CustomID: "rep:" + id + ":dispute"},
+		}}}
+	}
 	if !m.Report.Open() {
 		return []discordgo.MessageComponent{}
 	}
-	id := strconv.FormatInt(m.ID, 10)
 	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
 		discordgo.Button{Label: "Report score", Style: discordgo.PrimaryButton, CustomID: "rep:" + id + ":score"},
 		discordgo.Button{Label: "Didn't finish", Style: discordgo.SecondaryButton, CustomID: "rep:" + id + ":dnf"},
@@ -147,7 +193,7 @@ const (
 )
 
 // ScoreModal is the form a player fills in after pressing Report score. prev pre-fills it with the player's own
-// earlier claim (from their point of view), if any.
+// earlier claim, else the modded ROM's suggestion (both in the A/B frame, shown from the player's point of view).
 func ScoreModal(matchID int64, side, prev string) *discordgo.InteractionResponseData {
 	var mine, theirs, draws string
 	if sc, ok := ParseClaim(prev); ok {
@@ -200,6 +246,10 @@ func ModalValues(comps []discordgo.MessageComponent) map[string]string {
 func ModQueueText(m *Match) string {
 	base := fmt.Sprintf("Disputed session `#%d`: %s vs %s · %s · %s\n%s reported %s\n%s reported %s", m.ID, mention(m.A), mention(m.B),
 		ts(m.StartedAt, "f"), minutes(m.DurationS), mention(m.A), claimText(m, m.Report.ClaimA), mention(m.B), claimText(m, m.Report.ClaimB))
+	if m.Report.DisputedBy != "" {
+		base = fmt.Sprintf("Disputed modded-ROM result `#%d`: %s vs %s · %s · %s\nThe modded ROM reported %s\n%s says that's wrong.",
+			m.ID, mention(m.A), mention(m.B), ts(m.StartedAt, "f"), minutes(m.DurationS), claimText(m, m.Report.ClaimA), mention(m.Report.DisputedBy))
+	}
 	switch m.Report.State {
 	case StateDisputed:
 		return base + "\nPick which report to use:"
@@ -223,6 +273,12 @@ func ModQueueButtons(m *Match, nameA, nameB string) []discordgo.MessageComponent
 		return []discordgo.MessageComponent{}
 	}
 	id := strconv.FormatInt(m.ID, 10)
+	if m.Report.DisputedBy != "" {
+		return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
+			discordgo.Button{Label: "Keep the modded result", Style: discordgo.PrimaryButton, CustomID: "mod:" + id + ":a"},
+			discordgo.Button{Label: "Void", Style: discordgo.SecondaryButton, CustomID: "mod:" + id + ":void"},
+		}}}
+	}
 	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
 		discordgo.Button{Label: label("Use " + nameA + "'s score"), Style: discordgo.PrimaryButton, CustomID: "mod:" + id + ":a"},
 		discordgo.Button{Label: label("Use " + nameB + "'s score"), Style: discordgo.PrimaryButton, CustomID: "mod:" + id + ":b"},
@@ -260,21 +316,57 @@ func escapeName(s string) string {
 	return out
 }
 
-// LeaderboardText: board rows with names already resolved (names[discord id], plain text). Record = rated sessions W–L–D.
+// LeaderboardText: board rows with names already resolved (names[discord id], plain text; igns[discord id] is shown
+// after it when it differs). Record = rated sessions W–L–D. Shows page (1-based) of BoardPage rows; footer for the
+// viewer's own place (own = 0: not on the board).
 func LeaderboardText(board []*PlayerRating, names map[string]string, limit int) string {
+	return LeaderboardPage(board, names, nil, 1, limit, "", 0)
+}
+
+// LeaderboardPage is LeaderboardText with in-game names, a page and the viewer's place.
+func LeaderboardPage(board []*PlayerRating, names, igns map[string]string, page, per int, viewer string, own int) string {
 	if len(board) == 0 {
 		return fmt.Sprintf("No one on the board yet: it takes %d rated sessions, with one in the last 30 days.", LeaderboardMinN)
 	}
+	pages := (len(board) + per - 1) / per
+	if page < 1 {
+		page = 1
+	}
+	if page > pages {
+		page = pages
+	}
 	var b strings.Builder
-	b.WriteString("**FFC leaderboard** (Elo · sessions W–L–D)\n")
-	for i, p := range board {
-		if i >= limit {
-			break
+	b.WriteString("**FFC leaderboard** (Elo · sessions W–L–D)")
+	if pages > 1 {
+		fmt.Fprintf(&b, " · page %d/%d", page, pages)
+	}
+	b.WriteString("\n")
+	for i := (page - 1) * per; i < len(board) && i < page*per; i++ {
+		p := board[i]
+		name := escapeName(names[p.DiscordID])
+		if ign := strings.TrimSpace(igns[p.DiscordID]); ign != "" && !strings.EqualFold(ign, strings.TrimSpace(names[p.DiscordID])) {
+			name += " (" + escapeName(ign) + ")"
 		}
-		fmt.Fprintf(&b, "%d. %s · %d · %d–%d–%d\n", i+1, escapeName(names[p.DiscordID]), int(p.Rating+0.5), p.Wins, p.Losses, p.Draws)
+		fmt.Fprintf(&b, "%d. %s · %d · %d–%d–%d\n", i+1, name, Shown(p.Rating), p.Wins, p.Losses, p.Draws)
+	}
+	if viewer != "" {
+		if own > 0 {
+			fmt.Fprintf(&b, "You are #%d.\n", own)
+		} else {
+			b.WriteString("You're not on this board yet.\n")
+		}
 	}
 	fmt.Fprintf(&b, "-# %d rated sessions and one in the last 30 days to appear.", LeaderboardMinN)
-	return b.String()
+	return truncRunes(b.String(), 1990)
+}
+
+// truncRunes cuts s to at most n characters (runes, never in the middle of one), with "…" when it was cut.
+func truncRunes(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n-1]) + "…"
 }
 
 // TopSeason: results by season XP, highest first (ties by id), at most n.
@@ -316,6 +408,7 @@ var eventLabels = map[string]string{
 	EventLinkStarted: "Link attempts started", EventLinkDone: "Links completed", EventLinkExpired: "Link codes expired",
 	EventReportPosted: "Battle posts", EventReportAnswered: "Score reports", EventFinal: "Sessions settled",
 	EventDisputed: "Disputes", EventExpired: "Sessions expired (no reports)", EventVoided: "Voided by mods",
+	EventAutoFinal: "Settled by the modded ROM", EventModCreated: "Entered by mods", EventModScore: "Scores corrected by mods",
 }
 
 // StatsText renders /stats: every event kind, zeros included, in a fixed order.

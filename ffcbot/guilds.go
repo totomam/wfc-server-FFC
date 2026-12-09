@@ -30,6 +30,7 @@ func Merge(g GuildConfig, s GuildSettings) GuildConfig {
 	g.TournamentChannel = pick(s.TournamentChannel, g.TournamentChannel)
 	g.ModRole = pick(s.ModRole, g.ModRole)
 	g.WeeklyScope = pick(s.WeeklyScope, g.WeeklyScope)
+	g.LogChannel = pick(s.LogChannel, g.LogChannel)
 	return g
 }
 
@@ -42,7 +43,7 @@ func (b *Bot) reloadGuilds(ctx context.Context) {
 	}
 	m := map[string]GuildConfig{}
 	var order []string
-	for _, g := range b.cfg.Guilds {
+	for _, g := range b.cfg().Guilds {
 		m[g.GuildID] = Merge(g, settings[g.GuildID])
 		order = append(order, g.GuildID)
 	}
@@ -56,7 +57,7 @@ func (b *Bot) guild(id string) *GuildConfig {
 	b.gmu.RLock()
 	defer b.gmu.RUnlock()
 	if b.gs == nil {
-		return b.cfg.Guild(id) // before reloadGuilds (tests)
+		return b.cfg().Guild(id) // before reloadGuilds (tests)
 	}
 	g, ok := b.gs[id]
 	if !ok {
@@ -70,7 +71,7 @@ func (b *Bot) guildList() []GuildConfig {
 	b.gmu.RLock()
 	defer b.gmu.RUnlock()
 	if b.gs == nil {
-		return append([]GuildConfig(nil), b.cfg.Guilds...)
+		return append([]GuildConfig(nil), b.cfg().Guilds...)
 	}
 	out := make([]GuildConfig, 0, len(b.gorder))
 	for _, id := range b.gorder {
@@ -226,8 +227,11 @@ func (b *Bot) cmdSetup(i *discordgo.InteractionCreate, g *GuildConfig, opts []*d
 			if v, ok := o.Value.(string); ok && (v == ScopeGlobal || v == ScopeServer) {
 				set.WeeklyScope = v
 			}
+		case "log_channel":
+			set.LogChannel = optID(o)
 		}
 	}
+	postRules, _ := optBool(opts, "post_rules")
 	ctx, cancel := b.ctx()
 	defer cancel()
 	if err := b.store.SetGuildChannels(ctx, set, i.Member.User.ID); err != nil {
@@ -237,7 +241,13 @@ func (b *Bot) cmdSetup(i *discordgo.InteractionCreate, g *GuildConfig, opts []*d
 	}
 	b.reloadGuilds(ctx)
 	log.Printf("setup in %s by %s", g.GuildID, i.Member.User.ID)
-	b.replyEphemeral(i, SetupText(*b.guild(g.GuildID)))
+	cur := *b.guild(g.GuildID)
+	text := SetupText(cur)
+	if postRules {
+		text += "\n" + b.postRules(&cur)
+	}
+	b.modLog(ctx, g.GuildID, "⚙️ "+mention(i.Member.User.ID)+" changed this server's FFC BOT settings with /setup.")
+	b.replyEphemeral(i, text)
 }
 
 // optID: a channel/role option's id.
@@ -275,36 +285,38 @@ func SetupText(g GuildConfig) string {
 		"Leaderboard: " + ch(g.LeaderboardChannel),
 		"Mod queue: " + ch(g.ModQueueChannel),
 		"Tournaments: " + ch(g.TournamentChannel),
+		"Mod log: " + ch(g.LogChannel),
 		"Mod role: " + role,
 		"Weekly leaderboard shows: " + weekly,
 		"Status: " + trust,
 	}, "\n")
 }
 
-// cmdLeaderboardScoped: global board with this server's names; scope "here" keeps only this server's members.
-func (b *Bot) cmdLeaderboardScoped(i *discordgo.InteractionCreate, g *GuildConfig, scope string) {
+// cmdLeaderboardScoped: global board with this server's names; scope "here" keeps only this server's members. page
+// (1-based, 20 a page; 0 = 1) and a footer with the viewer's own place.
+func (b *Bot) cmdLeaderboardScoped(i *discordgo.InteractionCreate, g *GuildConfig, scope string, page int) {
 	b.defer_(i, false)
 	ctx, cancel := b.ctx()
 	defer cancel()
-	ratings, err := b.store.Ratings(ctx)
+	board, err := b.visibleBoard(ctx, g.GuildID, scope == "here")
 	if err != nil {
 		b.editReply(i, "Couldn't read the leaderboard. Try again in a minute.")
 		return
 	}
-	board := Board(ratings, b.now())
+	if page < 1 {
+		page = 1
+	}
+	const per = 20
+	if pages := (len(board) + per - 1) / per; pages > 0 && page > pages {
+		page = pages
+	}
+	names, igns := b.boardNames(ctx, g.GuildID, board, page, per)
 	title := ""
 	if scope == "here" {
-		board = FilterBoard(board, func(id string) bool { return b.isMember(g.GuildID, id) })
 		title = "**This server's players**\n"
 	}
-	names := map[string]string{}
-	for k, p := range board {
-		if k >= 20 {
-			break
-		}
-		names[p.DiscordID] = b.displayName(g.GuildID, p.DiscordID)
-	}
-	b.editReply(i, title+LeaderboardText(board, names, 20))
+	viewer := i.Member.User.ID
+	b.editReply(i, title+LeaderboardPage(board, names, igns, page, per, viewer, RankOf(board, viewer)))
 }
 
 // sendTo posts text in a channel with only the given users pingable.
@@ -317,4 +329,45 @@ func (b *Bot) sendTo(channel, text string, comps []discordgo.MessageComponent, u
 		am = &discordgo.MessageAllowedMentions{Users: users}
 	}
 	return b.s.ChannelMessageSendComplex(channel, &discordgo.MessageSend{Content: text, Components: comps, AllowedMentions: am})
+}
+
+// reloadConfig (SIGHUP): re-reads the config file without a restart. The server list (allowlist, main server,
+// channels, mod roles, log channels), main_invite_url, announce_links and weekly_post take effect at once; servers
+// no longer listed are left, newly listed ones get the commands. Settings that need a restart (token, API, database,
+// rating day, seasons, level table) keep their running values; a log line says when they changed.
+func (b *Bot) reloadConfig() {
+	cur := b.cfg()
+	nc, err := LoadConfig(b.cfgPath)
+	if err != nil {
+		log.Printf("config reload refused: %v", err)
+		ctx, cancel := b.ctx()
+		b.modLogMain(ctx, "⚠️ Config reload refused (the running config stays): "+truncRunes(err.Error(), 300))
+		cancel()
+		return
+	}
+	merged := *cur
+	merged.Guilds, merged.MainInviteURL, merged.AnnounceLinks, merged.WeeklyPost = nc.Guilds, nc.MainInviteURL, nc.AnnounceLinks, nc.WeeklyPost
+	if fmt.Sprint(cur.AppID, cur.TokenFile, cur.APIBase, cur.APIKeyFile, cur.DatabaseURL, cur.RatingDay.Zone, cur.RatingDay.ResetHour != nil,
+		cur.Seasons, cur.RankXPTable) != fmt.Sprint(nc.AppID, nc.TokenFile, nc.APIBase, nc.APIKeyFile, nc.DatabaseURL, nc.RatingDay.Zone,
+		nc.RatingDay.ResetHour != nil, nc.Seasons, nc.RankXPTable) {
+		log.Printf("config reload: token/API/database/rating day/seasons/level table changes need a restart; kept the running values")
+	}
+	b.cfgp.Store(&merged)
+	ctx, cancel := b.ctx()
+	defer cancel()
+	b.reloadGuilds(ctx)
+	if b.s != nil && b.s.State != nil {
+		for _, g := range b.s.State.Guilds {
+			if b.guild(g.ID) == nil {
+				log.Printf("config reload: leaving %s (no longer listed)", g.ID)
+				b.leaveWithNote(&discordgo.GuildCreate{Guild: g})
+				continue
+			}
+			if _, err := b.s.ApplicationCommandBulkOverwrite(merged.AppID, g.ID, commands); err != nil {
+				log.Printf("register commands in %s: %v", g.ID, err)
+			}
+		}
+	}
+	log.Printf("config reloaded: %d server(s)", len(merged.Guilds))
+	b.modLogMain(ctx, fmt.Sprintf("🔄 Config reloaded: %d server(s).", len(merged.Guilds)))
 }

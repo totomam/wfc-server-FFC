@@ -283,6 +283,8 @@ Read-only JSON on the NAS HTTP port, no auth, CORS `*`; computed on read from `m
   bot moves the ratings), `GET results?a=PID&b=PID&from=RFC3339&to=RFC3339` (confirmed modded-ROM battle reports of
   the pair, either order, window at most 24 h; abandon and single rows left out).
 - Results, Elo, levels and the leaderboard live in the bot's own database (ffcbot/README.md), not here.
+  Bot v2 (2026-12-09) uses `banned` (hides banned players, skips their sessions), `transfer` (/transfer) and
+  `results` (finalises a session from confirmed modded-ROM reports, 24 h dispute); see ffcbot/README.md "v2".
 
 ## Stats collection for the ops dashboard (ops 2026-12-07, owner: "Implement all")
 Off unless config.xml `<ffcStats><enabled>true</enabled>` (`backupDir` default `/var/backups`, `backupGlob` default

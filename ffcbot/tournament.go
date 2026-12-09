@@ -13,9 +13,14 @@ import (
 //   - Formats: double elimination (winners + losers bracket, one grand final; an optional bracket reset is off by
 //     default) and Swiss (pair by score then Elo, no rematches, a bye to the lowest-ranked player without one,
 //     standings with a Buchholz tiebreak).
-//   - Each match is a best-of-1/3/5 SET, decided by the agreed (or mod-resolved) score of a battle session between
-//     the two players: first to Need(bo) battle wins. Draws don't count toward wins. A score that doesn't reach the
-//     required wins leaves the set open (play on: the next session between them counts, or a mod sets the result).
+//   - Each match is a best-of-1/3/5 SET, decided by the agreed (or mod-resolved) scores of the battle sessions between
+//     the two players since the set opened (several sessions can count, also one played while an earlier one is
+//     still being reported), added up in session order: the set is decided at the first session after which one
+//     player has reached Need(bo) wins AND has more wins than the other. The score form can't say in which order the
+//     battles were won, so a session that takes both players past Need (a rematch inside a Bo1) goes to whoever won
+//     more; an exact tie leaves the set open and is flagged to the tournament's mods. Draws don't count toward wins.
+//   - A result change of a decided set (a voided session, a mod's correction) reopens or changes the set and rolls the
+//     bracket back only while no later dependent set has been played (CanRollback); otherwise it is flagged to mods.
 
 const (
 	FormatDoubleElim = "double_elimination"
@@ -42,17 +47,46 @@ func Need(bo int) int { return bo/2 + 1 }
 // ValidBestOf: 1, 3 or 5.
 func ValidBestOf(bo int) bool { return bo == 1 || bo == 3 || bo == 5 }
 
-// DecideSet: who took a best-of-bo set from battle wins aw (player A) and bw (player B). winner is "a", "b", or ""
-// when the set is incomplete (neither reached the required wins) or impossible (both did).
+// DecideSet: who took a best-of-bo set from battle wins aw (player A) and bw (player B): the player with MORE wins,
+// once that player has at least Need(bo). "" when the set is still open (nobody reached Need, or an exact tie).
 func DecideSet(bo, aw, bw int) string {
 	n := Need(bo)
 	switch {
-	case aw >= n && bw < n:
+	case aw > bw && aw >= n:
 		return ClaimA
-	case bw >= n && aw < n:
+	case bw > aw && bw >= n:
 		return ClaimB
 	}
 	return ""
+}
+
+// SetTie: both players reached the required wins with the same count: the set can't be decided by play (mods).
+func SetTie(bo, aw, bw int) bool { return aw == bw && aw >= Need(bo) }
+
+// SetSession is one final session attached to a set: its side A and its score in the session's A/B frame.
+type SetSession struct {
+	ID    int64
+	A     string
+	Score Score
+}
+
+// RecomputeSet: the set's battle wins and result from its final sessions in session order (oriented to the set's
+// A/B). It stops at the first session that decides the set; later sessions don't count toward it. used = how many
+// sessions counted. tie = the added-up score is an exact tie at or past Need (flag to mods).
+func RecomputeSet(bo int, setA string, sessions []SetSession) (aw, bw int, winner string, tie bool, used int) {
+	for _, ss := range sessions {
+		a, b := ss.Score.A, ss.Score.B
+		if ss.A != setA {
+			a, b = b, a
+		}
+		aw += a
+		bw += b
+		used++
+		if w := DecideSet(bo, aw, bw); w != "" {
+			return aw, bw, w, false, used
+		}
+	}
+	return aw, bw, "", SetTie(bo, aw, bw), used
 }
 
 // Source: where a match slot's player comes from.
@@ -72,16 +106,19 @@ type TMatch struct {
 	State          string
 	Winner, Loser  string
 	AWins, BWins   int
-	Forfeit        bool // decided by forfeit/deadline, not by play
-	NotNeeded      bool // a bracket reset that wasn't played
-	SessionID      int64
+	Forfeit        bool   // decided by forfeit/deadline, not by play
+	NotNeeded      bool   // a bracket reset that wasn't played
+	SessionID      int64  // the latest session attached to the set (informational)
 	DecidedBy      string // "play", "bye", "forfeit", "mod:<id>", "deadline"
 	ReadyA, ReadyB bool
 
 	// Bookkeeping for the Discord side (tournament_bot.go); the pure functions ignore these.
-	PlayableAt, Deadline time.Time
-	Flagged              bool // deadline passed with no clear forfeit: sent to the mods once
-	MsgChannel, MsgID    string
+	PlayableAt, Deadline   time.Time
+	Flagged                bool // deadline passed with no clear forfeit: sent to the mods once
+	MsgChannel, MsgID      string
+	RemindHalf, RemindHour bool   // deadline reminders shown (half the time left, 1 h left)
+	MsgHash                string // what the pairing post shows now (edit only when it changes)
+	TieFlagged             bool   // an exact tie was flagged to the mods
 }
 
 func log2ceil(n int) int {
@@ -391,21 +428,28 @@ func SwissPair(standings []Standing, active map[string]bool) [][2]string {
 	for i, s := range pool {
 		ids[i] = s.ID
 	}
-	if res, ok := pairRec(ids, met); ok {
+	budget := swissPairBudget
+	if res, ok := pairRec(ids, met, &budget); ok {
 		return append(res, pairs...)
 	}
-	// Everyone has met everyone available: pair in order, rematches allowed.
-	for i := 0; i+1 < len(ids); i += 2 {
-		pairs = append([][2]string{{ids[i], ids[i+1]}}, pairs...)
-	}
-	return pairs
+	// No rematch-free pairing found within the budget (or none exists): pair greedily, avoiding rematches where the
+	// next players allow it. Never slow, never hangs.
+	return append(greedyPair(ids, met), pairs...)
 }
 
-// pairRec pairs ids[0] with the highest-ranked opponent it hasn't met, recursively (bounded backtracking).
-func pairRec(ids []string, met map[string]bool) ([][2]string, bool) {
+// swissPairBudget bounds the backtracking (calls of pairRec) for one round.
+const swissPairBudget = 20000
+
+// pairRec pairs ids[0] with the highest-ranked opponent it hasn't met, recursively. It gives up (false) when the
+// budget runs out.
+func pairRec(ids []string, met map[string]bool, budget *int) ([][2]string, bool) {
 	if len(ids) == 0 {
 		return nil, true
 	}
+	if *budget <= 0 {
+		return nil, false
+	}
+	*budget--
 	first := ids[0]
 	for j := 1; j < len(ids); j++ {
 		if met[pairKey(first, ids[j])] {
@@ -414,9 +458,124 @@ func pairRec(ids []string, met map[string]bool) ([][2]string, bool) {
 		rest := make([]string, 0, len(ids)-2)
 		rest = append(rest, ids[1:j]...)
 		rest = append(rest, ids[j+1:]...)
-		if sub, ok := pairRec(rest, met); ok {
+		if sub, ok := pairRec(rest, met, budget); ok {
 			return append([][2]string{{first, ids[j]}}, sub...), true
+		}
+		if *budget <= 0 {
+			return nil, false
 		}
 	}
 	return nil, false
+}
+
+// greedyPair: each remaining top player with the next one they haven't met, else the next one (a rematch).
+func greedyPair(ids []string, met map[string]bool) [][2]string {
+	rest := append([]string(nil), ids...)
+	var out [][2]string
+	for len(rest) >= 2 {
+		first, pick := rest[0], 1
+		for j := 1; j < len(rest); j++ {
+			if !met[pairKey(first, rest[j])] {
+				pick = j
+				break
+			}
+		}
+		out = append(out, [2]string{first, rest[pick]})
+		rest = append(append([]string(nil), rest[1:pick]...), rest[pick+1:]...)
+	}
+	return out
+}
+
+// ---------------------------------------------------------------- result changes of decided sets
+
+// Dependents: the keys of the matches fed (win/lose) by match key (double elimination).
+func Dependents(ms []*TMatch, key int) []int {
+	var out []int
+	for _, m := range ms {
+		for _, src := range []Source{m.SrcA, m.SrcB} {
+			if (src.Kind == "win" || src.Kind == "lose") && src.Match == key {
+				out = append(out, m.Key)
+				break
+			}
+		}
+	}
+	return out
+}
+
+// autoDecided: decided without anyone playing (a bye or an unneeded reset): it is simply re-resolved.
+func autoDecided(m *TMatch) bool {
+	return m.State == TMDone && (m.DecidedBy == "bye" || m.DecidedBy == "not_needed" || m.NotNeeded)
+}
+
+// CanRollback: whether set key's result can change without undoing a set that was already played. hasSessions(k)
+// reports battle sessions attached to set k. Double elimination: every set downstream (through byes) must be
+// undecided and without sessions. Swiss: only sets of the newest round (no later round paired yet). blockers are the
+// keys that prevent it.
+func CanRollback(ms []*TMatch, key int, swiss bool, hasSessions func(int) bool) (ok bool, blockers []int) {
+	if swiss {
+		round := ms[key].Round
+		for _, m := range ms {
+			if m.Bracket == BracketSwiss && m.Round > round {
+				blockers = append(blockers, m.Key)
+			}
+		}
+		return len(blockers) == 0, blockers
+	}
+	seen := map[int]bool{}
+	queue := Dependents(ms, key)
+	for len(queue) > 0 {
+		k := queue[0]
+		queue = queue[1:]
+		if seen[k] {
+			continue
+		}
+		seen[k] = true
+		d := ms[k]
+		switch {
+		case hasSessions != nil && hasSessions(k):
+			blockers = append(blockers, k)
+		case autoDecided(d):
+			queue = append(queue, Dependents(ms, k)...)
+		case d.State == TMDone:
+			blockers = append(blockers, k)
+		}
+	}
+	return len(blockers) == 0, blockers
+}
+
+// PostRef is a pairing post that no longer matches its set.
+type PostRef struct{ Channel, ID string }
+
+// Rollback resets every set downstream of key (double elimination; CanRollback must have said ok) so the bracket
+// re-resolves from key's new result. It returns the pairing posts of the reset sets (the caller marks them changed;
+// new posts are made for the new pairings).
+func Rollback(ms []*TMatch, key int) []PostRef {
+	var refs []PostRef
+	seen := map[int]bool{}
+	queue := Dependents(ms, key)
+	for len(queue) > 0 {
+		k := queue[0]
+		queue = queue[1:]
+		if seen[k] {
+			continue
+		}
+		seen[k] = true
+		d := ms[k]
+		if d.MsgID != "" {
+			refs = append(refs, PostRef{Channel: d.MsgChannel, ID: d.MsgID})
+		}
+		wasAuto := autoDecided(d)
+		*d = TMatch{Key: d.Key, Bracket: d.Bracket, Round: d.Round, SrcA: d.SrcA, SrcB: d.SrcB, State: TMWaiting}
+		if wasAuto {
+			queue = append(queue, Dependents(ms, k)...)
+		}
+	}
+	return refs
+}
+
+// Reopen makes a decided set playable again (its result was voided).
+func Reopen(m *TMatch) {
+	m.State, m.Winner, m.Loser, m.DecidedBy, m.Forfeit = TMPlayable, "", "", "", false
+	m.AWins, m.BWins = 0, 0
+	m.TieFlagged = false
 }

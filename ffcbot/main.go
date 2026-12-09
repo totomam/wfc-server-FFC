@@ -52,10 +52,14 @@ func main() {
 	}
 	s.Identify.Intents = discordgo.IntentsGuilds // no privileged intents
 	s.StateEnabled = true
-	b := &Bot{cfg: cfg, s: s, api: NewServerAPI(cfg.APIBase, key), store: store, now: time.Now, names: map[string]nameEntry{}}
+	b := &Bot{cfgPath: *cfgPath, s: s, api: NewServerAPI(cfg.APIBase, key), store: store, now: time.Now, names: map[string]nameEntry{}}
+	b.cfgp.Store(cfg)
 	rctx, rcancel := context.WithTimeout(context.Background(), 30*time.Second)
 	b.reloadGuilds(rctx)
 	rcancel()
+	s.AddHandler(func(_ *discordgo.Session, rl *discordgo.RateLimit) {
+		log.Printf("discord rate limit on %s: retry after %v", rl.URL, rl.RetryAfter)
+	})
 	s.AddHandler(b.onReady)
 	s.AddHandler(b.onGuildCreate)
 	s.AddHandler(b.onInteraction)
@@ -64,13 +68,20 @@ func main() {
 	}
 	defer s.Close()
 
+	b.startupMessage()
 	go b.loop(pollBattlesEvery, b.pollBattles)
 	go b.loop(pollLinksEvery, b.pollLinks)
 	go b.loop(tickEvery, b.tick)
 	go b.loop(rankSyncEvery, b.syncRanks)
 
 	sig := make(chan os.Signal, 1)
-	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
-	<-sig
+	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+	for s := range sig {
+		if s == syscall.SIGHUP {
+			b.reloadConfig()
+			continue
+		}
+		break
+	}
 	log.Printf("stopping")
 }

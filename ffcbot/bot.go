@@ -9,19 +9,25 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/bwmarrin/discordgo"
 )
 
+// cfg: the current config (replaced as a whole on reload; never modified in place).
+func (b *Bot) cfg() *Config { return b.cfgp.Load() }
+
 type Bot struct {
-	cfg   *Config
-	s     *discordgo.Session
-	api   *ServerAPI
-	store *Store
-	now   func() time.Time
+	cfgp    atomic.Pointer[Config] // swapped by a SIGHUP reload (main.go)
+	cfgPath string
+	s       *discordgo.Session
+	api     *ServerAPI
+	store   *Store
+	now     func() time.Time
 
 	mu     sync.Mutex // match state changes (buttons, mod actions, ticker) one at a time
+	postMu sync.Mutex // battle posts one at a time (the poll loop and the retry in tick)
 	rankMu sync.Mutex // rank role syncs one at a time (the 15-min loop and a season rollover)
 
 	namesMu sync.Mutex
@@ -31,6 +37,15 @@ type Bot struct {
 	gs     map[string]GuildConfig   // allowlisted server -> config file + /setup overrides
 	gorder []string                 // config order
 	gset   map[string]GuildSettings // raw /setup rows (champion role and holder)
+
+	health healthState // game API / polling health for the mod log (health.go)
+
+	cacheMu   sync.Mutex
+	banned    map[string]bool   // Discord ids with a banned linked profile (cached, bans.go)
+	ignOf     map[string]string // Discord id -> in-game name (cached)
+	codeOf    map[string]string // Discord id -> friend code of the first linked profile (cached)
+	cacheAt   time.Time
+	syncCount int // rank syncs since start (every 4th also re-checks members whose rank didn't change)
 }
 
 type nameEntry struct {
@@ -68,13 +83,30 @@ var commands = []*discordgo.ApplicationCommand{
 	{Name: "leaderboard", Description: "The Elo leaderboard", Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionString, Name: "scope", Description: "Everyone (default) or only this server's members",
 			Choices: []*discordgo.ApplicationCommandOptionChoice{{Name: "Everyone", Value: "global"}, {Name: "This server", Value: "here"}}},
+		{Type: discordgo.ApplicationCommandOptionInteger, Name: "page", Description: "Page (20 players each)", MinValue: ptrF(1)},
 	}},
+	{Name: "help", Description: "How FFC BOT works: reports, ratings, levels, tournaments"},
+	{Name: "h2h", Description: "Head-to-head record against another player", Options: []*discordgo.ApplicationCommandOption{
+		{Type: discordgo.ApplicationCommandOptionUser, Name: "user", Description: "The other player", Required: true},
+		{Type: discordgo.ApplicationCommandOptionUser, Name: "vs", Description: "Compare two other players instead of you"},
+	}},
+	{Name: "settings", Description: "Your FFC BOT settings", Options: []*discordgo.ApplicationCommandOption{
+		{Type: discordgo.ApplicationCommandOptionBoolean, Name: "hide_from_leaderboard", Description: "Leave you off leaderboards (your rating is kept)"},
+		{Type: discordgo.ApplicationCommandOptionBoolean, Name: "reminders", Description: "Name you in report reminder lines (no pings either way)"},
+	}},
+	{Name: "forget-me", Description: "Delete your FFC BOT data and unlink your profiles"},
+	{Name: "transfer", Description: "Main-server mods: move a player's profiles and history to a new Discord account", Options: []*discordgo.ApplicationCommandOption{
+		{Type: discordgo.ApplicationCommandOptionUser, Name: "old", Description: "The old account", Required: true},
+		{Type: discordgo.ApplicationCommandOptionUser, Name: "new", Description: "The new account", Required: true},
+	}},
+	{Name: "export", Description: "Main-server mods: ratings and sessions as CSV"},
+	matchCommand,
 	{Name: "unlink-player", Description: "Mods: unlink a player's profile", Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionUser, Name: "user", Description: "The player", Required: true},
 		{Type: discordgo.ApplicationCommandOptionString, Name: "friend_code", Description: "Which profile (default: all of theirs)"},
 	}},
-	{Name: "history", Description: "Mods: a player's recent matches", Options: []*discordgo.ApplicationCommandOption{
-		{Type: discordgo.ApplicationCommandOptionUser, Name: "user", Description: "The player", Required: true},
+	{Name: "history", Description: "Your recent sessions (main-server mods: anyone's)", Options: []*discordgo.ApplicationCommandOption{
+		{Type: discordgo.ApplicationCommandOptionUser, Name: "user", Description: "Another player (mods)"},
 	}},
 	{Name: "void", Description: "Mods: void a match (within 7 days of its result)", Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionInteger, Name: "match", Description: "Match number (the #number on its post)", Required: true},
@@ -89,6 +121,8 @@ var commands = []*discordgo.ApplicationCommand{
 		{Type: discordgo.ApplicationCommandOptionRole, Name: "mod_role", Description: "The mod role"},
 		{Type: discordgo.ApplicationCommandOptionString, Name: "weekly_scope", Description: "Weekly leaderboard: everyone, or only this server's members",
 			Choices: []*discordgo.ApplicationCommandOptionChoice{{Name: "Everyone", Value: ScopeGlobal}, {Name: "This server only", Value: ScopeServer}}},
+		{Type: discordgo.ApplicationCommandOptionChannel, Name: "log_channel", Description: "Mod log (every mod action)", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
+		{Type: discordgo.ApplicationCommandOptionBoolean, Name: "post_rules", Description: "Post the rules in the link and battle channels (and pin them if allowed)"},
 	}},
 	tournamentCommand,
 }
@@ -104,7 +138,7 @@ func (b *Bot) onGuildCreate(s *discordgo.Session, g *discordgo.GuildCreate) {
 		b.leaveWithNote(g)
 		return
 	}
-	if _, err := s.ApplicationCommandBulkOverwrite(b.cfg.AppID, g.ID, commands); err != nil {
+	if _, err := s.ApplicationCommandBulkOverwrite(b.cfg().AppID, g.ID, commands); err != nil {
 		log.Printf("register commands in %s: %v", g.ID, err)
 	}
 }
@@ -194,7 +228,21 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 		case "profile":
 			b.cmdProfile(i, g, d.Options)
 		case "leaderboard":
-			b.cmdLeaderboardScoped(i, g, optString(d.Options, "scope"))
+			b.cmdLeaderboardScoped(i, g, optString(d.Options, "scope"), int(optInt(d.Options, "page")))
+		case "help":
+			b.cmdHelp(i, g)
+		case "h2h":
+			b.cmdH2H(i, g, d.Options)
+		case "settings":
+			b.cmdSettings(i, d.Options)
+		case "forget-me":
+			b.cmdForgetMe(i)
+		case "transfer":
+			b.cmdTransfer(i, g, d.Options)
+		case "export":
+			b.cmdExport(i, g)
+		case "match":
+			b.cmdMatch(i, g, d)
 		case "setup":
 			b.cmdSetup(i, g, d.Options)
 		case "tournament":
@@ -221,6 +269,10 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 			b.onModButton(i, g, id)
 		case strings.HasPrefix(id, "trn:"):
 			b.onReadyButton(i, id)
+		case strings.HasPrefix(id, "tci:"):
+			b.onCheckInButton(i, id)
+		case strings.HasPrefix(id, "forget:"):
+			b.onForgetConfirm(i, id)
 		}
 	case discordgo.InteractionModalSubmit:
 		d := i.ModalSubmitData()
@@ -273,7 +325,7 @@ func (b *Bot) cmdLink(i *discordgo.InteractionCreate, g *GuildConfig, opts []*di
 		"**3.** Wait for the ✅ message in this channel. It appears within a minute of you connecting.\n"+
 		"If 15 minutes pass first, run /link again for a new code. You can delete this friend afterwards.\n"+
 		"ℹ️ Once linked, your battles against other linked players are posted in <#%s> and count for the public leaderboard.",
-		escapeName(res.Name), fmtFC(res.ChallengeCode), g.BattleChannel)+LinkHint(g, b.cfg.MainInviteURL))
+		escapeName(res.Name), fmtFC(res.ChallengeCode), g.BattleChannel)+LinkHint(g, b.cfg().MainInviteURL))
 }
 
 // pickProfile: the profile matching friendCode, or the only one when friendCode is empty.
@@ -362,11 +414,15 @@ func (b *Bot) cmdUnlinkPlayer(i *discordgo.InteractionCreate, g *GuildConfig, op
 		}
 	}
 	log.Printf("mod %s unlinked %d profile(s) of %s", i.Member.User.ID, n, u.ID)
+	b.modLogMain(ctx, fmt.Sprintf("🔗 %s unlinked %d profile(s) of %s.", mention(i.Member.User.ID), n, mention(u.ID)))
 	b.replyEphemeral(i, fmt.Sprintf("Unlinked %d profile(s) from %s.", n, mention(u.ID)))
 }
 
 // displayName: server nickname, else global display name, else username. Cached for nameTTL.
 func (b *Bot) displayName(guildID, userID string) string {
+	if IsTombstone(userID) {
+		return "(deleted player)"
+	}
 	key := guildID + ":" + userID
 	b.namesMu.Lock()
 	if e, ok := b.names[key]; ok && b.now().Sub(e.at) < nameTTL {
@@ -426,11 +482,11 @@ func (b *Bot) cmdProfile(i *discordgo.InteractionCreate, g *GuildConfig, opts []
 	}
 	ratings, _ := b.store.Ratings(ctx)
 	p := ratings[target]
-	season := b.cfg.SeasonRule().At(b.now())
+	season := b.cfg().SeasonRule().At(b.now())
 	counts, _ := b.store.RatedSessionXP(ctx, season.Start, season.End)
-	xp := b.cfg.SeasonRule().SeasonXP(season, pt.Days, counts[target])
+	xp := b.cfg().SeasonRule().SeasonXP(season, pt.Days, counts[target])
 	rank := RankFor(xp)
-	board := Board(ratings, b.now())
+	board, _ := b.visibleBoard(ctx, g.GuildID, false)
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "**%s**\n", escapeName(b.displayName(g.GuildID, target)))
 	if p == nil || p.Rated == 0 {
@@ -441,7 +497,7 @@ func (b *Bot) cmdProfile(i *discordgo.InteractionCreate, g *GuildConfig, opts []
 		if rank > 0 {
 			rankText = "#" + strconv.Itoa(rank)
 		}
-		fmt.Fprintf(&sb, "Rating: %d · Rank: %s\nSessions (W–L–D): %d–%d–%d (%d rated)\n", int(p.Rating+0.5), rankText,
+		fmt.Fprintf(&sb, "Rating: %d · Rank: %s\nSessions (W–L–D): %d–%d–%d (%d rated)\n", Shown(p.Rating), rankText,
 			p.Wins, p.Losses, p.Draws, p.Rated)
 	}
 	if p != nil && p.BattleWins+p.BattleLosses+p.BattleDraws > 0 {
@@ -453,9 +509,17 @@ func (b *Bot) cmdProfile(i *discordgo.InteractionCreate, g *GuildConfig, opts []
 	} else {
 		fmt.Fprintf(&sb, "Season %d: Level %d · %d XP (top level)\n", season.N, rank, xp)
 	}
-	if season.N > 1 {
-		if r, ok, _ := b.store.SeasonResultOf(ctx, season.N-1, target); ok {
-			fmt.Fprintf(&sb, "Season %d final level: %d (%d XP)\n", season.N-1, r.Rank, r.XP)
+	if past, err := b.store.SeasonResultsOf(ctx, target); err == nil && len(past) > 0 {
+		var ps []string
+		for _, r := range past {
+			ps = append(ps, fmt.Sprintf("S%d Level %d", r.Season, r.Rank))
+		}
+		fmt.Fprintf(&sb, "Past seasons: %s\n", strings.Join(ps, " · "))
+	}
+	if fin, err := b.store.FinalOf(ctx, target); err == nil {
+		x := Extras(fin, target)
+		if t := ExtrasText(x, b.displayName(g.GuildID, x.Rival)); t != "" {
+			sb.WriteString(t + "\n")
 		}
 	}
 	var names []string
@@ -467,57 +531,57 @@ func (b *Bot) cmdProfile(i *discordgo.InteractionCreate, g *GuildConfig, opts []
 }
 
 func (b *Bot) boardText(ctx context.Context, guildID string, limit int) (string, error) {
-	ratings, err := b.store.Ratings(ctx)
-	if err != nil {
-		return "", err
-	}
-	board := Board(ratings, b.now())
-	names := map[string]string{}
-	for k, p := range board {
-		if k >= limit {
-			break
-		}
-		names[p.DiscordID] = b.displayName(guildID, p.DiscordID)
-	}
-	return LeaderboardText(board, names, limit), nil
+	return b.boardTextScope(ctx, guildID, ScopeGlobal, limit)
 }
 
 // boardTextScope: the board for a server's weekly post: global, or only that server's members (ScopeServer).
 func (b *Bot) boardTextScope(ctx context.Context, guildID, scope string, limit int) (string, error) {
-	if scope != ScopeServer {
-		return b.boardText(ctx, guildID, limit)
-	}
-	ratings, err := b.store.Ratings(ctx)
+	board, err := b.visibleBoard(ctx, guildID, scope == ScopeServer)
 	if err != nil {
 		return "", err
 	}
-	board := FilterBoard(Board(ratings, b.now()), func(id string) bool { return b.isMember(guildID, id) })
-	names := map[string]string{}
-	for k, p := range board {
-		if k >= limit {
-			break
-		}
-		names[p.DiscordID] = b.displayName(guildID, p.DiscordID)
+	names, igns := b.boardNames(ctx, guildID, board, 1, limit)
+	title := ""
+	if scope == ScopeServer {
+		title = "**This server's players**\n"
 	}
-	return "**This server's players**\n" + LeaderboardText(board, names, limit), nil
+	return title + LeaderboardPage(board, names, igns, 1, limit, "", 0), nil
 }
 
-func (b *Bot) cmdLeaderboard(i *discordgo.InteractionCreate, g *GuildConfig) {
-	b.defer_(i, false)
-	ctx, cancel := b.ctx()
-	defer cancel()
-	text, err := b.boardText(ctx, g.GuildID, 20)
+// visibleBoard: the leaderboard without banned players, players who chose to be hidden, and deleted (forgotten)
+// accounts; serverOnly keeps only guildID's members.
+func (b *Bot) visibleBoard(ctx context.Context, guildID string, serverOnly bool) ([]*PlayerRating, error) {
+	ratings, err := b.store.Ratings(ctx)
 	if err != nil {
-		b.editReply(i, "Couldn't read the leaderboard. Try again in a minute.")
-		return
+		return nil, err
 	}
-	b.editReply(i, text)
+	hidden, _ := b.store.HiddenFromBoard(ctx)
+	banned := b.bannedSet(ctx)
+	board := FilterBoard(Board(ratings, b.now()), func(id string) bool {
+		return !hidden[id] && !banned[id] && !IsTombstone(id)
+	})
+	if serverOnly {
+		board = FilterBoard(board, func(id string) bool { return b.isMember(guildID, id) })
+	}
+	return board, nil
 }
 
-// cmdStats: mods only; counts of each bot event in the last 7 days.
+// boardNames resolves the Discord names (this server's nicknames) and in-game names of one page of the board.
+func (b *Bot) boardNames(ctx context.Context, guildID string, board []*PlayerRating, page, per int) (map[string]string, map[string]string) {
+	names, igns := map[string]string{}, map[string]string{}
+	ign := b.ignMap(ctx)
+	for i := (page - 1) * per; i < len(board) && i < page*per; i++ {
+		id := board[i].DiscordID
+		names[id] = b.displayName(guildID, id)
+		igns[id] = ign[id]
+	}
+	return names, igns
+}
+
+// cmdStats: main-server mods only (the counts cover every server); each bot event in the last 7 days.
 func (b *Bot) cmdStats(i *discordgo.InteractionCreate, g *GuildConfig) {
-	if !IsMod(g, i.Member) {
-		b.replyEphemeral(i, "Only mods can do that.")
+	if !CanModerate(g, i.Member) {
+		b.replyEphemeral(i, onlyModsText(g))
 		return
 	}
 	ctx, cancel := b.ctx()
@@ -530,36 +594,32 @@ func (b *Bot) cmdStats(i *discordgo.InteractionCreate, g *GuildConfig) {
 	b.replyEphemeral(i, StatsText(counts))
 }
 
+// cmdHistory: a player's latest sessions. Everyone can see their own; main-server mods can see anyone's.
 func (b *Bot) cmdHistory(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {
-	if !CanModerate(g, i.Member) {
-		b.replyEphemeral(i, onlyModsText(g))
-		return
-	}
-	u := optUser(b.s, opts, "user")
-	if u == nil {
-		b.replyEphemeral(i, "Pick a player.")
-		return
+	target := i.Member.User.ID
+	if u := optUser(b.s, opts, "user"); u != nil && u.ID != target {
+		if !CanModerate(g, i.Member) {
+			b.replyEphemeral(i, "You can only see your own history (main-server mods can see anyone's).")
+			return
+		}
+		target = u.ID
 	}
 	ctx, cancel := b.ctx()
 	defer cancel()
-	ms, err := b.store.History(ctx, u.ID, 15)
+	ms, err := b.store.History(ctx, target, 15)
 	if err != nil {
 		b.replyEphemeral(i, "Couldn't read the history.")
 		return
 	}
 	if len(ms) == 0 {
-		b.replyEphemeral(i, "No matches for "+mention(u.ID)+".")
+		b.replyEphemeral(i, "No sessions for "+mention(target)+".")
 		return
 	}
 	var lines []string
 	for _, m := range ms {
 		lines = append(lines, BattleText(m))
 	}
-	text := strings.Join(lines, "\n")
-	if len(text) > 1900 {
-		text = text[:1900] + "…"
-	}
-	b.replyEphemeral(i, text)
+	b.replyEphemeral(i, truncRunes(strings.Join(lines, "\n"), 1900))
 }
 
 // ---------------------------------------------------------------- match posts
@@ -592,24 +652,32 @@ func (b *Bot) render(ctx context.Context, m *Match) {
 	}
 }
 
-// pollBattles posts new battles between two linked players (different accounts).
+// pollBattles records new battles between two linked players (different accounts) and posts them. The cursor only
+// moves past a battle once it is stored (a database error stops the round; the same battles come again next time);
+// a stored session whose post failed is retried by retryPosts every minute.
 func (b *Bot) pollBattles() {
 	ctx, cancel := b.ctx()
 	defer cancel()
 	cur, err := b.store.Meta(ctx, "battle_cursor")
 	if err != nil {
 		log.Printf("cursor: %v", err)
+		b.healthFail(ctx, "bot database", err)
 		return
 	}
 	after, _ := strconv.ParseInt(cur, 10, 64)
 	bs, err := b.api.Battles(ctx, after, 100)
 	if err != nil {
 		log.Printf("battles: %v", err)
+		b.healthFail(ctx, "game server API", err)
 		return
 	}
+	b.healthOK(ctx)
 	for _, sb := range bs {
 		if sb.HostDiscord != "" && sb.GuestDiscord != "" && sb.HostDiscord != sb.GuestDiscord {
-			b.postBattle(ctx, sb)
+			if err := b.recordBattle(ctx, sb); err != nil {
+				log.Printf("record battle %d: %v (retried next poll)", sb.ID, err)
+				return
+			}
 		}
 		if err := b.store.SetMeta(ctx, "battle_cursor", strconv.FormatInt(sb.ID, 10)); err != nil {
 			log.Printf("cursor save: %v", err)
@@ -618,33 +686,87 @@ func (b *Bot) pollBattles() {
 	}
 }
 
-func (b *Bot) postBattle(ctx context.Context, sb ServerBattle) {
+// NewMatch turns a server battle into the bot's session row: pending, or skipped (too short, or a banned player).
+func NewMatch(sb ServerBattle) *Match {
 	m := &Match{ID: sb.ID, A: sb.HostDiscord, B: sb.GuestDiscord, APID: sb.HostPID, BPID: sb.GuestPID, MType: sb.MType,
 		StartedAt: sb.StartedAt, EndedAt: sb.EndedAt, DurationS: int(sb.DurationS)}
 	m.Report = Report{EndedAt: sb.EndedAt, State: StatePending}
-	if m.DurationS < MinSessionS {
-		m.Report.State = StateSkipped // a connect-and-drop, not a battle: recorded, never posted
+	switch {
+	case sb.HostBanned || sb.GuestBanned:
+		m.Report.State, m.SkipReason = StateSkipped, "banned" // never posted, never rated
+	case m.DurationS < MinSessionS:
+		m.Report.State, m.SkipReason = StateSkipped, "short" // a connect-and-drop, not a battle
 	}
-	ok, err := b.store.InsertMatch(ctx, m)
-	if err != nil || !ok {
-		if err != nil {
-			log.Printf("insert match %d: %v", sb.ID, err)
-		}
-		return
+	return m
+}
+
+// recordBattle stores a battle (idempotent) and posts it if it still needs a post.
+func (b *Bot) recordBattle(ctx context.Context, sb ServerBattle) error {
+	m := NewMatch(sb)
+	if _, err := b.store.InsertMatch(ctx, m); err != nil {
+		return err
 	}
 	if m.Report.State == StateSkipped {
+		return nil
+	}
+	stored, err := b.store.Match(ctx, m.ID)
+	if err != nil {
+		return err
+	}
+	if !stored.Posted {
+		b.postMatch(ctx, stored)
+	}
+	return nil
+}
+
+// retryPosts posts every stored session whose post is still missing (last ExpireAfter).
+func (b *Bot) retryPosts(ctx context.Context) {
+	ms, err := b.store.UnpostedMatches(ctx, b.now().Add(-ExpireAfter))
+	if err != nil {
 		return
 	}
-	b.mu.Lock() // tournament sets are changed under b.mu (tournament_bot.go)
-	label := b.tournamentForSession(ctx, m)
+	for _, m := range ms {
+		b.postMatch(ctx, m)
+	}
+}
+
+// postMatch attaches a new session to a tournament set, applies a modded-ROM result, then posts it to every target
+// server that doesn't have it yet. Posted once the main server's post exists. One at a time (postMu).
+func (b *Bot) postMatch(ctx context.Context, m *Match) {
+	b.postMu.Lock()
+	defer b.postMu.Unlock()
+	if fresh, err := b.store.Match(ctx, m.ID); err == nil {
+		*m = *fresh
+	}
+	if m.Posted || m.Report.State == StateSkipped {
+		return
+	}
+	b.mu.Lock()
+	if m.TID == 0 {
+		b.tournamentForSession(ctx, m)
+	}
+	b.applyModded(ctx, m)
 	b.mu.Unlock()
 	text := BattleText(m)
-	if label != "" {
+	if label := b.tournamentLabel(ctx, m); label != "" {
 		text = label + "\n" + text
 	}
+	have := map[string]bool{}
+	if posts, err := b.store.Posts(ctx, m.ID); err == nil {
+		for _, p := range posts {
+			if p.Kind == "battle" {
+				have[p.GuildID] = true
+			}
+		}
+	}
+	mainPosted := false
 	for _, tg := range PostTargets(b.guildList(), b.isMember, m.A, m.B) {
 		g := b.guild(tg.GuildID)
 		if g == nil {
+			continue
+		}
+		if have[g.GuildID] {
+			mainPosted = mainPosted || g.Main
 			continue
 		}
 		msg, err := b.sendTo(g.BattleChannel, text, BattleButtons(m), tg.Mentions)
@@ -654,9 +776,61 @@ func (b *Bot) postBattle(ctx context.Context, sb ServerBattle) {
 		}
 		if err := b.store.AddPost(ctx, Post{MatchID: m.ID, GuildID: g.GuildID, Kind: "battle", ChannelID: msg.ChannelID, MessageID: msg.ID}); err != nil {
 			log.Printf("save post: %v", err)
+			continue
 		}
+		mainPosted = mainPosted || g.Main
 		b.event(ctx, EventReportPosted, m.ID, g.GuildID)
 	}
+	if mainPosted {
+		m.Posted = true
+		if err := b.store.SetMatchFlags(ctx, m); err != nil {
+			log.Printf("posted flag %d: %v", m.ID, err)
+		}
+	}
+}
+
+// applyModded: when both consoles ran the modded ROM, the server has confirmed per-battle results for the session;
+// the bot settles the session with that score (players can Dispute for 24 h). Called under b.mu, before posting.
+func (b *Bot) applyModded(ctx context.Context, m *Match) {
+	if m.Report.State != StatePending || m.APID == 0 || m.BPID == 0 || m.ID < 0 {
+		return
+	}
+	rs, err := b.api.Results(ctx, m.APID, m.BPID, m.StartedAt.Add(-time.Minute), m.EndedAt.Add(3*time.Minute))
+	if err != nil || len(rs) == 0 {
+		return
+	}
+	sc, ok := ModdedScore(rs, m.APID, m.BPID)
+	if !ok {
+		return
+	}
+	prev := m.Report.State
+	if !m.Report.AutoFinal(sc.Claim(), b.now()) {
+		return
+	}
+	if err := b.store.SaveReport(ctx, m); err != nil {
+		log.Printf("save modded result %d: %v", m.ID, err)
+		return
+	}
+	b.event(ctx, EventAutoFinal, m.ID, "")
+	b.afterChange(ctx, m, prev)
+}
+
+// moddedSuggestion: the modded ROM's confirmed score for the session (A/B frame), to prefill the score form; ""
+// when there is none. Bounded to 1 s (the form must open within Discord's 3 s).
+func (b *Bot) moddedSuggestion(m *Match) string {
+	if m.APID == 0 || m.BPID == 0 || m.ID < 0 {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	rs, err := b.api.Results(ctx, m.APID, m.BPID, m.StartedAt.Add(-time.Minute), m.EndedAt.Add(3*time.Minute))
+	if err != nil {
+		return ""
+	}
+	if sc, ok := ModdedScore(rs, m.APID, m.BPID); ok {
+		return sc.Claim()
+	}
+	return ""
 }
 
 // event records a bot event; a failure is only logged.
@@ -696,7 +870,7 @@ func (b *Bot) ackUpdate(i *discordgo.InteractionCreate) {
 // "dnf" records Didn't finish. Checks first (answer within Discord's 3 s), then the change under b.mu.
 func (b *Bot) onReportButton(i *discordgo.InteractionCreate, customID string) {
 	_, id, answer, ok := parseCustomID(customID)
-	if !ok || (answer != "score" && answer != "dnf") {
+	if !ok || (answer != "score" && answer != "dnf" && answer != "dispute") {
 		return
 	}
 	ctx, cancel := b.ctx()
@@ -711,6 +885,11 @@ func (b *Bot) onReportButton(i *discordgo.InteractionCreate, customID string) {
 		b.replyEphemeral(i, "This isn't your match.")
 		return
 	}
+	if answer == "dispute" {
+		b.ackUpdate(i)
+		b.disputeModded(ctx, i, id)
+		return
+	}
 	if !m.Report.Open() {
 		b.replyEphemeral(i, "This session is already settled.")
 		return
@@ -719,6 +898,9 @@ func (b *Bot) onReportButton(i *discordgo.InteractionCreate, customID string) {
 		prev := m.Report.ClaimA
 		if side == ClaimB {
 			prev = m.Report.ClaimB
+		}
+		if prev == ClaimNone {
+			prev = b.moddedSuggestion(m)
 		}
 		if err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
 			Type: discordgo.InteractionResponseModal, Data: ScoreModal(m.ID, side, prev),
@@ -769,6 +951,28 @@ func (b *Bot) onScoreSubmit(i *discordgo.InteractionCreate, d discordgo.ModalSub
 	}
 }
 
+// disputeModded: a player disputes a modded-ROM result within its 24 h window; it goes to the main mod queue.
+func (b *Bot) disputeModded(ctx context.Context, i *discordgo.InteractionCreate, id int64) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	m, err := b.store.Match(ctx, id)
+	if err != nil {
+		return
+	}
+	prev := m.Report.State
+	if !m.Report.DisputeAuto(i.Member.User.ID, b.now()) {
+		b.followup(i, "This result can't be disputed any more (the 24 h window is over). Ask a mod.")
+		return
+	}
+	if err := b.store.SaveReport(ctx, m); err != nil {
+		b.followup(i, "Couldn't save that. Try again.")
+		return
+	}
+	b.event(ctx, EventDisputed, m.ID, i.GuildID)
+	b.afterChange(ctx, m, prev)
+	b.followup(i, "Sent to the mods. They'll keep the modded result or void the session.")
+}
+
 // applyClaim records side's claim on session id under b.mu and re-renders. ok=false when it wasn't recorded.
 func (b *Bot) applyClaim(ctx context.Context, i *discordgo.InteractionCreate, id int64, side, claim string) bool {
 	b.mu.Lock()
@@ -793,8 +997,13 @@ func (b *Bot) applyClaim(ctx context.Context, i *discordgo.InteractionCreate, id
 }
 
 // afterChange: record the state change (prev -> now), replay ratings if a result changed, post to #mod-queue if
-// disputed, re-render.
+// disputed, re-render, and update the tournament set the session belongs to. Caller holds b.mu.
 func (b *Bot) afterChange(ctx context.Context, m *Match, prev string) {
+	b.afterChangeForce(ctx, m, prev, false)
+}
+
+// afterChangeForce is afterChange; force = the outcome changed without a state change (a mod's /match set-score).
+func (b *Bot) afterChangeForce(ctx context.Context, m *Match, prev string, force bool) {
 	if m.Report.State != prev {
 		switch m.Report.State {
 		case StateFinal:
@@ -807,7 +1016,7 @@ func (b *Bot) afterChange(ctx context.Context, m *Match, prev string) {
 			b.event(ctx, EventVoided, m.ID, "")
 		}
 	}
-	if m.Report.State == StateFinal || m.Report.State == StateVoid {
+	if force || m.Report.State == StateFinal || m.Report.State == StateVoid || prev == StateFinal {
 		changed := b.replay(ctx)
 		if fresh, err := b.store.Match(ctx, m.ID); err == nil {
 			*m = *fresh
@@ -825,8 +1034,7 @@ func (b *Bot) afterChange(ctx context.Context, m *Match, prev string) {
 		b.postModQueue(ctx, m)
 	}
 	b.render(ctx, m)
-	if m.TID != 0 && m.Report.State != prev &&
-		(m.Report.State == StateFinal || m.Report.State == StateVoid || m.Report.State == StateExpired) {
+	if m.TID != 0 && (force || m.Report.State != prev) {
 		b.onTournamentSession(ctx, m)
 	}
 }
@@ -841,12 +1049,14 @@ func (b *Bot) replay(ctx context.Context) []int64 {
 	in := make([]RatedInput, 0, len(finals))
 	for _, m := range finals {
 		in = append(in, RatedInput{ID: m.ID, A: m.A, B: m.B, Outcome: m.Report.Outcome, StartedAt: m.StartedAt,
-			Unrated: m.TID != 0 && !m.TRated, NoCap: m.TID != 0 && m.TRated})
+			Unrated: m.TID != 0 && !m.TRated, NoCap: m.TID != 0 && m.TRated, Frozen: m.Frozen, FrozenRated: m.Rated})
 	}
-	players, deltas := ReplayWith(in, b.cfg.DayOf())
+	players, deltas := ReplayWith(in, b.cfg().DayOf())
 	changed, err := b.store.SaveReplay(ctx, players, deltas, finals)
 	if err != nil {
+		// The sessions stay unfrozen; tick() retries the replay every minute (NeedsReplay).
 		log.Printf("replay save: %v", err)
+		return nil
 	}
 	return changed
 }
@@ -906,6 +1116,11 @@ func (b *Bot) onModButton(i *discordgo.InteractionCreate, g *GuildConfig, custom
 	}
 	log.Printf("mod %s settled match %d: %s", i.Member.User.ID, id, pick)
 	b.afterChange(ctx, m, prev)
+	what := "voided it"
+	if pick != StateVoid {
+		what = "kept " + claimText(m, m.Report.Outcome)
+	}
+	b.modLogMain(ctx, fmt.Sprintf("⚖️ %s settled the dispute of session `#%d` (%s vs %s): %s.", mention(i.Member.User.ID), id, mention(m.A), mention(m.B), what))
 }
 
 func (b *Bot) cmdVoid(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {
@@ -935,37 +1150,130 @@ func (b *Bot) cmdVoid(i *discordgo.InteractionCreate, g *GuildConfig, opts []*di
 	}
 	log.Printf("mod %s voided match %d", i.Member.User.ID, id)
 	b.afterChange(ctx, m, prev)
+	b.modLogMain(ctx, fmt.Sprintf("🚫 %s voided session `#%d` (%s vs %s).", mention(i.Member.User.ID), id, mention(m.A), mention(m.B)))
 	b.editReply(i, fmt.Sprintf("Match `#%d` voided; ratings recalculated.", id))
 }
 
-// tick applies the 24 h / 7 day rules and the weekly leaderboard post.
+// tick applies the 24 h / 7 day rules, reminders, the dispute reminder, the end of modded-result dispute windows,
+// retries missing posts and failed replays, runs tournament deadlines and check-ins, then the weekly post and the
+// season rollover. Each session gets its own context, so one slow Discord edit can't starve the rest.
 func (b *Bot) tick() {
-	b.mu.Lock()
-	ctx, cancel := b.ctx()
-	ms, err := b.store.OpenMatches(ctx)
+	now := b.now()
+	lctx, lcancel := b.ctx()
+	ms, err := b.store.OpenMatches(lctx)
+	lcancel()
 	if err != nil {
 		log.Printf("open matches: %v", err)
 	}
-	now := b.now()
 	for _, m := range ms {
-		prev := m.Report.State
-		if m.Report.Tick(now) {
-			if err := b.store.SaveReport(ctx, m); err != nil {
-				log.Printf("save tick %d: %v", m.ID, err)
-				continue
-			}
-			b.afterChange(ctx, m, prev)
-		}
+		b.tickMatch(m.ID, now)
 	}
-	b.tournamentTick(ctx)
-	cancel()
+	b.tickDisputes(now)
+	b.tickAutoWindows(now)
+	rctx, rcancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	b.retryPosts(rctx)
+	if need, err := b.store.NeedsReplay(rctx); err == nil && need {
+		b.mu.Lock()
+		for _, id := range b.replay(rctx) {
+			if m, err := b.store.Match(rctx, id); err == nil {
+				b.render(rctx, m)
+			}
+		}
+		b.mu.Unlock()
+	}
+	b.mu.Lock()
+	b.tournamentTick(rctx)
+	b.checkInTick(rctx)
 	b.mu.Unlock()
+	rcancel()
 	b.weekly()
 	b.seasonRollover()
 }
 
+// tickMatch applies the time rules and reminders to one open session.
+func (b *Bot) tickMatch(id int64, now time.Time) {
+	ctx, cancel := b.ctx()
+	defer cancel()
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	m, err := b.store.Match(ctx, id)
+	if err != nil {
+		return
+	}
+	prev := m.Report.State
+	if m.Report.Tick(now) {
+		if err := b.store.SaveReport(ctx, m); err != nil {
+			log.Printf("save tick %d: %v", m.ID, err)
+			return
+		}
+		b.afterChange(ctx, m, prev)
+		return
+	}
+	if due := m.Report.ReminderDue(now); due != ReminderNone && due != m.Reminder {
+		m.Reminder, m.ReminderNamed = due, true
+		if due == ReminderWindow {
+			silent := m.B
+			if m.Report.ClaimA == ClaimNone {
+				silent = m.A
+			}
+			if st, err := b.store.Settings(ctx, silent); err == nil {
+				m.ReminderNamed = st.Reminders
+			}
+		}
+		if err := b.store.SetMatchFlags(ctx, m); err == nil {
+			b.render(ctx, m)
+		}
+	}
+}
+
+// tickDisputes posts one reminder in the main mod queue for a dispute open longer than DisputeReminderAfter.
+func (b *Bot) tickDisputes(now time.Time) {
+	ctx, cancel := b.ctx()
+	defer cancel()
+	ms, err := b.store.DisputedMatches(ctx)
+	if err != nil {
+		return
+	}
+	for _, m := range ms {
+		if m.ModqReminded || !m.Report.DisputeReminderDue(now) {
+			continue
+		}
+		for _, gid := range ModQueueGuilds(b.guildList()) {
+			if g := b.guild(gid); g != nil {
+				_, _ = b.sendTo(g.ModQueueChannel, fmt.Sprintf("⏰ Session `#%d` (%s vs %s) has been disputed for over 48 h and still needs a mod.",
+					m.ID, mention(m.A), mention(m.B)), nil, nil)
+			}
+		}
+		m.ModqReminded = true
+		_ = b.store.SetMatchFlags(ctx, m)
+	}
+}
+
+// tickAutoWindows removes the Dispute button of modded results whose 24 h window is over.
+func (b *Bot) tickAutoWindows(now time.Time) {
+	ctx, cancel := b.ctx()
+	defer cancel()
+	ms, err := b.store.AutoWindowOpen(ctx)
+	if err != nil {
+		return
+	}
+	for _, m := range ms {
+		if m.Report.CanDisputeAuto(now) {
+			continue
+		}
+		b.mu.Lock()
+		m.AutoWindowDone = true
+		if err := b.store.SetMatchFlags(ctx, m); err == nil {
+			b.render(ctx, m)
+		}
+		b.mu.Unlock()
+	}
+}
+
+// weekly posts the leaderboard in each server once a week. Each server's post is remembered separately and only
+// after it was sent, so a failed post is retried on the next tick without posting twice elsewhere.
 func (b *Bot) weekly() {
-	w := b.cfg.WeeklyPost
+	w := b.cfg().WeeklyPost
 	if !w.Enabled {
 		return
 	}
@@ -975,14 +1283,12 @@ func (b *Bot) weekly() {
 	}
 	ctx, cancel := b.ctx()
 	defer cancel()
-	if last, _ := b.store.Meta(ctx, "weekly_last"); last == today {
-		return
-	}
-	if err := b.store.SetMeta(ctx, "weekly_last", today); err != nil {
-		return
-	}
 	for _, g := range b.guildList() {
 		if g.LeaderboardChannel == "" {
+			continue
+		}
+		key := "weekly_last:" + g.GuildID
+		if last, _ := b.store.Meta(ctx, key); last == today {
 			continue
 		}
 		text, err := b.boardTextScope(ctx, g.GuildID, g.EffectiveWeeklyScope(), 20)
@@ -991,7 +1297,9 @@ func (b *Bot) weekly() {
 		}
 		if _, err := b.s.ChannelMessageSendComplex(g.LeaderboardChannel, &discordgo.MessageSend{Content: text, AllowedMentions: noMentions()}); err != nil {
 			log.Printf("weekly post in %s: %v", g.GuildID, err)
+			continue
 		}
+		_ = b.store.SetMeta(ctx, key, today)
 	}
 }
 
@@ -1005,6 +1313,11 @@ func (b *Bot) pollLinks() {
 	}
 	for _, r := range rs {
 		st, err := b.api.LinkStatus(ctx, r.RequestID)
+		var ae *APIError
+		if errors.As(err, &ae) && ae.Status == 404 {
+			// The server swept the request (finished or expired long ago): stop polling it.
+			st, err = LinkStatus{RequestID: r.RequestID, State: "expired"}, nil
+		}
 		if err != nil {
 			continue
 		}
@@ -1013,7 +1326,7 @@ func (b *Bot) pollLinks() {
 			continue
 		case "linked":
 			b.event(ctx, EventLinkDone, 0, r.GuildID)
-			if b.cfg.AnnounceLinks {
+			if b.cfg().AnnounceLinks {
 				b.announceLink(ctx, r)
 			}
 		default:
@@ -1065,7 +1378,7 @@ func (b *Bot) linkedPlayers(ctx context.Context) ([]string, error) {
 
 // seasonXPs: every listed player's XP in season s.
 func (b *Bot) seasonXPs(ctx context.Context, s Season, ids []string) (map[string]int, error) {
-	rule := b.cfg.SeasonRule()
+	rule := b.cfg().SeasonRule()
 	end := s.End
 	counts, err := b.store.RatedSessionXP(ctx, s.Start, end)
 	if err != nil {
@@ -1082,7 +1395,10 @@ func (b *Bot) seasonXPs(ctx context.Context, s Season, ids []string) (map[string
 	return out, nil
 }
 
-// syncRanks gives each linked member the role of their current rank (exactly one rank role).
+// syncRanks gives each linked member the role of their current rank (exactly one rank role). A member's rank is
+// only remembered once every role change succeeded (a failure is retried next time), and every 4th sync (hourly)
+// also re-checks members whose rank didn't change (someone who left and rejoined gets the role back). Members with
+// a banned profile get no level role. Role changes are paced (rolePace) and Discord rate limits are logged.
 func (b *Bot) syncRanks() {
 	b.rankMu.Lock()
 	defer b.rankMu.Unlock()
@@ -1092,12 +1408,15 @@ func (b *Bot) syncRanks() {
 	if err != nil {
 		return
 	}
-	season := b.cfg.SeasonRule().At(b.now())
+	season := b.cfg().SeasonRule().At(b.now())
 	xps, err := b.seasonXPs(ctx, season, ids)
 	if err != nil {
 		log.Printf("season xp: %v", err)
 		return
 	}
+	banned := b.bannedSet(ctx)
+	b.syncCount++
+	full := b.syncCount%4 == 1
 	for _, g := range b.guildList() {
 		roles, err := b.ensureRankRoles(ctx, g.GuildID)
 		if err != nil {
@@ -1106,15 +1425,26 @@ func (b *Bot) syncRanks() {
 		}
 		for _, id := range ids {
 			rank := RankFor(xps[id])
-			if have, hs, known, _ := b.store.MemberRank(ctx, g.GuildID, id); known && have == rank && hs == season.N {
+			if banned[id] {
+				rank = 0 // no level role
+			}
+			if have, hs, known, _ := b.store.MemberRank(ctx, g.GuildID, id); !full && known && have == rank && hs == season.N {
 				continue
 			}
 			mem, err := b.s.GuildMember(g.GuildID, id)
 			if err != nil {
 				continue
 			}
-			b.applyRank(g.GuildID, mem, roles, rank)
-			_ = b.store.SetMemberRank(ctx, g.GuildID, id, rank, season.N)
+			if b.applyRank(g.GuildID, mem, roles, rank) {
+				_ = b.store.SetMemberRank(ctx, g.GuildID, id, rank, season.N)
+			}
+		}
+		// A banned champion loses the champion role.
+		if gs := b.guildSettings(g.GuildID); gs.ChampionRole != "" && gs.ChampionHolder != "" && banned[gs.ChampionHolder] {
+			if err := b.s.GuildMemberRoleRemove(g.GuildID, gs.ChampionHolder, gs.ChampionRole); err == nil {
+				_ = b.store.SetChampion(ctx, g.GuildID, gs.ChampionRole, "")
+				b.reloadGuilds(ctx)
+			}
 		}
 	}
 }
@@ -1186,24 +1516,34 @@ func (b *Bot) ensureRankRoles(ctx context.Context, guildID string) (map[int]stri
 	return roles, nil
 }
 
-// applyRank: the member ends up with exactly the role of rank among the rank roles.
-func (b *Bot) applyRank(guildID string, mem *discordgo.Member, roles map[int]string, rank int) {
+// rolePace: the pause between two role changes of a bulk sync (season rollover, first sync of a server).
+const rolePace = 250 * time.Millisecond
+
+// applyRank: the member ends up with exactly the role of rank among the rank roles (rank 0 = none). ok=false when a
+// role change failed (it is retried on the next sync).
+func (b *Bot) applyRank(guildID string, mem *discordgo.Member, roles map[int]string, rank int) bool {
 	has := map[string]bool{}
 	for _, r := range mem.Roles {
 		has[r] = true
 	}
+	ok := true
 	for r, rid := range roles {
 		switch {
 		case r == rank && !has[rid]:
 			if err := b.s.GuildMemberRoleAdd(guildID, mem.User.ID, rid); err != nil {
 				log.Printf("add rank role: %v", err)
+				ok = false
 			}
+			time.Sleep(rolePace)
 		case r != rank && has[rid]:
 			if err := b.s.GuildMemberRoleRemove(guildID, mem.User.ID, rid); err != nil {
 				log.Printf("remove rank role: %v", err)
+				ok = false
 			}
+			time.Sleep(rolePace)
 		}
 	}
+	return ok
 }
 
 // seasonRollover: when a new season has started, store the ended season's final XP and ranks, post its top 10 in
@@ -1211,7 +1551,7 @@ func (b *Bot) applyRank(guildID string, mem *discordgo.Member, roles map[int]str
 func (b *Bot) seasonRollover() {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	rule := b.cfg.SeasonRule()
+	rule := b.cfg().SeasonRule()
 	cur := rule.At(b.now())
 	stored, err := b.store.Meta(ctx, "season")
 	if err != nil {
@@ -1257,6 +1597,7 @@ func (b *Bot) seasonRollover() {
 		}
 	}
 	log.Printf("season %d ended, season %d started", ended.N, cur.N)
+	b.modLogAll(ctx, fmt.Sprintf("🗓️ Season %d ended and Season %d started: levels reset to 1, final levels saved.", ended.N, cur.N))
 	b.syncRanks()
 }
 

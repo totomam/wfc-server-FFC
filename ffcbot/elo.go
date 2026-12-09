@@ -15,13 +15,20 @@ import (
 // battle W-L-D) but not rated, and does not use up either budget. The same Discord account on both sides is never
 // rated (the bot never posts such a session). Ratings are a chronological replay of every final session, so a mod
 // void simply drops a session and replays.
+//
+// Frozen rated status (owner-approved ops rule, 2026-12-09): once a session has been posted as final, its rated /
+// capped status is FROZEN (RatedInput.Frozen). A later replay never flips it: a frozen-rated session stays rated
+// (its Elo change can still move with the ratings before it), a frozen-capped one stays unrated. A session that
+// becomes final later (a dispute settled days afterwards, a mod's /match create) is checked against what is LEFT of
+// that day's budgets after every frozen-rated session of the same server day, so it is the late one that goes over
+// the cap, never a result players already saw.
 const (
 	StartRating      = 1000.0
 	KNew             = 40.0
 	KSettled         = 20.0
 	ProvisionalN     = 10
-	PairDailyRated   = 3  // rated sessions per pair per UTC day
-	PlayerDailyRated = 20 // rated sessions per player per UTC day (all opponents)
+	PairDailyRated   = 3  // rated sessions per pair per server day (serverday.go)
+	PlayerDailyRated = 20 // rated sessions per player per server day (all opponents)
 	LeaderboardMinN  = 5  // rated sessions to appear on the board
 	ActiveWindow     = 30 * 24 * time.Hour
 )
@@ -35,6 +42,8 @@ type RatedInput struct {
 	// Tournament sets (tournament.go): Unrated = the tournament doesn't count for Elo (battles still count in the
 	// battle record); NoCap = a rated tournament set, outside the daily caps (and not using up their budget).
 	Unrated, NoCap bool
+	// Frozen: the session's rated status was fixed when it was posted as final; FrozenRated is that status.
+	Frozen, FrozenRated bool
 }
 
 // MatchDelta is the replay result for one session.
@@ -109,6 +118,16 @@ func ReplayWith(in []RatedInput, dayOf DayFunc) (map[string]*PlayerRating, map[i
 	}
 	perPairDay := map[string]int{}
 	perPlayerDay := map[string]int{}
+	// Frozen rated sessions use up their day's budgets first (whenever they started that day).
+	for _, m := range ms {
+		if _, ok := ParseClaim(m.Outcome); !ok || m.A == m.B || m.Unrated || m.NoCap || !m.Frozen || !m.FrozenRated {
+			continue
+		}
+		day := "@" + dayOf(m.StartedAt)
+		perPairDay[pairKey(m.A, m.B)+day]++
+		perPlayerDay[m.A+day]++
+		perPlayerDay[m.B+day]++
+	}
 	deltas := map[int64]MatchDelta{}
 	for _, m := range ms {
 		sc, ok := ParseClaim(m.Outcome)
@@ -128,11 +147,18 @@ func ReplayWith(in []RatedInput, dayOf DayFunc) (map[string]*PlayerRating, map[i
 			deltas[m.ID] = MatchDelta{AfterA: pa.Rating, AfterB: pb.Rating}
 			continue
 		}
-		if !m.NoCap && (perPairDay[pairDay] >= PairDailyRated || perPlayerDay[aDay] >= PlayerDailyRated || perPlayerDay[bDay] >= PlayerDailyRated) {
+		switch {
+		case m.Frozen && !m.NoCap:
+			if !m.FrozenRated {
+				deltas[m.ID] = MatchDelta{Capped: true, AfterA: pa.Rating, AfterB: pb.Rating}
+				continue
+			}
+			// Frozen rated: rated, its budget already counted above.
+		case m.NoCap:
+		case perPairDay[pairDay] >= PairDailyRated || perPlayerDay[aDay] >= PlayerDailyRated || perPlayerDay[bDay] >= PlayerDailyRated:
 			deltas[m.ID] = MatchDelta{Capped: true, AfterA: pa.Rating, AfterB: pb.Rating}
 			continue
-		}
-		if !m.NoCap {
+		default:
 			perPairDay[pairDay]++
 			perPlayerDay[aDay]++
 			perPlayerDay[bDay]++
@@ -188,3 +214,6 @@ func RankOf(board []*PlayerRating, id string) int {
 	}
 	return 0
 }
+
+// Shown: a rating as players see it (rounded to the nearest point; the same rounding everywhere).
+func Shown(r float64) int { return int(math.Round(r)) }
