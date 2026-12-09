@@ -37,12 +37,12 @@ func TestPlaytimeLobbyGraceAndKeepAlive(t *testing.T) {
 	}
 }
 
-func TestPlaytimeMatchUncappedAndGap(t *testing.T) {
+func TestPlaytimeMatchLongAndGap(t *testing.T) {
 	s := &playState{status: "1"}
 	s.advance(t0, false)
 	s.setStatus("2")
 	total := 0.0
-	for i := 1; i <= 30; i++ { // 60 min of keep-alives every 2 min in a match: all counted (no stretch cap)
+	for i := 1; i <= 30; i++ { // 60 min of keep-alives every 2 min in a match: all counted (under the 2 h cap)
 		total += sum(s.advance(t0.Add(time.Duration(i)*2*time.Minute), true)).Match
 	}
 	if total != 3600 {
@@ -59,6 +59,19 @@ func TestPlaytimeMatchUncappedAndGap(t *testing.T) {
 	c = sum(s.advance(t0.Add(77*time.Minute), true))
 	if c.Active != 0 {
 		t.Fatal("gap credited", c)
+	}
+}
+
+func TestPlaytimeMatchCap2h(t *testing.T) {
+	s := &playState{status: "1"}
+	s.advance(t0, false)
+	s.setStatus("6")
+	total := 0.0
+	for i := 1; i <= 90; i++ { // 3 h of keep-alives in one unbroken match stretch: only 2 h count
+		total += sum(s.advance(t0.Add(time.Duration(i)*2*time.Minute), true)).Match
+	}
+	if total != matchCap.Seconds() {
+		t.Fatal("match cap", total)
 	}
 }
 

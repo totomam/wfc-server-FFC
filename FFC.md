@@ -261,7 +261,7 @@ Read-only JSON on the NAS HTTP port, no auth, CORS `*`; computed on read from `m
   `server_restart`. The server cannot see who won.
 - Playtime (`ffc_playtime_daily`, per profile per SERVER day: starts at `<discordBot><dayResetHour>` (default 6):00 in
   `<dayResetZone>` (default America/New_York, follows daylight saving); rows written before 2026-12-07 are UTC days
-  and stay as they are): in a match (status 2/6) counted in full (no stretch cap since 2026-12-09: rematches inside a session send no status),
+  and stay as they are): in a match (status 2/6) counted up to 2 h per unbroken stretch (owner 2026-12-09: rematches inside a session send no status; the cap stops a console left in a finished battle from earning),
   searching (3) up to 10 min, menu only 3 min after the player's last non-keep-alive command; a 15 min gap or the
   connection closing ends a stretch. Credited to the server day each part of an interval falls in (an interval that crosses the reset is split);
   the bot API's `today` / `last_7_days` totals are server days too; flushed every minute.

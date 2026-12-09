@@ -17,14 +17,16 @@ import (
 //	2 in a match (the side that sent RESERVATION)          6 in a match (the side that answered RESV_OK)
 //
 // Playtime rules (ops decision 2026-12-06, same as the playtime ranking given to the owner):
-//   - in a match (2/6): counted in full (owner 2026-12-09: a session holds several console-to-console rematches
-//     without any status change, so a long stretch is real play; the 45-min stretch cap was removed). A console that
-//     dies mid-match still ends the stretch through gapReset or the connection closing;
+//   - in a match (2/6): counted up to matchCap (2 h) per unbroken stretch (owner 2026-12-09: a session holds several
+//     console-to-console rematches without any status change, so the old 45-min cap undercounted real play; 2 h covers
+//     real sessions while a console left sitting in a finished battle stops earning). A console that dies mid-match
+//     still ends the stretch through gapReset or the connection closing;
 //   - searching (3): counted, up to searchCap per stretch;
 //   - anything else (menu): only lobbyGrace after the player's last command that is not a keep-alive ("ka" is sent
 //     every ~2 min by an idle console);
 //   - a gap of gapReset or more between two commands, or the connection closing, ends the stretch uncounted.
 const (
+	matchCap   = 2 * time.Hour
 	searchCap  = 10 * time.Minute
 	lobbyGrace = 180 * time.Second
 	gapReset   = 15 * time.Minute
@@ -66,7 +68,7 @@ func (s *playState) advance(t time.Time, keepAlive bool) []Credit {
 			switch {
 			case inMatch(s.status):
 				kind = kindMatch
-				from, to = s.lastEvent, t
+				from, to = s.lastEvent, s.lastEvent.Add(capped(d, matchCap, s.stretch))
 				s.stretch += d
 			case s.status == "3":
 				kind = kindSearch
