@@ -1,0 +1,363 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// Tournament and per-server settings storage (2026-12-09). Created by the idempotent schema in OpenStore.
+const tournamentSchema = `
+CREATE TABLE IF NOT EXISTS guild_settings (
+	guild_id text PRIMARY KEY,
+	links_channel text NOT NULL DEFAULT '', battle_channel text NOT NULL DEFAULT '', leaderboard_channel text NOT NULL DEFAULT '',
+	modqueue_channel text NOT NULL DEFAULT '', tournament_channel text NOT NULL DEFAULT '', mod_role text NOT NULL DEFAULT '',
+	champion_role text NOT NULL DEFAULT '', champion_holder text NOT NULL DEFAULT '',
+	updated_by text NOT NULL DEFAULT '', updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS tournaments (
+	id bigserial PRIMARY KEY,
+	guild_id text NOT NULL, name text NOT NULL, format text NOT NULL, best_of int NOT NULL, rated boolean NOT NULL,
+	bracket_reset boolean NOT NULL DEFAULT false, seeding text NOT NULL DEFAULT 'elo',
+	state text NOT NULL DEFAULT 'signup',            -- signup | running | finished | cancelled
+	signup_deadline timestamptz, round_hours int NOT NULL DEFAULT 0, swiss_rounds int NOT NULL DEFAULT 0, round int NOT NULL DEFAULT 0,
+	created_by text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), started_at timestamptz, finished_at timestamptz,
+	champion text NOT NULL DEFAULT '', bracket_channel text NOT NULL DEFAULT '', bracket_msg text NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS tournaments_active_idx ON tournaments (guild_id) WHERE state IN ('signup', 'running');
+CREATE TABLE IF NOT EXISTS tournament_players (
+	tournament_id bigint NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE, discord_id text NOT NULL,
+	seed int NOT NULL DEFAULT 0, rating double precision NOT NULL DEFAULT 1000, dropped boolean NOT NULL DEFAULT false,
+	joined_at timestamptz NOT NULL DEFAULT now(),
+	PRIMARY KEY (tournament_id, discord_id)
+);
+CREATE TABLE IF NOT EXISTS tournament_matches (
+	tournament_id bigint NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE, key int NOT NULL,
+	bracket text NOT NULL, round int NOT NULL, src text NOT NULL DEFAULT '',
+	a text NOT NULL DEFAULT '', b text NOT NULL DEFAULT '', state text NOT NULL,
+	winner text NOT NULL DEFAULT '', loser text NOT NULL DEFAULT '', a_wins int NOT NULL DEFAULT 0, b_wins int NOT NULL DEFAULT 0,
+	forfeit boolean NOT NULL DEFAULT false, not_needed boolean NOT NULL DEFAULT false, session_id bigint NOT NULL DEFAULT 0,
+	decided_by text NOT NULL DEFAULT '', ready_a boolean NOT NULL DEFAULT false, ready_b boolean NOT NULL DEFAULT false,
+	playable_at timestamptz, deadline timestamptz, flagged boolean NOT NULL DEFAULT false,
+	msg_channel text NOT NULL DEFAULT '', msg_id text NOT NULL DEFAULT '',
+	PRIMARY KEY (tournament_id, key)
+);
+-- A battle session that decides a tournament set (bot match id -> tournament match).
+ALTER TABLE matches ADD COLUMN IF NOT EXISTS t_id bigint NOT NULL DEFAULT 0;
+ALTER TABLE matches ADD COLUMN IF NOT EXISTS t_key int NOT NULL DEFAULT 0;
+ALTER TABLE matches ADD COLUMN IF NOT EXISTS t_rated boolean NOT NULL DEFAULT true;
+`
+
+const (
+	TStateSignup    = "signup"
+	TStateRunning   = "running"
+	TStateFinished  = "finished"
+	TStateCancelled = "cancelled"
+)
+
+// Tournament is a tournaments row.
+type Tournament struct {
+	ID             int64
+	GuildID, Name  string
+	Format         string
+	BestOf         int
+	Rated          bool
+	BracketReset   bool
+	Seeding        string // "elo" | "random"
+	State          string
+	SignupDeadline time.Time
+	RoundHours     int
+	SwissRounds    int
+	Round          int // current Swiss round
+	CreatedBy      string
+	CreatedAt      time.Time
+	StartedAt      time.Time
+	FinishedAt     time.Time
+	Champion       string
+	BracketChannel string
+	BracketMsg     string
+}
+
+// TPlayer is a tournament_players row.
+type TPlayer struct {
+	ID      string
+	Seed    int
+	Rating  float64
+	Dropped bool
+}
+
+const tCols = `id, guild_id, name, format, best_of, rated, bracket_reset, seeding, state, signup_deadline, round_hours, swiss_rounds,
+	round, created_by, created_at, started_at, finished_at, champion, bracket_channel, bracket_msg`
+
+func scanTournament(row pgx.Row) (*Tournament, error) {
+	var t Tournament
+	var sd, st, fi *time.Time
+	if err := row.Scan(&t.ID, &t.GuildID, &t.Name, &t.Format, &t.BestOf, &t.Rated, &t.BracketReset, &t.Seeding, &t.State, &sd,
+		&t.RoundHours, &t.SwissRounds, &t.Round, &t.CreatedBy, &t.CreatedAt, &st, &fi, &t.Champion, &t.BracketChannel, &t.BracketMsg); err != nil {
+		return nil, err
+	}
+	if sd != nil {
+		t.SignupDeadline = *sd
+	}
+	if st != nil {
+		t.StartedAt = *st
+	}
+	if fi != nil {
+		t.FinishedAt = *fi
+	}
+	return &t, nil
+}
+
+// ErrActiveTournament: the server already has a tournament in signup or running.
+var ErrActiveTournament = errors.New("active tournament exists")
+
+// CreateTournament inserts t (state signup). One active tournament per server.
+func (s *Store) CreateTournament(ctx context.Context, t *Tournament) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, "tournament:"+t.GuildID); err != nil {
+		return err
+	}
+	var n int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM tournaments WHERE guild_id = $1 AND state IN ('signup', 'running')`, t.GuildID).Scan(&n); err != nil {
+		return err
+	}
+	if n > 0 {
+		return ErrActiveTournament
+	}
+	err = tx.QueryRow(ctx, `INSERT INTO tournaments (guild_id, name, format, best_of, rated, bracket_reset, seeding, signup_deadline,
+		round_hours, swiss_rounds, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id, created_at`,
+		t.GuildID, t.Name, t.Format, t.BestOf, t.Rated, t.BracketReset, t.Seeding, nullTime(t.SignupDeadline), t.RoundHours, t.SwissRounds,
+		t.CreatedBy).Scan(&t.ID, &t.CreatedAt)
+	if err != nil {
+		return err
+	}
+	t.State = TStateSignup
+	return tx.Commit(ctx)
+}
+
+// ActiveTournament: the server's tournament in signup or running (nil when none).
+func (s *Store) ActiveTournament(ctx context.Context, guildID string) (*Tournament, error) {
+	t, err := scanTournament(s.pool.QueryRow(ctx, `SELECT `+tCols+` FROM tournaments WHERE guild_id = $1 AND state IN ('signup', 'running')
+		ORDER BY id DESC LIMIT 1`, guildID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	return t, err
+}
+
+// LatestTournament: the server's newest tournament of any state (nil when none).
+func (s *Store) LatestTournament(ctx context.Context, guildID string) (*Tournament, error) {
+	t, err := scanTournament(s.pool.QueryRow(ctx, `SELECT `+tCols+` FROM tournaments WHERE guild_id = $1 ORDER BY id DESC LIMIT 1`, guildID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	return t, err
+}
+
+func (s *Store) Tournament(ctx context.Context, id int64) (*Tournament, error) {
+	return scanTournament(s.pool.QueryRow(ctx, `SELECT `+tCols+` FROM tournaments WHERE id = $1`, id))
+}
+
+// RunningTournaments: every tournament in state running.
+func (s *Store) RunningTournaments(ctx context.Context) ([]*Tournament, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+tCols+` FROM tournaments WHERE state = 'running' ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*Tournament
+	for rows.Next() {
+		t, err := scanTournament(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+// SaveTournament writes the mutable columns.
+func (s *Store) SaveTournament(ctx context.Context, t *Tournament) error {
+	_, err := s.pool.Exec(ctx, `UPDATE tournaments SET state = $2, round = $3, swiss_rounds = $4, started_at = $5, finished_at = $6,
+		champion = $7, bracket_channel = $8, bracket_msg = $9 WHERE id = $1`, t.ID, t.State, t.Round, t.SwissRounds,
+		nullTime(t.StartedAt), nullTime(t.FinishedAt), t.Champion, t.BracketChannel, t.BracketMsg)
+	return err
+}
+
+// AddPlayer: ok=false when already in.
+func (s *Store) AddPlayer(ctx context.Context, tid int64, id string, rating float64) (bool, error) {
+	tag, err := s.pool.Exec(ctx, `INSERT INTO tournament_players (tournament_id, discord_id, rating) VALUES ($1, $2, $3)
+		ON CONFLICT DO NOTHING`, tid, id, rating)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
+func (s *Store) RemovePlayer(ctx context.Context, tid int64, id string) (bool, error) {
+	tag, err := s.pool.Exec(ctx, `DELETE FROM tournament_players WHERE tournament_id = $1 AND discord_id = $2`, tid, id)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
+func (s *Store) Players(ctx context.Context, tid int64) ([]TPlayer, error) {
+	rows, err := s.pool.Query(ctx, `SELECT discord_id, seed, rating, dropped FROM tournament_players WHERE tournament_id = $1
+		ORDER BY seed, joined_at, discord_id`, tid)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []TPlayer
+	for rows.Next() {
+		var p TPlayer
+		if err := rows.Scan(&p.ID, &p.Seed, &p.Rating, &p.Dropped); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// SavePlayers writes seeds, ratings and dropped flags.
+func (s *Store) SavePlayers(ctx context.Context, tid int64, ps []TPlayer) error {
+	for _, p := range ps {
+		if _, err := s.pool.Exec(ctx, `UPDATE tournament_players SET seed = $3, rating = $4, dropped = $5
+			WHERE tournament_id = $1 AND discord_id = $2`, tid, p.ID, p.Seed, p.Rating, p.Dropped); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// SaveTMatches upserts every match of tournament tid.
+func (s *Store) SaveTMatches(ctx context.Context, tid int64, ms []*TMatch) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	for _, m := range ms {
+		src, _ := json.Marshal([2]Source{m.SrcA, m.SrcB})
+		if _, err := tx.Exec(ctx, `INSERT INTO tournament_matches (tournament_id, key, bracket, round, src, a, b, state, winner, loser,
+			a_wins, b_wins, forfeit, not_needed, session_id, decided_by, ready_a, ready_b, playable_at, deadline, flagged, msg_channel, msg_id)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)
+			ON CONFLICT (tournament_id, key) DO UPDATE SET bracket = EXCLUDED.bracket, round = EXCLUDED.round, src = EXCLUDED.src,
+			a = EXCLUDED.a, b = EXCLUDED.b, state = EXCLUDED.state, winner = EXCLUDED.winner, loser = EXCLUDED.loser,
+			a_wins = EXCLUDED.a_wins, b_wins = EXCLUDED.b_wins, forfeit = EXCLUDED.forfeit, not_needed = EXCLUDED.not_needed,
+			session_id = EXCLUDED.session_id, decided_by = EXCLUDED.decided_by, ready_a = EXCLUDED.ready_a, ready_b = EXCLUDED.ready_b,
+			playable_at = EXCLUDED.playable_at, deadline = EXCLUDED.deadline, flagged = EXCLUDED.flagged,
+			msg_channel = EXCLUDED.msg_channel, msg_id = EXCLUDED.msg_id`,
+			tid, m.Key, m.Bracket, m.Round, string(src), m.A, m.B, m.State, m.Winner, m.Loser, m.AWins, m.BWins, m.Forfeit, m.NotNeeded,
+			m.SessionID, m.DecidedBy, m.ReadyA, m.ReadyB, nullTime(m.PlayableAt), nullTime(m.Deadline), m.Flagged, m.MsgChannel, m.MsgID); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
+}
+
+// TMatches: every match of tournament tid, by key.
+func (s *Store) TMatches(ctx context.Context, tid int64) ([]*TMatch, error) {
+	rows, err := s.pool.Query(ctx, `SELECT key, bracket, round, src, a, b, state, winner, loser, a_wins, b_wins, forfeit, not_needed,
+		session_id, decided_by, ready_a, ready_b, playable_at, deadline, flagged, msg_channel, msg_id
+		FROM tournament_matches WHERE tournament_id = $1 ORDER BY key`, tid)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*TMatch
+	for rows.Next() {
+		var m TMatch
+		var src string
+		var pa, dl *time.Time
+		if err := rows.Scan(&m.Key, &m.Bracket, &m.Round, &src, &m.A, &m.B, &m.State, &m.Winner, &m.Loser, &m.AWins, &m.BWins,
+			&m.Forfeit, &m.NotNeeded, &m.SessionID, &m.DecidedBy, &m.ReadyA, &m.ReadyB, &pa, &dl, &m.Flagged, &m.MsgChannel, &m.MsgID); err != nil {
+			return nil, err
+		}
+		var srcs [2]Source
+		if src != "" {
+			_ = json.Unmarshal([]byte(src), &srcs)
+		}
+		m.SrcA, m.SrcB = srcs[0], srcs[1]
+		if pa != nil {
+			m.PlayableAt = *pa
+		}
+		if dl != nil {
+			m.Deadline = *dl
+		}
+		out = append(out, &m)
+	}
+	return out, rows.Err()
+}
+
+// SetMatchTournament marks battle session matchID as deciding set key of tournament tid; rated is the tournament's
+// setting (rated tournament sets skip the daily caps; unrated ones never change Elo).
+func (s *Store) SetMatchTournament(ctx context.Context, matchID, tid int64, key int, rated bool) error {
+	_, err := s.pool.Exec(ctx, `UPDATE matches SET t_id = $2, t_key = $3, t_rated = $4 WHERE id = $1`, matchID, tid, key, rated)
+	return err
+}
+
+// MatchTournament: the tournament set a session decides (tid 0 = none).
+func (s *Store) MatchTournament(ctx context.Context, matchID int64) (tid int64, key int, err error) {
+	err = s.pool.QueryRow(ctx, `SELECT t_id, t_key FROM matches WHERE id = $1`, matchID).Scan(&tid, &key)
+	return
+}
+
+// GuildSettings are a server's /setup overrides (empty = use the config file).
+type GuildSettings struct {
+	GuildID                                         string
+	LinksChannel, BattleChannel, LeaderboardChannel string
+	ModQueueChannel, TournamentChannel, ModRole     string
+	ChampionRole, ChampionHolder                    string
+}
+
+func (s *Store) AllGuildSettings(ctx context.Context) (map[string]GuildSettings, error) {
+	rows, err := s.pool.Query(ctx, `SELECT guild_id, links_channel, battle_channel, leaderboard_channel, modqueue_channel,
+		tournament_channel, mod_role, champion_role, champion_holder FROM guild_settings`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]GuildSettings{}
+	for rows.Next() {
+		var g GuildSettings
+		if err := rows.Scan(&g.GuildID, &g.LinksChannel, &g.BattleChannel, &g.LeaderboardChannel, &g.ModQueueChannel,
+			&g.TournamentChannel, &g.ModRole, &g.ChampionRole, &g.ChampionHolder); err != nil {
+			return nil, err
+		}
+		out[g.GuildID] = g
+	}
+	return out, rows.Err()
+}
+
+// SetGuildChannels stores /setup values; empty arguments keep what was stored.
+func (s *Store) SetGuildChannels(ctx context.Context, g GuildSettings, by string) error {
+	_, err := s.pool.Exec(ctx, `INSERT INTO guild_settings (guild_id, links_channel, battle_channel, leaderboard_channel,
+		modqueue_channel, tournament_channel, mod_role, updated_by, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now())
+		ON CONFLICT (guild_id) DO UPDATE SET
+		links_channel = COALESCE(NULLIF(EXCLUDED.links_channel, ''), guild_settings.links_channel),
+		battle_channel = COALESCE(NULLIF(EXCLUDED.battle_channel, ''), guild_settings.battle_channel),
+		leaderboard_channel = COALESCE(NULLIF(EXCLUDED.leaderboard_channel, ''), guild_settings.leaderboard_channel),
+		modqueue_channel = COALESCE(NULLIF(EXCLUDED.modqueue_channel, ''), guild_settings.modqueue_channel),
+		tournament_channel = COALESCE(NULLIF(EXCLUDED.tournament_channel, ''), guild_settings.tournament_channel),
+		mod_role = COALESCE(NULLIF(EXCLUDED.mod_role, ''), guild_settings.mod_role),
+		updated_by = EXCLUDED.updated_by, updated_at = now()`,
+		g.GuildID, g.LinksChannel, g.BattleChannel, g.LeaderboardChannel, g.ModQueueChannel, g.TournamentChannel, g.ModRole, by)
+	return err
+}
+
+// SetChampion stores a server's champion role and current holder.
+func (s *Store) SetChampion(ctx context.Context, guildID, roleID, holder string) error {
+	_, err := s.pool.Exec(ctx, `INSERT INTO guild_settings (guild_id, champion_role, champion_holder) VALUES ($1, $2, $3)
+		ON CONFLICT (guild_id) DO UPDATE SET champion_role = EXCLUDED.champion_role, champion_holder = EXCLUDED.champion_holder`,
+		guildID, roleID, holder)
+	return err
+}
