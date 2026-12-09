@@ -51,6 +51,9 @@ var commands = []*discordgo.ApplicationCommand{
 	{Name: "link", Description: "Link your Fossil Fighters: Champions profile to this Discord account", Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionString, Name: "friend_code", Description: "Your in-game friend code (12 digits), e.g. 123456 789012", Required: true},
 	}},
+	{Name: "code", Description: "Show your in-game friend code(s)", Options: []*discordgo.ApplicationCommandOption{
+		{Type: discordgo.ApplicationCommandOptionString, Name: "ign", Description: "Which in-game name (if you linked more than one)", Autocomplete: true},
+	}},
 	{Name: "unlink", Description: "Unlink one of your profiles", Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionString, Name: "friend_code", Description: "Which profile (needed when you linked more than one)"},
 	}},
@@ -167,6 +170,8 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 		switch d.Name {
 		case "link":
 			b.cmdLink(i, g, d.Options)
+		case "code":
+			b.cmdCode(i, d.Options)
 		case "unlink":
 			b.cmdUnlink(i, d.Options)
 		case "profile":
@@ -181,6 +186,10 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 			b.cmdVoid(i, g, d.Options)
 		case "stats":
 			b.cmdStats(i, g)
+		}
+	case discordgo.InteractionApplicationCommandAutocomplete:
+		if d := i.ApplicationCommandData(); d.Name == "code" {
+			b.autocompleteCode(i, optString(d.Options, "ign"))
 		}
 	case discordgo.InteractionMessageComponent:
 		id := i.MessageComponentData().CustomID
@@ -1219,4 +1228,83 @@ func fmtFC(code string) string {
 		return code
 	}
 	return d[:6] + " " + d[6:]
+}
+
+// CodeText: the /code reply for a member's linked profiles. ign "" = all of them; otherwise the profiles whose
+// in-game name matches ign (case-insensitive). ok=false means nothing matched (text explains, shown privately).
+func CodeText(ps []Profile, ign string) (string, bool) {
+	if len(ps) == 0 {
+		return "You haven't linked a profile yet. Use /link with your friend code first.", false
+	}
+	sel := ps
+	if q := strings.TrimSpace(ign); q != "" {
+		sel = nil
+		for _, p := range ps {
+			if strings.EqualFold(strings.TrimSpace(p.Name), q) {
+				sel = append(sel, p)
+			}
+		}
+		if len(sel) == 0 {
+			var names []string
+			for _, p := range ps {
+				names = append(names, escapeName(p.Name))
+			}
+			return "None of your linked profiles is called **" + escapeName(q) + "**. Yours: " + strings.Join(names, ", "), false
+		}
+	}
+	var lines []string
+	for _, p := range sel {
+		lines = append(lines, fmt.Sprintf("**%s**: `%s`", escapeName(p.Name), fmtFC(p.FriendCode)))
+	}
+	return strings.Join(lines, "\n"), true
+}
+
+// cmdCode: /code [ign] posts the member's friend code(s) so they can share them (no pings).
+func (b *Bot) cmdCode(i *discordgo.InteractionCreate, opts []*discordgo.ApplicationCommandInteractionDataOption) {
+	user := i.Member.User.ID
+	ctx, cancel := b.ctx()
+	defer cancel()
+	ps, err := b.api.Profiles(ctx, user)
+	if err != nil {
+		b.replyEphemeral(i, "The game server didn't answer. Try again in a minute.")
+		return
+	}
+	text, ok := CodeText(ps, optString(opts, "ign"))
+	if !ok {
+		b.replyEphemeral(i, text)
+		return
+	}
+	if err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
+		Type: discordgo.InteractionResponseChannelMessageWithSource,
+		Data: &discordgo.InteractionResponseData{Content: text, AllowedMentions: noMentions()},
+	}); err != nil {
+		log.Printf("code reply: %v", err)
+	}
+}
+
+// autocompleteCode offers the member's own in-game names for /code.
+func (b *Bot) autocompleteCode(i *discordgo.InteractionCreate, typed string) {
+	var choices []*discordgo.ApplicationCommandOptionChoice
+	if i.Member != nil && i.Member.User != nil {
+		ctx, cancel := b.ctx()
+		defer cancel()
+		if ps, err := b.api.Profiles(ctx, i.Member.User.ID); err == nil {
+			seen := map[string]bool{}
+			for _, p := range ps {
+				n := strings.TrimSpace(p.Name)
+				if n == "" || seen[strings.ToLower(n)] || !strings.HasPrefix(strings.ToLower(n), strings.ToLower(strings.TrimSpace(typed))) {
+					continue
+				}
+				seen[strings.ToLower(n)] = true
+				choices = append(choices, &discordgo.ApplicationCommandOptionChoice{Name: n, Value: n})
+				if len(choices) == 25 {
+					break
+				}
+			}
+		}
+	}
+	_ = b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
+		Type: discordgo.InteractionApplicationCommandAutocompleteResult,
+		Data: &discordgo.InteractionResponseData{Choices: choices},
+	})
 }
