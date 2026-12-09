@@ -324,6 +324,7 @@ func (b *Bot) cmdLink(i *discordgo.InteractionCreate, g *GuildConfig, opts []*di
 		"**2.** Go online: connect to Nintendo Wi-Fi Connection from the game's Wi-Fi menu. Reaching the online menu is enough; you don't need to battle.\n"+
 		"**3.** Wait for the ✅ message in this channel. It appears within a minute of you connecting.\n"+
 		"If 15 minutes pass first, run /link again for a new code. You can delete this friend afterwards.\n"+
+		"⚠️ Only add this code if **you** just ran /link yourself. Never add a code someone else gives you for linking: it would link your game to their Discord account.\n"+
 		"ℹ️ Once linked, your battles against other linked players are posted in <#%s> and count for the public leaderboard.",
 		escapeName(res.Name), fmtFC(res.ChallengeCode), g.BattleChannel)+LinkHint(g, b.cfg().MainInviteURL))
 }

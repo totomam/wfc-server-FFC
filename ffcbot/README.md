@@ -82,10 +82,9 @@ database. No privileged gateway intents; it cannot read chat.
   offshoot. Pairings and the bracket stay in that server's tournament channel; the set itself is decided by the normal
   battle report (labelled "Tournament match: <name> (<server>) …"), and disputes of tournament matches go to the main
   server's mod queue like any other. The tournament's own mods can still `/tournament set-result` and `forfeit`.
-- `/tournament create name format best_of rated [signup_deadline] [round_hours] [swiss_rounds] [seeding] [bracket_reset]`:
-  format `double_elimination` or `swiss`; best of 1, 3 or 5; `rated` = whether sets count for Elo (rated sets are
-  OUTSIDE the daily caps and don't use them up; unrated sets change no Elo and give no match XP, their battles still
-  count in the battle record); sign-up deadline `YYYY-MM-DD HH:MM` Eastern; `round_hours` = time to play each set
+- `/tournament create name format best_of [signup_deadline] [round_hours] [swiss_rounds] [seeding] [bracket_reset]`:
+  format `double_elimination` or `swiss`; best of 1, 3 or 5; tournament sets never count for Elo (owner 2026-12-09:
+  no `rated` option; they change no Elo and give no match XP, their battles still count in the battle record); sign-up deadline `YYYY-MM-DD HH:MM` Eastern; `round_hours` = time to play each set
   (0 = none); Swiss rounds default ceil(log2 players); seeding by Elo (default) or random; `bracket_reset` (off by
   default) replays the grand final when the losers-bracket player wins it.
 - Players: `/tournament join`, `/tournament leave` (before the start), `/tournament bracket` (anyone).
@@ -133,7 +132,7 @@ Rules and fixes
   Numbers (Elo deltas) may still move on a replay; the rated/capped label doesn't.
 - Battle polling: the poll cursor moves only after a battle is stored; a failed post is retried every tick
   (`posted` column). Each session in the tick has its own timeout. A failed rating replay is retried each tick.
-- Labels: "(unrated tournament)", "(unrated: daily limit)", "(rating pending)" (replay not done yet).
+- Tournaments never change Elo and give no match XP (owner 2026-12-09); their sessions are labelled "(unrated tournament)". Labels: "(unrated tournament)", "(unrated: daily limit)", "(rating pending)" (replay not done yet).
 - Level roles: failures are retried, members who rejoin are re-checked (full check hourly), roles are applied at
   4/s. The weekly post saves its "last sent" only after it was sent (per server). `/stats` needs main-server mod.
   Ratings are shown rounded the same way everywhere. Text cuts never split a character. A 404 on a link request

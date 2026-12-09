@@ -30,7 +30,6 @@ var tournamentCommand = &discordgo.ApplicationCommand{
 					{Name: "Double elimination", Value: FormatDoubleElim}, {Name: "Swiss", Value: FormatSwiss}}},
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "best_of", Description: "Battles per set", Required: true, Choices: []*discordgo.ApplicationCommandOptionChoice{
 					{Name: "Best of 1", Value: 1}, {Name: "Best of 3", Value: 3}, {Name: "Best of 5", Value: 5}}},
-				{Type: discordgo.ApplicationCommandOptionBoolean, Name: "rated", Description: "Count for Elo (outside the daily limits)", Required: true},
 				{Type: discordgo.ApplicationCommandOptionString, Name: "signup_deadline", Description: "Sign-ups close at YYYY-MM-DD HH:MM (Eastern)"},
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "round_hours", Description: "Hours to play each set (0 = no deadline)", MinValue: ptrF(0), MaxValue: 720},
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "swiss_rounds", Description: "Swiss rounds (default: enough for a clear winner)", MinValue: ptrF(1), MaxValue: 15},
@@ -118,7 +117,7 @@ func (b *Bot) tCreate(i *discordgo.InteractionCreate, g *GuildConfig, opts []*di
 	t := &Tournament{GuildID: g.GuildID, Name: optString(opts, "name"), Format: optString(opts, "format"), BestOf: int(optInt(opts, "best_of")),
 		Seeding: optString(opts, "seeding"), RoundHours: int(optInt(opts, "round_hours")), SwissRounds: int(optInt(opts, "swiss_rounds")),
 		CreatedBy: i.Member.User.ID}
-	t.Rated, _ = optBool(opts, "rated")
+	t.Rated = false // owner 2026-12-09: no tournament gives Elo (and so no match XP); results still show in brackets
 	t.BracketReset, _ = optBool(opts, "bracket_reset")
 	t.CheckInMinutes = int(optInt(opts, "check_in_minutes"))
 	if t.Seeding == "" {
