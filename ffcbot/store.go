@@ -91,7 +91,7 @@ func OpenStore(ctx context.Context, url string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := pool.Exec(ctx, schema); err != nil {
+	if _, err := pool.Exec(ctx, schema+tournamentSchema); err != nil {
 		pool.Close()
 		return nil, err
 	}
@@ -127,10 +127,13 @@ type Match struct {
 	Capped             bool // final, not rated: a daily cap was reached
 	DeltaA, DeltaB     int
 	AfterA, AfterB     float64
+	TID                int64 // tournament this session decides a set of (0 = none)
+	TKey               int   // that set's key
+	TRated             bool  // the tournament's rated setting (true for ordinary sessions)
 }
 
 const matchCols = `id, a_discord, b_discord, a_pid, b_pid, mtype, started_at, ended_at, duration_s, claim_a, claim_b, first_at, state,
-	outcome, final_at, final_by, voided_by, rated, delta_a, delta_b, after_a, after_b, created_at, capped`
+	outcome, final_at, final_by, voided_by, rated, delta_a, delta_b, after_a, after_b, created_at, capped, t_id, t_key, t_rated`
 
 func scanMatch(row pgx.Row) (*Match, error) {
 	var m Match
@@ -138,7 +141,7 @@ func scanMatch(row pgx.Row) (*Match, error) {
 	var first, final *time.Time
 	err := row.Scan(&m.ID, &m.A, &m.B, &apid, &bpid, &m.MType, &m.StartedAt, &m.EndedAt, &m.DurationS, &m.Report.ClaimA, &m.Report.ClaimB,
 		&first, &m.Report.State, &m.Report.Outcome, &final, &m.Report.FinalBy, &m.Report.VoidedBy, &m.Rated, &m.DeltaA, &m.DeltaB,
-		&m.AfterA, &m.AfterB, &m.Report.CreatedAt, &m.Capped)
+		&m.AfterA, &m.AfterB, &m.Report.CreatedAt, &m.Capped, &m.TID, &m.TKey, &m.TRated)
 	if err != nil {
 		return nil, err
 	}

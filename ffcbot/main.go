@@ -53,6 +53,9 @@ func main() {
 	s.Identify.Intents = discordgo.IntentsGuilds // no privileged intents
 	s.StateEnabled = true
 	b := &Bot{cfg: cfg, s: s, api: NewServerAPI(cfg.APIBase, key), store: store, now: time.Now, names: map[string]nameEntry{}}
+	rctx, rcancel := context.WithTimeout(context.Background(), 30*time.Second)
+	b.reloadGuilds(rctx)
+	rcancel()
 	s.AddHandler(b.onReady)
 	s.AddHandler(b.onGuildCreate)
 	s.AddHandler(b.onInteraction)

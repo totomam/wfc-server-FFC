@@ -1,0 +1,482 @@
+package main
+
+import (
+	"fmt"
+	"math/rand"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/bwmarrin/discordgo"
+)
+
+func players(n int) []string {
+	out := make([]string, n)
+	for i := range out {
+		out[i] = fmt.Sprintf("p%02d", i+1)
+	}
+	return out
+}
+
+// playDE resolves and plays every playable match with pick(m) choosing the winner until the bracket stops.
+func playDE(t *testing.T, ms []*TMatch, seeds []string, dropped map[string]bool, pick func(m *TMatch) string) int {
+	t.Helper()
+	played := 0
+	for guard := 0; guard < 1000; guard++ {
+		ResolveDoubleElim(ms, seeds, dropped)
+		var next *TMatch
+		for _, m := range ms {
+			if m.State == TMPlayable {
+				next = m
+				break
+			}
+		}
+		if next == nil {
+			return played
+		}
+		w := pick(next)
+		if w == next.A {
+			SetResult(next, 2, 1, "play")
+		} else {
+			SetResult(next, 1, 2, "play")
+		}
+		played++
+	}
+	t.Fatal("bracket never finished")
+	return 0
+}
+
+func TestDoubleElimShape(t *testing.T) {
+	ms := NewDoubleElim(8, false)
+	count := map[string]int{}
+	for _, m := range ms {
+		count[m.Bracket]++
+	}
+	if count[BracketWinners] != 7 || count[BracketLosers] != 6 || count[BracketFinal] != 1 || count[BracketReset] != 0 {
+		t.Fatal(count)
+	}
+	if NewDoubleElim(1, false) != nil {
+		t.Fatal("1 player")
+	}
+	if o := seedOrder(8); o[0] != 1 || o[1] != 8 || o[2] != 4 || o[3] != 5 { // 1v8, 4v5, 2v7, 3v6
+		t.Fatal(seedOrder(8))
+	}
+}
+
+func TestDoubleElimTopSeedWinsAndLossCounts(t *testing.T) {
+	for n := 2; n <= 17; n++ {
+		for _, reset := range []bool{false, true} {
+			seeds := players(n)
+			ms := NewDoubleElim(n, reset)
+			rank := map[string]int{}
+			for i, s := range seeds {
+				rank[s] = i
+			}
+			// Better seed always wins.
+			playDE(t, ms, seeds, nil, func(m *TMatch) string {
+				if rank[m.A] < rank[m.B] {
+					return m.A
+				}
+				return m.B
+			})
+			if c := DoubleElimChampion(ms); c != "p01" {
+				t.Fatalf("n=%d reset=%v champion %q", n, reset, c)
+			}
+			for _, m := range ms {
+				if m.State != TMDone {
+					t.Fatalf("n=%d: match %d still %s", n, m.Key, m.State)
+				}
+			}
+			// Random results: everyone but the champion is out after exactly 2 losses; the champion has at most 1
+			// (2 when a reset was played).
+			ms = NewDoubleElim(n, reset)
+			rnd := rand.New(rand.NewSource(int64(n)))
+			playDE(t, ms, seeds, nil, func(m *TMatch) string {
+				if rnd.Intn(2) == 0 {
+					return m.A
+				}
+				return m.B
+			})
+			champ := DoubleElimChampion(ms)
+			if champ == "" {
+				t.Fatalf("n=%d: no champion", n)
+			}
+			gfLoser := ""
+			for _, m := range ms {
+				if m.Bracket == BracketFinal {
+					gfLoser = m.Loser
+				}
+			}
+			losses := map[string]int{}
+			for _, m := range ms {
+				if m.State == TMDone && !m.NotNeeded && m.Loser != ByeID && m.DecidedBy == "play" {
+					losses[m.Loser]++
+				}
+			}
+			for _, s := range seeds {
+				switch {
+				case s == champ && losses[s] > 2:
+					t.Fatalf("n=%d: champion lost %d", n, losses[s])
+				case s == gfLoser && !reset && losses[s] == 1: // the WB champion beaten once in a single grand final
+				case s != champ && losses[s] != 2:
+					t.Fatalf("n=%d reset=%v: %s lost %d times", n, reset, s, losses[s])
+				}
+			}
+		}
+	}
+}
+
+func TestDoubleElimByesAndReset(t *testing.T) {
+	seeds := players(5)
+	ms := NewDoubleElim(5, true)
+	ResolveDoubleElim(ms, seeds, nil)
+	byes := 0
+	for _, m := range ms {
+		if m.DecidedBy == "bye" {
+			byes++
+		}
+	}
+	if byes < 3 { // WB round 1: seeds 6, 7, 8 are byes
+		t.Fatal(byes)
+	}
+	// Grand final won by the losers-bracket player -> the reset is played.
+	var gf, rs *TMatch
+	playDE(t, ms, seeds, nil, func(m *TMatch) string {
+		if m.Bracket == BracketFinal {
+			gf = m
+			return m.B
+		}
+		if m.Bracket == BracketReset {
+			rs = m
+			return m.A
+		}
+		if m.A < m.B {
+			return m.A
+		}
+		return m.B
+	})
+	if gf == nil || rs == nil || rs.NotNeeded || DoubleElimChampion(ms) != rs.Winner {
+		t.Fatal(gf, rs)
+	}
+	// Won by the winners-bracket player -> not needed.
+	ms = NewDoubleElim(4, true)
+	playDE(t, ms, players(4), nil, func(m *TMatch) string { return m.A })
+	last := ms[len(ms)-1]
+	if last.Bracket != BracketReset || !last.NotNeeded || DoubleElimChampion(ms) != ms[len(ms)-2].Winner {
+		t.Fatal(last)
+	}
+}
+
+func TestDoubleElimDropped(t *testing.T) {
+	seeds := players(4)
+	ms := NewDoubleElim(4, false)
+	dropped := map[string]bool{"p02": true}
+	playDE(t, ms, seeds, dropped, func(m *TMatch) string { return m.A })
+	for _, m := range ms {
+		if (m.A == "p02" || m.B == "p02") && m.Winner == "p02" {
+			t.Fatal("a dropped player won", m)
+		}
+	}
+	if DoubleElimChampion(ms) == "p02" || DoubleElimChampion(ms) == "" {
+		t.Fatal(DoubleElimChampion(ms))
+	}
+}
+
+func TestSwissPairingNoRematchesAndByes(t *testing.T) {
+	for _, n := range []int{2, 5, 7, 8, 9, 16} {
+		var ps []TPlayer
+		for i, id := range players(n) {
+			ps = append(ps, TPlayer{ID: id, Seed: i + 1, Rating: 1500 - float64(i)*10})
+		}
+		rounds := SwissRounds(n)
+		var ms []*TMatch
+		rnd := rand.New(rand.NewSource(int64(n)))
+		for r := 1; r <= rounds; r++ {
+			ms = SwissRoundMatches(ms, ps, r)
+			for _, m := range ms {
+				if m.Round == r && m.State == TMPlayable {
+					if rnd.Intn(2) == 0 {
+						SetResult(m, 2, 0, "play")
+					} else {
+						SetResult(m, 0, 2, "play")
+					}
+				}
+			}
+		}
+		met, byes := map[string]int{}, map[string]int{}
+		for _, m := range ms {
+			if m.B == ByeID {
+				byes[m.A]++
+				continue
+			}
+			met[pairKey(m.A, m.B)]++
+		}
+		for k, c := range met {
+			if c > 1 && n > rounds+1 {
+				t.Fatalf("n=%d: rematch %s", n, k)
+			}
+		}
+		for id, c := range byes {
+			if c > 1 {
+				t.Fatalf("n=%d: %s got %d byes", n, id, c)
+			}
+		}
+		perRound := map[int]int{}
+		for _, m := range ms {
+			perRound[m.Round]++
+		}
+		for r := 1; r <= rounds; r++ {
+			if perRound[r] != (n+1)/2 {
+				t.Fatalf("n=%d round %d: %d matches", n, r, perRound[r])
+			}
+		}
+	}
+	if SwissRounds(8) != 3 || SwissRounds(9) != 4 || SwissRounds(2) != 1 {
+		t.Fatal("rounds")
+	}
+}
+
+func TestSwissStandingsBuchholz(t *testing.T) {
+	ms := []*TMatch{
+		{Bracket: BracketSwiss, Round: 1, A: "a", B: "b", State: TMDone, Winner: "a", Loser: "b"},
+		{Bracket: BracketSwiss, Round: 1, A: "c", B: ByeID, State: TMDone, Winner: "c", Loser: ByeID},
+		{Bracket: BracketSwiss, Round: 2, A: "a", B: "c", State: TMDone, Winner: "c", Loser: "a"},
+		{Bracket: BracketSwiss, Round: 2, A: "b", B: ByeID, State: TMDone, Winner: "b", Loser: ByeID},
+	}
+	st := SwissStandings([]string{"a", "b", "c"}, nil, ms)
+	// c: bye + beat a = 2 points, opponents a(1) -> Buchholz 1. a: 1 point, opponents b(1), c(2) -> 3. b: 1 point
+	// (bye), opponent a(1) -> 1.
+	if st[0].ID != "c" || st[0].Points != 2 || st[0].Buchholz != 1 || st[1].ID != "a" || st[1].Buchholz != 3 || st[2].ID != "b" {
+		t.Fatalf("%+v", st)
+	}
+	// Active filter: dropped players aren't paired.
+	pairs := SwissPair(st, map[string]bool{"a": true, "c": true})
+	if len(pairs) != 1 || pairs[0] != [2]string{"c", "a"} && pairs[0] != [2]string{"a", "c"} {
+		t.Fatal(pairs)
+	}
+}
+
+func TestDecideSet(t *testing.T) {
+	for _, c := range []struct {
+		bo, a, b int
+		want     string
+	}{
+		{1, 1, 0, ClaimA}, {1, 0, 1, ClaimB}, {1, 0, 0, ""},
+		{3, 2, 1, ClaimA}, {3, 1, 2, ClaimB}, {3, 1, 1, ""}, {3, 2, 2, ""},
+		{5, 3, 0, ClaimA}, {5, 2, 3, ClaimB}, {5, 2, 2, ""}, {5, 3, 3, ""},
+	} {
+		if got := DecideSet(c.bo, c.a, c.b); got != c.want {
+			t.Errorf("bo%d %d-%d: %q want %q", c.bo, c.a, c.b, got, c.want)
+		}
+	}
+	if Need(1) != 1 || Need(3) != 2 || Need(5) != 3 || ValidBestOf(2) || !ValidBestOf(5) {
+		t.Fatal("need")
+	}
+}
+
+func TestApplySessionAccumulatesAndOrients(t *testing.T) {
+	m := &TMatch{A: "x", B: "y", State: TMPlayable, SessionID: 9}
+	// Session with y as host: y won 1, x won 0, 2 draws (draws don't count).
+	if ApplySession(3, m, "y", Score{A: 1, B: 0, D: 2}) || m.AWins != 0 || m.BWins != 1 || m.SessionID != 0 {
+		t.Fatalf("%+v", m)
+	}
+	// Next session, x hosts: x 2, y 0 -> x reaches 2 first: x wins 2-1.
+	if !ApplySession(3, m, "x", Score{A: 2, B: 0}) || m.Winner != "x" || m.AWins != 2 || m.BWins != 1 || m.State != TMDone {
+		t.Fatalf("%+v", m)
+	}
+	// Bo1 decided at once.
+	m = &TMatch{A: "x", B: "y", State: TMPlayable}
+	if !ApplySession(1, m, "x", Score{A: 0, B: 1}) || m.Winner != "y" {
+		t.Fatalf("%+v", m)
+	}
+}
+
+func TestDeadlineAction(t *testing.T) {
+	now := t0
+	open := func() *TMatch {
+		return &TMatch{A: "x", B: "y", State: TMPlayable, Deadline: now.Add(-time.Minute)}
+	}
+	m := open()
+	m.ReadyA = true
+	if DeadlineAction(m, now) != ClaimA {
+		t.Fatal("ready a")
+	}
+	m = open()
+	m.ReadyB = true
+	if DeadlineAction(m, now) != ClaimB {
+		t.Fatal("ready b")
+	}
+	m = open()
+	if DeadlineAction(m, now) != "flag" {
+		t.Fatal("none ready")
+	}
+	m.ReadyA, m.ReadyB = true, true
+	if DeadlineAction(m, now) != "flag" {
+		t.Fatal("both ready")
+	}
+	m.Flagged = true
+	if DeadlineAction(m, now) != "" {
+		t.Fatal("flag once")
+	}
+	m = open()
+	m.SessionID = 5
+	if DeadlineAction(m, now) != "" {
+		t.Fatal("session in progress")
+	}
+	m = open()
+	m.Deadline = now.Add(time.Hour)
+	if DeadlineAction(m, now) != "" {
+		t.Fatal("not passed")
+	}
+	m.Deadline = time.Time{}
+	if DeadlineAction(m, now) != "" {
+		t.Fatal("no deadline")
+	}
+}
+
+func TestFindSetForPair(t *testing.T) {
+	ms := []*TMatch{
+		{Key: 0, A: "a", B: "b", State: TMDone},
+		{Key: 1, A: "c", B: "a", State: TMPlayable, PlayableAt: t0},
+		{Key: 2, A: "d", B: "e", State: TMPlayable, SessionID: 3},
+	}
+	if s := FindSetForPair(ms, "a", "c", t0.Add(time.Minute)); s == nil || s.Key != 1 {
+		t.Fatal("either order")
+	}
+	if FindSetForPair(ms, "a", "c", t0.Add(-time.Minute)) != nil {
+		t.Fatal("a session before the set opened")
+	}
+	if FindSetForPair(ms, "a", "b", t0) != nil || FindSetForPair(ms, "d", "e", t0) != nil {
+		t.Fatal("done / attached")
+	}
+}
+
+func TestTournamentRatingRules(t *testing.T) {
+	// 4 sessions of one pair in one server day: normally the 4th is capped; as a rated tournament set it's rated
+	// and doesn't use up the daily budget; an unrated tournament set changes no Elo but counts battles.
+	base := []RatedInput{
+		m(1, "x", "y", sc(1, 0, 0), t0), m(2, "x", "y", sc(1, 0, 0), t0.Add(time.Minute)),
+		m(3, "x", "y", sc(1, 0, 0), t0.Add(2*time.Minute)),
+	}
+	in := append(append([]RatedInput(nil), base...), m(4, "x", "y", sc(1, 0, 0), t0.Add(3*time.Minute)))
+	_, d := Replay(in)
+	if !d[4].Capped {
+		t.Fatal("4th should be capped")
+	}
+	tr := m(4, "x", "y", sc(1, 0, 0), t0.Add(3*time.Minute))
+	tr.NoCap = true
+	ps, d := Replay(append(append([]RatedInput(nil), base...), tr, m(5, "x", "y", sc(1, 0, 0), t0.Add(4*time.Minute))))
+	if !d[4].Rated || d[4].Capped || !d[5].Capped || ps["x"].Rated != 4 {
+		t.Fatal(d[4], d[5], ps["x"].Rated)
+	}
+	un := m(6, "x", "z", sc(2, 1, 0), t0)
+	un.Unrated = true
+	ps, d = Replay([]RatedInput{un})
+	if d[6].Rated || d[6].Capped || ps["x"].Rating != StartRating || ps["x"].BattleWins != 2 || ps["z"].BattleWins != 1 || ps["x"].Rated != 0 {
+		t.Fatal(d[6], ps["x"])
+	}
+}
+
+func TestPostTargets(t *testing.T) {
+	guilds := []GuildConfig{
+		{GuildID: "g1", BattleChannel: "c1"}, {GuildID: "g2", BattleChannel: "c2"}, {GuildID: "g3", BattleChannel: "c3"},
+		{GuildID: "g4"}, // no battle channel
+	}
+	members := map[string]bool{"g1:a": true, "g1:b": true, "g2:a": true, "g3:b": true, "g4:a": true, "g4:b": true}
+	member := func(g, u string) bool { return members[g+":"+u] }
+	got := PostTargets(guilds, member, "a", "b")
+	if len(got) != 1 || got[0].GuildID != "g1" || len(got[0].Mentions) != 2 {
+		t.Fatalf("shared: %+v", got)
+	}
+	delete(members, "g1:b") // no shared server any more
+	got = PostTargets(guilds, member, "a", "b")
+	if len(got) != 3 || got[0].GuildID != "g1" || got[0].Mentions[0] != "a" || len(got[0].Mentions) != 1 ||
+		got[1].GuildID != "g2" || got[2].GuildID != "g3" || got[2].Mentions[0] != "b" {
+		t.Fatalf("own servers: %+v", got)
+	}
+	if len(PostTargets(guilds, func(string, string) bool { return false }, "a", "b")) != 0 {
+		t.Fatal("nobody anywhere")
+	}
+}
+
+func TestTrustAndModQueue(t *testing.T) {
+	guilds := []GuildConfig{
+		{GuildID: "t1", Trusted: true, ModQueueChannel: "q1"}, {GuildID: "p1", ModQueueChannel: "q2"},
+		{GuildID: "t2", Trusted: true, ModQueueChannel: "q3"},
+	}
+	if g := ModQueueGuilds(guilds, []string{"p1", "t2"}); len(g) != 1 || g[0] != "t2" {
+		t.Fatal(g)
+	}
+	if g := ModQueueGuilds(guilds, []string{"p1"}); len(g) != 2 {
+		t.Fatal("no trusted copy -> every trusted server", g)
+	}
+	mod := &discordgo.Member{Roles: []string{"mods"}}
+	admin := &discordgo.Member{Permissions: discordgo.PermissionAdministrator}
+	trusted := &GuildConfig{Trusted: true, ModRole: "mods"}
+	partner := &GuildConfig{ModRole: "mods"}
+	if !CanModerate(trusted, mod) || !CanModerate(trusted, admin) || CanModerate(partner, mod) || CanModerate(partner, admin) ||
+		CanModerate(trusted, &discordgo.Member{}) {
+		t.Fatal("trusted-only moderation")
+	}
+	if !CanSetup(&discordgo.Member{Permissions: discordgo.PermissionManageGuild}) || !CanSetup(admin) || CanSetup(mod) {
+		t.Fatal("setup permission")
+	}
+	if onlyModsText(partner) == onlyModsText(trusted) {
+		t.Fatal("partner message")
+	}
+}
+
+func TestMergeAndBoardScope(t *testing.T) {
+	g := Merge(GuildConfig{GuildID: "g", Trusted: true, BattleChannel: "file", ModRole: "r1"},
+		GuildSettings{BattleChannel: "db", TournamentChannel: "tc"})
+	if g.BattleChannel != "db" || g.TournamentChannel != "tc" || g.ModRole != "r1" || !g.Trusted {
+		t.Fatalf("%+v", g)
+	}
+	board := []*PlayerRating{{DiscordID: "a"}, {DiscordID: "b"}, {DiscordID: "c"}}
+	here := FilterBoard(board, func(id string) bool { return id != "b" })
+	if len(here) != 2 || here[0].DiscordID != "a" || here[1].DiscordID != "c" {
+		t.Fatal(here)
+	}
+	if !strings.Contains(SetupText(g), "trusted") || !strings.Contains(SetupText(GuildConfig{}), "partner") {
+		t.Fatal("setup text")
+	}
+}
+
+func TestTournamentTexts(t *testing.T) {
+	tr := &Tournament{ID: 3, Name: "Winter `Cup`", Format: FormatDoubleElim, BestOf: 3, Rated: true, State: TStateRunning}
+	seeds := players(32)
+	ms := NewDoubleElim(32, false)
+	names := map[string]string{}
+	for _, s := range seeds {
+		names[s] = "Player_With_A_Long_Name_" + s
+	}
+	playDE(t, ms, seeds, nil, func(m *TMatch) string { return m.A })
+	tr.Champion = DoubleElimChampion(ms)
+	txt := TournamentText(tr, ms, nil, names)
+	if len(txt) > 2000 || !strings.Contains(txt, "Grand final") || !strings.Contains(txt, "Champion") || strings.Count(txt, "```") != 2 {
+		t.Fatal(len(txt), txt)
+	}
+	sw := &Tournament{ID: 4, Name: "S", Format: FormatSwiss, BestOf: 1, State: TStateRunning}
+	st := []Standing{{ID: "p01", Points: 2, Buchholz: 1}}
+	if s := TournamentText(sw, nil, st, names); !strings.Contains(s, "Standings") || !strings.Contains(s, "Swiss") {
+		t.Fatal(s)
+	}
+	m := &TMatch{Key: 4, Bracket: BracketLosers, Round: 2, A: "x", B: "y", State: TMPlayable, AWins: 1, Deadline: t0}
+	p := PairingText(tr, m)
+	if !strings.Contains(p, "Losers R2 · match 5") || !strings.Contains(p, "best of 3") || !strings.Contains(p, "So far: 1–0") {
+		t.Fatal(p)
+	}
+	if len(PairingButtons(tr, m)) != 1 {
+		t.Fatal("ready button")
+	}
+	SetResult(m, 1, 2, "play")
+	if p := PairingText(tr, m); !strings.Contains(p, "<@y> beat <@x> 2–1") || len(PairingButtons(tr, m)) != 0 {
+		t.Fatal(p)
+	}
+	if l := MatchLabel(tr, m); !strings.Contains(l, "Winter \\`Cup\\`") && !strings.Contains(l, "Winter") {
+		t.Fatal(l)
+	}
+	if SeedPlayers([]TPlayer{{ID: "a", Rating: 900}, {ID: "b", Rating: 1100}}, "elo", nil)[0].ID != "b" {
+		t.Fatal("elo seeding")
+	}
+}
