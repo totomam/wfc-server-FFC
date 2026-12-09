@@ -37,16 +37,16 @@ func TestPlaytimeLobbyGraceAndKeepAlive(t *testing.T) {
 	}
 }
 
-func TestPlaytimeMatchCapAndGap(t *testing.T) {
+func TestPlaytimeMatchUncappedAndGap(t *testing.T) {
 	s := &playState{status: "1"}
 	s.advance(t0, false)
 	s.setStatus("2")
 	total := 0.0
-	for i := 1; i <= 30; i++ { // 60 min of keep-alives every 2 min in a match
+	for i := 1; i <= 30; i++ { // 60 min of keep-alives every 2 min in a match: all counted (no stretch cap)
 		total += sum(s.advance(t0.Add(time.Duration(i)*2*time.Minute), true)).Match
 	}
-	if total != matchCap.Seconds() {
-		t.Fatal("match cap", total)
+	if total != 3600 {
+		t.Fatal("match time", total)
 	}
 	// Leaving and re-entering a match starts a new stretch.
 	s.setStatus("1")
@@ -109,10 +109,10 @@ func TestPlaytimeServerDaySplit(t *testing.T) {
 	if len(cs) != 2 || cs[0].Day != day("2026-10-31") || cs[0].Lobby != 60 || cs[1].Day != day("2026-11-01") || cs[1].Lobby != 120 {
 		t.Fatal(cs)
 	}
-	// Only the CREDITED part is split: a match stretch already at its 45-min cap credits nothing across the reset.
-	s = &playState{status: "6", stretch: matchCap}
+	// A match stretch across the reset (winter: 11:00 UTC) is split 5+5 min, with no stretch cap.
+	s = &playState{status: "6", stretch: 50 * time.Minute}
 	s.advance(time.Date(2026, 12, 7, 10, 55, 0, 0, time.UTC), false)
-	if cs = s.advance(time.Date(2026, 12, 7, 11, 5, 0, 0, time.UTC), true); len(cs) != 0 {
+	if cs = s.advance(time.Date(2026, 12, 7, 11, 5, 0, 0, time.UTC), true); len(cs) != 2 || cs[0].Match != 300 || cs[1].Match != 300 {
 		t.Fatal(cs)
 	}
 }
