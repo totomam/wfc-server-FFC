@@ -15,6 +15,8 @@ import (
 type fakeBotDB struct {
 	unlinkOwner string
 	unlinkPID   uint32
+	moved       string
+	resultsQ    [2]uint32
 }
 
 func (f *fakeBotDB) StartDiscordLink(discordID, friendCode string, now time.Time) (database.LinkStart, error) {
@@ -42,6 +44,17 @@ func (f *fakeBotDB) BattlesSince(after int64, limit int) ([]database.BotBattle, 
 func (f *fakeBotDB) PlaytimeForDiscord(discordID string, now time.Time) (database.DiscordPlaytime, error) {
 	return database.DiscordPlaytime{All: database.Playtime{ActiveS: 60}}, nil
 }
+func (f *fakeBotDB) BannedLinks() ([]database.BannedLink, error) {
+	return []database.BannedLink{{ProfileID: 7, DiscordID: "333"}}, nil
+}
+func (f *fakeBotDB) TransferDiscord(from, to string) (int64, error) {
+	f.moved = from + ">" + to
+	return 2, nil
+}
+func (f *fakeBotDB) ConfirmedResults(a, b uint32, from, to time.Time) ([]database.ModdedResult, error) {
+	f.resultsQ = [2]uint32{a, b}
+	return []database.ModdedResult{{ID: 1, PidA: a, PidB: b, WinnerPID: a}}, nil
+}
 
 const testBotKey = "0123456789abcdef0123456789abcdef-test"
 
@@ -65,7 +78,8 @@ func withBot(t *testing.T) *fakeBotDB {
 	savedKey, savedDB := botAPIKey, botDB
 	botAPIKey, botDB = testBotKey, f
 	resetAuthFails()
-	t.Cleanup(func() { botAPIKey, botDB = savedKey, savedDB; resetAuthFails() })
+	resetBotAuthFails()
+	t.Cleanup(func() { botAPIKey, botDB = savedKey, savedDB; resetAuthFails(); resetBotAuthFails() })
 	return f
 }
 
@@ -159,5 +173,67 @@ func TestLoadBotAPIKey(t *testing.T) {
 	}
 	if loadBotAPIKey(good) != testBotKey {
 		t.Fatal("good key not read")
+	}
+}
+
+func resetBotAuthFails() {
+	botAuthMu.Lock()
+	botAuthFails = map[string]*authFailEntry{}
+	botAuthMu.Unlock()
+}
+
+// The bot API and the admin API count failed keys separately: wrong bot keys don't lock out the admin API and
+// wrong admin secrets don't lock out the bot.
+func TestBotAPIOwnAuthLimit(t *testing.T) {
+	withBot(t)
+	oldMax := authFailMax
+	authFailMax = 10
+	defer func() { authFailMax = oldMax }()
+	for i := 0; i < authFailMax; i++ {
+		botReq(t, "GET", "/api/ffc/bot/battles", "", "wrong", "127.0.0.1:7")
+	}
+	if rec := botReq(t, "GET", "/api/ffc/bot/battles", "", testBotKey, "127.0.0.1:7"); rec.Code != http.StatusTooManyRequests {
+		t.Fatal("bot limit:", rec.Code)
+	}
+	if authLimited("127.0.0.1") {
+		t.Fatal("bot failures counted against the admin API")
+	}
+	resetBotAuthFails()
+	for i := 0; i < authFailMax; i++ {
+		authFailed("127.0.0.1")
+	}
+	if rec := botReq(t, "GET", "/api/ffc/bot/battles", "", testBotKey, "127.0.0.1:8"); rec.Code != http.StatusOK {
+		t.Fatal("admin failures locked out the bot:", rec.Code)
+	}
+}
+
+func TestBotAPIBansTransferResults(t *testing.T) {
+	f := withBot(t)
+	lo := "127.0.0.1:9"
+	if rec := botReq(t, "GET", "/api/ffc/bot/banned", "", testBotKey, lo); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"discord_id":"333"`) {
+		t.Fatal(rec.Code, rec.Body.String())
+	}
+	if rec := botReq(t, "POST", "/api/ffc/bot/transfer", `{"from":"111","to":"222"}`, testBotKey, lo); rec.Code != 200 || f.moved != "111>222" ||
+		!strings.Contains(rec.Body.String(), `"moved":2`) {
+		t.Fatal(rec.Code, rec.Body.String())
+	}
+	for _, body := range []string{`{"from":"111","to":"111"}`, `{"from":"x","to":"222"}`, `{}`} {
+		if rec := botReq(t, "POST", "/api/ffc/bot/transfer", body, testBotKey, lo); rec.Code != http.StatusBadRequest {
+			t.Fatal(body, rec.Code)
+		}
+	}
+	ok := "/api/ffc/bot/results?a=5&b=6&from=2026-12-08T00:00:00Z&to=2026-12-08T03:00:00Z"
+	if rec := botReq(t, "GET", ok, "", testBotKey, lo); rec.Code != 200 || f.resultsQ != [2]uint32{5, 6} || !strings.Contains(rec.Body.String(), `"winner_pid":5`) {
+		t.Fatal(rec.Code, rec.Body.String())
+	}
+	for _, bad := range []string{
+		"/api/ffc/bot/results?a=5&b=6&from=2026-12-08T03:00:00Z&to=2026-12-08T00:00:00Z", // to before from
+		"/api/ffc/bot/results?a=5&b=6&from=2026-12-01T00:00:00Z&to=2026-12-08T00:00:00Z", // window over 24 h
+		"/api/ffc/bot/results?a=0&b=6&from=2026-12-08T00:00:00Z&to=2026-12-08T03:00:00Z",
+		"/api/ffc/bot/results?a=5&b=6",
+	} {
+		if rec := botReq(t, "GET", bad, "", testBotKey, lo); rec.Code != http.StatusBadRequest {
+			t.Fatal(bad, rec.Code)
+		}
 	}
 }

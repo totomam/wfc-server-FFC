@@ -374,17 +374,24 @@ func (c *Connection) UnlinkDiscord(pid uint32, discordID string) (bool, error) {
 type DiscordProfile struct {
 	ProfileID  uint32    `json:"profile_id"`
 	DiscordID  string    `json:"discord_id"`
-	Name       string    `json:"name"`
+	Name       string    `json:"name"`    // in-game name, else the modded leaderboard name
+	IGN        string    `json:"ign"`     // the save's in-game name (users.last_ingamesn)
+	LBName     string    `json:"lb_name"` // the modded ROM's leaderboard name (ffc_lb_names), "" when none
 	FriendCode string    `json:"friend_code"`
 	Device     string    `json:"device"`
 	LinkedAt   time.Time `json:"linked_at"`
+	Banned     bool      `json:"banned"` // an active game-server ban (/api/ban) on this profile
 }
+
+// activeBanSQL is true for a users row (alias u) with an active ban, the same rule as the login check.
+const activeBanSQL = `(COALESCE(u.has_ban, false) AND (u.ban_expires IS NULL OR u.ban_expires > (now() AT TIME ZONE 'UTC')))`
 
 // DiscordProfiles: the profiles linked to discordID ("" = every link).
 func (c *Connection) DiscordProfiles(discordID string) ([]DiscordProfile, error) {
 	ctx, cancel := c.callCtx()
 	defer cancel()
-	rows, err := c.pool.Query(ctx, `SELECT l.profile_id, l.discord_id, COALESCE(NULLIF(u.last_ingamesn, ''), NULLIF(n.name, ''), ''), COALESCE(u.gsbrcd, ''), l.device, l.linked_at
+	rows, err := c.pool.Query(ctx, `SELECT l.profile_id, l.discord_id, COALESCE(NULLIF(u.last_ingamesn, ''), NULLIF(n.name, ''), ''),
+		COALESCE(u.last_ingamesn, ''), COALESCE(n.name, ''), COALESCE(u.gsbrcd, ''), l.device, l.linked_at, `+activeBanSQL+`
 		FROM ffc_discord_links l LEFT JOIN users u ON u.profile_id = l.profile_id LEFT JOIN ffc_lb_names n ON n.profile_id = l.profile_id
 		WHERE $1 = '' OR l.discord_id = $1 ORDER BY l.discord_id, l.linked_at`, discordID)
 	if err != nil {
@@ -396,14 +403,99 @@ func (c *Connection) DiscordProfiles(discordID string) ([]DiscordProfile, error)
 		var p DiscordProfile
 		var pid int64
 		var gsbrcd string
-		if err := rows.Scan(&pid, &p.DiscordID, &p.Name, &gsbrcd, &p.Device, &p.LinkedAt); err != nil {
+		var banned *bool
+		if err := rows.Scan(&pid, &p.DiscordID, &p.Name, &p.IGN, &p.LBName, &gsbrcd, &p.Device, &p.LinkedAt, &banned); err != nil {
 			return nil, err
 		}
 		p.ProfileID = uint32(pid)
+		p.Banned = banned != nil && *banned
 		if len(gsbrcd) >= 4 {
 			p.FriendCode = common.CalcFriendCodeString(p.ProfileID, gsbrcd[:4])
 		}
 		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// BannedLink is a linked profile with an active ban.
+type BannedLink struct {
+	ProfileID uint32 `json:"profile_id"`
+	DiscordID string `json:"discord_id"`
+}
+
+// BannedLinks: every linked profile with an active game-server ban.
+func (c *Connection) BannedLinks() ([]BannedLink, error) {
+	ctx, cancel := c.callCtx()
+	defer cancel()
+	rows, err := c.pool.Query(ctx, `SELECT l.profile_id, l.discord_id FROM ffc_discord_links l JOIN users u ON u.profile_id = l.profile_id
+		WHERE `+activeBanSQL+` ORDER BY l.discord_id, l.profile_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []BannedLink{}
+	for rows.Next() {
+		var b BannedLink
+		var pid int64
+		if err := rows.Scan(&pid, &b.DiscordID); err != nil {
+			return nil, err
+		}
+		b.ProfileID = uint32(pid)
+		out = append(out, b)
+	}
+	return out, rows.Err()
+}
+
+// TransferDiscord moves every profile linked to Discord account from onto account to (a player who lost their
+// Discord account; the bot moves the ratings). Returns how many links moved.
+func (c *Connection) TransferDiscord(from, to string) (int64, error) {
+	if !ValidDiscordID(from) || !ValidDiscordID(to) || from == to {
+		return 0, ErrBadDiscordID
+	}
+	ctx, cancel := c.callCtx()
+	defer cancel()
+	tag, err := c.pool.Exec(ctx, `UPDATE ffc_discord_links SET discord_id = $2 WHERE discord_id = $1`, from, to)
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
+}
+
+// ModdedResult is one confirmed modded-ROM battle report (match_results: both consoles reported the same outcome).
+type ModdedResult struct {
+	ID        int64     `json:"id"`
+	PidA      uint32    `json:"pid_a"`
+	PidB      uint32    `json:"pid_b"`
+	WinnerPID uint32    `json:"winner_pid"` // 0 for a draw
+	Draw      bool      `json:"draw"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// ConfirmedResults: confirmed modded-ROM battle results between profiles a and b (either order) created in
+// [from, to), oldest first. Abandon rows (no report) are left out.
+func (c *Connection) ConfirmedResults(a, b uint32, from, to time.Time) ([]ModdedResult, error) {
+	ctx, cancel := c.callCtx()
+	defer cancel()
+	rows, err := c.pool.Query(ctx, `SELECT id, pid_a, pid_b, COALESCE(winner_pid, 0), draw, created_at FROM match_results
+		WHERE ((pid_a = $1 AND pid_b = $2) OR (pid_a = $2 AND pid_b = $1)) AND status = 'confirmed' AND COALESCE(source, '') <> 'abandon'
+		AND created_at >= $3 AND created_at < $4 ORDER BY created_at, id LIMIT 100`, int64(a), int64(b), from.UTC(), to.UTC())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []ModdedResult{}
+	for rows.Next() {
+		var r ModdedResult
+		var pa, pb, w int64
+		if err := rows.Scan(&r.ID, &pa, &pb, &w, &r.Draw, &r.CreatedAt); err != nil {
+			return nil, err
+		}
+		r.PidA, r.PidB, r.WinnerPID = uint32(pa), uint32(pb), uint32(w)
+		if r.Draw {
+			r.WinnerPID = 0
+		}
+		r.CreatedAt = r.CreatedAt.UTC()
+		out = append(out, r)
 	}
 	return out, rows.Err()
 }
@@ -421,6 +513,8 @@ type BotBattle struct {
 	EndedAt      time.Time `json:"ended_at"`
 	DurationS    int64     `json:"duration_s"`
 	EndReason    string    `json:"end_reason"`
+	HostBanned   bool      `json:"host_banned"`
+	GuestBanned  bool      `json:"guest_banned"`
 }
 
 // BattlesSince: connected, ended battles with id > after (oldest first), with the players' Discord ids when
@@ -433,7 +527,9 @@ func (c *Connection) BattlesSince(after int64, limit int) ([]BotBattle, error) {
 	defer cancel()
 	rows, err := c.pool.Query(ctx, `SELECT b.id, b.host_pid, b.guest_pid, COALESCE(lh.discord_id, ''), COALESCE(lg.discord_id, ''),
 		COALESCE(NULLIF(nh.name, ''), uh.last_ingamesn, ''), COALESCE(NULLIF(ng.name, ''), ug.last_ingamesn, ''),
-		b.mtype, COALESCE(b.natneg_at, b.reserved_at), b.ended_at, b.end_reason
+		b.mtype, COALESCE(b.natneg_at, b.reserved_at), b.ended_at, b.end_reason,
+		COALESCE(uh.has_ban, false) AND (uh.ban_expires IS NULL OR uh.ban_expires > (now() AT TIME ZONE 'UTC')),
+		COALESCE(ug.has_ban, false) AND (ug.ban_expires IS NULL OR ug.ban_expires > (now() AT TIME ZONE 'UTC'))
 		FROM ffc_battles b
 		LEFT JOIN ffc_discord_links lh ON lh.profile_id = b.host_pid LEFT JOIN ffc_discord_links lg ON lg.profile_id = b.guest_pid
 		LEFT JOIN users uh ON uh.profile_id = b.host_pid LEFT JOIN users ug ON ug.profile_id = b.guest_pid
@@ -447,9 +543,12 @@ func (c *Connection) BattlesSince(after int64, limit int) ([]BotBattle, error) {
 	for rows.Next() {
 		var b BotBattle
 		var h, g int64
-		if err := rows.Scan(&b.ID, &h, &g, &b.HostDiscord, &b.GuestDiscord, &b.HostName, &b.GuestName, &b.MType, &b.StartedAt, &b.EndedAt, &b.EndReason); err != nil {
+		var hb, gb *bool
+		if err := rows.Scan(&b.ID, &h, &g, &b.HostDiscord, &b.GuestDiscord, &b.HostName, &b.GuestName, &b.MType, &b.StartedAt, &b.EndedAt, &b.EndReason,
+			&hb, &gb); err != nil {
 			return nil, err
 		}
+		b.HostBanned, b.GuestBanned = hb != nil && *hb, gb != nil && *gb
 		b.HostPID, b.GuestPID = uint32(h), uint32(g)
 		b.DurationS = int64(b.EndedAt.Sub(b.StartedAt) / time.Second)
 		out = append(out, b)

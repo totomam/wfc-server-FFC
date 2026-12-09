@@ -274,9 +274,14 @@ Read-only JSON on the NAS HTTP port, no auth, CORS `*`; computed on read from `m
   self-service restore, its undo (which now needs force once the restored profile has a link, battles or playtime)
   and the admin restore_fc.
 - Bot API: `/api/ffc/bot/*`, loopback only, header `X-Bot-Key` = contents of `apiKeyPath` (>= 32 characters; NOT the
-  admin apiSecret; failed keys share the admin 10/min limit). `POST link/start {"discord_id","friend_code"}`,
-  `GET link/status?id=`, `POST unlink {"discord_id","profile_id","mod"}`, `GET profiles?discord_id=|all=1`,
-  `GET battles?after=&limit=` (connected + ended only, with both Discord ids when linked), `GET playtime?discord_id=`.
+  admin apiSecret; failed bot keys have their own 10/min-per-IP limit, separate from the admin one, since 2026-12-09).
+  `POST link/start {"discord_id","friend_code"}`, `GET link/status?id=`, `POST unlink {"discord_id","profile_id","mod"}`,
+  `GET profiles?discord_id=|all=1` (each with `name`, `ign` = the save's in-game name, `lb_name` = the modded
+  leaderboard name, `banned` = an active /api/ban), `GET battles?after=&limit=` (connected + ended only, with both
+  Discord ids when linked and `host_banned`/`guest_banned`), `GET playtime?discord_id=`, `GET banned` (linked
+  profiles with an active ban), `POST transfer {"from","to"}` (moves every link of one Discord account to another; the
+  bot moves the ratings), `GET results?a=PID&b=PID&from=RFC3339&to=RFC3339` (confirmed modded-ROM battle reports of
+  the pair, either order, window at most 24 h; abandon and single rows left out).
 - Results, Elo, levels and the leaderboard live in the bot's own database (ffcbot/README.md), not here.
 
 ## Stats collection for the ops dashboard (ops 2026-12-07, owner: "Implement all")

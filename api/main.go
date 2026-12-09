@@ -136,4 +136,7 @@ func RegisterHandlers(mux *http.ServeMux) {
 	mux.HandleFunc("/api/ffc/bot/profiles", botGuard(HandleFFCBotProfiles))
 	mux.HandleFunc("/api/ffc/bot/battles", botGuard(HandleFFCBotBattles))
 	mux.HandleFunc("/api/ffc/bot/playtime", botGuard(HandleFFCBotPlaytime))
+	mux.HandleFunc("/api/ffc/bot/banned", botGuard(HandleFFCBotBanned))
+	mux.HandleFunc("/api/ffc/bot/transfer", botGuard(HandleFFCBotTransfer))
+	mux.HandleFunc("/api/ffc/bot/results", botGuard(HandleFFCBotResults))
 }

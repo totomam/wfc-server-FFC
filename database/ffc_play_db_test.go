@@ -147,6 +147,68 @@ func TestFFCPlayPostgres(t *testing.T) {
 	if len(mine) != 1 || mine[0].HostDiscord != "111" || mine[0].GuestDiscord != "" || mine[0].DurationS != 900 || mine[0].GuestName != "Dino" {
 		t.Fatalf("%+v", mine)
 	}
+	if mine[0].HostBanned || mine[0].GuestBanned {
+		t.Fatalf("not banned yet: %+v", mine[0])
+	}
+	// Bans: an active ban shows on the profile, the battle and the banned list; an expired one doesn't.
+	if ps, _ := db.DiscordProfiles("111"); len(ps) != 1 || ps[0].Banned || ps[0].IGN != "Tyra" || ps[0].LBName != "" {
+		t.Fatalf("%+v", ps)
+	}
+	db.pool.Exec(db.ctx, `UPDATE users SET has_ban = true, ban_expires = (now() AT TIME ZONE 'UTC') + interval '1 day' WHERE profile_id = $1`, pidA) //nolint:errcheck
+	if ps, _ := db.DiscordProfiles("111"); len(ps) != 1 || !ps[0].Banned {
+		t.Fatalf("ban not shown: %+v", ps)
+	}
+	if bl, err := db.BannedLinks(); err != nil || len(bl) != 1 || bl[0].DiscordID != "111" || bl[0].ProfileID != pidA {
+		t.Fatalf("%+v %v", bl, err)
+	}
+	if bs, _ := db.BattlesSince(0, 500); func() bool {
+		for _, b := range bs {
+			if b.HostPID == pidA && b.HostBanned {
+				return false
+			}
+		}
+		return true
+	}() {
+		t.Fatal("battle host not marked banned")
+	}
+	db.pool.Exec(db.ctx, `UPDATE users SET ban_expires = (now() AT TIME ZONE 'UTC') - interval '1 minute' WHERE profile_id = $1`, pidA) //nolint:errcheck
+	if bl, _ := db.BannedLinks(); len(bl) != 0 {
+		t.Fatalf("expired ban listed: %+v", bl)
+	}
+	db.pool.Exec(db.ctx, `UPDATE users SET has_ban = false, ban_expires = NULL WHERE profile_id = $1`, pidA) //nolint:errcheck
+	// Transfer moves every link of an account; bad ids are refused.
+	if n, err := db.TransferDiscord("111", "444"); err != nil || n != 1 {
+		t.Fatal(n, err)
+	}
+	if ps, _ := db.DiscordProfiles("444"); len(ps) != 1 || ps[0].ProfileID != pidA {
+		t.Fatalf("%+v", ps)
+	}
+	if n, err := db.TransferDiscord("444", "111"); err != nil || n != 1 {
+		t.Fatal(n, err)
+	}
+	if _, err := db.TransferDiscord("111", "111"); !errors.Is(err, ErrBadDiscordID) {
+		t.Fatal("self transfer:", err)
+	}
+	// Confirmed modded results of the pair, either order, in the window; single/abandon rows are left out.
+	db.pool.Exec(db.ctx, `DELETE FROM match_results WHERE pid_a BETWEEN 900000301 AND 900000309`) //nolint:errcheck
+	ins := func(a, b, w int64, draw bool, status, source string, ago time.Duration) {
+		if _, err := db.pool.Exec(db.ctx, `INSERT INTO match_results (pid_a, pid_b, winner_pid, draw, team_a, team_b, status, source, created_at)
+			VALUES ($1, $2, NULLIF($3, 0), $4, '[]', '[]', $5, $6, $7)`, a, b, w, draw, status, source, now.Add(-ago)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ins(pidA, pidB, pidA, false, "confirmed", "", 15*time.Minute)
+	ins(pidB, pidA, pidB, false, "confirmed", "", 10*time.Minute)
+	ins(pidA, pidB, 0, true, "confirmed", "", 8*time.Minute)
+	ins(pidA, pidB, pidA, false, "single", "", 7*time.Minute)
+	ins(pidA, pidB, pidA, false, "confirmed", "abandon", 6*time.Minute)
+	ins(pidA, pidB, pidA, false, "confirmed", "", 2*time.Hour) // outside the window
+	rs, err := db.ConfirmedResults(pidB, pidA, at, end)
+	if err != nil || len(rs) != 3 || rs[0].WinnerPID != pidA || rs[1].WinnerPID != pidB || !rs[2].Draw || rs[2].WinnerPID != 0 {
+		t.Fatalf("%+v %v", rs, err)
+	}
+	db.pool.Exec(db.ctx, `DELETE FROM match_results WHERE pid_a BETWEEN 900000301 AND 900000309`) //nolint:errcheck
+
 	today := common.CurrentServerDay().Date(now) // rows are keyed by server day (ffcplay passes these dates)
 	if err := db.AddPlaytime(pidA, today, 100, 80, 10, 10); err != nil {
 		t.Fatal(err)

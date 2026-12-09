@@ -9,6 +9,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"wwfc/database"
 	"wwfc/logging"
@@ -18,8 +19,9 @@ import (
 
 // FFC Discord bot API (ffcbot/, package ffcplay records the data). Loopback only, whatever <adminLoopbackOnly>
 // says, and authenticated with the bot's OWN key (header X-Bot-Key; config.xml <discordBot><apiKeyPath>), never the
-// admin apiSecret: the bot can link/unlink Discord accounts and read battles and playtime, nothing else. Failed
-// keys share the admin failed-auth limit (10/min per IP -> 429). No key configured = every route 404.
+// admin apiSecret: the bot can link/unlink/transfer Discord accounts and read battles, playtime, bans and modded
+// battle results, nothing else. Failed bot keys have their OWN failed-auth limit (10/min per IP -> 429), separate
+// from the admin one, so neither can lock the other out. No key configured = every route 404.
 //
 //   POST /api/ffc/bot/link/start  {"discord_id","friend_code"}        -> request_id, challenge_code, expires_at, name
 //   GET  /api/ffc/bot/link/status?id=N                                 -> state pending|linked|expired|failed
@@ -27,6 +29,9 @@ import (
 //   GET  /api/ffc/bot/profiles?discord_id=X   (or ?all=1)              -> linked profiles, names, friend codes
 //   GET  /api/ffc/bot/battles?after=ID&limit=N                         -> connected, ended battles, oldest first
 //   GET  /api/ffc/bot/playtime?discord_id=X                            -> active seconds all / 7 days / today / per day
+//   GET  /api/ffc/bot/banned                                           -> linked profiles with an active ban
+//   POST /api/ffc/bot/transfer    {"from","to"}                        -> moves every link of Discord account from to to
+//   GET  /api/ffc/bot/results?a=PID&b=PID&from=RFC3339&to=RFC3339      -> confirmed modded-ROM battle results of the pair
 
 const BotKeyHeader = "X-Bot-Key"
 
@@ -59,8 +64,51 @@ var (
 		DiscordProfiles(discordID string) ([]database.DiscordProfile, error)
 		BattlesSince(after int64, limit int) ([]database.BotBattle, error)
 		PlaytimeForDiscord(discordID string, now time.Time) (database.DiscordPlaytime, error)
+		BannedLinks() ([]database.BannedLink, error)
+		TransferDiscord(from, to string) (int64, error)
+		ConfirmedResults(a, b uint32, from, to time.Time) ([]database.ModdedResult, error)
 	}
 )
+
+// Failed-key limit of the bot API: the same rule as the admin limit (authFailMax per authFailWindow per IP), its
+// own counters.
+var (
+	botAuthMu    sync.Mutex
+	botAuthFails = map[string]*authFailEntry{}
+)
+
+func botAuthLimited(ip string) bool {
+	botAuthMu.Lock()
+	defer botAuthMu.Unlock()
+	e := botAuthFails[ip]
+	if e == nil {
+		return false
+	}
+	if time.Now().After(e.reset) {
+		delete(botAuthFails, ip)
+		return false
+	}
+	return e.count >= authFailMax
+}
+
+func botAuthFailed(ip string) {
+	botAuthMu.Lock()
+	defer botAuthMu.Unlock()
+	now := time.Now()
+	if len(botAuthFails) > 4096 {
+		for k, e := range botAuthFails {
+			if now.After(e.reset) {
+				delete(botAuthFails, k)
+			}
+		}
+	}
+	e := botAuthFails[ip]
+	if e == nil || now.After(e.reset) {
+		e = &authFailEntry{reset: now.Add(authFailWindow)}
+		botAuthFails[ip] = e
+	}
+	e.count++
+}
 
 func botGuard(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -69,14 +117,14 @@ func botGuard(h http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		ip := clientIP(r)
-		if authLimited(ip) {
+		if botAuthLimited(ip) {
 			w.Header().Set("Retry-After", strconv.Itoa(int(authFailWindow/time.Second)))
 			replyError(w, http.StatusTooManyRequests, APIErrorFailedAuthentication)
 			return
 		}
 		got := r.Header.Get(BotKeyHeader)
 		if got == "" || subtle.ConstantTimeCompare([]byte(got), []byte(botAPIKey)) != 1 {
-			authFailed(ip)
+			botAuthFailed(ip)
 			replyError(w, http.StatusUnauthorized, APIErrorFailedAuthentication)
 			return
 		}
@@ -225,4 +273,58 @@ func HandleFFCBotPlaytime(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	replyOK(w, p)
+}
+
+func HandleFFCBotBanned(w http.ResponseWriter, r *http.Request) {
+	if !botGet(w, r) {
+		return
+	}
+	bs, err := botDB.BannedLinks()
+	if err != nil {
+		replyError(w, http.StatusInternalServerError, "database_error")
+		return
+	}
+	replyOK(w, map[string]any{"banned": bs})
+}
+
+func HandleFFCBotTransfer(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		From string `json:"from"`
+		To   string `json:"to"`
+	}
+	if !botReadJSON(w, r, &req) {
+		return
+	}
+	if !database.ValidDiscordID(req.From) || !database.ValidDiscordID(req.To) || req.From == req.To {
+		replyError(w, http.StatusBadRequest, APIErrorInvalidQuery)
+		return
+	}
+	n, err := botDB.TransferDiscord(req.From, req.To)
+	if err != nil {
+		replyError(w, http.StatusInternalServerError, "database_error")
+		return
+	}
+	logging.Notice("API", "Discord transfer of", aurora.Cyan(n), "link(s) from", aurora.Cyan(req.From), "to", aurora.Cyan(req.To))
+	replyOK(w, map[string]any{"moved": n})
+}
+
+func HandleFFCBotResults(w http.ResponseWriter, r *http.Request) {
+	if !botGet(w, r) {
+		return
+	}
+	q := r.URL.Query()
+	a, errA := strconv.ParseUint(q.Get("a"), 10, 32)
+	b, errB := strconv.ParseUint(q.Get("b"), 10, 32)
+	from, errF := time.Parse(time.RFC3339, q.Get("from"))
+	to, errT := time.Parse(time.RFC3339, q.Get("to"))
+	if errA != nil || errB != nil || errF != nil || errT != nil || a == 0 || b == 0 || !to.After(from) || to.Sub(from) > 24*time.Hour {
+		replyError(w, http.StatusBadRequest, APIErrorInvalidQuery)
+		return
+	}
+	rs, err := botDB.ConfirmedResults(uint32(a), uint32(b), from, to)
+	if err != nil {
+		replyError(w, http.StatusInternalServerError, "database_error")
+		return
+	}
+	replyOK(w, map[string]any{"results": rs})
 }
