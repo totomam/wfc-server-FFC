@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS tournament_matches (
 	PRIMARY KEY (tournament_id, key)
 );
 -- A battle session that decides a tournament set (bot match id -> tournament match).
+ALTER TABLE guild_settings ADD COLUMN IF NOT EXISTS weekly_scope text NOT NULL DEFAULT '';
 ALTER TABLE matches ADD COLUMN IF NOT EXISTS t_id bigint NOT NULL DEFAULT 0;
 ALTER TABLE matches ADD COLUMN IF NOT EXISTS t_key int NOT NULL DEFAULT 0;
 ALTER TABLE matches ADD COLUMN IF NOT EXISTS t_rated boolean NOT NULL DEFAULT true;
@@ -317,11 +318,12 @@ type GuildSettings struct {
 	LinksChannel, BattleChannel, LeaderboardChannel string
 	ModQueueChannel, TournamentChannel, ModRole     string
 	ChampionRole, ChampionHolder                    string
+	WeeklyScope                                     string // "", "global" or "server" (/setup)
 }
 
 func (s *Store) AllGuildSettings(ctx context.Context) (map[string]GuildSettings, error) {
 	rows, err := s.pool.Query(ctx, `SELECT guild_id, links_channel, battle_channel, leaderboard_channel, modqueue_channel,
-		tournament_channel, mod_role, champion_role, champion_holder FROM guild_settings`)
+		tournament_channel, mod_role, champion_role, champion_holder, weekly_scope FROM guild_settings`)
 	if err != nil {
 		return nil, err
 	}
@@ -330,7 +332,7 @@ func (s *Store) AllGuildSettings(ctx context.Context) (map[string]GuildSettings,
 	for rows.Next() {
 		var g GuildSettings
 		if err := rows.Scan(&g.GuildID, &g.LinksChannel, &g.BattleChannel, &g.LeaderboardChannel, &g.ModQueueChannel,
-			&g.TournamentChannel, &g.ModRole, &g.ChampionRole, &g.ChampionHolder); err != nil {
+			&g.TournamentChannel, &g.ModRole, &g.ChampionRole, &g.ChampionHolder, &g.WeeklyScope); err != nil {
 			return nil, err
 		}
 		out[g.GuildID] = g
@@ -341,7 +343,7 @@ func (s *Store) AllGuildSettings(ctx context.Context) (map[string]GuildSettings,
 // SetGuildChannels stores /setup values; empty arguments keep what was stored.
 func (s *Store) SetGuildChannels(ctx context.Context, g GuildSettings, by string) error {
 	_, err := s.pool.Exec(ctx, `INSERT INTO guild_settings (guild_id, links_channel, battle_channel, leaderboard_channel,
-		modqueue_channel, tournament_channel, mod_role, updated_by, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now())
+		modqueue_channel, tournament_channel, mod_role, weekly_scope, updated_by, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $9, $8, now())
 		ON CONFLICT (guild_id) DO UPDATE SET
 		links_channel = COALESCE(NULLIF(EXCLUDED.links_channel, ''), guild_settings.links_channel),
 		battle_channel = COALESCE(NULLIF(EXCLUDED.battle_channel, ''), guild_settings.battle_channel),
@@ -349,8 +351,10 @@ func (s *Store) SetGuildChannels(ctx context.Context, g GuildSettings, by string
 		modqueue_channel = COALESCE(NULLIF(EXCLUDED.modqueue_channel, ''), guild_settings.modqueue_channel),
 		tournament_channel = COALESCE(NULLIF(EXCLUDED.tournament_channel, ''), guild_settings.tournament_channel),
 		mod_role = COALESCE(NULLIF(EXCLUDED.mod_role, ''), guild_settings.mod_role),
+		weekly_scope = COALESCE(NULLIF(EXCLUDED.weekly_scope, ''), guild_settings.weekly_scope),
 		updated_by = EXCLUDED.updated_by, updated_at = now()`,
-		g.GuildID, g.LinksChannel, g.BattleChannel, g.LeaderboardChannel, g.ModQueueChannel, g.TournamentChannel, g.ModRole, by)
+		g.GuildID, g.LinksChannel, g.BattleChannel, g.LeaderboardChannel, g.ModQueueChannel, g.TournamentChannel, g.ModRole, by,
+		g.WeeklyScope)
 	return err
 }
 

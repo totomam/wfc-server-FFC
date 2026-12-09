@@ -74,12 +74,8 @@ func optBool(opts []*discordgo.ApplicationCommandInteractionDataOption, name str
 func (b *Bot) cmdTournament(i *discordgo.InteractionCreate, g *GuildConfig, d discordgo.ApplicationCommandInteractionData) {
 	sub, opts := subOpts(d)
 	mod := map[string]bool{"create": true, "start": true, "forfeit": true, "set-result": true, "next-round": true, "cancel": true}
-	if mod[sub] && !CanModerate(g, i.Member) {
-		if !g.Trusted {
-			b.replyEphemeral(i, "Tournaments can only be run in the FFC team's trusted servers.")
-		} else {
-			b.replyEphemeral(i, "Only mods can do that.")
-		}
+	if mod[sub] && !CanRunTournament(g, i.Member) {
+		b.replyEphemeral(i, "Only this server's mods can do that.")
 		return
 	}
 	switch sub {
@@ -768,7 +764,7 @@ func (b *Bot) tournamentForSession(ctx context.Context, m *Match) string {
 			return ""
 		}
 		m.TID, m.TKey, m.TRated = t.ID, set.Key, t.Rated
-		return MatchLabel(t, set)
+		return MatchLabel(t, set, b.serverName(t.GuildID))
 	}
 	return ""
 }
@@ -786,7 +782,7 @@ func (b *Bot) tournamentLabel(ctx context.Context, m *Match) string {
 	if err != nil || m.TKey >= len(ms) {
 		return ""
 	}
-	return MatchLabel(t, ms[m.TKey])
+	return MatchLabel(t, ms[m.TKey], b.serverName(t.GuildID))
 }
 
 // onTournamentSession: a session attached to a set reached a final state (final, void, expired).
@@ -898,4 +894,15 @@ func (b *Bot) onReadyButton(i *discordgo.InteractionCreate, customID string) {
 	b.ackUpdate(i)
 	_ = b.store.SaveTMatches(ctx, tid, ms)
 	b.postPairings(ctx, t, ms)
+}
+
+// serverName: a server's name from the gateway state ("" when unknown).
+func (b *Bot) serverName(guildID string) string {
+	if b.s == nil || b.s.State == nil {
+		return ""
+	}
+	if g, err := b.s.State.Guild(guildID); err == nil && g != nil {
+		return g.Name
+	}
+	return ""
 }

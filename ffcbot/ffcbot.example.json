@@ -5,13 +5,14 @@
   "api_key_file": "/etc/ffc/bot-api-key",
   "database_url": "postgres:///ffcbot?host=/var/run/postgresql",
   "announce_links": true,
+  "main_invite_url": "",
   "weekly_post": {"enabled": true, "weekday": "Monday", "hour": 13, "zone": "America/New_York"},
   "rating_day": {"zone": "America/New_York", "reset_hour": 6},
   "seasons": {"first_season_end": "2027-04-01"},
   "guilds": [
     {
       "guild_id": "1579260158918533210",
-      "trusted": true,
+      "main": true,
       "links_channel": "1579261255921836132",
       "battle_channel": "1579262046266990698",
       "leaderboard_channel": "1579262434668060794",

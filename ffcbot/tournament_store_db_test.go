@@ -112,14 +112,22 @@ func TestTournamentStorePostgres(t *testing.T) {
 	if err := s.SetGuildChannels(ctx, GuildSettings{GuildID: "g1", BattleChannel: "b1", ModRole: "r1"}, "admin"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetGuildChannels(ctx, GuildSettings{GuildID: "g1", TournamentChannel: "t1"}, "admin"); err != nil {
+	if err := s.SetGuildChannels(ctx, GuildSettings{GuildID: "g1", TournamentChannel: "t1", WeeklyScope: ScopeGlobal}, "admin"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.SetChampion(ctx, "g1", "role", "a"); err != nil {
 		t.Fatal(err)
 	}
 	all, _ := s.AllGuildSettings(ctx)
-	if g := all["g1"]; g.BattleChannel != "b1" || g.TournamentChannel != "t1" || g.ModRole != "r1" || g.ChampionRole != "role" || g.ChampionHolder != "a" {
+	if g := all["g1"]; g.BattleChannel != "b1" || g.TournamentChannel != "t1" || g.ModRole != "r1" || g.ChampionRole != "role" ||
+		g.ChampionHolder != "a" || g.WeeklyScope != ScopeGlobal {
 		t.Fatalf("%+v", g)
+	}
+	// An empty /setup value keeps the stored weekly scope.
+	if err := s.SetGuildChannels(ctx, GuildSettings{GuildID: "g1", ModRole: "r2"}, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	if all, _ = s.AllGuildSettings(ctx); all["g1"].WeeklyScope != ScopeGlobal || all["g1"].ModRole != "r2" {
+		t.Fatalf("%+v", all["g1"])
 	}
 }

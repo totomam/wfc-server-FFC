@@ -610,6 +610,49 @@ func TestConfig(t *testing.T) {
 	if err != nil || c.Guild("1579260158918533210") == nil || c.Guild("1") != nil {
 		t.Fatal(err)
 	}
+	if m := c.MainGuild(); m == nil || m.GuildID != "1579260158918533210" {
+		t.Fatal("the only guild is the main server", m)
+	}
+	// Main server: "main" wins; else the first legacy "trusted" guild; two mains or none among several = error.
+	two := func(a, b string) string {
+		return strings.Replace(good, `"guilds":[{"guild_id":"1579260158918533210",`,
+			`"guilds":[{"guild_id":"1579260158918533211"`+a+`},{"guild_id":"1579260158918533210"`+b+`,`, 1)
+	}
+	for _, tc := range []struct {
+		json, main string
+	}{
+		{two(``, `,"main":true`), "1579260158918533210"},
+		{two(`,"trusted":true`, ``), "1579260158918533211"},
+		{two(``, `,"trusted":true`), "1579260158918533210"},
+		{two(`,"main":true`, `,"main":true`), ""},
+		{two(``, ``), ""},
+	} {
+		os.WriteFile(p, []byte(tc.json), 0o600) //nolint:errcheck
+		c, err := LoadConfig(p)
+		if tc.main == "" {
+			if err == nil {
+				t.Fatalf("accepted: %s", tc.json)
+			}
+			continue
+		}
+		if err != nil || c.MainGuild() == nil || c.MainGuild().GuildID != tc.main {
+			t.Fatalf("%v %s", err, tc.json)
+		}
+	}
+	for _, bad := range []string{
+		strings.Replace(good, `"announce_links":true`, `"announce_links":true,"main_invite_url":"https://evil.example/x"`, 1),
+		strings.Replace(good, `"mod_role":"1579260848072032417"`, `"mod_role":"1579260848072032417","weekly_scope":"world"`, 1),
+	} {
+		os.WriteFile(p, []byte(bad), 0o600) //nolint:errcheck
+		if _, err := LoadConfig(p); err == nil {
+			t.Fatalf("accepted: %s", bad)
+		}
+	}
+	os.WriteFile(p, []byte(strings.Replace(good, `"announce_links":true`, `"announce_links":true,"main_invite_url":"https://discord.gg/abc"`, 1)), 0o600) //nolint:errcheck
+	if c, err := LoadConfig(p); err != nil || c.MainInviteURL != "https://discord.gg/abc" {
+		t.Fatal(err)
+	}
+	os.WriteFile(p, []byte(good), 0o600) //nolint:errcheck
 	bad := strings.Replace(good, "http://127.0.0.1", "https://example.com", 1)
 	os.WriteFile(p, []byte(bad), 0o600) //nolint:errcheck
 	if _, err := LoadConfig(p); err == nil {

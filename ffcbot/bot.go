@@ -87,6 +87,8 @@ var commands = []*discordgo.ApplicationCommand{
 		{Type: discordgo.ApplicationCommandOptionChannel, Name: "modqueue_channel", Description: "Private mod queue", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
 		{Type: discordgo.ApplicationCommandOptionChannel, Name: "tournament_channel", Description: "Tournament brackets and pairings", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
 		{Type: discordgo.ApplicationCommandOptionRole, Name: "mod_role", Description: "The mod role"},
+		{Type: discordgo.ApplicationCommandOptionString, Name: "weekly_scope", Description: "Weekly leaderboard: everyone, or only this server's members",
+			Choices: []*discordgo.ApplicationCommandOptionChoice{{Name: "Everyone", Value: ScopeGlobal}, {Name: "This server only", Value: ScopeServer}}},
 	}},
 	tournamentCommand,
 }
@@ -271,7 +273,7 @@ func (b *Bot) cmdLink(i *discordgo.InteractionCreate, g *GuildConfig, opts []*di
 		"**3.** Wait for the ✅ message in this channel. It appears within a minute of you connecting.\n"+
 		"If 15 minutes pass first, run /link again for a new code. You can delete this friend afterwards.\n"+
 		"ℹ️ Once linked, your battles against other linked players are posted in <#%s> and count for the public leaderboard.",
-		escapeName(res.Name), fmtFC(res.ChallengeCode), g.BattleChannel))
+		escapeName(res.Name), fmtFC(res.ChallengeCode), g.BattleChannel)+LinkHint(g, b.cfg.MainInviteURL))
 }
 
 // pickProfile: the profile matching friendCode, or the only one when friendCode is empty.
@@ -480,6 +482,26 @@ func (b *Bot) boardText(ctx context.Context, guildID string, limit int) (string,
 	return LeaderboardText(board, names, limit), nil
 }
 
+// boardTextScope: the board for a server's weekly post: global, or only that server's members (ScopeServer).
+func (b *Bot) boardTextScope(ctx context.Context, guildID, scope string, limit int) (string, error) {
+	if scope != ScopeServer {
+		return b.boardText(ctx, guildID, limit)
+	}
+	ratings, err := b.store.Ratings(ctx)
+	if err != nil {
+		return "", err
+	}
+	board := FilterBoard(Board(ratings, b.now()), func(id string) bool { return b.isMember(guildID, id) })
+	names := map[string]string{}
+	for k, p := range board {
+		if k >= limit {
+			break
+		}
+		names[p.DiscordID] = b.displayName(guildID, p.DiscordID)
+	}
+	return "**This server's players**\n" + LeaderboardText(board, names, limit), nil
+}
+
 func (b *Bot) cmdLeaderboard(i *discordgo.InteractionCreate, g *GuildConfig) {
 	b.defer_(i, false)
 	ctx, cancel := b.ctx()
@@ -509,8 +531,8 @@ func (b *Bot) cmdStats(i *discordgo.InteractionCreate, g *GuildConfig) {
 }
 
 func (b *Bot) cmdHistory(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {
-	if !IsMod(g, i.Member) {
-		b.replyEphemeral(i, "Only mods can do that.")
+	if !CanModerate(g, i.Member) {
+		b.replyEphemeral(i, onlyModsText(g))
 		return
 	}
 	u := optUser(b.s, opts, "user")
@@ -832,15 +854,12 @@ func (b *Bot) replay(ctx context.Context) []int64 {
 func (b *Bot) postModQueue(ctx context.Context, m *Match) {
 	posts, _ := b.store.Posts(ctx, m.ID)
 	have := map[string]bool{}
-	var guilds []string
 	for _, p := range posts {
 		if p.Kind == "modq" {
 			have[p.GuildID] = true
-		} else {
-			guilds = append(guilds, p.GuildID)
 		}
 	}
-	for _, gid := range ModQueueGuilds(b.guildList(), guilds) {
+	for _, gid := range ModQueueGuilds(b.guildList()) {
 		g := b.guild(gid)
 		if g == nil || have[gid] {
 			continue
@@ -966,7 +985,7 @@ func (b *Bot) weekly() {
 		if g.LeaderboardChannel == "" {
 			continue
 		}
-		text, err := b.boardText(ctx, g.GuildID, 20)
+		text, err := b.boardTextScope(ctx, g.GuildID, g.EffectiveWeeklyScope(), 20)
 		if err != nil {
 			continue
 		}
@@ -1346,8 +1365,8 @@ func (b *Bot) autocompleteCode(i *discordgo.InteractionCreate, typed string) {
 
 // onlyModsText: why a mod action was refused.
 func onlyModsText(g *GuildConfig) string {
-	if g != nil && !g.Trusted {
-		return "Results can only be changed by mods of the FFC team's trusted servers."
+	if g != nil && !g.Main {
+		return "Battle results are handled by the mods of the main FFC server."
 	}
 	return "Only mods can do that."
 }
