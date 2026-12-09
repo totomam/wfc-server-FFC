@@ -26,6 +26,11 @@ type Bot struct {
 
 	namesMu sync.Mutex
 	names   map[string]nameEntry // guild:user -> display name
+
+	gmu    sync.RWMutex             // effective per-server settings (guilds.go)
+	gs     map[string]GuildConfig   // allowlisted server -> config file + /setup overrides
+	gorder []string                 // config order
+	gset   map[string]GuildSettings // raw /setup rows (champion role and holder)
 }
 
 type nameEntry struct {
@@ -60,7 +65,10 @@ var commands = []*discordgo.ApplicationCommand{
 	{Name: "profile", Description: "Rating, record, playtime and level", Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionUser, Name: "user", Description: "Someone else (default: you)"},
 	}},
-	{Name: "leaderboard", Description: "The Elo leaderboard"},
+	{Name: "leaderboard", Description: "The Elo leaderboard", Options: []*discordgo.ApplicationCommandOption{
+		{Type: discordgo.ApplicationCommandOptionString, Name: "scope", Description: "Everyone (default) or only this server's members",
+			Choices: []*discordgo.ApplicationCommandOptionChoice{{Name: "Everyone", Value: "global"}, {Name: "This server", Value: "here"}}},
+	}},
 	{Name: "unlink-player", Description: "Mods: unlink a player's profile", Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionUser, Name: "user", Description: "The player", Required: true},
 		{Type: discordgo.ApplicationCommandOptionString, Name: "friend_code", Description: "Which profile (default: all of theirs)"},
@@ -72,6 +80,15 @@ var commands = []*discordgo.ApplicationCommand{
 		{Type: discordgo.ApplicationCommandOptionInteger, Name: "match", Description: "Match number (the #number on its post)", Required: true},
 	}},
 	{Name: "stats", Description: "Mods: bot activity in the last 7 days"},
+	{Name: "setup", Description: "Server admins: set this server's FFC BOT channels and mod role", Options: []*discordgo.ApplicationCommandOption{
+		{Type: discordgo.ApplicationCommandOptionChannel, Name: "links_channel", Description: "Where /link is used", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
+		{Type: discordgo.ApplicationCommandOptionChannel, Name: "battle_channel", Description: "Battle reports", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
+		{Type: discordgo.ApplicationCommandOptionChannel, Name: "leaderboard_channel", Description: "Weekly leaderboard", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
+		{Type: discordgo.ApplicationCommandOptionChannel, Name: "modqueue_channel", Description: "Private mod queue", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
+		{Type: discordgo.ApplicationCommandOptionChannel, Name: "tournament_channel", Description: "Tournament brackets and pairings", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
+		{Type: discordgo.ApplicationCommandOptionRole, Name: "mod_role", Description: "The mod role"},
+	}},
+	tournamentCommand,
 }
 
 func (b *Bot) onReady(s *discordgo.Session, r *discordgo.Ready) {
@@ -80,11 +97,9 @@ func (b *Bot) onReady(s *discordgo.Session, r *discordgo.Ready) {
 
 // onGuildCreate: leave any server not configured; register commands in the configured ones.
 func (b *Bot) onGuildCreate(s *discordgo.Session, g *discordgo.GuildCreate) {
-	if b.cfg.Guild(g.ID) == nil {
+	if b.guild(g.ID) == nil {
 		log.Printf("leaving server %s: not in the configured guild list", g.ID)
-		if err := s.GuildLeave(g.ID); err != nil {
-			log.Printf("leave %s: %v", g.ID, err)
-		}
+		b.leaveWithNote(g)
 		return
 	}
 	if _, err := s.ApplicationCommandBulkOverwrite(b.cfg.AppID, g.ID, commands); err != nil {
@@ -155,7 +170,7 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 	if i.GuildID == "" || i.Member == nil || i.Member.User == nil {
 		return // DMs: not used
 	}
-	g := b.cfg.Guild(i.GuildID)
+	g := b.guild(i.GuildID)
 	if g == nil {
 		return
 	}
@@ -177,7 +192,11 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 		case "profile":
 			b.cmdProfile(i, g, d.Options)
 		case "leaderboard":
-			b.cmdLeaderboard(i, g)
+			b.cmdLeaderboardScoped(i, g, optString(d.Options, "scope"))
+		case "setup":
+			b.cmdSetup(i, g, d.Options)
+		case "tournament":
+			b.cmdTournament(i, g, d)
 		case "unlink-player":
 			b.cmdUnlinkPlayer(i, g, d.Options)
 		case "history":
@@ -198,6 +217,8 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 			b.onReportButton(i, id)
 		case strings.HasPrefix(id, "mod:"):
 			b.onModButton(i, g, id)
+		case strings.HasPrefix(id, "trn:"):
+			b.onReadyButton(i, id)
 		}
 	case discordgo.InteractionModalSubmit:
 		d := i.ModalSubmitData()
@@ -217,7 +238,7 @@ var linkErrors = map[string]string{
 }
 
 func (b *Bot) cmdLink(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {
-	if i.ChannelID != g.LinksChannel {
+	if g.LinksChannel != "" && i.ChannelID != g.LinksChannel {
 		b.replyEphemeral(i, "Please use /link in <#"+g.LinksChannel+">.")
 		return
 	}
@@ -306,8 +327,8 @@ func (b *Bot) cmdUnlink(i *discordgo.InteractionCreate, opts []*discordgo.Applic
 }
 
 func (b *Bot) cmdUnlinkPlayer(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {
-	if !IsMod(g, i.Member) {
-		b.replyEphemeral(i, "Only mods can do that.")
+	if !CanModerate(g, i.Member) {
+		b.replyEphemeral(i, onlyModsText(g))
 		return
 	}
 	u := optUser(b.s, opts, "user")
@@ -528,11 +549,15 @@ func (b *Bot) render(ctx context.Context, m *Match) {
 		log.Printf("posts of %d: %v", m.ID, err)
 		return
 	}
+	label := b.tournamentLabel(ctx, m)
 	for _, p := range posts {
 		var text string
 		var comps []discordgo.MessageComponent
 		if p.Kind == "battle" {
 			text, comps = BattleText(m), BattleButtons(m)
+			if label != "" {
+				text = label + "\n" + text
+			}
 		} else {
 			text = ModQueueText(m)
 			comps = ModQueueButtons(m, b.displayName(p.GuildID, m.A), b.displayName(p.GuildID, m.B))
@@ -588,18 +613,19 @@ func (b *Bot) postBattle(ctx context.Context, sb ServerBattle) {
 	if m.Report.State == StateSkipped {
 		return
 	}
-	for _, g := range b.cfg.Guilds {
-		// Only where both players are members.
-		if _, err := b.s.GuildMember(g.GuildID, m.A); err != nil {
+	b.mu.Lock() // tournament sets are changed under b.mu (tournament_bot.go)
+	label := b.tournamentForSession(ctx, m)
+	b.mu.Unlock()
+	text := BattleText(m)
+	if label != "" {
+		text = label + "\n" + text
+	}
+	for _, tg := range PostTargets(b.guildList(), b.isMember, m.A, m.B) {
+		g := b.guild(tg.GuildID)
+		if g == nil {
 			continue
 		}
-		if _, err := b.s.GuildMember(g.GuildID, m.B); err != nil {
-			continue
-		}
-		msg, err := b.s.ChannelMessageSendComplex(g.BattleChannel, &discordgo.MessageSend{
-			Content: BattleText(m), Components: BattleButtons(m),
-			AllowedMentions: &discordgo.MessageAllowedMentions{Users: []string{m.A, m.B}},
-		})
+		msg, err := b.sendTo(g.BattleChannel, text, BattleButtons(m), tg.Mentions)
 		if err != nil {
 			log.Printf("post match %d in %s: %v", m.ID, g.GuildID, err)
 			continue
@@ -777,6 +803,10 @@ func (b *Bot) afterChange(ctx context.Context, m *Match, prev string) {
 		b.postModQueue(ctx, m)
 	}
 	b.render(ctx, m)
+	if m.TID != 0 && m.Report.State != prev &&
+		(m.Report.State == StateFinal || m.Report.State == StateVoid || m.Report.State == StateExpired) {
+		b.onTournamentSession(ctx, m)
+	}
 }
 
 // replay recomputes every rating; returns matches whose numbers changed.
@@ -788,7 +818,8 @@ func (b *Bot) replay(ctx context.Context) []int64 {
 	}
 	in := make([]RatedInput, 0, len(finals))
 	for _, m := range finals {
-		in = append(in, RatedInput{ID: m.ID, A: m.A, B: m.B, Outcome: m.Report.Outcome, StartedAt: m.StartedAt})
+		in = append(in, RatedInput{ID: m.ID, A: m.A, B: m.B, Outcome: m.Report.Outcome, StartedAt: m.StartedAt,
+			Unrated: m.TID != 0 && !m.TRated, NoCap: m.TID != 0 && m.TRated})
 	}
 	players, deltas := ReplayWith(in, b.cfg.DayOf())
 	changed, err := b.store.SaveReplay(ctx, players, deltas, finals)
@@ -809,8 +840,8 @@ func (b *Bot) postModQueue(ctx context.Context, m *Match) {
 			guilds = append(guilds, p.GuildID)
 		}
 	}
-	for _, gid := range guilds {
-		g := b.cfg.Guild(gid)
+	for _, gid := range ModQueueGuilds(b.guildList(), guilds) {
+		g := b.guild(gid)
 		if g == nil || have[gid] {
 			continue
 		}
@@ -827,8 +858,8 @@ func (b *Bot) postModQueue(ctx context.Context, m *Match) {
 }
 
 func (b *Bot) onModButton(i *discordgo.InteractionCreate, g *GuildConfig, customID string) {
-	if !IsMod(g, i.Member) {
-		b.replyEphemeral(i, "Only mods can do that.")
+	if !CanModerate(g, i.Member) {
+		b.replyEphemeral(i, onlyModsText(g))
 		return
 	}
 	_, id, pick, ok := parseCustomID(customID)
@@ -859,8 +890,8 @@ func (b *Bot) onModButton(i *discordgo.InteractionCreate, g *GuildConfig, custom
 }
 
 func (b *Bot) cmdVoid(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {
-	if !IsMod(g, i.Member) {
-		b.replyEphemeral(i, "Only mods can do that.")
+	if !CanModerate(g, i.Member) {
+		b.replyEphemeral(i, onlyModsText(g))
 		return
 	}
 	id := optInt(opts, "match")
@@ -907,6 +938,7 @@ func (b *Bot) tick() {
 			b.afterChange(ctx, m, prev)
 		}
 	}
+	b.tournamentTick(ctx)
 	cancel()
 	b.mu.Unlock()
 	b.weekly()
@@ -930,7 +962,10 @@ func (b *Bot) weekly() {
 	if err := b.store.SetMeta(ctx, "weekly_last", today); err != nil {
 		return
 	}
-	for _, g := range b.cfg.Guilds {
+	for _, g := range b.guildList() {
+		if g.LeaderboardChannel == "" {
+			continue
+		}
 		text, err := b.boardText(ctx, g.GuildID, 20)
 		if err != nil {
 			continue
@@ -970,8 +1005,8 @@ func (b *Bot) pollLinks() {
 }
 
 func (b *Bot) announceLink(ctx context.Context, r LinkRequest) {
-	g := b.cfg.Guild(r.GuildID)
-	if g == nil {
+	g := b.guild(r.GuildID)
+	if g == nil || g.LinksChannel == "" {
 		return
 	}
 	ps, err := b.api.Profiles(ctx, r.DiscordID)
@@ -1044,7 +1079,7 @@ func (b *Bot) syncRanks() {
 		log.Printf("season xp: %v", err)
 		return
 	}
-	for _, g := range b.cfg.Guilds {
+	for _, g := range b.guildList() {
 		roles, err := b.ensureRankRoles(ctx, g.GuildID)
 		if err != nil {
 			log.Printf("rank roles in %s: %v", g.GuildID, err)
@@ -1191,7 +1226,7 @@ func (b *Bot) seasonRollover() {
 	if err := b.store.SetMeta(ctx, "season", strconv.Itoa(cur.N)); err != nil {
 		return
 	}
-	for _, g := range b.cfg.Guilds {
+	for _, g := range b.guildList() {
 		names := map[string]string{}
 		for _, r := range TopSeason(rs, 10) {
 			names[r.DiscordID] = b.displayName(g.GuildID, r.DiscordID)
@@ -1307,4 +1342,12 @@ func (b *Bot) autocompleteCode(i *discordgo.InteractionCreate, typed string) {
 		Type: discordgo.InteractionApplicationCommandAutocompleteResult,
 		Data: &discordgo.InteractionResponseData{Choices: choices},
 	})
+}
+
+// onlyModsText: why a mod action was refused.
+func onlyModsText(g *GuildConfig) string {
+	if g != nil && !g.Trusted {
+		return "Results can only be changed by mods of the FFC team's trusted servers."
+	}
+	return "Only mods can do that."
 }

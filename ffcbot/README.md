@@ -54,7 +54,58 @@ database. No privileged gateway intents; it cannot read chat.
 - Mods (configured role, or Administrator): `/history @user`, `/void`, the mod-queue buttons, `/unlink-player`,
   `/stats` (bot activity in the last 7 days: link attempts, links, battle posts, score reports, settled, disputes,
   expired, voided; from the `bot_events` table, which stores what happened and when, never message content).
-- It leaves any server that is not in `guilds`.
+- `/code [ign]`: posts your linked friend code(s) (6+6 digits, no pings), with autocomplete of your in-game names.
+- It leaves any server that is not in `guilds`, after a short note in that server's system channel.
+
+## Multiple servers (owner, 2026-12-09)
+- `guilds` in the config is the ALLOWLIST. Each entry has `trusted` (default false). Channel ids and the mod role may
+  be left out of the file: a server admin (Manage Server) sets them with `/setup` (links, battle, leaderboard, mod
+  queue and tournament channels, mod role); they are stored in `guild_settings` and win over the file.
+- Ratings, XP, levels and the battle record are global per Discord account. Level roles are given in every connected
+  server the player is in.
+- Battle posts go to every connected server where BOTH players are members. If they share none, each player's own
+  connected servers get a copy that pings only that server's member. Every copy has the same buttons and is edited
+  together.
+- Only TRUSTED servers change results: they get the #mod-queue dispute posts (the trusted servers the match was
+  posted in; if none, every trusted server) and allow `/void`, the mod-queue buttons, `/unlink-player` and the
+  tournament mod commands. Partner (untrusted) servers show posts, leaderboards and level roles only.
+- `/leaderboard` is global with that server's nicknames; `/leaderboard scope:This server` keeps only its members. The
+  weekly post goes to every server with a leaderboard channel.
+
+## Tournaments (owner, 2026-12-09)
+- One server per tournament, one active (sign-ups or running) tournament per server. Only members with a linked
+  profile can join. Run by mods (configured mod role, Manage Server or Administrator) of a TRUSTED server.
+- `/tournament create name format best_of rated [signup_deadline] [round_hours] [swiss_rounds] [seeding] [bracket_reset]`:
+  format `double_elimination` or `swiss`; best of 1, 3 or 5; `rated` = whether sets count for Elo (rated sets are
+  OUTSIDE the daily caps and don't use them up; unrated sets change no Elo and give no match XP, their battles still
+  count in the battle record); sign-up deadline `YYYY-MM-DD HH:MM` Eastern; `round_hours` = time to play each set
+  (0 = none); Swiss rounds default ceil(log2 players); seeding by Elo (default) or random; `bracket_reset` (off by
+  default) replays the grand final when the losers-bracket player wins it.
+- Players: `/tournament join`, `/tournament leave` (before the start), `/tournament bracket` (anyone).
+- Mods: `/tournament start` (seeds, posts the bracket and the pairings), `/tournament forfeit @player` (drops the
+  player: every remaining set is lost), `/tournament set-result match a_wins b_wins` (match = #n on the bracket;
+  a_wins = the first-listed player), `/tournament next-round` (Swiss; also automatic when a round is complete),
+  `/tournament cancel`.
+- Playing: each set gets a pairing post in the tournament channel (else the battle channel) pinging both players,
+  with a deadline when `round_hours` is set and a Ready button. A battle session between the two (either host)
+  after the set opened is that set's session: its battle post says "Tournament match: <name> · <round> · match n
+  (Bo3)". When its report is final (agreed, 24 h rule or a mod), its battle wins are ADDED to the set (draws don't
+  count); first to 2 (Bo3) / 3 (Bo5) / 1 (Bo1) takes the set. Short of that, the set stays open and the next session
+  between them counts ("play on"), or a mod sets the result. A disputed session blocks the set until a mod resolves
+  it; a voided, expired or didn't-finish session leaves it open.
+- Deadline passed, no session in progress: if exactly one player pressed Ready, that player advances (forfeit);
+  otherwise the set is posted once to the mod queue for set-result/forfeit.
+- Double elimination: winners and losers brackets (standard seeding, byes for fields that aren't a power of two;
+  losers drop in reverse order to avoid early rematches), one grand final (optional reset). Swiss: pair by points then
+  Elo, no rematches while avoidable, a bye (= a win) to the lowest-ranked player without one, standings by points then
+  Buchholz (sum of opponents' points) then Elo; the leader after the last round wins.
+- The bracket/standings are one message in the tournament channel, edited in place (code block, older rounds cut
+  past 2000 characters). The winner gets the "FFC Champion" role in that server; it MOVES: the previous holder loses
+  it. Keep the bot's role above it (like the level roles). An announcement is posted.
+- Tables: `tournaments`, `tournament_players`, `tournament_matches`, `guild_settings`; `matches.t_id/t_key/t_rated`
+  link a session to its set. All created by the idempotent schema on start.
+- Not yet: more than one tournament per server at a time, cross-server tournaments, double-elimination drop-out
+  mid-bracket other than forfeit, editing a decided set (mods: void the session or set-result before it's decided).
 
 ## Install (ops, on ffc-wfc)
 1. Game server: release with the server part, then in `/opt/wfc/config.xml`
@@ -76,5 +127,6 @@ Rollback: `sudo systemctl disable --now ffcbot`; set `<enabled>false</enabled>` 
 
 ## Tests
 `go test ./...` (unit: score form/claims, report state machine, per-session Elo with draws and the pair/player caps,
-server day incl. DST dates, weekly post zone, levels, permissions, rendering, config). Store test:
+server day incl. DST dates, weekly post zone, levels, permissions, rendering, config, multi-server posting/trust,
+double elimination incl. byes/reset/forfeits, Swiss pairing and Buchholz, set decisions, deadlines). Store test:
 `FFCBOT_TEST_PG=postgres://user:pass@host:port/throwawaydb go test -run Store ./...` (wipes that database's tables).

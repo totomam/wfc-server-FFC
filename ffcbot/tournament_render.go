@@ -1,0 +1,172 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/bwmarrin/discordgo"
+)
+
+// Tournament texts and buttons. Pure (tournament_test.go).
+
+// RoundLabel: "Winners R1", "Losers R3", "Grand final", "Grand final reset", "Round 2".
+func RoundLabel(m *TMatch) string {
+	switch m.Bracket {
+	case BracketWinners:
+		return fmt.Sprintf("Winners R%d", m.Round)
+	case BracketLosers:
+		return fmt.Sprintf("Losers R%d", m.Round)
+	case BracketFinal:
+		return "Grand final"
+	case BracketReset:
+		return "Grand final reset"
+	}
+	return fmt.Sprintf("Round %d", m.Round)
+}
+
+// FormatLabel: "double elimination" / "Swiss".
+func FormatLabel(f string) string {
+	if f == FormatSwiss {
+		return "Swiss"
+	}
+	return "double elimination"
+}
+
+// MatchLabel: the tournament line on a battle-report post.
+func MatchLabel(t *Tournament, m *TMatch) string {
+	return fmt.Sprintf("🏟️ Tournament match: **%s** · %s · match %d (Bo%d)", escapeName(t.Name), RoundLabel(m), m.Key+1, t.BestOf)
+}
+
+// codeName: a display name for a code block (no backticks, fixed width).
+func codeName(names map[string]string, id string, width int) string {
+	n := ""
+	switch id {
+	case "":
+		n = "?"
+	case ByeID:
+		n = "(bye)"
+	default:
+		n = names[id]
+		if n == "" {
+			n = "(unknown)"
+		}
+	}
+	n = strings.Map(func(r rune) rune {
+		if r == '`' || r == '\n' || r == '\r' {
+			return '\''
+		}
+		return r
+	}, n)
+	rs := []rune(n)
+	if len(rs) > width {
+		rs = append(rs[:width-1], '…')
+	}
+	return fmt.Sprintf("%-*s", width, string(rs))
+}
+
+// TournamentText: the bracket (double elimination) or rounds + standings (Swiss) as a code block, edited in place.
+// standings is used for Swiss only. Kept under Discord's 2000 characters (older rounds are cut first).
+func TournamentText(t *Tournament, ms []*TMatch, standings []Standing, names map[string]string) string {
+	rated := "rated"
+	if !t.Rated {
+		rated = "unrated"
+	}
+	state := map[string]string{TStateSignup: "sign-ups open", TStateRunning: "running", TStateFinished: "finished", TStateCancelled: "cancelled"}[t.State]
+	head := fmt.Sprintf("🏟️ **%s** · %s · Bo%d · %s · %s", escapeName(t.Name), FormatLabel(t.Format), t.BestOf, rated, state)
+	if t.Champion != "" {
+		head += "\n🏆 Champion: " + mention(t.Champion)
+	}
+	var blocks []string
+	cur, label := []string{}, ""
+	flush := func() {
+		if label != "" {
+			blocks = append(blocks, label+"\n"+strings.Join(cur, "\n"))
+		}
+	}
+	for _, m := range ms {
+		if m.NotNeeded {
+			continue
+		}
+		if l := RoundLabel(m); l != label {
+			flush()
+			label, cur = l, nil
+		}
+		mid := "vs "
+		result := ""
+		if m.State == TMDone {
+			if m.A != ByeID && m.B != ByeID && !m.Forfeit && m.DecidedBy != "bye" {
+				mid = fmt.Sprintf("%d–%d", m.AWins, m.BWins)
+			}
+			result = "→ " + strings.TrimSpace(codeName(names, m.Winner, 12))
+			if m.Forfeit {
+				result += " (forfeit)"
+			}
+		}
+		cur = append(cur, fmt.Sprintf("#%-3d %s %-3s %s %s", m.Key+1, codeName(names, m.A, 12), mid, codeName(names, m.B, 12), result))
+	}
+	flush()
+	if t.Format == FormatSwiss && len(standings) > 0 {
+		lines := []string{"Standings (points · Buchholz)"}
+		for k, s := range standings {
+			if k >= 16 {
+				lines = append(lines, fmt.Sprintf("… %d more", len(standings)-k))
+				break
+			}
+			lines = append(lines, fmt.Sprintf("%2d. %s %2d · %d", k+1, codeName(names, s.ID, 14), s.Points, s.Buchholz))
+		}
+		blocks = append(blocks, strings.Join(lines, "\n"))
+	}
+	body := strings.Join(blocks, "\n\n")
+	for len(head)+len(body)+10 > 1900 && len(blocks) > 1 {
+		blocks = blocks[1:]
+		body = "(earlier rounds cut)\n\n" + strings.Join(blocks, "\n\n")
+	}
+	if body == "" {
+		return head
+	}
+	return head + "\n```\n" + body + "\n```"
+}
+
+// PairingText: the post that tells two players to play their set.
+func PairingText(t *Tournament, m *TMatch) string {
+	head := fmt.Sprintf("🏟️ **%s** · %s · match %d", escapeName(t.Name), RoundLabel(m), m.Key+1)
+	if m.State == TMDone {
+		if m.Forfeit {
+			return fmt.Sprintf("%s\n✅ %s advances: %s forfeited", head, mention(m.Winner), mention(m.Loser))
+		}
+		w, l, ww, lw := m.A, m.B, m.AWins, m.BWins
+		if m.Winner == m.B {
+			w, l, ww, lw = m.B, m.A, m.BWins, m.AWins
+		}
+		return fmt.Sprintf("%s\n✅ %s beat %s %d–%d", head, mention(w), mention(l), ww, lw)
+	}
+	line := fmt.Sprintf("%s vs %s · best of %d", mention(m.A), mention(m.B), t.BestOf)
+	if !m.Deadline.IsZero() {
+		line += " · play by " + ts(m.Deadline, "f")
+	}
+	ready := ""
+	switch {
+	case m.ReadyA && m.ReadyB:
+		ready = "\nBoth players are ready."
+	case m.ReadyA:
+		ready = "\n" + mention(m.A) + " is ready."
+	case m.ReadyB:
+		ready = "\n" + mention(m.B) + " is ready."
+	}
+	progress := ""
+	if m.AWins+m.BWins > 0 {
+		progress = fmt.Sprintf("\nSo far: %d–%d (first to %d).", m.AWins, m.BWins, Need(t.BestOf))
+	}
+	return head + "\n" + line + "\nDo a friend battle; report the session's score in the battle-report post as usual. First to " +
+		fmt.Sprintf("%d wins takes the set. Press **Ready** when you can play.", Need(t.BestOf)) + progress + ready
+}
+
+// PairingButtons: Ready (only while the set is open).
+func PairingButtons(t *Tournament, m *TMatch) []discordgo.MessageComponent {
+	if m.State != TMPlayable {
+		return []discordgo.MessageComponent{}
+	}
+	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
+		discordgo.Button{Label: "Ready", Style: discordgo.SuccessButton, CustomID: fmt.Sprintf("trn:%d:%d", t.ID, m.Key)},
+	}}}
+}

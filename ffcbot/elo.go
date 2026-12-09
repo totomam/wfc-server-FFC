@@ -32,6 +32,9 @@ type RatedInput struct {
 	A, B      string // Discord ids
 	Outcome   string // a score claim (score.go); anything else (dnf) is skipped
 	StartedAt time.Time
+	// Tournament sets (tournament.go): Unrated = the tournament doesn't count for Elo (battles still count in the
+	// battle record); NoCap = a rated tournament set, outside the daily caps (and not using up their budget).
+	Unrated, NoCap bool
 }
 
 // MatchDelta is the replay result for one session.
@@ -121,13 +124,19 @@ func ReplayWith(in []RatedInput, dayOf DayFunc) (map[string]*PlayerRating, map[i
 		pb.BattleWins += sc.B
 		pb.BattleLosses += sc.A
 		pb.BattleDraws += sc.D
-		if perPairDay[pairDay] >= PairDailyRated || perPlayerDay[aDay] >= PlayerDailyRated || perPlayerDay[bDay] >= PlayerDailyRated {
+		if m.Unrated {
+			deltas[m.ID] = MatchDelta{AfterA: pa.Rating, AfterB: pb.Rating}
+			continue
+		}
+		if !m.NoCap && (perPairDay[pairDay] >= PairDailyRated || perPlayerDay[aDay] >= PlayerDailyRated || perPlayerDay[bDay] >= PlayerDailyRated) {
 			deltas[m.ID] = MatchDelta{Capped: true, AfterA: pa.Rating, AfterB: pb.Rating}
 			continue
 		}
-		perPairDay[pairDay]++
-		perPlayerDay[aDay]++
-		perPlayerDay[bDay]++
+		if !m.NoCap {
+			perPairDay[pairDay]++
+			perPlayerDay[aDay]++
+			perPlayerDay[bDay]++
+		}
 		sa := SessionResult(sc)
 		ea := expected(pa.Rating, pb.Rating)
 		da := kFor(pa.Rated) * (sa - ea)

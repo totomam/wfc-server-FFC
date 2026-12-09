@@ -83,14 +83,22 @@ const (
 	DefaultWeeklyZone = "America/New_York"
 )
 
-// GuildConfig: the only servers the bot stays in. Every id is a Discord snowflake.
+// GuildConfig: the only servers the bot stays in (the ALLOWLIST), and whether each is trusted. Channel and role ids
+// may be left out here and set in the server with /setup (stored in the bot database; /setup values win). Every id
+// is a Discord snowflake.
+//
+// Trusted (2026-12-09, multi-server): ratings, levels and XP are global, so only trusted servers may change results:
+// #mod-queue dispute posts, /void, the mod-queue buttons, /unlink-player and the tournament mod commands. Other
+// (partner) servers show battle posts, leaderboards and level roles only.
 type GuildConfig struct {
 	GuildID            string `json:"guild_id"`
-	LinksChannel       string `json:"links_channel"`
-	BattleChannel      string `json:"battle_channel"`
-	LeaderboardChannel string `json:"leaderboard_channel"`
-	ModQueueChannel    string `json:"modqueue_channel"`
-	ModRole            string `json:"mod_role"`
+	Trusted            bool   `json:"trusted"`
+	LinksChannel       string `json:"links_channel,omitempty"`
+	BattleChannel      string `json:"battle_channel,omitempty"`
+	LeaderboardChannel string `json:"leaderboard_channel,omitempty"`
+	ModQueueChannel    string `json:"modqueue_channel,omitempty"`
+	TournamentChannel  string `json:"tournament_channel,omitempty"`
+	ModRole            string `json:"mod_role,omitempty"`
 }
 
 func isSnowflake(s string) bool {
@@ -135,9 +143,13 @@ func (c *Config) Validate() error {
 	}
 	seen := map[string]bool{}
 	for i, g := range c.Guilds {
-		for name, v := range map[string]string{"guild_id": g.GuildID, "links_channel": g.LinksChannel, "battle_channel": g.BattleChannel,
-			"leaderboard_channel": g.LeaderboardChannel, "modqueue_channel": g.ModQueueChannel, "mod_role": g.ModRole} {
-			if !isSnowflake(v) {
+		if !isSnowflake(g.GuildID) {
+			errs = append(errs, fmt.Errorf("guilds[%d].guild_id is not a Discord id", i))
+		}
+		for name, v := range map[string]string{"links_channel": g.LinksChannel, "battle_channel": g.BattleChannel,
+			"leaderboard_channel": g.LeaderboardChannel, "modqueue_channel": g.ModQueueChannel,
+			"tournament_channel": g.TournamentChannel, "mod_role": g.ModRole} {
+			if v != "" && !isSnowflake(v) {
 				errs = append(errs, fmt.Errorf("guilds[%d].%s is not a Discord id", i, name))
 			}
 		}
