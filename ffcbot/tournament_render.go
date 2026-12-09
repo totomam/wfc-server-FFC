@@ -32,9 +32,14 @@ func FormatLabel(f string) string {
 	return "double elimination"
 }
 
-// MatchLabel: the tournament line on a battle-report post.
-func MatchLabel(t *Tournament, m *TMatch) string {
-	return fmt.Sprintf("🏟️ Tournament match: **%s** · %s · match %d (Bo%d)", escapeName(t.Name), RoundLabel(m), m.Key+1, t.BestOf)
+// MatchLabel: the tournament line on a battle-report post. server (the tournament's server name, "" if unknown) is
+// shown because battle reports are posted in the main server too, while the bracket lives in its own server.
+func MatchLabel(t *Tournament, m *TMatch, server string) string {
+	name := "**" + escapeName(t.Name) + "**"
+	if server != "" {
+		name += " (" + escapeName(server) + ")"
+	}
+	return fmt.Sprintf("🏟️ Tournament match: %s · %s · match %d (Bo%d)", name, RoundLabel(m), m.Key+1, t.BestOf)
 }
 
 // codeName: a display name for a code block (no backticks, fixed width).

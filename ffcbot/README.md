@@ -57,24 +57,31 @@ database. No privileged gateway intents; it cannot read chat.
 - `/code [ign]`: posts your linked friend code(s) (6+6 digits, no pings), with autocomplete of your in-game names.
 - It leaves any server that is not in `guilds`, after a short note in that server's system channel.
 
-## Multiple servers (owner, 2026-12-09)
-- `guilds` in the config is the ALLOWLIST. Each entry has `trusted` (default false). Channel ids and the mod role may
-  be left out of the file: a server admin (Manage Server) sets them with `/setup` (links, battle, leaderboard, mod
-  queue and tournament channels, mod role); they are stored in `guild_settings` and win over the file.
-- Ratings, XP, levels and the battle record are global per Discord account. Level roles are given in every connected
-  server the player is in.
-- Battle posts go to every connected server where BOTH players are members. If they share none, each player's own
-  connected servers get a copy that pings only that server's member. Every copy has the same buttons and is edited
-  together.
-- Only TRUSTED servers change results: they get the #mod-queue dispute posts (the trusted servers the match was
-  posted in; if none, every trusted server) and allow `/void`, the mod-queue buttons, `/unlink-player` and the
-  tournament mod commands. Partner (untrusted) servers show posts, leaderboards and level roles only.
-- `/leaderboard` is global with that server's nicknames; `/leaderboard scope:This server` keeps only its members. The
-  weekly post goes to every server with a leaderboard channel.
+## Main server and offshoots (owner, 2026-12-09)
+- `guilds` in the config is the ALLOWLIST. Exactly one entry has `"main": true`: the main FFC server; the others are
+  its offshoots. (Older configs: with no `main`, the first `trusted` guild is the main server, or the only guild
+  when there is one; a warning is logged.) Channel ids and the mod role may be left out of the file: a server admin
+  (Manage Server) sets them with `/setup` (links, battle, leaderboard, mod queue and tournament channels, mod role,
+  weekly leaderboard scope); they are stored in `guild_settings` and win over the file.
+- Ratings, XP, levels and the battle record are combined across all servers (one per Discord account). Level roles
+  are given in every approved server the player is in.
+- Battle reports: ALWAYS posted in the main server's battle channel, which is the only copy that pings the two
+  players; every offshoot (with a battle channel) where at least one of them is a member gets an identical copy
+  (mentions rendered, same working buttons, edited together) that pings nobody. Edits never ping.
+- Disputes go to the main server's mod queue only, and only main-server mods (mod role or Administrator) can settle
+  them, `/void`, `/unlink-player` and `/history`. Offshoot mods are told results are handled in the main server.
+- `/link` in an offshoot adds a line that reports appear there and in the main server; `main_invite_url` (optional,
+  a discord.gg / discord.com/invite link) is shown with it for players not in the main server yet.
+- `/leaderboard` is global with that server's nicknames; `scope:This server` keeps only its members. Weekly post per
+  server: `weekly_scope` "global" or "server" (config or `/setup`; default global in the main server, server-only in
+  offshoots).
 
 ## Tournaments (owner, 2026-12-09)
 - One server per tournament, one active (sign-ups or running) tournament per server. Only members with a linked
-  profile can join. Run by mods (configured mod role, Manage Server or Administrator) of a TRUSTED server.
+  profile can join. Run by that server's mods (its mod role, Manage Server or Administrator), in the main server or any
+  offshoot. Pairings and the bracket stay in that server's tournament channel; the set itself is decided by the normal
+  battle report (labelled "Tournament match: <name> (<server>) …"), and disputes of tournament matches go to the main
+  server's mod queue like any other. The tournament's own mods can still `/tournament set-result` and `forfeit`.
 - `/tournament create name format best_of rated [signup_deadline] [round_hours] [swiss_rounds] [seeding] [bracket_reset]`:
   format `double_elimination` or `swiss`; best of 1, 3 or 5; `rated` = whether sets count for Elo (rated sets are
   OUTSIDE the daily caps and don't use them up; unrated sets change no Elo and give no match XP, their battles still
@@ -127,6 +134,6 @@ Rollback: `sudo systemctl disable --now ffcbot`; set `<enabled>false</enabled>` 
 
 ## Tests
 `go test ./...` (unit: score form/claims, report state machine, per-session Elo with draws and the pair/player caps,
-server day incl. DST dates, weekly post zone, levels, permissions, rendering, config, multi-server posting/trust,
+server day incl. DST dates, weekly post zone, levels, permissions, rendering, config, main/offshoot posting and permissions,
 double elimination incl. byes/reset/forfeits, Swiss pairing and Buchholz, set decisions, deadlines). Store test:
 `FFCBOT_TEST_PG=postgres://user:pass@host:port/throwawaydb go test -run Store ./...` (wipes that database's tables).

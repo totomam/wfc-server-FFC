@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,6 +26,9 @@ type Config struct {
 	Seasons       Seasons       `json:"seasons"`
 	RankXPTable   []int         `json:"rank_xp,omitempty"` // season XP for Rank 1..10; empty = DefaultRankXP
 	Guilds        []GuildConfig `json:"guilds"`
+	// MainInviteURL: an invite to the main server, shown to players who /link in an offshoot (battle reports are
+	// only posted in the main server). Optional.
+	MainInviteURL string `json:"main_invite_url,omitempty"`
 
 	dayOf   DayFunc    // from RatingDay, set by Validate
 	seasons SeasonRule // from RatingDay + Seasons, set by Validate
@@ -83,22 +87,55 @@ const (
 	DefaultWeeklyZone = "America/New_York"
 )
 
-// GuildConfig: the only servers the bot stays in (the ALLOWLIST), and whether each is trusted. Channel and role ids
-// may be left out here and set in the server with /setup (stored in the bot database; /setup values win). Every id
-// is a Discord snowflake.
+// GuildConfig: the only servers the bot stays in (the ALLOWLIST). Channel and role ids may be left out here and set in
+// the server with /setup (stored in the bot database; /setup values win). Every id is a Discord snowflake.
 //
-// Trusted (2026-12-09, multi-server): ratings, levels and XP are global, so only trusted servers may change results:
-// #mod-queue dispute posts, /void, the mod-queue buttons, /unlink-player and the tournament mod commands. Other
-// (partner) servers show battle posts, leaderboards and level roles only.
+// Hub and offshoots (owner, 2026-12-09): exactly one server is the MAIN server ("main": true); the others are
+// offshoots of it. Ratings, levels and XP are combined across all of them. Battle reports (and their buttons) are
+// posted only in the main server's battle channel; disputes go to the main server's mod queue, and only main-server
+// mods can settle disputes, /void, /unlink-player and /history. Every server keeps its own leaderboard view
+// (/leaderboard scope:here, weekly post scope), level roles and tournaments (run by that server's mods).
+// "trusted" is the older key: when no server has "main", the first trusted one is the main server.
 type GuildConfig struct {
 	GuildID            string `json:"guild_id"`
-	Trusted            bool   `json:"trusted"`
+	Main               bool   `json:"main,omitempty"`
+	Trusted            bool   `json:"trusted,omitempty"` // legacy (fd767ea): read only to pick the main server
 	LinksChannel       string `json:"links_channel,omitempty"`
 	BattleChannel      string `json:"battle_channel,omitempty"`
 	LeaderboardChannel string `json:"leaderboard_channel,omitempty"`
 	ModQueueChannel    string `json:"modqueue_channel,omitempty"`
 	TournamentChannel  string `json:"tournament_channel,omitempty"`
 	ModRole            string `json:"mod_role,omitempty"`
+	// WeeklyScope: the weekly leaderboard post in this server: "global" (everyone) or "server" (only this server's
+	// members). Empty = global in the main server, server in offshoots. /setup can override it.
+	WeeklyScope string `json:"weekly_scope,omitempty"`
+}
+
+const (
+	ScopeGlobal = "global"
+	ScopeServer = "server"
+)
+
+// EffectiveWeeklyScope: the weekly post scope with the default (global in the main server, server-only elsewhere).
+func (g GuildConfig) EffectiveWeeklyScope() string {
+	switch g.WeeklyScope {
+	case ScopeGlobal, ScopeServer:
+		return g.WeeklyScope
+	}
+	if g.Main {
+		return ScopeGlobal
+	}
+	return ScopeServer
+}
+
+// MainGuild: the main server's entry (nil before Validate picked one).
+func (c *Config) MainGuild() *GuildConfig {
+	for k := range c.Guilds {
+		if c.Guilds[k].Main {
+			return &c.Guilds[k]
+		}
+	}
+	return nil
 }
 
 func isSnowflake(s string) bool {
@@ -157,6 +194,15 @@ func (c *Config) Validate() error {
 			errs = append(errs, fmt.Errorf("guilds[%d]: duplicate guild", i))
 		}
 		seen[g.GuildID] = true
+		if g.WeeklyScope != "" && g.WeeklyScope != ScopeGlobal && g.WeeklyScope != ScopeServer {
+			errs = append(errs, fmt.Errorf("guilds[%d].weekly_scope must be %q or %q", i, ScopeGlobal, ScopeServer))
+		}
+	}
+	if err := c.pickMain(); err != nil {
+		errs = append(errs, err)
+	}
+	if u := c.MainInviteURL; u != "" && !strings.HasPrefix(u, "https://discord.gg/") && !strings.HasPrefix(u, "https://discord.com/invite/") {
+		errs = append(errs, errors.New("main_invite_url must be a https://discord.gg/ or https://discord.com/invite/ link"))
 	}
 	zone, hour := c.RatingDay.Zone, DefaultDayResetHour
 	if zone == "" {
@@ -266,4 +312,37 @@ func (c *Config) RankTable() [MaxRank]int {
 	var t [MaxRank]int
 	copy(t[:], c.RankXPTable)
 	return t
+}
+
+// pickMain: exactly one guild is the main server. With none marked "main", the first "trusted" guild (the older
+// config key) becomes the main server, or the only guild when there is just one, with a log warning.
+func (c *Config) pickMain() error {
+	n := 0
+	for _, g := range c.Guilds {
+		if g.Main {
+			n++
+		}
+	}
+	switch {
+	case n == 1:
+		return nil
+	case n > 1:
+		return errors.New("more than one guild has \"main\": true (exactly one main server)")
+	}
+	for k := range c.Guilds {
+		if c.Guilds[k].Trusted {
+			c.Guilds[k].Main = true
+			log.Printf("config: no guild has \"main\": true; using the first trusted guild %s as the main server", c.Guilds[k].GuildID)
+			return nil
+		}
+	}
+	switch len(c.Guilds) {
+	case 0:
+		return nil // "no guilds" is reported separately
+	case 1:
+		c.Guilds[0].Main = true
+		log.Printf("config: the only guild %s is the main server (mark it \"main\": true)", c.Guilds[0].GuildID)
+		return nil
+	}
+	return errors.New("no main server: mark one guild \"main\": true")
 }

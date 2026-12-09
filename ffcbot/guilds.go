@@ -9,9 +9,11 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
-// Multi-server (owner, 2026-12-09). The config file is the allowlist (and the trusted flag); /setup stores a server's
-// channels and mod role in the bot database, and those values win over the file. Ratings, XP and levels are global
-// per Discord account; level roles are given in every connected server the player is in.
+// Hub and offshoots (owner, 2026-12-09): one MAIN server and its offshoots (config.go GuildConfig). The config file is
+// the allowlist and names the main server; /setup stores a server's channels, mod role and weekly-post scope in the
+// bot database, and those values win over the file. Ratings, XP and levels are combined per Discord account; level
+// roles are given in every approved server the player is in. Battle reports, disputes and result changes live in
+// the main server only; tournaments run in any approved server.
 
 // Merge: the file's guild entry with a server's /setup overrides (non-empty values win).
 func Merge(g GuildConfig, s GuildSettings) GuildConfig {
@@ -27,6 +29,7 @@ func Merge(g GuildConfig, s GuildSettings) GuildConfig {
 	g.ModQueueChannel = pick(s.ModQueueChannel, g.ModQueueChannel)
 	g.TournamentChannel = pick(s.TournamentChannel, g.TournamentChannel)
 	g.ModRole = pick(s.ModRole, g.ModRole)
+	g.WeeklyScope = pick(s.WeeklyScope, g.WeeklyScope)
 	return g
 }
 
@@ -82,66 +85,68 @@ func (b *Bot) guildSettings(id string) GuildSettings {
 	return b.gset[id]
 }
 
-// PostTarget is one copy of a battle post: the server and which players it pings.
+// PostTarget is one copy of a battle post: the server and which players it pings (none for offshoot copies).
 type PostTarget struct {
 	GuildID  string
 	Mentions []string
 }
 
-// PostTargets: where a battle between a and b is posted. Every server where BOTH are members; when they share none,
-// a copy in each player's own servers, pinging only that server's member. Servers without a battle channel are
-// skipped. member(guild, user) reports membership.
+// PostTargets: where a battle between a and b is posted (owner: "battle reports show up in both servers"): ALWAYS the
+// main server's battle channel, which is the only copy that pings the two players, plus every offshoot with a battle
+// channel where at least one of them is a member: an identical copy (same text with the mentions rendered, same
+// working buttons, kept in sync) that pings nobody, so no one is pinged twice. Edits of any copy never ping.
+// member(guild, user) reports membership; it is only asked about offshoots.
 func PostTargets(guilds []GuildConfig, member func(guild, user string) bool, a, b string) []PostTarget {
-	var shared, own []PostTarget
+	var out []PostTarget
 	for _, g := range guilds {
-		if g.BattleChannel == "" {
+		if g.Main && g.BattleChannel != "" {
+			out = append(out, PostTarget{GuildID: g.GuildID, Mentions: []string{a, b}})
+		}
+	}
+	for _, g := range guilds {
+		if g.Main || g.BattleChannel == "" {
 			continue
 		}
-		ma, mb := member(g.GuildID, a), member(g.GuildID, b)
-		switch {
-		case ma && mb:
-			shared = append(shared, PostTarget{GuildID: g.GuildID, Mentions: []string{a, b}})
-		case ma:
-			own = append(own, PostTarget{GuildID: g.GuildID, Mentions: []string{a}})
-		case mb:
-			own = append(own, PostTarget{GuildID: g.GuildID, Mentions: []string{b}})
+		if member(g.GuildID, a) || member(g.GuildID, b) {
+			out = append(out, PostTarget{GuildID: g.GuildID}) // same text and buttons, no pings (owner)
 		}
-	}
-	if len(shared) > 0 {
-		return shared
-	}
-	return own
-}
-
-// ModQueueGuilds: the trusted servers that get a dispute post: the trusted ones among the servers the match was
-// posted in; if none of those is trusted, every trusted server (so a dispute between partner-server players still
-// reaches a mod).
-func ModQueueGuilds(guilds []GuildConfig, postedIn []string) []string {
-	trusted := map[string]bool{}
-	var all []string
-	for _, g := range guilds {
-		if g.Trusted && g.ModQueueChannel != "" {
-			trusted[g.GuildID] = true
-			all = append(all, g.GuildID)
-		}
-	}
-	var out []string
-	seen := map[string]bool{}
-	for _, id := range postedIn {
-		if trusted[id] && !seen[id] {
-			out = append(out, id)
-			seen[id] = true
-		}
-	}
-	if len(out) == 0 {
-		return all
 	}
 	return out
 }
 
-// CanModerate: a mod (IsMod) in a TRUSTED server. Required for anything that changes results.
+// ModQueueGuilds: where a dispute is posted: the main server's mod queue (owner: "sent to the main server mod
+// channel"), whatever server the players are in.
+func ModQueueGuilds(guilds []GuildConfig) []string {
+	for _, g := range guilds {
+		if g.Main && g.ModQueueChannel != "" {
+			return []string{g.GuildID}
+		}
+	}
+	return nil
+}
+
+// CanModerate: a mod (IsMod) in the MAIN server. Required for anything that changes results or reads match history:
+// dispute buttons, /void, /unlink-player, /history.
 func CanModerate(g *GuildConfig, member *discordgo.Member) bool {
-	return g != nil && g.Trusted && IsMod(g, member)
+	return g != nil && g.Main && IsMod(g, member)
+}
+
+// CanRunTournament: "anyone with mod perms" in that server (owner): the server's mod role, Manage Server or
+// Administrator, in any approved server.
+func CanRunTournament(g *GuildConfig, member *discordgo.Member) bool {
+	return g != nil && (IsMod(g, member) || CanSetup(member))
+}
+
+// LinkHint: the extra /link line for an offshoot: reports are posted here and in the main server, where disputes are
+// handled; the invite (optional) helps players who aren't in the main server yet.
+func LinkHint(g *GuildConfig, invite string) string {
+	if g == nil || g.Main {
+		return ""
+	}
+	if invite != "" {
+		return "\n📣 Your battle reports appear here and in the main FFC server, where any disputes are handled: " + invite
+	}
+	return "\n📣 Your battle reports appear here and in the main FFC server, where any disputes are handled."
 }
 
 // CanSetup: Manage Server or Administrator.
@@ -217,6 +222,10 @@ func (b *Bot) cmdSetup(i *discordgo.InteractionCreate, g *GuildConfig, opts []*d
 			set.TournamentChannel = optID(o)
 		case "mod_role":
 			set.ModRole = optID(o)
+		case "weekly_scope":
+			if v, ok := o.Value.(string); ok && (v == ScopeGlobal || v == ScopeServer) {
+				set.WeeklyScope = v
+			}
 		}
 	}
 	ctx, cancel := b.ctx()
@@ -251,9 +260,13 @@ func SetupText(g GuildConfig) string {
 	if g.ModRole != "" {
 		role = "<@&" + g.ModRole + ">"
 	}
-	trust := "partner server (shows results; can't change them)"
-	if g.Trusted {
-		trust = "trusted (mods here can resolve disputes, void results and run tournaments)"
+	trust := "offshoot server (battle reports and disputes are handled in the main server; mods here run tournaments)"
+	if g.Main {
+		trust = "main server (battle reports, disputes and result changes happen here)"
+	}
+	weekly := "everyone"
+	if g.EffectiveWeeklyScope() == ScopeServer {
+		weekly = "only this server's members"
 	}
 	return strings.Join([]string{
 		"**FFC BOT settings for this server**",
@@ -263,6 +276,7 @@ func SetupText(g GuildConfig) string {
 		"Mod queue: " + ch(g.ModQueueChannel),
 		"Tournaments: " + ch(g.TournamentChannel),
 		"Mod role: " + role,
+		"Weekly leaderboard shows: " + weekly,
 		"Status: " + trust,
 	}, "\n")
 }
