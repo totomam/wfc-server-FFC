@@ -57,6 +57,7 @@ var bootPartName = regexp.MustCompile(`^[0-9a-f]{16}$`)
 // manifest's first 8 SHA-512 bytes; when that is the manifest this request would get, the answer is "SAME" (4 bytes)
 // instead of the manifest. Older loaders send no attr2 and get the manifest as before.
 func dlsBoot(moduleName string, fields map[string][]byte) []byte {
+	noteStage0(fields) // any boot request at all means a patched ROM, whatever the answer (dls_stage0_seen.go)
 	path := modeFile(bootDir, string(fields["rhgamecd"]), fields, time.Now())
 	data, err := readBootFile(path, bootManifestMax)
 	if err != nil || len(data) < 4 || string(data[:4]) != "FFCM" {

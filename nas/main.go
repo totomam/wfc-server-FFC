@@ -69,11 +69,15 @@ func StartServer(reload bool) {
 	if err := setupDB.CreateMatchResultsTable(); err != nil {
 		logging.Error("NAS", "match_results table:", err)
 	}
+	if err := setupDB.CreateStage0SeenTable(); err != nil { // dls_stage0_seen.go; also in UpdateTables (GPCM)
+		logging.Error("NAS", "ffc_stage0_seen table:", err)
+	}
 	setupDB.Close()
 	db := database.StartBounded(config, ndDBBounds)
 	resultDB = &db
 	lbNameDB = &db
 	lockdownDB = &db
+	stage0DB = &db
 	database.SetForfeitMinutes(config.ResultForfeitMinutes) // NET-35
 	setupAbandon(&db)                                       // NET-35: first leaver of a match group, no report
 

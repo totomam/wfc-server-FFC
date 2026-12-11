@@ -221,6 +221,11 @@ func (c *Connection) UpdateTables() {
 		logging.Error("DATABASE", "Failed to create the FFC battle/playtime/Discord tables:", err)
 	}
 
+	// FFC stage-0 patch status per console (stage0_seen.go; the NAS also creates it at its own start).
+	if err = c.CreateStage0SeenTable(); err != nil {
+		logging.Error("DATABASE", "Failed to create the ffc_stage0_seen table:", err)
+	}
+
 	// FFC ops dashboard stats (ffc_stats.go; recorded only with <ffcStats><enabled>).
 	if err = c.CreateFFCStatsTables(); err != nil {
 		logging.Error("DATABASE", "Failed to create the FFC stats tables:", err)

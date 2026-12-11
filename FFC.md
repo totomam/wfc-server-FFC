@@ -250,6 +250,9 @@ Read-only JSON on the NAS HTTP port, no auth, CORS `*`; computed on read from `m
   parts first, manifest last (atomic renames); `display` adds/updates the modes.tsv row; counter <= installed refused
   unless `force`. `GET /api/ffc/admin/boot` lists manifests (counter, label, parts, missing, listed).
   Client: ffc-decomp `tools/online_upload.py`.
+- Patch status (batch 12): every `boot` request with a valid SVCLOC token upserts `ffc_stage0_seen` (user_id, gamecd,
+  first_seen_at, last_seen_at; last_seen_at moves at most hourly; no IP). Per profile: join `users` on user_id and
+  `gsbrcd LIKE gamecd || '%'` (query in database/stage0_seen.go).
 
 ## Discord bot data: battles, playtime, account links (ops 2026-12-06, server part of ffcbot/)
 - Off unless config.xml `<discordBot><enabled>true</enabled><apiKeyPath>/etc/ffc/bot-api-key</apiKeyPath></discordBot>`.
