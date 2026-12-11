@@ -41,6 +41,9 @@ var dlsActions = map[string]ndAction{
 	"boot":     noCtx(dlsBoot),
 	"bootpart": noCtx(dlsBootPart),
 	"table":    noCtx(dlsTable),
+	// Retired v1 PACKAGE_WIRE actions (dls_retired.go): answered "nothing available", not 400.
+	"package": noCtx(dlsRetiredPackage),
+	"balance": noCtx(dlsRetiredBalance),
 }
 
 // Nd time limits (owner 2026-12-02, FFC-DECOMP SEC-144): the stage-0 loader cancels an unanswered Nd request after
@@ -79,6 +82,8 @@ var ndTimeoutReply = map[string][]byte{
 	"boot":     []byte("NONE"),
 	"bootpart": []byte("NONE"),
 	"table":    tableNone,
+	"package":  []byte("NONE"),
+	"balance":  emptyBalanceTable(),
 }
 
 // runNdAction runs f under ctx; if ctx ends first it returns the action's timeout reply at once.
