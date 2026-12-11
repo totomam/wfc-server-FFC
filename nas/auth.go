@@ -66,13 +66,11 @@ func parseAuthRequest(r *http.Request) (map[string][]byte, error) {
 
 		fields[key] = parsed
 
-		if key == "passwd" {
-			// Never log the account password/hash, at any level.
-			continue
-		}
-
 		reported := string(parsed)
-		if key == "ingamesn" || key == "devname" || key == "words" {
+		if authFieldIsSecret(key) {
+			// Never log the value, at any level; the field name and length still show what the client sent.
+			reported = redactedAuthField(parsed)
+		} else if key == "ingamesn" || key == "devname" || key == "words" {
 			// Special handling required for reporting the UTF-16 strings
 			reported = common.UTF16Decode(parsed, endianness)
 		}
@@ -80,6 +78,32 @@ func parseAuthRequest(r *http.Request) (map[string][]byte, error) {
 	}
 
 	return fields, nil
+}
+
+// Batch 12 audit item B: the per-field Debug lines above are the only place the NAS / Nd request maps are logged
+// (account.go, dls*.go and profanity.go all read the map parseAuthRequest returns and log single, named fields).
+// These keys carry credentials, so only their names are logged:
+//   - passwd: the DWC account password/hash.
+//   - token: on Nd (dls) requests the SVCLOC service token, which is what authenticates a userid there
+//     (dls_token.go dlsUser); on /ac it would be a login token.
+//   - challenge, authtoken, response: the login challenge and GameSpy auth token/response - not sent in these
+//     forms by FFC today, redacted in case a client ever does.
+//
+// Deliberately NOT redacted: gsbrcd (the save's GameSpy branch code, an identifier - it is in every "Login (DS)" and
+// "Created new GPCM user" line and authenticates nothing: GPCM login takes the signed NAS token), userid, macadr
+// and the other device/game fields, which are what debug logging is for.
+var authSecretFields = map[string]bool{
+	"passwd":    true,
+	"token":     true,
+	"challenge": true,
+	"authtoken": true,
+	"response":  true,
+}
+
+func authFieldIsSecret(key string) bool { return authSecretFields[strings.ToLower(key)] }
+
+func redactedAuthField(v []byte) string {
+	return "<redacted, " + strconv.Itoa(len(v)) + " bytes>"
 }
 
 func writeAuthResponse(w http.ResponseWriter, reply map[string]string) {
