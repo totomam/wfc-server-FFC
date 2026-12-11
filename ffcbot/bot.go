@@ -112,6 +112,8 @@ var commands = []*discordgo.ApplicationCommand{
 		{Type: discordgo.ApplicationCommandOptionInteger, Name: "match", Description: "Match number (the #number on its post)", Required: true},
 	}},
 	{Name: "stats", Description: "Mods: bot activity in the last 7 days"},
+	restoreReviewsCommand, // restore.go
+	restoreReviewCommand,
 	{Name: "setup", Description: "Server admins: set this server's FFC BOT channels and mod role", Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionChannel, Name: "links_channel", Description: "Where /link is used", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
 		{Type: discordgo.ApplicationCommandOptionChannel, Name: "battle_channel", Description: "Battle reports", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
@@ -255,6 +257,10 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 			b.cmdVoid(i, g, d.Options)
 		case "stats":
 			b.cmdStats(i, g)
+		case "restore-reviews":
+			b.cmdRestoreReviews(i, g)
+		case "restore-review":
+			b.cmdRestoreReview(i, g, d.Options)
 		}
 	case discordgo.InteractionApplicationCommandAutocomplete:
 		if d := i.ApplicationCommandData(); d.Name == "code" {
@@ -273,6 +279,8 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 			b.onCheckInButton(i, id)
 		case strings.HasPrefix(id, "forget:"):
 			b.onForgetConfirm(i, id)
+		case strings.HasPrefix(id, restoreConfirmPrefix):
+			b.onRestoreConfirm(i, g, id)
 		}
 	case discordgo.InteractionModalSubmit:
 		d := i.ModalSubmitData()

@@ -234,6 +234,7 @@ func HelpText(g *GuildConfig) string {
 		"**Rating (Elo)** · One rating per Discord account, start 1000. One change per session: whoever won more battles wins it (equal = a draw). Daily limits per server day (from 6 AM Eastern): 3 rated sessions with the same player, 20 in total; extra sessions still count in your battle record.",
 		"**Levels** · Levels 1–10 from season XP: 36 XP per active hour (up to 4 h a day) + 100 per rated session won, 30 per draw, 10 per loss. Seasons reset every quarter; Elo does not.",
 		"**Tournaments** · `/tournament join` when one is open. Play your set as a normal friend battle and report it as usual; first to the needed wins (best of 1/3/5) takes it. Press **Ready** on your pairing post.",
+		"**Friend-code restore** · If the restore page gives you an R-code (like R-12), post it in the main FFC server or ask a mod there; that code is all a mod needs (the bot never DMs). A mod checks the friend code is really yours before moving it onto your profile. Main-server mods: `/restore-reviews` lists the codes, `/restore-review` resolves, dismisses or undoes one.",
 		"**Your data** · `/profile`, `/h2h @player`, `/history` (your sessions), `/leaderboard`. `/settings` hides you from leaderboards or from reminder lines. `/forget-me` deletes your bot data.",
 	}, "\n")
 }

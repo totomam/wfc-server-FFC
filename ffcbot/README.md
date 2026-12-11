@@ -69,7 +69,8 @@ database. No privileged gateway intents; it cannot read chat.
   players; every offshoot (with a battle channel) where at least one of them is a member gets an identical copy
   (mentions rendered, same working buttons, edited together) that pings nobody. Edits never ping.
 - Disputes go to the main server's mod queue only, and only main-server mods (mod role or Administrator) can settle
-  them, `/void`, `/unlink-player` and `/history`. Offshoot mods are told results are handled in the main server.
+  them, `/void`, `/unlink-player`, `/history` and the restore reviews (`/restore-reviews`, `/restore-review`).
+  Offshoot mods are told results are handled in the main server.
 - `/link` in an offshoot adds a line that reports appear there and in the main server; `main_invite_url` (optional,
   a discord.gg / discord.com/invite link) is shown with it for players not in the main server yet.
 - `/leaderboard` is global with that server's nicknames; `scope:This server` keeps only its members. Weekly post per
@@ -186,6 +187,27 @@ result stays, with a "(deleted player)" stand-in that is not linked to the accou
 bot already posted; mods can delete those by hand. The game server's own records (battles, playtime) follow its
 privacy page.
 
+## Restore reviews (batch 13)
+When the game server's restore page (`/ffc/restore_fc`) finds more than one fresh profile under the typed name, it
+keeps the attempt as a pending review and gives the player an R-code (e.g. `R-12`) to post in the Discord (wwfc
+FFC.md "Self-service restore: mod review"). Main-server mods (mod role or Administrator: the same gate as disputes,
+`/void` and `/unlink-player`) handle them here, without the admin secret:
+- `/restore-reviews`: the pending reviews, newest first (up to 25): the R-code, the name and friend code the player
+  typed, and per candidate the throwaway profile id, its current in-game name, profile creation time, first and last
+  day with recorded playtime, battle sessions, and whether it has played matches (then it can't be picked). Never an IP.
+- `/restore-review ref:R-12 action:Resolve profile:<id>`: a confirm button first, with the reminder "Confirm this
+  player really owns the friend code before resolving (ask them something only the owner would know, or check with
+  their friends). Resolving moves the old friend code onto this profile." Only the mod who asked can press it.
+- `action:Dismiss`: closes the review without restoring anything. `action:Undo`: (confirm button) undoes the restore
+  that review made, never forced: if the player has played or saved data since, the server refuses and an admin
+  decides (admin undo with force).
+Every check is the game server's, the same code as the admin route (wwfc api/ffc_bot_restore.go). All replies are
+ephemeral; every resolve, dismiss and undo is posted in the main mod log with the R-code only (no friend code, no
+candidates). The server records the acting mod as `by: discord:<id>` in its events. No "new review" note in the mod
+log: the bot reads no game-server events (that would be a new poll). No bot database change; needs the game server
+with the batch 13 bot routes (install it first; an older server answers 404 and the commands say it doesn't offer
+restore reviews yet).
+
 ## Install (ops, on ffc-wfc)
 1. Game server: release with the server part, then in `/opt/wfc/config.xml`
    `<discordBot><enabled>true</enabled><apiKeyPath>/etc/ffc/bot-api-key</apiKeyPath></discordBot>` and
@@ -209,5 +231,7 @@ Rollback: `sudo systemctl disable --now ffcbot`; set `<enabled>false</enabled>` 
 server day incl. DST dates, weekly post zone, levels, permissions, rendering, config, main/offshoot posting and permissions,
 double elimination incl. byes/reset/forfeits, Swiss pairing and Buchholz, set decisions, deadlines; v2: late and
 expired answers, modded results and disputes, reminders, frozen caps, set recompute and rollback, bounded Swiss
-pairing, check-in, leaderboard pages, head-to-head, profile extras, CSV export). Store tests:
+pairing, check-in, leaderboard pages, head-to-head, profile extras, CSV export; restore reviews against a fake game
+server and a fake Discord: main-server-mod gate, confirm buttons, ephemeral replies, mod log without friend codes or
+candidates, no DMs). Store tests:
 `FFCBOT_TEST_PG=postgres://user:pass@host:port/throwawaydb go test -run Postgres ./...` (wipes that database's tables).

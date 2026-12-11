@@ -243,3 +243,60 @@ func ModdedScore(rs []ModdedResult, pidA, pidB uint32) (Score, bool) {
 	}
 	return s, true
 }
+
+// ---------------------------------------------------------------- restore reviews (batch 13, restore.go)
+
+// RestoreCandidate is one profile a pending restore review could go to (wwfc api/ffc_restore_fc.go). Never an IP.
+type RestoreCandidate struct {
+	ThrowawayProfileID uint32     `json:"throwaway_profile_id"`
+	ProfileCreatedAt   *time.Time `json:"profile_created_at"` // nil: no profile at that id any more
+	InGameName         *string    `json:"ingame_name"`
+	FirstSeenDay       *string    `json:"first_seen_day"` // YYYY-MM-DD, server days with playtime; nil = none recorded
+	LastSeenDay        *string    `json:"last_seen_day"`
+	HasPlayed          bool       `json:"has_played"` // the server refuses to pick it (candidate_has_played)
+	BattleSessions     int64      `json:"battle_sessions"`
+}
+
+// RestoreReview is one pending review: what the player typed on the restore page, and the candidates.
+type RestoreReview struct {
+	Ref        string             `json:"ref"` // "R-12"
+	ID         int64              `json:"id"`
+	InGameName string             `json:"ingame_name"`
+	FriendCode string             `json:"friend_code"` // as typed
+	CreatedAt  time.Time          `json:"created_at"`
+	Candidates []RestoreCandidate `json:"candidates"`
+}
+
+// RestoreReviews: pending reviews, newest first.
+func (a *ServerAPI) RestoreReviews(ctx context.Context, limit int) ([]RestoreReview, error) {
+	var out struct {
+		Reviews []RestoreReview `json:"reviews"`
+	}
+	err := a.do(ctx, "GET", "/api/ffc/bot/restore_reviews?limit="+strconv.Itoa(limit), nil, &out)
+	return out.Reviews, err
+}
+
+// RestoreResolved is the server's answer to a resolve: request_id is the success row.
+type RestoreResolved struct {
+	RequestID          int64  `json:"request_id"`
+	ThrowawayProfileID uint32 `json:"throwaway_profile_id"`
+	RestoredProfileID  uint32 `json:"restored_profile_id"`
+	FriendCode         string `json:"friend_code"`
+}
+
+// ResolveRestoreReview restores review ref's friend code onto candidate pid; modID is the acting mod.
+func (a *ServerAPI) ResolveRestoreReview(ctx context.Context, ref int64, pid uint32, modID string) (RestoreResolved, error) {
+	var out RestoreResolved
+	err := a.do(ctx, "POST", "/api/ffc/bot/restore_review", map[string]any{"mod_id": modID, "ref": ref, "profile_id": pid}, &out)
+	return out, err
+}
+
+// DismissRestoreReview closes review ref without restoring anything.
+func (a *ServerAPI) DismissRestoreReview(ctx context.Context, ref int64, modID string) error {
+	return a.do(ctx, "POST", "/api/ffc/bot/restore_review", map[string]any{"mod_id": modID, "ref": ref, "dismiss": true}, nil)
+}
+
+// UndoRestoreReview undoes the restore review ref made (never forced: the server refuses when there is activity since).
+func (a *ServerAPI) UndoRestoreReview(ctx context.Context, ref int64, modID string) error {
+	return a.do(ctx, "POST", "/api/ffc/bot/restore_review/undo", map[string]any{"mod_id": modID, "ref": ref}, nil)
+}
