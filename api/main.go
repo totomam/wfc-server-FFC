@@ -144,4 +144,7 @@ func RegisterHandlers(mux *http.ServeMux) {
 	mux.HandleFunc("/api/ffc/bot/banned", botGuard(HandleFFCBotBanned))
 	mux.HandleFunc("/api/ffc/bot/transfer", botGuard(HandleFFCBotTransfer))
 	mux.HandleFunc("/api/ffc/bot/results", botGuard(HandleFFCBotResults))
+	mux.HandleFunc("/api/ffc/bot/restore_reviews", botGuard(HandleFFCBotRestoreReviews)) // batch 13 (ffc_bot_restore.go)
+	mux.HandleFunc("/api/ffc/bot/restore_review", botGuard(HandleFFCBotRestoreReview))
+	mux.HandleFunc("/api/ffc/bot/restore_review/undo", botGuard(HandleFFCBotRestoreReviewUndo))
 }

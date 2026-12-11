@@ -67,17 +67,33 @@ WHERE review_ref = $1 AND status = 'pending_review'`
 
 	// The candidate's profile creation time helps a mod match "when did you first connect here?"; NULL = there is no
 	// profile at that ID on that console any more (restored elsewhere, or deleted).
-	queryListRestoreReviews = `SELECT r.review_ref, r.id, r.new_profile_id, r.ingame_name, r.friend_code, r.created_at, u.created_at
+	//
+	// Batch 13 (the bot's /restore-reviews): also what else helps a mod tell the candidates apart, all keyed by the
+	// throwaway profile id and never an IP: its current in-game name (NULL with the profile gone), the first and last
+	// server day it has playtime on (ffc_playtime_daily, so only while the ffcplay tracker runs; NULL = none recorded),
+	// whether it has match_results (a candidate that has can't be picked: ResolveRestoreReview refuses it as
+	// candidate_has_played) and how many connected battle sessions ffc_battles holds for it.
+	queryListRestoreReviews = `SELECT r.review_ref, r.id, r.new_profile_id, r.ingame_name, r.friend_code, r.created_at, u.created_at,
+	u.last_ingamesn,
+	(SELECT min(p.day) FROM ffc_playtime_daily p WHERE p.profile_id = r.new_profile_id),
+	(SELECT max(p.day) FROM ffc_playtime_daily p WHERE p.profile_id = r.new_profile_id),
+	EXISTS(SELECT 1 FROM match_results m WHERE m.pid_a = r.new_profile_id OR m.pid_b = r.new_profile_id),
+	(SELECT count(*) FROM ffc_battles b WHERE b.connected AND (b.host_pid = r.new_profile_id OR b.guest_pid = r.new_profile_id))
 FROM ffc_restore_requests r LEFT JOIN users u ON u.profile_id = r.new_profile_id AND u.user_id = r.new_user_id
 WHERE r.status = 'pending_review' AND r.review_ref IN (
 	SELECT review_ref FROM ffc_restore_requests WHERE status = 'pending_review' GROUP BY review_ref ORDER BY review_ref DESC LIMIT $1)
 ORDER BY r.review_ref DESC, r.id`
+
+	// The review's 'success' row (ResolveRestoreReview's chosen row; at most one per review, kept - marked undone -
+	// after an undo); the review's existence is checked separately so "never resolved" and "no such review" differ.
+	queryReviewSuccessRow = `SELECT id FROM ffc_restore_requests WHERE review_ref = $1 AND status = 'success' ORDER BY id DESC LIMIT 1`
 )
 
 var (
 	ErrRestoreReviewNotFound     = errors.New("restore review not found")
 	ErrRestoreReviewClosed       = errors.New("restore review is no longer pending")
 	ErrRestoreReviewNotCandidate = errors.New("profile is not a candidate of this restore review")
+	ErrRestoreReviewNotResolved  = errors.New("restore review was not resolved with a restore")
 )
 
 // friendCodeDigits keeps only the digits of a typed friend code (the same normalisation as queryFindOpenReview).
@@ -326,6 +342,12 @@ type RestoreReviewCandidate struct {
 	RequestID          int64
 	ThrowawayProfileID uint32
 	ProfileCreatedAt   *time.Time // nil: no profile at that ID on that console any more
+	// Batch 13 (see queryListRestoreReviews): never an IP.
+	InGameName     *string    // the profile's current in-game name; nil with the profile gone
+	FirstSeenDay   *time.Time // first / last server day with recorded playtime (ffc_playtime_daily); nil = none
+	LastSeenDay    *time.Time
+	HasPlayed      bool  // has match_results: ResolveRestoreReview would refuse it (candidate_has_played)
+	BattleSessions int64 // connected battle sessions in ffc_battles
 }
 
 // ListRestoreReviews returns up to limit pending reviews, newest first.
@@ -344,14 +366,41 @@ func (c *Connection) ListRestoreReviews(limit int) ([]RestoreReview, error) {
 		var name, fc string
 		var createdAt time.Time
 		var profileCreatedAt *time.Time
-		if err := rows.Scan(&ref, &id, &pid, &name, &fc, &createdAt, &profileCreatedAt); err != nil {
+		var c RestoreReviewCandidate
+		if err := rows.Scan(&ref, &id, &pid, &name, &fc, &createdAt, &profileCreatedAt,
+			&c.InGameName, &c.FirstSeenDay, &c.LastSeenDay, &c.HasPlayed, &c.BattleSessions); err != nil {
 			return nil, err
 		}
+		c.RequestID, c.ThrowawayProfileID, c.ProfileCreatedAt = id, uint32(pid), profileCreatedAt
 		if len(out) == 0 || out[len(out)-1].Ref != ref {
 			out = append(out, RestoreReview{Ref: ref, InGameName: name, FriendCode: fc, CreatedAt: createdAt})
 		}
 		r := &out[len(out)-1]
-		r.Candidates = append(r.Candidates, RestoreReviewCandidate{RequestID: id, ThrowawayProfileID: uint32(pid), ProfileCreatedAt: profileCreatedAt})
+		r.Candidates = append(r.Candidates, c)
 	}
 	return out, rows.Err()
+}
+
+// ReviewRestoreRequestID (batch 13) returns the id of the 'success' row a resolved review left: the row UndoRestore
+// takes, so the bot can undo a review's restore by its R-code with exactly the admin undo (and no other restore).
+// ErrRestoreReviewNotFound: no such review; ErrRestoreReviewNotResolved: it is still pending or was dismissed.
+func (c *Connection) ReviewRestoreRequestID(ref int64) (int64, error) {
+	ctx, cancel := c.callCtx()
+	defer cancel()
+	var id int64
+	err := c.pool.QueryRow(ctx, queryReviewSuccessRow, ref).Scan(&id)
+	if err == nil {
+		return id, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return 0, err
+	}
+	var exists bool
+	if err := c.pool.QueryRow(ctx, queryReviewExists, ref).Scan(&exists); err != nil {
+		return 0, err
+	}
+	if !exists {
+		return 0, ErrRestoreReviewNotFound
+	}
+	return 0, ErrRestoreReviewNotResolved
 }

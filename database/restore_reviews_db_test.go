@@ -1,8 +1,10 @@
 package database
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -39,7 +41,9 @@ func TestRestoreReviewPostgres(t *testing.T) {
 		db.pool.Exec(db.ctx, `DELETE FROM ffc_restore_requests WHERE ingame_name = $1`, name)   //nolint:errcheck
 		db.pool.Exec(db.ctx, `DELETE FROM match_results WHERE pid_a = $1 OR pid_b = $1`, pidA3) //nolint:errcheck
 		for _, p := range pids {
-			db.pool.Exec(db.ctx, `DELETE FROM users WHERE profile_id = $1`, p) //nolint:errcheck
+			db.pool.Exec(db.ctx, `DELETE FROM users WHERE profile_id = $1`, p)                       //nolint:errcheck
+			db.pool.Exec(db.ctx, `DELETE FROM ffc_playtime_daily WHERE profile_id = $1`, p)          //nolint:errcheck
+			db.pool.Exec(db.ctx, `DELETE FROM ffc_battles WHERE host_pid = $1 OR guest_pid = $1`, p) //nolint:errcheck
 		}
 	}
 	clean()
@@ -138,6 +142,57 @@ func TestRestoreReviewPostgres(t *testing.T) {
 		}
 	}
 
+	// Batch 13: the candidate details a mod decides with (name, first/last day seen, played, battle sessions), and
+	// never the IP the attempts came from.
+	if _, err := db.pool.Exec(db.ctx, `INSERT INTO ffc_playtime_daily (profile_id, day, active_s) VALUES ($1, '2026-12-08', 60), ($1, '2026-12-10', 60)`, pidA1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.pool.Exec(db.ctx, `INSERT INTO ffc_battles (host_pid, guest_pid, mtype, reserved_at, connected) VALUES ($1, 999, 0, now(), true), ($1, 999, 0, now(), false)`, pidA1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.pool.Exec(db.ctx, `INSERT INTO match_results (pid_a, pid_b, team_a, team_b) VALUES ($1, $2, '{}', '{}')`, 999, pidA3); err != nil {
+		t.Fatal(err)
+	}
+	reviews, err = db.ListRestoreReviews(50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, rv := range reviews {
+		if rv.Ref != ref {
+			continue
+		}
+		for _, c := range rv.Candidates {
+			if c.InGameName == nil || *c.InGameName != name {
+				t.Fatalf("candidate %d name: %v", c.ThrowawayProfileID, c.InGameName)
+			}
+			switch c.ThrowawayProfileID {
+			case pidA1:
+				if c.FirstSeenDay == nil || c.LastSeenDay == nil || c.FirstSeenDay.Format("2006-01-02") != "2026-12-08" ||
+					c.LastSeenDay.Format("2006-01-02") != "2026-12-10" || c.HasPlayed || c.BattleSessions != 1 {
+					t.Fatalf("candidate A1: %+v", c)
+				}
+			case pidA3:
+				if !c.HasPlayed || c.FirstSeenDay != nil || c.BattleSessions != 0 {
+					t.Fatalf("candidate A3: %+v", c)
+				}
+			}
+		}
+	}
+	if b, err := json.Marshal(reviews); err != nil || strings.Contains(string(b), "203.0.113.20") {
+		t.Fatalf("the review list carries the attempts' IP: %v %s", err, b)
+	}
+	if _, err := db.pool.Exec(db.ctx, `DELETE FROM match_results WHERE pid_a = $1 OR pid_b = $1`, pidA3); err != nil {
+		t.Fatal(err)
+	}
+
+	// Nothing to undo before a pick.
+	if _, err := db.ReviewRestoreRequestID(ref); !errors.Is(err, ErrRestoreReviewNotResolved) {
+		t.Fatalf("undo lookup of a pending review: %v", err)
+	}
+	if _, err := db.ReviewRestoreRequestID(99999999999); !errors.Is(err, ErrRestoreReviewNotFound) {
+		t.Fatalf("undo lookup of an unknown review: %v", err)
+	}
+
 	// Picks the mod can't make: not a candidate; a candidate that has played since.
 	if _, err := db.ResolveRestoreReview(ref, 12345); !errors.Is(err, ErrRestoreReviewNotCandidate) {
 		t.Fatalf("not a candidate: %v", err)
@@ -191,7 +246,10 @@ func TestRestoreReviewPostgres(t *testing.T) {
 		t.Fatalf("dismiss unknown: %v", err)
 	}
 
-	// A review-resolved restore is undone like any other.
+	// A review-resolved restore is undone like any other; the bot finds its row by the R-code.
+	if id, err := db.ReviewRestoreRequestID(ref); err != nil || id != res.RequestID {
+		t.Fatalf("undo lookup: %d %v, want %d", id, err, res.RequestID)
+	}
 	if oldPID, newPID, err := db.UndoRestore(res.RequestID, false); err != nil || oldPID != target || newPID != pidA2 {
 		t.Fatalf("undo: %d %d %v", oldPID, newPID, err)
 	}
@@ -200,6 +258,9 @@ func TestRestoreReviewPostgres(t *testing.T) {
 	for _, o := range others {
 		if n, err := db.DismissRestoreReview(o); err != nil || n != 3 {
 			t.Fatalf("dismiss %d: %d %v", o, n, err)
+		}
+		if _, err := db.ReviewRestoreRequestID(o); !errors.Is(err, ErrRestoreReviewNotResolved) {
+			t.Fatalf("undo lookup of a dismissed review: %v", err)
 		}
 	}
 	if r, err := db.SelfServiceRestore(name, since, common.CalcFriendCodeString(target+200, "VDEE"), ""); err != nil || !r.PendingReview || !r.NewReview {

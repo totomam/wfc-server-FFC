@@ -19,8 +19,8 @@ import (
 
 // FFC Discord bot API (ffcbot/, package ffcplay records the data). Loopback only, whatever <adminLoopbackOnly>
 // says, and authenticated with the bot's OWN key (header X-Bot-Key; config.xml <discordBot><apiKeyPath>), never the
-// admin apiSecret: the bot can link/unlink/transfer Discord accounts and read battles, playtime, bans and modded
-// battle results, nothing else. Failed bot keys have their OWN failed-auth limit (10/min per IP -> 429), separate
+// admin apiSecret: the bot can link/unlink/transfer Discord accounts, read battles, playtime, bans and modded battle
+// results, and list/resolve/dismiss/undo restore reviews (batch 13), nothing else. Failed bot keys have their OWN failed-auth limit (10/min per IP -> 429), separate
 // from the admin one, so neither can lock the other out. No key configured = every route 404.
 //
 //   POST /api/ffc/bot/link/start  {"discord_id","friend_code"}        -> request_id, challenge_code, expires_at, name
@@ -32,6 +32,7 @@ import (
 //   GET  /api/ffc/bot/banned                                           -> linked profiles with an active ban
 //   POST /api/ffc/bot/transfer    {"from","to"}                        -> moves every link of Discord account from to to
 //   GET  /api/ffc/bot/results?a=PID&b=PID&from=RFC3339&to=RFC3339      -> confirmed modded-ROM battle results of the pair
+//   GET  /api/ffc/bot/restore_reviews, POST restore_review, POST restore_review/undo  -> ffc_bot_restore.go (batch 13)
 
 const BotKeyHeader = "X-Bot-Key"
 

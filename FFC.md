@@ -263,7 +263,17 @@ Read-only JSON on the NAS HTTP port, no auth, CORS `*`; computed on read from `m
 - Admin (apiSecret): `GET /api/ffc/admin/restore_fc/reviews[?limit=N]` (candidates' throwaway ids + profile creation
   time), `POST /api/ffc/admin/restore_fc/review {"secret","ref":"R-12","profile_id":N}` (same checks as a
   self-service restore; the chosen row becomes the `success` row that `restore_fc/undo` takes) or `{"dismiss":true}`.
-  Not in the bot API yet (needs bot changes). Events `ffc_self_restore_review`, `ffc_restore_review_closed`.
+  Events `ffc_self_restore_review`, `ffc_restore_review_closed`.
+- Batch 13: each candidate in the list also has `ingame_name` (current; null = profile gone), `first_seen_day` /
+  `last_seen_day` (server days with a `ffc_playtime_daily` row; null = none recorded), `has_played` (match_results:
+  a pick would be refused as `candidate_has_played`) and `battle_sessions` (connected `ffc_battles`). Never an IP.
+- Batch 13, Discord bot (bot key, loopback, same handlers and database calls as the admin routes, so the same checks
+  and answers): `GET /api/ffc/bot/restore_reviews[?limit=N]`, `POST /api/ffc/bot/restore_review
+  {"mod_id","ref","profile_id"}` or `{"mod_id","ref","dismiss":true}`, `POST /api/ffc/bot/restore_review/undo
+  {"mod_id","ref"}` (undoes only the restore that review made, found by its R-code, and never with force: a restore
+  with activity since still needs the admin undo with force). `mod_id` = the mod's Discord user id, required.
+  Who acted is in the events: `by` = `admin` or `discord:<id>` on `ffc_restore_review_closed` and
+  `ffc_self_restore_undo` (the bot's undo also carries `ref`). Bot commands: ffcbot/README.md "Restore reviews".
 
 ## Discord bot data: battles, playtime, account links (ops 2026-12-06, server part of ffcbot/)
 - Off unless config.xml `<discordBot><enabled>true</enabled><apiKeyPath>/etc/ffc/bot-api-key</apiKeyPath></discordBot>`.
@@ -295,7 +305,8 @@ Read-only JSON on the NAS HTTP port, no auth, CORS `*`; computed on read from `m
   Discord ids when linked and `host_banned`/`guest_banned`), `GET playtime?discord_id=`, `GET banned` (linked
   profiles with an active ban), `POST transfer {"from","to"}` (moves every link of one Discord account to another; the
   bot moves the ratings), `GET results?a=PID&b=PID&from=RFC3339&to=RFC3339` (confirmed modded-ROM battle reports of
-  the pair, either order, window at most 24 h; abandon and single rows left out).
+  the pair, either order, window at most 24 h; abandon and single rows left out). Restore reviews (batch 13):
+  `GET restore_reviews`, `POST restore_review`, `POST restore_review/undo` (see "Self-service restore" above).
 - Results, Elo, levels and the leaderboard live in the bot's own database (ffcbot/README.md), not here.
   Bot v2 (2026-12-09) uses `banned` (hides banned players, skips their sessions), `transfer` (/transfer) and
   `results` (finalises a session from confirmed modded-ROM reports, 24 h dispute); see ffcbot/README.md "v2".
