@@ -760,6 +760,13 @@ func handleDSSSLHandshake(moduleName string, conn io.ReadWriter, prefix []byte) 
 		var n int
 		n, err = conn.Read(buf[index:])
 		if err != nil {
+			if errors.Is(err, io.EOF) {
+				// Batch 12 audit item C: a clean close right after our hello + certificate is the stock game's Team
+				// Plaza TLS client giving up (it does not trust our certificate), not a server fault - Warn, like the
+				// same case in handleWiiTLSHandshake. Any other read error (reset, timeout) stays an Error.
+				logging.Warn(moduleName, "DS TLS client left before its key exchange (typically the stock game's Team Plaza TLS client giving up):", err)
+				return
+			}
 			logging.Error(moduleName, "Failed to read client key exchange:", err)
 			return
 		}

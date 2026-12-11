@@ -29,6 +29,8 @@ type dsTestClient struct {
 	splits []int
 	// test only: flip one byte of that write at this offset (0 = off)
 	corruptAt int
+	// test only: stop after the server's hello done, before sending a key exchange (the stock Team Plaza client)
+	quitBeforeKeyExchange bool
 }
 
 type dsTestResult struct {
@@ -159,6 +161,9 @@ func (c *dsTestClient) handshake(conn net.Conn) (*dsTestResult, error) {
 		}
 		fh.Write(r[5:])
 	}
+	if c.quitBeforeKeyExchange {
+		return nil, errDSTestQuit
+	}
 	pms := make([]byte, 48)
 	rand.Read(pms)
 	pms[0], pms[1] = 3, 0
@@ -232,6 +237,8 @@ func setupDSTest(t *testing.T) *dsTestClient {
 	t.Cleanup(func() { rsaKeyDS, serverCertsRecordDS, dsSessions, rsaKeyWii = oldKey, oldRec, oldCache, oldWii })
 	return &dsTestClient{pub: &dsTestKey.PublicKey, ciphers: []uint16{0x0004, 0x0005}}
 }
+
+var errDSTestQuit = errors.New("test client quit before its key exchange")
 
 // dsTestWrap, when set, wraps the server side of dsConnect's pipe.
 var dsTestWrap func(net.Conn) net.Conn
