@@ -38,6 +38,11 @@ import (
 // retrying for hours. A response without a known category (rate limiting, older server, 500) still gets the
 // generic checklist above. The reference code is only shown if it matches R-<digits>; everything goes in with
 // textContent / createTextNode, never innerHTML.
+//
+// Batch 12 (audit item A): needs_admin now says what to do with the code instead of just "message us" - an ambiguous
+// attempt is saved as a pending mod review under that code, and players were retrying instead (16 rejections from 4
+// players). Same text for every needs_admin reason (the category still mustn't reveal which), and it points to the
+// Discord server and its mods, never to a DM.
 const ffcRestoreFCHTML = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Fix error 60000 - restore your friend code</title>
@@ -109,7 +114,9 @@ function showCategory(cat,ref){
   t="That friend code doesn't look right. Check all 12 digits of your OLD friend code as shown in the game."+
    (r?"\nStill stuck? Message us on Discord with this code: "+r+"\n":"\nStill stuck? Ask for help in our Discord: ");
  }else if(cat==="needs_admin"){
-  t="This one needs an admin. Message us on Discord"+(r?" with this code: "+r+"\n":": ");
+  t=r?"This one needs a mod to finish it. Your request is saved as "+r+". Post that code in our Discord or ask a mod "+
+   "there; the code is all they need, so don't post your friend code. Trying again won't change this.\n":
+   "This one needs a mod to finish it. Ask a mod in our Discord: ";
  }else{
   return false;
  }

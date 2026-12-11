@@ -127,6 +127,14 @@ type ffcSelfRestoreRequest struct {
 // Rate limiting still returns the bare generic rejection with no category, and a database error is still a 500
 // with no detail; the reason itself stays server-side (log line, ffc_self_restore_rejected event, and the
 // ffc_restore_requests row) exactly as before.
+//
+// Batch 12 (audit item A): an ambiguous attempt is no longer a dead end - it is kept as a pending mod review
+// (database/restore_reviews.go) and its ref is the R-code. The answer to the player is deliberately still the same
+// needs_admin + ref as every other needs_admin reason, byte for byte: a distinct "pending review" answer would tell a
+// prober that two or more fresh profiles share that name, which is exactly what collapsing ambiguous into
+// needs_admin hides. The page's needs_admin message says what to do for all of them (post the R-code in the Discord or
+// ask a mod there; retrying won't change it), and the same name + friend code gives the same R-code on every retry.
+// The candidate profiles never leave the server except through the admin reviews list below.
 const (
 	ffcRestoreGenericErrorStatus = http.StatusBadRequest
 	ffcRestoreGenericError       = APIErrorString("restore_failed")
@@ -215,17 +223,26 @@ func HandleFFCSelfRestoreFC(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !result.Success {
-		if result.NewProfileID != 0 {
-			logging.Notice("API", "Self-service restore rejected for profile", aurora.Cyan(result.NewProfileID), "reason:", aurora.Cyan(result.Reason))
+		if result.PendingReview {
+			// Batch 12: kept for mod review (see the category comment above); its own event, since it is not a
+			// rejection any more. No profile ids here: the review itself holds the candidates.
+			logging.Notice("API", "Self-service restore kept for mod review", aurora.Cyan(ffcRestoreRef(result.RequestID)),
+				"candidates:", aurora.Cyan(result.Candidates), "new review:", aurora.Cyan(result.NewReview))
+			logging.Event("ffc_self_restore_review", map[string]any{"ref": result.RequestID, "candidates": result.Candidates, "new_review": result.NewReview})
 		} else {
-			logging.Notice("API", "Self-service restore rejected, reason:", aurora.Cyan(result.Reason))
+			if result.NewProfileID != 0 {
+				logging.Notice("API", "Self-service restore rejected for profile", aurora.Cyan(result.NewProfileID), "reason:", aurora.Cyan(result.Reason))
+			} else {
+				logging.Notice("API", "Self-service restore rejected, reason:", aurora.Cyan(result.Reason))
+			}
+			// Code audit of release 2dcfbc3, tier 3 item 8: every rejection, not just every success, as its own
+			// event - the reason was already in the log line above and in ffc_restore_requests (the admin list),
+			// but neither is countable/filterable without reading raw log files or paging through every row by
+			// hand. This makes "how many of each rejection reason today" a query against the events table.
+			logging.Event("ffc_self_restore_rejected", map[string]any{"throwaway_profile_id": result.NewProfileID, "reason": result.Reason})
 		}
-		// Code audit of release 2dcfbc3, tier 3 item 8: every rejection, not just every success, as its own
-		// event - the reason was already in the log line above and in ffc_restore_requests (the admin list),
-		// but neither is countable/filterable without reading raw log files or paging through every row by
-		// hand. This makes "how many of each rejection reason today" a query against the events table.
-		logging.Event("ffc_self_restore_rejected", map[string]any{"throwaway_profile_id": result.NewProfileID, "reason": result.Reason})
-		ffccollect.RestoreRejected(ffcRestoreCategory(result.Reason), result.Reason == "ambiguous_profile", result.Candidates)
+		// The daily funnel keeps counting an ambiguous attempt as needs_admin + ambiguous, as before (stats only).
+		ffccollect.RestoreRejected(ffcRestoreCategory(result.Reason), strings.HasPrefix(result.Reason, "ambiguous_"), result.Candidates)
 		replyRestoreRejected(w, ffcRestoreCategory(result.Reason), ffcRestoreRef(result.RequestID))
 		return
 	}
@@ -329,6 +346,8 @@ func HandleFFCRestoreFCRequests(w http.ResponseWriter, r *http.Request) {
 		// Forced (second independent review): true when this row's undo bypassed the ErrRestoreHasActivity
 		// refusal. See the "forced" column comment on ffcRestoreRequestsTable for what that leaves behind.
 		Forced bool `json:"forced"`
+		// ReviewRef (batch 12): the mod review this row belongs to, as its R-code ("" = none).
+		ReviewRef string `json:"review_ref,omitempty"`
 	}
 
 	out := make([]restoreRequestView, 0, len(requests))
@@ -336,7 +355,7 @@ func HandleFFCRestoreFCRequests(w http.ResponseWriter, r *http.Request) {
 		out = append(out, restoreRequestView{
 			ID: req.ID, OldProfileID: req.OldProfileID, NewProfileID: req.NewProfileID,
 			Status: req.Status, Reason: req.Reason, CreatedAt: req.CreatedAt, Undone: req.Undone,
-			InGameName: req.InGameName, FriendCode: req.FriendCode, Forced: req.Forced,
+			InGameName: req.InGameName, FriendCode: req.FriendCode, Forced: req.Forced, ReviewRef: ffcRestoreRef(req.ReviewRef),
 		})
 	}
 
@@ -377,4 +396,153 @@ func HandleFFCRestoreFCRejections(w http.ResponseWriter, r *http.Request) {
 	}
 
 	replyOK(w, map[string]any{"since": since, "hours": hours, "reasons": counts})
+}
+
+// Mod review of ambiguous self-service restores (batch 12, audit item A; database/restore_reviews.go). Admin secret,
+// like the rest of restore_fc. The Discord bot API (ffc_bot.go) exposes no restore requests or tickets today, so the
+// queue is not wired into the bot: that needs new bot API routes plus bot commands, a separate change. Until then a
+// mod who gets an R-code in the Discord passes it to whoever holds the admin secret.
+//   GET  /api/ffc/admin/restore_fc/reviews[?limit=N]                 pending reviews, newest first (default 50, max 200)
+//   POST /api/ffc/admin/restore_fc/review {"secret","ref":"R-12"|12,"profile_id":N}   restore onto candidate N
+//   POST /api/ffc/admin/restore_fc/review {"secret","ref":...,"dismiss":true}         close without restoring
+// Candidate details (throwaway profile ids, their creation time) appear only here, never in any player-facing answer.
+
+var (
+	ffcRestoreReviews = func(limit int) ([]database.RestoreReview, error) { return db.ListRestoreReviews(limit) }
+	ffcRestoreResolve = func(ref int64, pid uint32) (database.SelfServiceRestoreResult, error) {
+		return db.ResolveRestoreReview(ref, pid)
+	}
+	ffcRestoreDismiss = func(ref int64) (int64, error) { return db.DismissRestoreReview(ref) }
+)
+
+func HandleFFCRestoreFCReviews(w http.ResponseWriter, r *http.Request) {
+	query, err := parseGet(r, w, RoleAdmin)
+	if err != nil {
+		return
+	}
+	limit := 50
+	if v := query.Get("limit"); v != "" {
+		if n, convErr := strconv.Atoi(v); convErr == nil && n > 0 {
+			limit = n
+		}
+	}
+	if limit > ffcRestoreRequestsListMax {
+		limit = ffcRestoreRequestsListMax
+	}
+
+	reviews, err := ffcRestoreReviews(limit)
+	if err != nil {
+		logging.Error("API", "Failed to list restore reviews:", err)
+		replyError(w, http.StatusInternalServerError, "database_error")
+		return
+	}
+
+	type candidateView struct {
+		RequestID          int64      `json:"request_id"`
+		ThrowawayProfileID uint32     `json:"throwaway_profile_id"`
+		ProfileCreatedAt   *time.Time `json:"profile_created_at"` // null: no profile at that ID any more
+	}
+	type reviewView struct {
+		Ref        string          `json:"ref"`
+		ID         int64           `json:"id"`
+		InGameName string          `json:"ingame_name"`
+		FriendCode string          `json:"friend_code"`
+		CreatedAt  time.Time       `json:"created_at"`
+		Candidates []candidateView `json:"candidates"`
+	}
+	out := make([]reviewView, 0, len(reviews))
+	for _, rv := range reviews {
+		v := reviewView{Ref: ffcRestoreRef(rv.Ref), ID: rv.Ref, InGameName: rv.InGameName, FriendCode: rv.FriendCode, CreatedAt: rv.CreatedAt,
+			Candidates: make([]candidateView, 0, len(rv.Candidates))}
+		for _, c := range rv.Candidates {
+			v.Candidates = append(v.Candidates, candidateView{RequestID: c.RequestID, ThrowawayProfileID: c.ThrowawayProfileID, ProfileCreatedAt: c.ProfileCreatedAt})
+		}
+		out = append(out, v)
+	}
+	replyOK(w, map[string]any{"reviews": out})
+}
+
+type ffcRestoreReviewRequest struct {
+	AuthInfo
+	Ref       json.RawMessage `json:"ref"` // "R-12" (as the player posts it) or 12
+	ProfileID uint32          `json:"profile_id"`
+	Dismiss   bool            `json:"dismiss"`
+}
+
+// parseRestoreRef accepts a review ref as the number or as the player's "R-<n>" (case-insensitive, surrounding
+// spaces ignored).
+func parseRestoreRef(raw json.RawMessage) (int64, bool) {
+	var n int64
+	if err := json.Unmarshal(raw, &n); err == nil {
+		return n, n > 0
+	}
+	var s string
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return 0, false
+	}
+	s = strings.TrimSpace(s)
+	if len(s) > 2 && (s[0] == 'R' || s[0] == 'r') && s[1] == '-' {
+		s = s[2:]
+	}
+	n, err := strconv.ParseInt(s, 10, 64)
+	return n, err == nil && n > 0
+}
+
+func HandleFFCRestoreFCReview(w http.ResponseWriter, r *http.Request) {
+	var req ffcRestoreReviewRequest
+	if err := parsePost(r, w, &req, RoleAdmin); err != nil {
+		return
+	}
+	ref, ok := parseRestoreRef(req.Ref)
+	if !ok || (req.Dismiss == (req.ProfileID != 0)) {
+		// Exactly one of profile_id / dismiss.
+		replyError(w, http.StatusBadRequest, APIErrorInvalidQuery)
+		return
+	}
+
+	reviewError := func(err error) {
+		switch {
+		case errors.Is(err, database.ErrRestoreReviewNotFound):
+			replyError(w, http.StatusNotFound, "review_not_found")
+		case errors.Is(err, database.ErrRestoreReviewClosed):
+			replyError(w, http.StatusConflict, "review_closed")
+		case errors.Is(err, database.ErrRestoreReviewNotCandidate):
+			replyError(w, http.StatusBadRequest, "not_a_candidate")
+		default:
+			logging.Error("API", "Restore review", aurora.Cyan(ffcRestoreRef(ref)), "failed:", err)
+			replyError(w, http.StatusInternalServerError, "database_error")
+		}
+	}
+
+	if req.Dismiss {
+		n, err := ffcRestoreDismiss(ref)
+		if err != nil {
+			reviewError(err)
+			return
+		}
+		logging.Notice("API", "Restore review", aurora.Cyan(ffcRestoreRef(ref)), "dismissed,", aurora.Cyan(n), "candidate row(s) closed")
+		logging.Event("ffc_restore_review_closed", map[string]any{"ref": ref, "outcome": "dismissed"})
+		replyOK(w, map[string]any{"ref": ffcRestoreRef(ref), "dismissed": true})
+		return
+	}
+
+	result, err := ffcRestoreResolve(ref, req.ProfileID)
+	if err != nil {
+		reviewError(err)
+		return
+	}
+	if !result.Success {
+		// A routine refusal (the candidate played, was restored elsewhere, the friend code is in use, ...): the
+		// review stays pending; the reason goes to the admin, who can pick another candidate or dismiss it.
+		logging.Notice("API", "Restore review", aurora.Cyan(ffcRestoreRef(ref)), "pick of profile", aurora.Cyan(req.ProfileID), "refused:", aurora.Cyan(result.Reason))
+		replyError(w, http.StatusConflict, APIErrorString(result.Reason))
+		return
+	}
+	logging.Notice("API", "Restore review", aurora.Cyan(ffcRestoreRef(ref)), "resolved: profile", aurora.Cyan(result.NewProfileID), "->", aurora.Cyan(result.OldProfileID),
+		"gsbrcd", aurora.Cyan(result.GsbrCode))
+	logging.Event("ffc_restore_review_closed", map[string]any{"ref": ref, "outcome": "restored",
+		"throwaway_profile_id": result.NewProfileID, "restored_profile_id": result.OldProfileID})
+	// request_id is the success row's id: the one /api/ffc/admin/restore_fc/undo takes.
+	replyOK(w, map[string]any{"ref": ffcRestoreRef(ref), "request_id": result.RequestID, "throwaway_profile_id": result.NewProfileID,
+		"restored_profile_id": result.OldProfileID, "friend_code": common.CalcFriendCodeString(result.OldProfileID, result.GsbrCode[:4])})
 }

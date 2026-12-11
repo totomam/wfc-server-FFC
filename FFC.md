@@ -254,6 +254,17 @@ Read-only JSON on the NAS HTTP port, no auth, CORS `*`; computed on read from `m
   first_seen_at, last_seen_at; last_seen_at moves at most hourly; no IP). Per profile: join `users` on user_id and
   `gsbrcd LIKE gamecd || '%'` (query in database/stage0_seen.go).
 
+## Self-service restore: mod review of ambiguous attempts (batch 12)
+- `/ffc/restore_fc` with more than one fresh profile under the typed name no longer dead-ends: the attempt is kept in
+  `ffc_restore_requests` as a pending review (status `pending_review`, one row per candidate, `review_ref` = the R-code).
+  The player gets the same `needs_admin` answer + R-code as before (nothing that says "ambiguous"); the page tells them
+  to post the code in the Discord or ask a mod there. Same name + friend code (digits) = same R-code on every retry;
+  a friend code failing the checksum for every candidate is `check_code`; at most 3 open reviews per name.
+- Admin (apiSecret): `GET /api/ffc/admin/restore_fc/reviews[?limit=N]` (candidates' throwaway ids + profile creation
+  time), `POST /api/ffc/admin/restore_fc/review {"secret","ref":"R-12","profile_id":N}` (same checks as a
+  self-service restore; the chosen row becomes the `success` row that `restore_fc/undo` takes) or `{"dismiss":true}`.
+  Not in the bot API yet (needs bot changes). Events `ffc_self_restore_review`, `ffc_restore_review_closed`.
+
 ## Discord bot data: battles, playtime, account links (ops 2026-12-06, server part of ffcbot/)
 - Off unless config.xml `<discordBot><enabled>true</enabled><apiKeyPath>/etc/ffc/bot-api-key</apiKeyPath></discordBot>`.
   Tables are created either way (`database/ffc_play.go`); package `ffcplay` records, the bot (ffcbot/) reads.

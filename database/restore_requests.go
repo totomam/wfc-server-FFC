@@ -68,7 +68,15 @@ ALTER TABLE public.ffc_restore_requests ADD COLUMN IF NOT EXISTS friend_code cha
 -- permanently blocks any future self-service restore targeting old_profile_id (SelfServiceRestore's own
 -- "friend_code_has_leftover_data" rejection, S1) and (b) means that friend code can only be reassigned again by
 -- an admin going through the unchecked admin path (ffcRestoreUpdatePID/UpdateProfileID), never self-service.
-ALTER TABLE public.ffc_restore_requests ADD COLUMN IF NOT EXISTS forced boolean NOT NULL DEFAULT false;`
+ALTER TABLE public.ffc_restore_requests ADD COLUMN IF NOT EXISTS forced boolean NOT NULL DEFAULT false;
+-- Batch 12 (audit item A): an ambiguous attempt is kept for mod review (status 'pending_review', one row per
+-- candidate, all sharing review_ref = the lowest row id = the player's R-code) instead of being a dead end. A mod
+-- picks the candidate (ResolveRestoreReview: that row becomes the 'success' row, the others 'review_closed') or
+-- dismisses it (all 'review_closed'); reviewed_at is when. Rows from before this have review_ref 0.
+ALTER TABLE public.ffc_restore_requests ADD COLUMN IF NOT EXISTS review_ref bigint NOT NULL DEFAULT 0;
+ALTER TABLE public.ffc_restore_requests ADD COLUMN IF NOT EXISTS reviewed_at timestamp without time zone;
+CREATE INDEX IF NOT EXISTS ffc_restore_requests_review_idx ON public.ffc_restore_requests (review_ref)
+	WHERE status = 'pending_review';`
 
 const (
 	// FOR UPDATE: the candidate row (if exactly one matches) is locked from this point until the transaction
@@ -172,6 +180,7 @@ type RestoreRequest struct {
 	InGameName   string
 	FriendCode   string
 	Forced       bool
+	ReviewRef    int64 // batch 12: the mod review this row belongs to (its R-code), 0 = none
 }
 
 // SelfServiceRestoreResult is the outcome of one SelfServiceRestore call. Success is false for every routine
@@ -183,14 +192,20 @@ type RestoreRequest struct {
 // writes nothing, see the package comment). For ambiguous_profile, which writes one row per candidate, it is the
 // lowest of those ids. The API shows it to the player as a reference code (R-<id>) on the rejections that need
 // an admin, so the admin can find the row - and its reason - in the admin list without asking the player more.
+//
+// PendingReview (batch 12, audit item A): the ambiguous attempt was kept as a pending mod review (restore_reviews.go)
+// and RequestID is that review's ref - the same ref for every retry with the same name and friend code.
+// NewReview is false when the attempt joined a review that was already open.
 type SelfServiceRestoreResult struct {
-	Success      bool
-	OldProfileID uint32
-	NewProfileID uint32
-	GsbrCode     string
-	Reason       string
-	RequestID    int64
-	Candidates   int // ambiguous_profile: how many fresh profiles matched the name (stats; no names)
+	Success       bool
+	OldProfileID  uint32
+	NewProfileID  uint32
+	GsbrCode      string
+	Reason        string
+	RequestID     int64
+	Candidates    int // ambiguous_profile: how many fresh profiles matched the name (stats; no names)
+	PendingReview bool
+	NewReview     bool
 }
 
 func (c *Connection) CreateRestoreRequestsTable() error {
@@ -250,27 +265,12 @@ func (c *Connection) SelfServiceRestore(name string, since time.Time, friendCode
 	}
 	if len(candidates) > 1 {
 		// Second independent review: a second profile created under the same in-game name within the window is a
-		// cheap way to force every genuine restore attempt for that name into this same rejection (the "no single
-		// candidate" case is kept exactly as it was - the design isn't changing), so this is recorded distinctly
-		// rather than just vanishing: one rejected row per candidate, all still locked from the SELECT above, so
-		// an operator checking the admin list can see the pile-up and go sort out which profile is the real one
-		// by hand. old_profile_id is 0 (as every other rejection before a single candidate is picked) since there
-		// isn't one target yet; new_profile_id is each candidate in turn.
-		var firstID int64
-		for _, cand := range candidates {
-			var id int64
-			if err := tx.QueryRow(ctx, queryInsertRestoreRequest, 0, cand.ProfileId, cand.UserId, "rejected", "ambiguous_profile", ip,
-				truncateStoredText(name), truncateStoredText(friendCode)).Scan(&id); err != nil {
-				return SelfServiceRestoreResult{}, err
-			}
-			if firstID == 0 || id < firstID {
-				firstID = id
-			}
-		}
-		if err := tx.Commit(ctx); err != nil {
-			return SelfServiceRestoreResult{}, err
-		}
-		return SelfServiceRestoreResult{Reason: "ambiguous_profile", RequestID: firstID, Candidates: len(candidates)}, nil
+		// cheap way to force every genuine restore attempt for that name into this same branch, so it is recorded
+		// distinctly rather than just vanishing: one row per candidate, all still locked from the SELECT above.
+		// old_profile_id is 0 (as every other row before a single candidate is picked) since there isn't one target
+		// yet; new_profile_id is each candidate in turn. Batch 12 (audit item A): those rows are now a pending mod
+		// review rather than a plain rejection - see recordAmbiguous.
+		return c.recordAmbiguous(ctx, tx, candidates, name, friendCode, ip)
 	}
 
 	candidate := candidates[0]
@@ -303,44 +303,15 @@ func (c *Connection) SelfServiceRestore(name string, since time.Time, friendCode
 		return SelfServiceRestoreResult{NewProfileID: newPID, GsbrCode: candidate.GsbrCode, Reason: reason, RequestID: id}, nil
 	}
 
-	if len(candidate.GsbrCode) < 4 {
-		return reject("invalid_profile")
-	}
-
-	// A profile that already had a successful restore never reaches here at all - the candidate query above
-	// excludes it by old_profile_id, which is this row's own profile_id once that restore happened. See the query
-	// comment for why new_profile_id can't be used for that exclusion.
-
-	pid, ok := common.FriendCodePID(friendCode, candidate.GsbrCode[:4])
-	if !ok {
-		return reject("invalid_friend_code")
-	}
-	if pid >= 1000000000 {
-		return reject("friend_code_in_reserved_range")
-	}
-
-	var inUse bool
-	if err := tx.QueryRow(ctx, queryProfileExists, pid).Scan(&inUse); err != nil {
+	pid, reason, err := applyRestore(ctx, tx, candidate, friendCode)
+	if err != nil {
 		return SelfServiceRestoreResult{}, err
 	}
-	if inUse {
-		return reject("friend_code_in_use")
+	if reason == reasonRestoreConflict {
+		return c.rejectRestoreConflict(tx, newPID, candidate, ip, name, friendCode)
 	}
-
-	if hasOrphanData, err := profileHasOtherTableData(ctx, tx, pid); err != nil {
-		return SelfServiceRestoreResult{}, err
-	} else if hasOrphanData {
-		return reject("friend_code_has_leftover_data")
-	}
-
-	if _, err := tx.Exec(ctx, queryUpdateRestoredProfileID, candidate.UserId, candidate.GsbrCode, pid, newPID); err != nil {
-		if isUniqueViolation(err) {
-			return c.rejectRestoreConflict(tx, newPID, candidate, ip, name, friendCode)
-		}
-		return SelfServiceRestoreResult{}, err
-	}
-	if _, err := tx.Exec(ctx, queryMoveDiscordLink, pid, newPID); err != nil {
-		return SelfServiceRestoreResult{}, err
+	if reason != "" {
+		return reject(reason)
 	}
 
 	if _, err := tx.Exec(ctx, queryInsertRestoreRequest, pid, newPID, candidate.UserId, "success", "", ip, name, friendCode); err != nil {
@@ -355,6 +326,57 @@ func (c *Connection) SelfServiceRestore(name string, since time.Time, friendCode
 	}
 
 	return SelfServiceRestoreResult{Success: true, OldProfileID: pid, NewProfileID: newPID, GsbrCode: candidate.GsbrCode}, nil
+}
+
+// reasonRestoreConflict: applyRestore hit a unique violation on the profile UPDATE, which leaves tx aborted.
+const reasonRestoreConflict = "restore_conflict"
+
+// applyRestore runs the per-candidate checks (friend-code checksum, reserved range, in use, leftover data) and, if
+// they all pass, moves candidate (a users row the caller has locked) to the friend code's profile ID and its Discord
+// link with it, inside tx. Shared by SelfServiceRestore (one candidate) and ResolveRestoreReview (the candidate a
+// mod picked), so both paths apply exactly the same rules. A non-empty reason is a routine rejection: nothing was
+// written, and tx is still usable - except reasonRestoreConflict, after which tx is aborted.
+//
+// A profile that already had a successful restore never reaches here at all - both callers exclude it by
+// old_profile_id first (the candidate query, or queryAlreadyRestored), which is this row's own profile_id once that
+// restore happened. See queryFindAndLockRestorableProfile for why new_profile_id can't be used for that exclusion.
+func applyRestore(ctx context.Context, tx pgx.Tx, candidate User, friendCode string) (pid uint32, reason string, err error) {
+	if len(candidate.GsbrCode) < 4 {
+		return 0, "invalid_profile", nil
+	}
+
+	pid, ok := common.FriendCodePID(friendCode, candidate.GsbrCode[:4])
+	if !ok {
+		return 0, "invalid_friend_code", nil
+	}
+	if pid >= 1000000000 {
+		return pid, "friend_code_in_reserved_range", nil
+	}
+
+	var inUse bool
+	if err := tx.QueryRow(ctx, queryProfileExists, pid).Scan(&inUse); err != nil {
+		return pid, "", err
+	}
+	if inUse {
+		return pid, "friend_code_in_use", nil
+	}
+
+	if hasOrphanData, err := profileHasOtherTableData(ctx, tx, pid); err != nil {
+		return pid, "", err
+	} else if hasOrphanData {
+		return pid, "friend_code_has_leftover_data", nil
+	}
+
+	if _, err := tx.Exec(ctx, queryUpdateRestoredProfileID, candidate.UserId, candidate.GsbrCode, pid, candidate.ProfileId); err != nil {
+		if isUniqueViolation(err) {
+			return pid, reasonRestoreConflict, nil
+		}
+		return pid, "", err
+	}
+	if _, err := tx.Exec(ctx, queryMoveDiscordLink, pid, candidate.ProfileId); err != nil {
+		return pid, "", err
+	}
+	return pid, "", nil
 }
 
 // isUniqueViolation reports whether err is a Postgres unique-key violation (SQLSTATE 23505) - a race that
@@ -374,7 +396,7 @@ func (c *Connection) rejectRestoreConflict(tx pgx.Tx, newPID uint32, candidate U
 	ctx, cancel := c.callCtx()
 	defer cancel()
 	_ = tx.Rollback(ctx)
-	const reason = "restore_conflict"
+	const reason = reasonRestoreConflict
 	var id int64
 	if err := c.pool.QueryRow(ctx, queryInsertRestoreRequest, 0, newPID, candidate.UserId, "rejected", reason, ip, name, friendCode).Scan(&id); err != nil {
 		return SelfServiceRestoreResult{}, err
@@ -395,7 +417,7 @@ const (
 	// list reflects exactly what happened to each row even if nobody remembers which undo calls used force.
 	queryMarkRestoreUndone = `UPDATE ffc_restore_requests SET undone = true, undone_at = CURRENT_TIMESTAMP, forced = $2 WHERE id = $1 AND NOT undone`
 
-	queryListRestoreRequests = `SELECT id, old_profile_id, new_profile_id, status, reason, created_at, undone, ingame_name, friend_code, forced
+	queryListRestoreRequests = `SELECT id, old_profile_id, new_profile_id, status, reason, created_at, undone, ingame_name, friend_code, forced, review_ref
 FROM ffc_restore_requests ORDER BY id DESC LIMIT $1`
 )
 
@@ -490,7 +512,7 @@ func (c *Connection) ListRestoreRequests(limit int) ([]RestoreRequest, error) {
 	var out []RestoreRequest
 	for rows.Next() {
 		var req RestoreRequest
-		if err := rows.Scan(&req.ID, &req.OldProfileID, &req.NewProfileID, &req.Status, &req.Reason, &req.CreatedAt, &req.Undone, &req.InGameName, &req.FriendCode, &req.Forced); err != nil {
+		if err := rows.Scan(&req.ID, &req.OldProfileID, &req.NewProfileID, &req.Status, &req.Reason, &req.CreatedAt, &req.Undone, &req.InGameName, &req.FriendCode, &req.Forced, &req.ReviewRef); err != nil {
 			return nil, err
 		}
 		out = append(out, req)

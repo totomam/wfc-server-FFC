@@ -179,15 +179,14 @@ func TestSelfServiceRestorePostgres(t *testing.T) {
 		t.Fatalf("played: %+v %v", r, err)
 	}
 
-	// Two profiles share the same name: ambiguous. Kept as a client-facing rejection (the design isn't changing -
-	// a second same-named profile within the window still blocks the legitimate restore), but second independent
-	// review: it must now be visible to the operator distinctly, not silently dropped - one rejected row per
-	// candidate, so an admin checking the list can tell this apart from every other rejection reason.
+	// Two profiles share the same name: ambiguous. Second independent review: visible to the operator distinctly,
+	// one row per candidate. Batch 12 (audit item A): those rows are a pending mod review now, not rejections
+	// (restore_reviews_db_test.go covers the review itself).
 	ambigFC := common.CalcFriendCodeString(1, "VDEE")
 	insertUser(pidAmbig1, 7700413, "Ambig")
 	insertUser(pidAmbig2, 7700414, "Ambig")
 	ambigResult, err := db.SelfServiceRestore("Ambig", since, ambigFC, "203.0.113.12")
-	if err != nil || ambigResult.Reason != "ambiguous_profile" {
+	if err != nil || ambigResult.Reason != "ambiguous_profile" || !ambigResult.PendingReview || !ambigResult.NewReview || ambigResult.Candidates != 2 {
 		t.Fatalf("ambiguous: %+v %v", ambigResult, err)
 	}
 	// One row per candidate; the RequestID shown to the player is the lowest of them.
@@ -200,7 +199,7 @@ func TestSelfServiceRestorePostgres(t *testing.T) {
 		t.Fatalf("ambiguous: expected RequestID = lowest row id %d, got %d", minAmbigID, ambigResult.RequestID)
 	}
 	rows, err := db.pool.Query(db.ctx,
-		`SELECT new_profile_id, status, reason, ingame_name, friend_code FROM ffc_restore_requests WHERE new_profile_id IN ($1, $2)`,
+		`SELECT new_profile_id, status, reason, ingame_name, friend_code, review_ref FROM ffc_restore_requests WHERE new_profile_id IN ($1, $2)`,
 		pidAmbig1, pidAmbig2)
 	if err != nil {
 		t.Fatal(err)
@@ -209,13 +208,14 @@ func TestSelfServiceRestorePostgres(t *testing.T) {
 	for rows.Next() {
 		var newPID uint32
 		var status, reason, ingameName, friendCode string
-		if err := rows.Scan(&newPID, &status, &reason, &ingameName, &friendCode); err != nil {
+		var reviewRef int64
+		if err := rows.Scan(&newPID, &status, &reason, &ingameName, &friendCode, &reviewRef); err != nil {
 			rows.Close()
 			t.Fatal(err)
 		}
-		if status != "rejected" || reason != "ambiguous_profile" || ingameName != "Ambig" || friendCode != ambigFC {
+		if status != "pending_review" || reason != "ambiguous_profile" || ingameName != "Ambig" || friendCode != ambigFC || reviewRef != minAmbigID {
 			rows.Close()
-			t.Fatalf("ambiguous audit row for %d: status=%q reason=%q ingame_name=%q friend_code=%q", newPID, status, reason, ingameName, friendCode)
+			t.Fatalf("ambiguous audit row for %d: status=%q reason=%q ingame_name=%q friend_code=%q review_ref=%d", newPID, status, reason, ingameName, friendCode, reviewRef)
 		}
 		seen[newPID] = true
 	}
@@ -224,18 +224,20 @@ func TestSelfServiceRestorePostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !seen[pidAmbig1] || !seen[pidAmbig2] {
-		t.Fatalf("expected a rejected ambiguous_profile row for both candidates, got %v", seen)
+		t.Fatalf("expected a pending ambiguous_profile row for both candidates, got %v", seen)
 	}
 
 	// Second independent review, cap-stored-text follow-up: the ambiguous branch never validates the submitted
 	// friend code before storing it (there's no single candidate to check it against), so without a cap a
 	// spammer could store an arbitrarily large string there just by being the second same-named profile. The
 	// name a reached-ambiguous attempt stores is bounded by real matching against users.last_ingamesn, so this
-	// specifically exercises the one field that genuinely has no other length limit: friend_code.
+	// specifically exercises the one field that genuinely has no other length limit: friend_code. (Batch 12: such a
+	// code fails the checksum for every candidate, so it is rejected as invalid_friend_code - still one capped row
+	// per candidate.)
 	insertUser(pidAmbigLong1, 7700430, "AmbigLong")
 	insertUser(pidAmbigLong2, 7700431, "AmbigLong")
 	longFC := strings.Repeat("9", storedTextMaxLen+500)
-	if r, err := db.SelfServiceRestore("AmbigLong", since, longFC, "203.0.113.13"); err != nil || r.Reason != "ambiguous_profile" {
+	if r, err := db.SelfServiceRestore("AmbigLong", since, longFC, "203.0.113.13"); err != nil || r.Reason != "invalid_friend_code" || r.PendingReview {
 		t.Fatalf("ambiguous (long friend code): %+v %v", r, err)
 	}
 	var storedFC string

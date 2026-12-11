@@ -67,7 +67,8 @@ func TestFFCRestoreFCPage(t *testing.T) {
 		"Already played a match or already restored? Ask for help in our Discord: ",
 		"That friend code doesn't look right. Check all 12 digits of your OLD friend code as shown in the game.",
 		"Still stuck? Message us on Discord with this code: ",
-		"This one needs an admin. Message us on Discord",
+		"This one needs a mod to finish it. Your request is saved as \"+r+\". Post that code in our Discord or ask a mod ",
+		"This one needs a mod to finish it. Ask a mod in our Discord: ",
 		`/^R-[0-9]+$/.test(ref)`,
 		"showCategory(res.d.category,res.d.ref))){showFailure()}",
 	} {

@@ -38,6 +38,9 @@ var registeredEventTypes = []string{
 	"ffc_profile_id_mismatch",
 	"ffc_new_profile_name_collision",
 	"ffc_self_restore_rejected",
+	// Batch 12 (audit item A, ffc_restore_fc.go): an ambiguous attempt kept for mod review, and a review's outcome.
+	"ffc_self_restore_review",
+	"ffc_restore_review_closed",
 }
 
 func StartServer(reload bool) {
@@ -99,6 +102,8 @@ func RegisterHandlers(mux *http.ServeMux) {
 	mux.HandleFunc("/api/ffc/admin/restore_fc/undo", adminGuard(HandleFFCRestoreFCUndo))
 	mux.HandleFunc("/api/ffc/admin/restore_fc/requests", adminGuard(HandleFFCRestoreFCRequests))
 	mux.HandleFunc("/api/ffc/admin/restore_fc/rejections", adminGuard(HandleFFCRestoreFCRejections)) // audit 2026-11-30 item 8: counts by reason
+	mux.HandleFunc("/api/ffc/admin/restore_fc/reviews", adminGuard(HandleFFCRestoreFCReviews))       // batch 12: ambiguous attempts pending mod review
+	mux.HandleFunc("/api/ffc/admin/restore_fc/review", adminGuard(HandleFFCRestoreFCReview))         // batch 12: resolve or dismiss one
 	mux.HandleFunc("/ffc/restore_fc", HandleFFCRestoreFCPage)
 	mux.HandleFunc("/ffc/patch", HandleFFCPatchPage)  // player patch page (unlisted, no login; ffc_patch.go)
 	mux.HandleFunc("/ffc/patch/", HandleFFCPatchFile) // the patch file itself

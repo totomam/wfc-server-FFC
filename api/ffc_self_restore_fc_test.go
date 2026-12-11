@@ -17,8 +17,10 @@ func restoreOverrides(t *testing.T) {
 	t.Helper()
 	selfServiceRestore, now, undo, list, enabled := ffcSelfServiceRestore, ffcSelfRestoreNow, ffcRestoreUndo, ffcRestoreList, selfRestoreEnabled
 	countRejectionReasons := ffcCountRestoreRejectionReasons
+	reviews, resolve, dismiss := ffcRestoreReviews, ffcRestoreResolve, ffcRestoreDismiss
 	selfRestoreEnabled = true
 	t.Cleanup(func() {
+		ffcRestoreReviews, ffcRestoreResolve, ffcRestoreDismiss = reviews, resolve, dismiss
 		ffcSelfServiceRestore = selfServiceRestore
 		ffcSelfRestoreNow = now
 		ffcRestoreUndo = undo
