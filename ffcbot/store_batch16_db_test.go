@@ -536,3 +536,36 @@ func TestOffshootPlayersWaitingPostgres(t *testing.T) {
 		t.Fatal(out)
 	}
 }
+
+// Batch 16: the replay stores which cap kept a final match unrated (matches.cap_kind), and a void clears it.
+func TestCapKindPostgres(t *testing.T) {
+	s := batch16Store(t)
+	ctx := context.Background()
+	for k := int64(1); k <= 4; k++ {
+		at := t0.Add(time.Duration(k) * time.Minute)
+		m := &Match{ID: k, A: "x", B: "y", APID: 1, BPID: 2, StartedAt: at, EndedAt: at.Add(10 * time.Minute), DurationS: 600}
+		m.Report = Report{EndedAt: m.EndedAt, State: StatePending}
+		_, _ = s.InsertMatch(ctx, m)
+		m.Report.Answer(ClaimA, sc(1, 0, 0), at.Add(time.Hour))
+		m.Report.Answer(ClaimB, sc(1, 0, 0), at.Add(time.Hour))
+		_ = s.SaveReport(ctx, m)
+	}
+	replay := func() {
+		finals, _ := s.FinalMatches(ctx)
+		players, deltas := ReplayWith(ratedInputs(finals), defaultServerDay)
+		if _, err := s.SaveReplay(ctx, players, deltas, finals); err != nil {
+			t.Fatal(err)
+		}
+	}
+	replay()
+	if got, _ := s.Match(ctx, 4); !got.Capped || got.CapKind != CapPair {
+		t.Fatalf("%+v", got)
+	}
+	got, _ := s.Match(ctx, 4)
+	got.Report.Void("mod", got.Report.FinalAt)
+	_ = s.SaveReport(ctx, got)
+	replay()
+	if got, _ := s.Match(ctx, 4); got.Capped || got.CapKind != "" {
+		t.Fatalf("%+v", got)
+	}
+}

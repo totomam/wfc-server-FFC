@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -406,5 +407,28 @@ func TestHelpTopics(t *testing.T) {
 	b.onInteraction(b.s, slash(testMain, member("3"), "help", strOpt("topic", HelpBattles)))
 	if out := sentText(fd.take()); !strings.Contains(out, "Agree") {
 		t.Fatal(out)
+	}
+}
+
+// Batch 16: the replay says which daily cap kept a match unrated (frozen ones too).
+func TestCapKind(t *testing.T) {
+	var in []RatedInput
+	for k := 0; k < 4; k++ { // the 4th of the pair that day: the pair cap
+		in = append(in, m(int64(k+1), "x", "y", sc(1, 0, 0), t0.Add(time.Duration(k)*time.Minute)))
+	}
+	for k := 0; k < 21; k++ { // z: 20 opponents, then a 21st: the player cap
+		in = append(in, m(int64(100+k), "z", fmt.Sprintf("o%02d", k), sc(1, 0, 0), t0.Add(time.Duration(10+k)*time.Minute)))
+	}
+	_, d := Replay(in)
+	if !d[4].Capped || d[4].CapKind != CapPair || !d[120].Capped || d[120].CapKind != CapPlayer || d[1].CapKind != "" {
+		t.Fatal(d[4], d[120], d[1])
+	}
+	// Frozen capped: the reason is worked out again from the day's frozen budget.
+	for k := range in {
+		in[k].Frozen, in[k].FrozenRated = true, d[in[k].ID].Rated
+	}
+	_, d2 := Replay(in)
+	if d2[4].CapKind != CapPair || d2[120].CapKind != CapPlayer {
+		t.Fatal(d2[4], d2[120])
 	}
 }

@@ -547,16 +547,16 @@ func (b *Bot) cmdH2H(i *discordgo.InteractionCreate, g *GuildConfig, opts []*dis
 	defer cancel()
 	ms, err := b.store.Between(ctx, a, other.ID)
 	if err != nil {
-		b.replyEphemeral(i, "Couldn't read the sessions.")
+		b.replyEphemeral(i, "Couldn't read the matches.")
 		return
 	}
 	h := HeadToHead(ms, a)
 	na, nb := escapeName(b.displayName(g.GuildID, a)), escapeName(b.displayName(g.GuildID, other.ID))
 	if h.Sessions == 0 {
-		b.replyEphemeral(i, fmt.Sprintf("**%s vs %s**: no settled sessions yet.", na, nb))
+		b.replyEphemeral(i, fmt.Sprintf("**%s vs %s**: no finished matches yet.", na, nb))
 		return
 	}
-	b.replyEphemeral(i, fmt.Sprintf("**%s vs %s**\nSessions (W–L–D): %d–%d–%d · %d rated · %d played\nBattles (W–L–D): %d–%d–%d",
+	b.replyEphemeral(i, fmt.Sprintf("**%s vs %s**\nMatches won–lost–drawn: %d–%d–%d · %d counted for rating · %d played\nBattles won–lost–drawn: %d–%d–%d",
 		na, nb, h.W, h.L, h.D, h.Rated, h.Sessions, h.BW, h.BL, h.BD))
 }
 
@@ -658,7 +658,7 @@ func ExtrasText(x ProfileExtras, rivalName string) string {
 		lines = append(lines, fmt.Sprintf("Best rating: %d", Shown(x.Best)))
 	}
 	if x.Rival != "" && x.RivalSessions >= 2 {
-		lines = append(lines, fmt.Sprintf("Rival: %s (%d sessions, %d–%d–%d)", escapeName(rivalName), x.RivalSessions, x.RivalW, x.RivalL, x.RivalD))
+		lines = append(lines, fmt.Sprintf("Rival: %s (%d matches, %d–%d–%d)", escapeName(rivalName), x.RivalSessions, x.RivalW, x.RivalL, x.RivalD))
 	}
 	return strings.Join(lines, "\n")
 }
@@ -684,7 +684,7 @@ func (b *Bot) cmdForgetMe(i *discordgo.InteractionCreate) {
 		Type: discordgo.InteractionResponseChannelMessageWithSource,
 		Data: &discordgo.InteractionResponseData{Flags: discordgo.MessageFlagsEphemeral, AllowedMentions: noMentions(),
 			Content: "**Delete your FFC BOT data?** This unlinks every profile, deletes your rating, levels, settings and " +
-				"season results, and replaces your name in past sessions with \"(deleted player)\" (your opponents keep their " +
+				"season results, and replaces your name in past matches with \"(deleted player)\" (your opponents keep their " +
 				"results). It can't be undone.",
 			Components: []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
 				discordgo.Button{Label: "Delete my data", Style: discordgo.DangerButton, CustomID: "forget:" + user + ":yes"},
@@ -1026,13 +1026,13 @@ func (b *Bot) cmdExport(i *discordgo.InteractionCreate, g *GuildConfig) {
 		return
 	}
 	rc, sc := ExportCSV(ratings, ms)
-	text := fmt.Sprintf("Export: %d players, %d sessions.", len(ratings), len(ms))
+	text := fmt.Sprintf("Export: %d players, %d matches.", len(ratings), len(ms))
 	if _, err := b.s.InteractionResponseEdit(i.Interaction, &discordgo.WebhookEdit{Content: &text, AllowedMentions: noMentions(),
 		Files: []*discordgo.File{{Name: "ffc-ratings.csv", ContentType: "text/csv", Reader: bytes.NewReader(rc)},
 			{Name: "ffc-sessions.csv", ContentType: "text/csv", Reader: bytes.NewReader(sc)}}}); err != nil {
 		log.Printf("export: %v", err)
 	}
-	b.modLogMain(ctx, fmt.Sprintf("📤 %s exported the ratings and sessions.", mention(i.Member.User.ID)))
+	b.modLogMain(ctx, fmt.Sprintf("📤 %s exported the ratings and matches.", mention(i.Member.User.ID)))
 }
 
 // ---------------------------------------------------------------- /match create, /match set-score
@@ -1040,7 +1040,7 @@ func (b *Bot) cmdExport(i *discordgo.InteractionCreate, g *GuildConfig) {
 var matchCommand = &discordgo.ApplicationCommand{
 	Name: "match", Description: "Main-server mods: enter, correct or void a match result", DefaultMemberPermissions: &permModOnly,
 	Options: []*discordgo.ApplicationCommandOption{
-		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "create", Description: "Enter a session the server missed",
+		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "create", Description: "Enter a match the server missed",
 			Options: []*discordgo.ApplicationCommandOption{
 				{Type: discordgo.ApplicationCommandOptionUser, Name: "a", Description: "Player A", Required: true},
 				{Type: discordgo.ApplicationCommandOptionUser, Name: "b", Description: "Player B", Required: true},
@@ -1049,13 +1049,13 @@ var matchCommand = &discordgo.ApplicationCommand{
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "draws", Description: "Drawn battles", MinValue: ptrF(0), MaxValue: MaxPerField},
 				{Type: discordgo.ApplicationCommandOptionString, Name: "time", Description: "When it was played: YYYY-MM-DD HH:MM Eastern (default: now)"},
 			}},
-		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "set-score", Description: "Correct (or settle) a session's score",
+		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "set-score", Description: "Correct (or decide) a match's score",
 			Options: []*discordgo.ApplicationCommandOption{
-				{Type: discordgo.ApplicationCommandOptionInteger, Name: "match", Description: "Session number (the #number on its post)", Required: true},
+				{Type: discordgo.ApplicationCommandOptionInteger, Name: "match", Description: "Match number (the #number on its post)", Required: true},
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "a_wins", Description: "Battles the first-listed player won", Required: true, MinValue: ptrF(0), MaxValue: MaxPerField},
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "b_wins", Description: "Battles the second-listed player won", Required: true, MinValue: ptrF(0), MaxValue: MaxPerField},
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "draws", Description: "Drawn battles", MinValue: ptrF(0), MaxValue: MaxPerField},
-				{Type: discordgo.ApplicationCommandOptionBoolean, Name: "didnt_finish", Description: "The session didn't finish (no result)"},
+				{Type: discordgo.ApplicationCommandOptionBoolean, Name: "didnt_finish", Description: "The match didn't finish (no result)"},
 			}},
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "void", Description: "Void a match (within 7 days of its result)",
 			Options: []*discordgo.ApplicationCommandOption{
@@ -1134,9 +1134,9 @@ func (b *Bot) matchCreate(i *discordgo.InteractionCreate, opts []*discordgo.Appl
 	b.afterChange(ctx, m, prev)
 	b.mu.Unlock()
 	b.postMatch(ctx, m)
-	b.modLogMain(ctx, fmt.Sprintf("🛠️ %s entered session `#%d`: %s %d–%d %s (%s).", mention(i.Member.User.ID), m.ID, mention(ua.ID), aw, bw, mention(ub.ID),
+	b.modLogMain(ctx, fmt.Sprintf("🛠️ %s entered match `#%d`: %s %d–%d %s (%s).", mention(i.Member.User.ID), m.ID, mention(ua.ID), aw, bw, mention(ub.ID),
 		plural(dr, "draw", "draws")))
-	b.editReply(i, fmt.Sprintf("Entered session `#%d`: %s %d–%d %s. Ratings recalculated.", m.ID, mention(ua.ID), aw, bw, mention(ub.ID)))
+	b.editReply(i, fmt.Sprintf("Entered match `#%d`: %s %d–%d %s. Ratings recalculated.", m.ID, mention(ua.ID), aw, bw, mention(ub.ID)))
 }
 
 func (b *Bot) matchSetScore(i *discordgo.InteractionCreate, opts []*discordgo.ApplicationCommandInteractionDataOption) {
@@ -1156,7 +1156,7 @@ func (b *Bot) matchSetScore(i *discordgo.InteractionCreate, opts []*discordgo.Ap
 	m, err := b.store.Match(ctx, id)
 	if err != nil {
 		b.mu.Unlock()
-		b.editReply(i, "No session with that number.")
+		b.editReply(i, "No match with that number.")
 		return
 	}
 	if PlayedIn(i.Member.User.ID, m.A, m.B) {
@@ -1167,7 +1167,7 @@ func (b *Bot) matchSetScore(i *discordgo.InteractionCreate, opts []*discordgo.Ap
 	prev := m.Report.State
 	if !m.Report.SetScore(claim, i.Member.User.ID, b.now()) {
 		b.mu.Unlock()
-		b.editReply(i, "That session can't be changed (it was voided or never posted).")
+		b.editReply(i, "That match can't be changed (it was voided or never posted).")
 		return
 	}
 	if err := b.store.SaveReport(ctx, m); err != nil {
@@ -1179,6 +1179,6 @@ func (b *Bot) matchSetScore(i *discordgo.InteractionCreate, opts []*discordgo.Ap
 	b.afterChangeForce(ctx, m, prev, true)
 	b.mu.Unlock()
 	what := claimText(m, claim)
-	b.modLogMain(ctx, fmt.Sprintf("🛠️ %s set session `#%d` (%s vs %s) to %s.", mention(i.Member.User.ID), m.ID, mention(m.A), mention(m.B), what))
-	b.editReply(i, fmt.Sprintf("Session `#%d` set to %s. Ratings recalculated.", m.ID, what))
+	b.modLogMain(ctx, fmt.Sprintf("🛠️ %s set match `#%d` (%s vs %s) to %s.", mention(i.Member.User.ID), m.ID, mention(m.A), mention(m.B), what))
+	b.editReply(i, fmt.Sprintf("Match `#%d` set to %s. Ratings recalculated.", m.ID, what))
 }

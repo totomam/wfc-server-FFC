@@ -79,10 +79,10 @@ func BattleText(m *Match) string {
 	head := fmt.Sprintf("⚔️ **%s** · %s · %s", vs, ts(m.StartedAt, "f"), minutes(m.DurationS))
 	switch r.State {
 	case StatePending:
-		t := head + "\nReport the score for the **whole session**: every battle you two played before disconnecting. " +
+		t := head + "\nReport the score for the **whole match**: every battle you two played before disconnecting. " +
 			"Only the two players can answer." + ref
 		if m.Reminder == ReminderStale {
-			t += "\n⏳ No report yet: this session expires " + ts(r.EndedAt.Add(ExpireAfter), "R") + " unless one of you reports."
+			t += "\n⏳ No score yet: if neither of you reports it " + ts(r.EndedAt.Add(ExpireAfter), "R") + ", this match won't count."
 		}
 		return t
 	case StateWaiting:
@@ -111,13 +111,13 @@ func BattleText(m *Match) string {
 		return t
 	case StateDisputed:
 		if r.DisputedBy != "" {
-			return "⚠️ " + vs + " · " + mention(r.DisputedBy) + " disputed the modded-ROM result, sent to the mods" + ref
+			return "⚠️ " + vs + " · " + mention(r.DisputedBy) + " says the automatic score is wrong: the mods decide" + ref
 		}
-		return "⚠️ " + vs + " · the two reports differ, sent to the mods" + ref
+		return "⚠️ " + vs + " · the scores differ: the mods decide" + ref
 	case StateExpired:
-		return "⌛ " + vs + " · no report within 7 days, not counted" + ref
+		return "⌛ " + vs + " · nobody reported the score within 7 days, so it doesn't count" + ref
 	case StateVoid:
-		return "🚫 " + vs + " · voided by a mod" + ref
+		return "🚫 " + vs + " · cancelled by a mod, so it doesn't count" + ref
 	case StateSkipped:
 		if m.SkipReason == "banned" {
 			return "⏭️ " + vs + " · not posted (a player is banned)" + ref
@@ -133,7 +133,7 @@ func BattleText(m *Match) string {
 		}
 		t := FinalLine(m, sc) + ref
 		if r.FinalBy == FinalByModded {
-			t += "\n🎮 Score from the modded ROM's battle reports."
+			t += "\n🎮 Score filled in automatically (your games reported each battle)."
 			if !m.AutoWindowDone {
 				t += " Wrong? Either player can press **Dispute** until " + ts(r.FinalAt.Add(AutoDisputeWindow), "f") + "."
 			}
@@ -147,9 +147,8 @@ func BattleText(m *Match) string {
 }
 
 // FinalLine: "🏆 @W won 3–2 vs @L (1 draw) · @W 1032 (+16) · @L 984 (−16)" for a decided session (winner = more
-// battle wins), "🤝 @A 2–2 @B (1 draw) · @A … · @B …" for a drawn one. Not rated: "(unrated tournament)" for a set
-// of an unrated tournament, "(unrated: daily limit)" when a cap was reached, "(rating pending)" while the replay
-// hasn't run yet (it is retried every minute).
+// battle wins), "🤝 @A 2–2 @B (1 draw) · @A … · @B …" for a drawn one. Not rated (batch 16: plain words): a tournament
+// set, a daily cap (which one: CapKind), or the replay that hasn't run yet (it is retried every minute).
 func FinalLine(m *Match, sc Score) string {
 	draws := ""
 	if sc.D > 0 {
@@ -168,11 +167,11 @@ func FinalLine(m *Match, sc Score) string {
 	if !m.Rated {
 		switch {
 		case m.TID != 0 && !m.TRated:
-			return line + " (unrated tournament)"
+			return line + " (tournament match: ratings don't change)"
 		case m.Capped:
-			return line + " (unrated: daily limit)"
+			return line + " " + CapText(m.CapKind)
 		}
-		return line + " (rating pending)"
+		return line + " (ratings update in a minute)"
 	}
 	return line + fmt.Sprintf(" · %s %d (%s) · %s %d (%s)", mention(w), Shown(rw), signed(dw), mention(l), Shown(rl), signed(dl))
 }
@@ -180,6 +179,17 @@ func FinalLine(m *Match, sc Score) string {
 // BattleButtons: the post's buttons. nameA/nameB (display names in that server) label the ✅ Agree buttons (batch 16):
 // once a player reported, the other can agree with that score in one press ("agreea" = agree with A's answer, only
 // B can press it; "agreeb" the other way round).
+// CapText: why a final match didn't count for rating (a daily limit), in plain words.
+func CapText(kind string) string {
+	switch kind {
+	case CapPair:
+		return fmt.Sprintf("(didn't count for rating: you two already played %d matches that counted today)", PairDailyRated)
+	case CapPlayer:
+		return fmt.Sprintf("(didn't count for rating: one of you already played %d matches that counted today)", PlayerDailyRated)
+	}
+	return fmt.Sprintf("(didn't count for rating: daily limit of %d matches per opponent, %d in total)", PairDailyRated, PlayerDailyRated)
+}
+
 func BattleButtons(m *Match, nameA, nameB string) []discordgo.MessageComponent {
 	id := strconv.FormatInt(m.ID, 10)
 	if m.Report.State == StateFinal && m.Report.FinalBy == FinalByModded && !m.AutoWindowDone {
@@ -249,7 +259,7 @@ func ScoreModal(matchID int64, side, prev string) *discordgo.InteractionResponse
 	}
 	return &discordgo.InteractionResponseData{
 		CustomID: scoreModalPrefix + strconv.FormatInt(matchID, 10),
-		Title:    "Score for the whole session",
+		Title:    "Score for the whole match",
 		Components: []discordgo.MessageComponent{
 			box(fieldMine, "My wins", mine),
 			box(fieldTheirs, "Their wins", theirs),
@@ -375,7 +385,7 @@ type BoardView struct {
 // LeaderboardPageOf is LeaderboardPage for a BoardView.
 func LeaderboardPageOf(board []*PlayerRating, names, igns map[string]string, page, per int, viewer string, own int, v BoardView) string {
 	if len(board) == 0 {
-		return fmt.Sprintf("No one on the board yet: it takes %d rated sessions, with one in the last %d days.", LeaderboardMinN, v.Days)
+		return fmt.Sprintf("No one on the board yet: it takes %d matches that counted for rating, with one in the last %d days.", LeaderboardMinN, v.Days)
 	}
 	pages := (len(board) + per - 1) / per
 	if page < 1 {
@@ -385,7 +395,7 @@ func LeaderboardPageOf(board []*PlayerRating, names, igns map[string]string, pag
 		page = pages
 	}
 	var b strings.Builder
-	b.WriteString("**FFC leaderboard** (Elo · sessions W–L–D)")
+	b.WriteString("**FFC leaderboard** (rating · matches won–lost–drawn)")
 	if pages > 1 {
 		fmt.Fprintf(&b, " · page %d/%d", page, pages)
 	}
@@ -405,7 +415,7 @@ func LeaderboardPageOf(board []*PlayerRating, names, igns map[string]string, pag
 			b.WriteString("You're not on this board yet.\n")
 		}
 	}
-	fmt.Fprintf(&b, "-# %d rated sessions and one in the last %d days to appear.", LeaderboardMinN, v.Days)
+	fmt.Fprintf(&b, "-# You appear after %d matches that counted for rating, with one in the last %d days.", LeaderboardMinN, v.Days)
 	return truncRunes(b.String(), 1990)
 }
 
@@ -448,7 +458,7 @@ func SeasonEndText(season int, rs []SeasonResult, names map[string]string) strin
 	if n == 0 {
 		b.WriteString("Nobody earned XP this season.\n")
 	}
-	fmt.Fprintf(&b, "-# Season %d has started: everyone is back to Level 1. Elo ratings carry over.", season+1)
+	fmt.Fprintf(&b, "-# Season %d has started: everyone is back to Level 1. Ratings carry over.", season+1)
 	return b.String()
 }
 

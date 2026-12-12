@@ -75,9 +75,9 @@ func codeName(names map[string]string, id string, width int) string {
 // TournamentText: the bracket (double elimination) or rounds + standings (Swiss) as a code block, edited in place.
 // standings is used for Swiss only. Kept under Discord's 2000 characters (older rounds are cut first).
 func TournamentText(t *Tournament, ms []*TMatch, standings []Standing, names map[string]string) string {
-	rated := "rated"
+	rated := "rating changes"
 	if !t.Rated {
-		rated = "unrated"
+		rated = "ratings don't change"
 	}
 	state := map[string]string{TStateSignup: "sign-ups open", TStateRunning: "running", TStateFinished: "finished", TStateCancelled: "cancelled"}[t.State]
 	head := fmt.Sprintf("🏟️ **%s** · %s · Bo%d · %s · %s", escapeName(t.Name), FormatLabel(t.Format), t.BestOf, rated, state)
@@ -202,7 +202,7 @@ func PairingText(t *Tournament, m *TMatch, codes map[string]string) string {
 	if m.AWins+m.BWins > 0 {
 		progress = fmt.Sprintf("\nSo far: %d–%d (first to %d).", m.AWins, m.BWins, Need(t.BestOf))
 	}
-	return head + "\n" + line + "\nDo a friend battle; report the session's score in the battle-report post as usual. First to " +
+	return head + "\n" + line + "\nDo a friend battle; report the match's score in its battle-report post as usual. First to " +
 		fmt.Sprintf("%d wins takes the set. Press **Ready** when you can play.", Need(t.BestOf)) + progress + ready
 }
 

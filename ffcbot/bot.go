@@ -96,7 +96,7 @@ var commands = []*discordgo.ApplicationCommand{
 	{Name: "profile", Description: "Rating, record, playtime, level and your last matches", Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionUser, Name: "user", Description: "Someone else (default: you)"},
 	}},
-	{Name: "leaderboard", Description: "The Elo leaderboard", Options: []*discordgo.ApplicationCommandOption{
+	{Name: "leaderboard", Description: "The rating leaderboard", Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionString, Name: "scope", Description: "Everyone (default) or only this server's members",
 			Choices: []*discordgo.ApplicationCommandOptionChoice{{Name: "Everyone", Value: "global"}, {Name: "This server", Value: "here"}}},
 		{Type: discordgo.ApplicationCommandOptionInteger, Name: "page", Description: "Page (20 players each)", MinValue: ptrF(1)},
@@ -614,7 +614,7 @@ func (b *Bot) cmdProfile(i *discordgo.InteractionCreate, g *GuildConfig, opts []
 	fmt.Fprintf(&sb, "**%s**\n", escapeName(b.displayName(g.GuildID, target)))
 	sb.WriteString(b.profileRatingText(target, p, board))
 	if p != nil && p.BattleWins+p.BattleLosses+p.BattleDraws > 0 {
-		fmt.Fprintf(&sb, "Battles (W–L–D): %d–%d–%d\n", p.BattleWins, p.BattleLosses, p.BattleDraws)
+		fmt.Fprintf(&sb, "Battles won–lost–drawn: %d–%d–%d\n", p.BattleWins, p.BattleLosses, p.BattleDraws)
 	}
 	// Batch 16 (owner): someone else's /profile is public, so a player who hid from the leaderboard keeps their
 	// playtime private (their own /profile still shows it).
@@ -725,14 +725,14 @@ func (b *Bot) visibleBoardFrom(ctx context.Context, guildID string, serverOnly b
 func (b *Bot) profileRatingText(target string, p *PlayerRating, board []*PlayerRating) string {
 	cfg := b.cfg()
 	if p == nil || p.Rated == 0 {
-		return "Rating: 1000 (no rated sessions yet)\n"
+		return "Rating: 1000 (no match has counted for rating yet)\n"
 	}
 	var sb strings.Builder
-	rankText := fmt.Sprintf("not on the board (%d rated sessions, one in the last %d days)", LeaderboardMinN, cfg.InactiveDays())
+	rankText := fmt.Sprintf("not on the leaderboard yet (needs %d matches that counted for rating, one in the last %d days)", LeaderboardMinN, cfg.InactiveDays())
 	if rank := RankOf(board, target); rank > 0 {
 		rankText = "#" + strconv.Itoa(rank)
 	}
-	fmt.Fprintf(&sb, "Rating: %d · Rank: %s\nSessions (W–L–D): %d–%d–%d (%d rated)\n", Shown(p.Rating), rankText,
+	fmt.Fprintf(&sb, "Rating: %d · Place: %s\nMatches won–lost–drawn: %d–%d–%d (%d counted for rating)\n", Shown(p.Rating), rankText,
 		p.Wins, p.Losses, p.Draws, p.Rated)
 	if t := InactiveText(p, b.now(), cfg.InactiveWindow()); t != "" {
 		sb.WriteString(t + "\n")
@@ -1036,7 +1036,7 @@ func (b *Bot) onReportButton(i *discordgo.InteractionCreate, customID string) {
 	defer cancel()
 	m, err := b.store.Match(ctx, id)
 	if err != nil {
-		b.replyEphemeral(i, "I can't find that session.")
+		b.replyEphemeral(i, "I can't find that match.")
 		return
 	}
 	side := SideOf(m, i.Member.User.ID)
@@ -1050,7 +1050,7 @@ func (b *Bot) onReportButton(i *discordgo.InteractionCreate, customID string) {
 		return
 	}
 	if !m.Report.Open() {
-		b.replyEphemeral(i, "This session is already settled.")
+		b.replyEphemeral(i, "This match is already decided.")
 		return
 	}
 	switch answer {
@@ -1195,7 +1195,7 @@ func (b *Bot) onScoreSubmit(i *discordgo.InteractionCreate, d discordgo.ModalSub
 	defer cancel()
 	m, err := b.store.Match(ctx, id)
 	if err != nil {
-		b.replyEphemeral(i, "I can't find that session.")
+		b.replyEphemeral(i, "I can't find that match.")
 		return
 	}
 	side := SideOf(m, i.Member.User.ID)
@@ -1204,7 +1204,7 @@ func (b *Bot) onScoreSubmit(i *discordgo.InteractionCreate, d discordgo.ModalSub
 		return
 	}
 	if !m.Report.Open() {
-		b.replyEphemeral(i, "This session is already settled.")
+		b.replyEphemeral(i, "This match is already decided.")
 		return
 	}
 	b.ackUpdate(i) // a modal opened from a message button may update that message
@@ -1236,7 +1236,7 @@ func (b *Bot) disputeModded(ctx context.Context, i *discordgo.InteractionCreate,
 	}
 	b.event(ctx, EventDisputed, m.ID, i.GuildID)
 	b.afterChange(ctx, m, prev)
-	b.followup(i, "Sent to the mods. They'll keep the modded result or void the session.")
+	b.followup(i, "Sent to the mods. They'll keep the automatic score or cancel the match.")
 }
 
 // applyClaim records side's claim on session id under b.mu and re-renders. ok=false when it wasn't recorded.
@@ -1253,7 +1253,7 @@ func (b *Bot) applyClaim(ctx context.Context, i *discordgo.InteractionCreate, id
 		m.Report.LongWindow = b.outsideMain(OtherPlayer(m, side))
 	}
 	if !m.Report.Answer(side, claim, b.now()) {
-		b.followup(i, "This session is already settled.")
+		b.followup(i, "This match is already decided.")
 		return false
 	}
 	if err := b.store.SaveReport(ctx, m); err != nil {
@@ -1403,7 +1403,7 @@ func (b *Bot) onModButton(i *discordgo.InteractionCreate, g *GuildConfig, custom
 	if pick != StateVoid {
 		what = "kept " + claimText(m, m.Report.Outcome)
 	}
-	b.modLogMain(ctx, fmt.Sprintf("⚖️ %s settled the dispute of session `#%d` (%s vs %s): %s.", mention(i.Member.User.ID), id, mention(m.A), mention(m.B), what))
+	b.modLogMain(ctx, fmt.Sprintf("⚖️ %s settled the dispute of match `#%d` (%s vs %s): %s.", mention(i.Member.User.ID), id, mention(m.A), mention(m.B), what))
 }
 
 func (b *Bot) cmdVoid(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {
@@ -1428,7 +1428,7 @@ func (b *Bot) cmdVoid(i *discordgo.InteractionCreate, g *GuildConfig, opts []*di
 	}
 	prev := m.Report.State
 	if !m.Report.Void(i.Member.User.ID, b.now()) {
-		b.editReply(i, "That session can't be voided (already void, expired or skipped, or its result is more than 7 days old).")
+		b.editReply(i, "That match can't be voided (already void, expired or skipped, or its result is more than 7 days old).")
 		return
 	}
 	if err := b.store.SaveReport(ctx, m); err != nil {
@@ -1437,7 +1437,7 @@ func (b *Bot) cmdVoid(i *discordgo.InteractionCreate, g *GuildConfig, opts []*di
 	}
 	log.Printf("mod %s voided match %d", i.Member.User.ID, id)
 	b.afterChange(ctx, m, prev)
-	b.modLogMain(ctx, fmt.Sprintf("🚫 %s voided session `#%d` (%s vs %s).", mention(i.Member.User.ID), id, mention(m.A), mention(m.B)))
+	b.modLogMain(ctx, fmt.Sprintf("🚫 %s voided match `#%d` (%s vs %s).", mention(i.Member.User.ID), id, mention(m.A), mention(m.B)))
 	b.editReply(i, fmt.Sprintf("Match `#%d` voided; ratings recalculated.", id))
 }
 
@@ -1523,7 +1523,7 @@ func (b *Bot) tickDisputes(now time.Time) {
 		}
 		for _, gid := range ModQueueGuilds(b.guildList()) {
 			if g := b.guild(gid); g != nil {
-				_, _ = b.sendTo(g.ModQueueChannel, fmt.Sprintf("⏰ Session `#%d` (%s vs %s) has been disputed for over 48 h and still needs a mod.",
+				_, _ = b.sendTo(g.ModQueueChannel, fmt.Sprintf("⏰ Match `#%d` (%s vs %s) has been disputed for over 48 h and still needs a mod.",
 					m.ID, mention(m.A), mention(m.B)), nil, nil)
 			}
 		}

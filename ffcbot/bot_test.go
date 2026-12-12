@@ -550,7 +550,7 @@ func TestPermissions(t *testing.T) {
 
 func TestRender(t *testing.T) {
 	mt := &Match{ID: 7, A: "111", B: "222", StartedAt: t0, DurationS: 725, Report: Report{State: StatePending, EndedAt: t0}}
-	if s := BattleText(mt); !strings.Contains(s, "<@111> vs <@222>") || !strings.Contains(s, "12 min") || !strings.Contains(s, "whole session") {
+	if s := BattleText(mt); !strings.Contains(s, "<@111> vs <@222>") || !strings.Contains(s, "12 min") || !strings.Contains(s, "whole match") {
 		t.Fatal(s)
 	}
 	btns := BattleButtons(mt, "Nate", "Tyra")
@@ -584,7 +584,8 @@ func TestRender(t *testing.T) {
 	}
 	mt.Report.Outcome = sc(3, 2, 1)
 	mt.Rated, mt.Capped = false, true
-	if s := BattleText(mt); s != "🏆 <@111> won 3–2 vs <@222> (1 draw) (unrated: daily limit) · `#7`" {
+	mt.CapKind = CapPair
+	if s := BattleText(mt); s != "🏆 <@111> won 3–2 vs <@222> (1 draw) (didn't count for rating: you two already played 3 matches that counted today) · `#7`" {
 		t.Fatalf("%q", s)
 	}
 	mt.Report = Report{State: StateFinal, Outcome: ClaimDNF}

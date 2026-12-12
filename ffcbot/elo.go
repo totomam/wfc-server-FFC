@@ -56,10 +56,28 @@ type RatedInput struct {
 	Frozen, FrozenRated bool
 }
 
+// Which daily cap stopped a session from being rated (MatchDelta.CapKind; shown to players, batch 16).
+const (
+	CapPair   = "pair"   // the pair already had PairDailyRated rated sessions that server day
+	CapPlayer = "player" // one of them already had PlayerDailyRated rated sessions that server day
+)
+
+// capKind: the cap that is full for this pair/day ("" = neither).
+func capKind(pairN, aN, bN int) string {
+	switch {
+	case pairN >= PairDailyRated:
+		return CapPair
+	case aN >= PlayerDailyRated || bN >= PlayerDailyRated:
+		return CapPlayer
+	}
+	return ""
+}
+
 // MatchDelta is the replay result for one session.
 type MatchDelta struct {
 	Rated          bool    // the session was rated
 	Capped         bool    // not rated because a daily cap was reached
+	CapKind        string  // batch 16: which cap (CapPair or CapPlayer; "" = not capped or unknown), for the post
 	DeltaA, DeltaB int     // rounded change shown to players
 	AfterA, AfterB float64 // ratings after the session
 }
@@ -160,13 +178,16 @@ func ReplayWith(in []RatedInput, dayOf DayFunc) (map[string]*PlayerRating, map[i
 		switch {
 		case m.Frozen && !m.NoCap:
 			if !m.FrozenRated {
-				deltas[m.ID] = MatchDelta{Capped: true, AfterA: pa.Rating, AfterB: pb.Rating}
+				// The cap that is full now (every frozen-rated session of the day counted) is the likely reason.
+				deltas[m.ID] = MatchDelta{Capped: true, CapKind: capKind(perPairDay[pairDay], perPlayerDay[aDay], perPlayerDay[bDay]),
+					AfterA: pa.Rating, AfterB: pb.Rating}
 				continue
 			}
 			// Frozen rated: rated, its budget already counted above.
 		case m.NoCap:
 		case perPairDay[pairDay] >= PairDailyRated || perPlayerDay[aDay] >= PlayerDailyRated || perPlayerDay[bDay] >= PlayerDailyRated:
-			deltas[m.ID] = MatchDelta{Capped: true, AfterA: pa.Rating, AfterB: pb.Rating}
+			deltas[m.ID] = MatchDelta{Capped: true, CapKind: capKind(perPairDay[pairDay], perPlayerDay[aDay], perPlayerDay[bDay]),
+				AfterA: pa.Rating, AfterB: pb.Rating}
 			continue
 		default:
 			perPairDay[pairDay]++

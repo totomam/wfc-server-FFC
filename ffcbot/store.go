@@ -99,6 +99,8 @@ ALTER TABLE matches ADD COLUMN IF NOT EXISTS confirm_a boolean NOT NULL DEFAULT 
 ALTER TABLE matches ADD COLUMN IF NOT EXISTS confirm_b boolean NOT NULL DEFAULT false;
 -- long_window: the one-sided window is 48 h (the silent player wasn't in the main server at the first answer).
 ALTER TABLE matches ADD COLUMN IF NOT EXISTS long_window boolean NOT NULL DEFAULT false;
+-- cap_kind: which daily cap kept a final session unrated ('pair' / 'player'; set by the replay, shown on the post).
+ALTER TABLE matches ADD COLUMN IF NOT EXISTS cap_kind text NOT NULL DEFAULT '';
 CREATE TABLE IF NOT EXISTS member_settings (
 	discord_id text PRIMARY KEY,
 	hide_board boolean NOT NULL DEFAULT false,  -- hidden from leaderboards (rating kept)
@@ -150,7 +152,8 @@ type Match struct {
 	DurationS          int
 	Report             Report
 	Rated              bool
-	Capped             bool // final, not rated: a daily cap was reached
+	Capped             bool   // final, not rated: a daily cap was reached
+	CapKind            string // which cap (elo.go CapPair / CapPlayer; batch 16)
 	DeltaA, DeltaB     int
 	AfterA, AfterB     float64
 	TID                int64  // tournament this session decides a set of (0 = none)
@@ -167,7 +170,7 @@ type Match struct {
 
 const matchCols = `id, a_discord, b_discord, a_pid, b_pid, mtype, started_at, ended_at, duration_s, claim_a, claim_b, first_at, state,
 	outcome, final_at, final_by, voided_by, rated, delta_a, delta_b, after_a, after_b, created_at, capped, t_id, t_key, t_rated,
-	posted, skip_reason, frozen, reminder, reminder_named, disputed_at, disputed_by, modq_reminded, auto_window_done, confirm_a, confirm_b, long_window`
+	posted, skip_reason, frozen, reminder, reminder_named, disputed_at, disputed_by, modq_reminded, auto_window_done, confirm_a, confirm_b, long_window, cap_kind`
 
 func scanMatch(row pgx.Row) (*Match, error) {
 	var m Match
@@ -177,7 +180,7 @@ func scanMatch(row pgx.Row) (*Match, error) {
 		&first, &m.Report.State, &m.Report.Outcome, &final, &m.Report.FinalBy, &m.Report.VoidedBy, &m.Rated, &m.DeltaA, &m.DeltaB,
 		&m.AfterA, &m.AfterB, &m.Report.CreatedAt, &m.Capped, &m.TID, &m.TKey, &m.TRated,
 		&m.Posted, &m.SkipReason, &m.Frozen, &m.Reminder, &m.ReminderNamed, &disputed, &m.Report.DisputedBy, &m.ModqReminded, &m.AutoWindowDone,
-		&m.Report.ConfirmA, &m.Report.ConfirmB, &m.Report.LongWindow)
+		&m.Report.ConfirmA, &m.Report.ConfirmB, &m.Report.LongWindow, &m.CapKind)
 	if err != nil {
 		return nil, err
 	}
@@ -468,21 +471,21 @@ func (s *Store) SaveReplay(ctx context.Context, players map[string]*PlayerRating
 	for _, m := range finals {
 		d := deltas[m.ID]
 		if m.Frozen && d.Rated == m.Rated && d.Capped == m.Capped && d.DeltaA == m.DeltaA && d.DeltaB == m.DeltaB &&
-			Shown(d.AfterA) == Shown(m.AfterA) && Shown(d.AfterB) == Shown(m.AfterB) {
+			Shown(d.AfterA) == Shown(m.AfterA) && Shown(d.AfterB) == Shown(m.AfterB) && d.CapKind == m.CapKind {
 			continue
 		}
 		// Every final session's rated status is frozen from its first replay on (elo.go).
 		if _, err := tx.Exec(ctx, `UPDATE matches SET rated = $2, delta_a = $3, delta_b = $4, after_a = $5, after_b = $6, capped = $7,
-			frozen = true WHERE id = $1`, m.ID, d.Rated, d.DeltaA, d.DeltaB, d.AfterA, d.AfterB, d.Capped); err != nil {
+			frozen = true, cap_kind = $8 WHERE id = $1`, m.ID, d.Rated, d.DeltaA, d.DeltaB, d.AfterA, d.AfterB, d.Capped, d.CapKind); err != nil {
 			return nil, err
 		}
-		if d.Rated != m.Rated || d.Capped != m.Capped || d.DeltaA != m.DeltaA || d.DeltaB != m.DeltaB ||
+		if d.Rated != m.Rated || d.Capped != m.Capped || d.DeltaA != m.DeltaA || d.DeltaB != m.DeltaB || d.CapKind != m.CapKind ||
 			Shown(d.AfterA) != Shown(m.AfterA) || Shown(d.AfterB) != Shown(m.AfterB) {
 			changed = append(changed, m.ID)
 		}
 	}
 	// Sessions no longer final (voided) lose their numbers.
-	if _, err := tx.Exec(ctx, `UPDATE matches SET rated = false, delta_a = 0, delta_b = 0, capped = false
+	if _, err := tx.Exec(ctx, `UPDATE matches SET rated = false, delta_a = 0, delta_b = 0, capped = false, cap_kind = ''
 		WHERE state <> 'final' AND (rated OR capped)`); err != nil {
 		return nil, err
 	}

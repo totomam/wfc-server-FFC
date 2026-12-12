@@ -1146,7 +1146,7 @@ func (b *Bot) onTournamentSession(ctx context.Context, m *Match) {
 			} else {
 				Reopen(set)
 				set.AWins, set.BWins = aw, bw
-				notes = append(notes, fmt.Sprintf("↩️ **%s** match %d: a session was voided, so the set is open again at %d–%d (first to %d).",
+				notes = append(notes, fmt.Sprintf("↩️ **%s** match %d: a match was cancelled by a mod, so the set is open again at %d–%d (first to %d).",
 					escapeName(t.Name), set.Key+1, aw, bw, Need(t.BestOf)))
 			}
 			b.modLog(ctx, t.GuildID, fmt.Sprintf("🏟️ **%s** match %d was recomputed after a session change: %s %d–%d %s.",
@@ -1163,7 +1163,7 @@ func (b *Bot) onTournamentSession(ctx context.Context, m *Match) {
 			modNote = fmt.Sprintf("⚖️ **%s** match %d: %s and %s are tied %d–%d at or past the %d wins needed. The set stays open (the next session counts) unless you decide it with `/tournament-admin set-result`.",
 				escapeName(t.Name), set.Key+1, mention(set.A), mention(set.B), aw, bw, Need(t.BestOf))
 		case (aw != prevA || bw != prevB) && aw+bw > 0:
-			notes = append(notes, fmt.Sprintf("🏟️ Match %d: %s vs %s is %d–%d, first to %d. Play on: your next session counts toward the set (or a mod sets the result).",
+			notes = append(notes, fmt.Sprintf("🏟️ Match %d: %s vs %s is %d–%d, first to %d. Play on: your next match counts toward the set (or a mod sets the result).",
 				set.Key+1, mention(set.A), mention(set.B), aw, bw, Need(t.BestOf)))
 		}
 	}
