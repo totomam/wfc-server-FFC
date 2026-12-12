@@ -725,6 +725,24 @@ func (s *Store) SaveSeasonResults(ctx context.Context, season int, rs []SeasonRe
 	return tx.Commit(ctx)
 }
 
+// SeasonResults: every player's final result of season (any order).
+func (s *Store) SeasonResults(ctx context.Context, season int) ([]SeasonResult, error) {
+	rows, err := s.pool.Query(ctx, `SELECT discord_id, xp, rank FROM season_results WHERE season = $1`, season)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []SeasonResult
+	for rows.Next() {
+		var r SeasonResult
+		if err := rows.Scan(&r.DiscordID, &r.XP, &r.Rank); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
 // SeasonResultOf: a player's result in season; ok=false when none.
 func (s *Store) SeasonResultOf(ctx context.Context, season int, discordID string) (SeasonResult, bool, error) {
 	r := SeasonResult{DiscordID: discordID}

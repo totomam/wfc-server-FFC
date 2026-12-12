@@ -567,11 +567,7 @@ func (b *Bot) visibleBoard(ctx context.Context, guildID string, serverOnly bool)
 // visibleBoardFrom is visibleBoard for given ratings, without players inactive for longer than
 // leaderboard_inactive_days.
 func (b *Bot) visibleBoardFrom(ctx context.Context, guildID string, serverOnly bool, ratings map[string]*PlayerRating) []*PlayerRating {
-	hidden, _ := b.store.HiddenFromBoard(ctx)
-	banned := b.bannedSet(ctx)
-	board := FilterBoard(BoardWindow(ratings, b.now(), b.cfg().InactiveWindow()), func(id string) bool {
-		return !hidden[id] && !banned[id] && !IsTombstone(id)
-	})
+	board := FilterBoard(BoardWindow(ratings, b.now(), b.cfg().InactiveWindow()), b.boardShown(ctx))
 	if serverOnly {
 		board = FilterBoard(board, func(id string) bool { return b.isMember(guildID, id) })
 	}
@@ -596,6 +592,14 @@ func (b *Bot) profileRatingText(target string, p *PlayerRating, board []*PlayerR
 		sb.WriteString(t + "\n")
 	}
 	return sb.String()
+}
+
+// boardShown: who may appear on any public ranking (the leaderboards and the season-end top 10): not banned, not
+// hidden by their own /settings, not a deleted (forgotten) account.
+func (b *Bot) boardShown(ctx context.Context) func(id string) bool {
+	hidden, _ := b.store.HiddenFromBoard(ctx)
+	banned := b.bannedSet(ctx)
+	return func(id string) bool { return !hidden[id] && !banned[id] && !IsTombstone(id) }
 }
 
 // boardNames resolves the Discord names (this server's nicknames) and in-game names of one page of the board.
@@ -1216,6 +1220,9 @@ func (b *Bot) tick() {
 	b.weekly()
 	b.integrityWeekly() // batch 14: integrity.go
 	b.seasonRollover()
+	sctx, scancel := b.ctx()
+	b.seasonEndPosts(sctx) // batch 16: retries of failed season-end posts
+	scancel()
 }
 
 // tickMatch applies the time rules and reminders to one open session.
@@ -1613,17 +1620,8 @@ func (b *Bot) seasonRollover() {
 	if err := b.store.SetMeta(ctx, "season", strconv.Itoa(cur.N)); err != nil {
 		return
 	}
-	for _, g := range b.guildList() {
-		names := map[string]string{}
-		for _, r := range TopSeason(rs, 10) {
-			names[r.DiscordID] = b.displayName(g.GuildID, r.DiscordID)
-		}
-		if _, err := b.s.ChannelMessageSendComplex(g.LeaderboardChannel, &discordgo.MessageSend{
-			Content: SeasonEndText(ended.N, rs, names), AllowedMentions: noMentions(),
-		}); err != nil {
-			log.Printf("season post in %s: %v", g.GuildID, err)
-		}
-	}
+	_ = b.store.SetMeta(ctx, metaSeasonPosts, SeasonPostsPending{Season: ended.N, Since: b.now()}.String())
+	b.seasonEndPosts(ctx)
 	log.Printf("season %d ended, season %d started", ended.N, cur.N)
 	b.modLogAll(ctx, fmt.Sprintf("🗓️ Season %d ended and Season %d started: levels reset to 1, final levels saved.", ended.N, cur.N))
 	b.syncRanks()
@@ -1738,4 +1736,94 @@ func onlyModsText(g *GuildConfig) string {
 		return "Battle results are handled by the mods of the main FFC server."
 	}
 	return "Only mods can do that."
+}
+
+// metaSeasonPosts: the season-end posts still to make ("<season>:<unix time of the rollover>"; "" = none).
+const metaSeasonPosts = "season_posts_pending"
+
+// Season-end posts are retried every seasonPostRetry for seasonPostGiveUp after the rollover (batch 16).
+const (
+	seasonPostRetry  = 10 * time.Minute
+	seasonPostGiveUp = 24 * time.Hour
+)
+
+// SeasonPostsPending: which season's top 10 still has to be posted, and since when.
+type SeasonPostsPending struct {
+	Season int
+	Since  time.Time
+}
+
+func (p SeasonPostsPending) String() string { return fmt.Sprintf("%d:%d", p.Season, p.Since.Unix()) }
+
+// ParseSeasonPosts reads SeasonPostsPending.String; ok=false for "" or garbage.
+func ParseSeasonPosts(v string) (SeasonPostsPending, bool) {
+	n, at, ok := strings.Cut(v, ":")
+	s, err1 := strconv.Atoi(n)
+	u, err2 := strconv.ParseInt(at, 10, 64)
+	if !ok || err1 != nil || err2 != nil || s < 1 {
+		return SeasonPostsPending{}, false
+	}
+	return SeasonPostsPending{Season: s, Since: time.Unix(u, 0)}, true
+}
+
+// seasonEndPosts posts the ended season's top 10 in every server with a leaderboard channel that doesn't have it
+// yet (meta season_post:<guild> = the season posted). Servers without a leaderboard channel are skipped. A failed
+// post is retried every seasonPostRetry (tick) until seasonPostGiveUp after the rollover; then the pending mark is
+// cleared with a log line. The top 10 leaves out banned and hidden players and deleted accounts (boardShown), like
+// /leaderboard.
+func (b *Bot) seasonEndPosts(ctx context.Context) {
+	v, err := b.store.Meta(ctx, metaSeasonPosts)
+	if err != nil {
+		return
+	}
+	pend, ok := ParseSeasonPosts(v)
+	if !ok {
+		return
+	}
+	last, _ := b.store.Meta(ctx, "season_posts_try")
+	if t, err := strconv.ParseInt(last, 10, 64); err == nil && b.now().Sub(time.Unix(t, 0)) < seasonPostRetry {
+		return
+	}
+	_ = b.store.SetMeta(ctx, "season_posts_try", strconv.FormatInt(b.now().Unix(), 10))
+	all, err := b.store.SeasonResults(ctx, pend.Season)
+	if err != nil {
+		log.Printf("season %d results: %v", pend.Season, err)
+		return
+	}
+	shown := b.boardShown(ctx)
+	var rs []SeasonResult
+	for _, r := range all {
+		if shown(r.DiscordID) {
+			rs = append(rs, r)
+		}
+	}
+	missing := 0
+	for _, g := range b.guildList() {
+		if g.LeaderboardChannel == "" {
+			continue // no leaderboard channel: nothing to post there (not an error)
+		}
+		key := "season_post:" + g.GuildID
+		if done, _ := b.store.Meta(ctx, key); done == strconv.Itoa(pend.Season) {
+			continue
+		}
+		names := map[string]string{}
+		for _, r := range TopSeason(rs, 10) {
+			names[r.DiscordID] = b.displayName(g.GuildID, r.DiscordID)
+		}
+		if _, err := b.s.ChannelMessageSendComplex(g.LeaderboardChannel, &discordgo.MessageSend{
+			Content: SeasonEndText(pend.Season, rs, names), AllowedMentions: noMentions(),
+		}); err != nil {
+			log.Printf("season post in %s: %v (retried)", g.GuildID, err)
+			missing++
+			continue
+		}
+		_ = b.store.SetMeta(ctx, key, strconv.Itoa(pend.Season))
+	}
+	if missing > 0 && b.now().Sub(pend.Since) < seasonPostGiveUp {
+		return
+	}
+	if missing > 0 {
+		log.Printf("season %d posts: gave up on %d server(s) after %v", pend.Season, missing, seasonPostGiveUp)
+	}
+	_ = b.store.SetMeta(ctx, metaSeasonPosts, "")
 }

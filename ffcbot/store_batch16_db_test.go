@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -72,5 +74,95 @@ func TestBannedFallbackPostgres(t *testing.T) {
 	}
 	if v, _ := s.Meta(ctx, metaBanned); v != "ban:b2" {
 		t.Fatal(v)
+	}
+}
+
+// failDiscord: a fake Discord that refuses posts in the channels in fail (403), else answers like fakeDiscord.
+type failDiscord struct {
+	*fakeDiscord
+	fail map[string]bool
+}
+
+func (f *failDiscord) RoundTrip(r *http.Request) (*http.Response, error) {
+	for ch := range f.fail {
+		if r.URL.Path == "/api/v9/channels/"+ch+"/messages" {
+			_, _ = f.fakeDiscord.RoundTrip(r)
+			return &http.Response{StatusCode: 403, Header: http.Header{"Content-Type": {"application/json"}},
+				Body: io.NopCloser(strings.NewReader(`{"message":"Missing Access","code":50001}`)), Request: r}, nil
+		}
+	}
+	return f.fakeDiscord.RoundTrip(r)
+}
+
+// Batch 16: the season-end top 10 leaves out hidden, banned and deleted players like /leaderboard; servers without
+// a leaderboard channel are skipped; a failed post is retried later and not repeated where it worked.
+func TestSeasonEndPostsPostgres(t *testing.T) {
+	s := batch16Store(t)
+	ctx := context.Background()
+	b, fd, fs := restoreTestBot(t)
+	fdl := &failDiscord{fakeDiscord: fd, fail: map[string]bool{"lbfail": true}}
+	b.s.Client = &http.Client{Transport: fdl}
+	b.store = s
+	now := t0
+	b.now = func() time.Time { return now }
+	b.cfgp.Store(&Config{Guilds: []GuildConfig{
+		{GuildID: testMain, Main: true, LeaderboardChannel: "lbmain"},
+		{GuildID: testOff},
+		{GuildID: "off2", LeaderboardChannel: "lbfail"},
+	}})
+	fs.answers["/api/ffc/bot/banned"] = answer(200, `{"banned":[{"profile_id":2,"discord_id":"222"}]}`)
+	fs.answers["/api/ffc/bot/profiles"] = answer(200, `{"profiles":[]}`)
+	if err := s.SetSettings(ctx, "111", MemberSettings{HideBoard: true, Reminders: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveSeasonResults(ctx, 1, []SeasonResult{{"111", 900, 5}, {"222", 800, 4}, {"333", 700, 4},
+		{tombstonePrefix + "ab", 600, 3}}); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.SetMeta(ctx, metaSeasonPosts, SeasonPostsPending{Season: 1, Since: now}.String())
+	b.seasonEndPosts(ctx)
+	calls := fd.take()
+	var posts []discordCall
+	for _, c := range calls {
+		if strings.HasSuffix(c.Path, "/messages") && c.Method == "POST" {
+			posts = append(posts, c)
+		}
+	}
+	if len(posts) != 2 || !strings.Contains(posts[0].Path, "lbmain") || !strings.Contains(posts[1].Path, "lbfail") {
+		t.Fatal(sentText(posts))
+	}
+	if !strings.Contains(posts[0].Body, "700 XP") || strings.Contains(posts[0].Body, "900 XP") || strings.Contains(posts[0].Body, "800 XP") ||
+		strings.Contains(posts[0].Body, "600 XP") {
+		t.Fatal("hidden, banned or deleted players in the top 10:", posts[0].Body)
+	}
+	if v, _ := s.Meta(ctx, metaSeasonPosts); v == "" {
+		t.Fatal("pending cleared although a post failed")
+	}
+	// Not retried before seasonPostRetry; then only the failed server.
+	now = now.Add(time.Minute)
+	b.seasonEndPosts(ctx)
+	if c := fd.take(); len(c) != 0 {
+		t.Fatal(sentText(c))
+	}
+	delete(fdl.fail, "lbfail")
+	now = now.Add(seasonPostRetry)
+	b.seasonEndPosts(ctx)
+	posts = nil
+	for _, c := range fd.take() {
+		if strings.HasSuffix(c.Path, "/messages") && c.Method == "POST" {
+			posts = append(posts, c)
+		}
+	}
+	if len(posts) != 1 || !strings.Contains(posts[0].Path, "lbfail") {
+		t.Fatal(sentText(posts))
+	}
+	if v, _ := s.Meta(ctx, metaSeasonPosts); v != "" {
+		t.Fatal("still pending", v)
+	}
+	if p, ok := ParseSeasonPosts(SeasonPostsPending{Season: 3, Since: t0}.String()); !ok || p.Season != 3 || !p.Since.Equal(t0) {
+		t.Fatal(p)
+	}
+	if _, ok := ParseSeasonPosts(""); ok {
+		t.Fatal("empty parsed")
 	}
 }
