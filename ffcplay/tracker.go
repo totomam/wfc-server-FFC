@@ -217,6 +217,15 @@ func (tr *tracker) tick() {
 					logging.Info("FFCPLAY", "Swept", aurora.Cyan(n), "old Discord link requests")
 				}
 			}
+			if sw, ok := st.(interface {
+				SweepOwnerChecks(now time.Time) (int64, error)
+			}); ok {
+				if n, err := sw.SweepOwnerChecks(now); err != nil {
+					logging.Error("FFCPLAY", "Ownership check sweep failed:", err)
+				} else if n > 0 {
+					logging.Info("FFCPLAY", "Swept", aurora.Cyan(n), "old ownership checks")
+				}
+			}
 		})
 	}
 }
@@ -582,6 +591,48 @@ func (tr *tracker) friend(pid uint32, userID uint64, newPID uint32) {
 			logging.Error("FFCPLAY", "Discord link for", aurora.Cyan(pid), "failed:", err)
 		case linked:
 			logging.Notice("FFCPLAY", "Discord link: profile", aurora.Cyan(pid), "linked to Discord account", aurora.Cyan(discordID))
+		}
+		// Batch 14: the same friend-bot add can answer an ownership check (/verify, restore reviews).
+		if oc, ok := st.(OwnerCheckStore); ok {
+			id, kind, err := oc.CompleteOwnerCheckFriend(pid, newPID, now)
+			switch {
+			case err != nil:
+				logging.Error("FFCPLAY", "Ownership check for", aurora.Cyan(pid), "failed:", err)
+			case id != 0:
+				logging.Notice("FFCPLAY", "Ownership check", aurora.Cyan(id), "("+kind+"): profile", aurora.Cyan(pid), "added the check code")
+			}
+		}
+	})
+}
+
+// OwnerCheckStore: the ownership checks (database/ffc_owner_checks.go, batch 14). Optional, so a Store without them
+// (the tests' fakes) still works.
+type OwnerCheckStore interface {
+	CompleteOwnerCheckFriend(pid, challenge uint32, now time.Time) (int64, string, error)
+	NoteOwnerCheckLogin(pid, presented uint32, now time.Time) (int64, error)
+}
+
+// Login: profile pid completed a GPCM login; presented = the profile id the console's save sent (0 = none). An open
+// restore-review ownership check of pid counts it (a console stuck in error 60000 gets this far and no further).
+// One small UPDATE per login, through the write queue; nothing about the connection (no IP) is passed on.
+func Login(pid, presented uint32) { t.login(pid, presented) }
+
+func (tr *tracker) login(pid, presented uint32) {
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	if !tr.enabled {
+		return
+	}
+	now := tr.now()
+	tr.enqueue(func(st Store) {
+		oc, ok := st.(OwnerCheckStore)
+		if !ok {
+			return
+		}
+		if n, err := oc.NoteOwnerCheckLogin(pid, presented, now); err != nil {
+			logging.Error("FFCPLAY", "Ownership check login for", aurora.Cyan(pid), "failed:", err)
+		} else if n > 0 {
+			logging.Notice("FFCPLAY", "Ownership check: profile", aurora.Cyan(pid), "connected during", aurora.Cyan(n), "open restore check(s)")
 		}
 	})
 }

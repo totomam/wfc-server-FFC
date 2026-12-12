@@ -69,7 +69,8 @@ CREATE INDEX IF NOT EXISTS ffc_discord_link_requests_challenge_idx ON public.ffc
 CREATE INDEX IF NOT EXISTS ffc_discord_link_requests_profile_idx ON public.ffc_discord_link_requests (profile_id);`
 
 // Challenge profile ids: a range no real profile uses (real ones are 6xxxxxxxx and 1000000000+, server-made
-// ghosts 999000001+). A challenge id is never reissued within ChallengeReuseAfter.
+// ghosts 999000001+) and none can be created in (IsReservedProfileID). A challenge id is never reissued within
+// ChallengeReuseAfter, by a link request or an ownership check (ffc_owner_checks.go).
 const (
 	ChallengePIDMin     = 999100000
 	ChallengePIDMax     = 999199999
@@ -92,7 +93,7 @@ var (
 func (c *Connection) CreateFFCPlayTables() error {
 	ctx, cancel := c.migrateCtx()
 	defer cancel()
-	_, err := c.pool.Exec(ctx, ffcPlayTables)
+	_, err := c.pool.Exec(ctx, ffcPlayTables+ffcOwnerCheckTables)
 	return err
 }
 
@@ -247,18 +248,8 @@ func (c *Connection) StartDiscordLink(discordID, friendCode string, now time.Tim
 		return LinkStart{}, ErrLinkTooManyRequests
 	}
 
-	// Serialize challenge allocation (two /link at once must not get the same id).
-	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(7203105)`); err != nil {
-		return LinkStart{}, err
-	}
-	var challenge int64
-	err = tx.QueryRow(ctx, `SELECT g FROM generate_series($1::bigint, $2::bigint) g
-		WHERE NOT EXISTS (SELECT 1 FROM ffc_discord_link_requests r WHERE r.challenge_pid = g AND r.created_at > $3)
-		AND NOT EXISTS (SELECT 1 FROM users WHERE profile_id = g)
-		ORDER BY random() LIMIT 1`, int64(ChallengePIDMin), int64(ChallengePIDMax), now.Add(-ChallengeReuseAfter)).Scan(&challenge)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return LinkStart{}, ErrLinkNoChallenge
-	}
+	// Serialize challenge allocation (two /link at once must not get the same id); shared with the ownership checks.
+	challenge, err := pickChallengePID(ctx, tx, now)
 	if err != nil {
 		return LinkStart{}, err
 	}
@@ -301,7 +292,8 @@ func (c *Connection) CompleteDiscordLink(pid, challenge uint32, device string, n
 	if err != nil {
 		return false, "", err
 	}
-	tag, err := tx.Exec(ctx, `INSERT INTO ffc_discord_links (profile_id, discord_id, device, linked_at) VALUES ($1, $2, $3, $4)
+	// Adding the challenge is the same proof a verify check asks for (ffc_owner_checks.go): the link starts verified.
+	tag, err := tx.Exec(ctx, `INSERT INTO ffc_discord_links (profile_id, discord_id, device, linked_at, verified_at) VALUES ($1, $2, $3, $4, $4)
 		ON CONFLICT (profile_id) DO NOTHING`, int64(pid), discordID, truncate(device, 16), now)
 	if err != nil {
 		return false, "", err
@@ -381,6 +373,9 @@ type DiscordProfile struct {
 	Device     string    `json:"device"`
 	LinkedAt   time.Time `json:"linked_at"`
 	Banned     bool      `json:"banned"` // an active game-server ban (/api/ban) on this profile
+	// Batch 14: when this account last proved the profile in game (the /link challenge or a /verify check); nil = not
+	// since a transfer or a restore moved the link (ffc_owner_checks.go).
+	VerifiedAt *time.Time `json:"verified_at"`
 }
 
 // activeBanSQL is true for a users row (alias u) with an active ban, the same rule as the login check.
@@ -391,7 +386,7 @@ func (c *Connection) DiscordProfiles(discordID string) ([]DiscordProfile, error)
 	ctx, cancel := c.callCtx()
 	defer cancel()
 	rows, err := c.pool.Query(ctx, `SELECT l.profile_id, l.discord_id, COALESCE(NULLIF(u.last_ingamesn, ''), NULLIF(n.name, ''), ''),
-		COALESCE(u.last_ingamesn, ''), COALESCE(n.name, ''), COALESCE(u.gsbrcd, ''), l.device, l.linked_at, `+activeBanSQL+`
+		COALESCE(u.last_ingamesn, ''), COALESCE(n.name, ''), COALESCE(u.gsbrcd, ''), l.device, l.linked_at, `+activeBanSQL+`, l.verified_at
 		FROM ffc_discord_links l LEFT JOIN users u ON u.profile_id = l.profile_id LEFT JOIN ffc_lb_names n ON n.profile_id = l.profile_id
 		WHERE $1 = '' OR l.discord_id = $1 ORDER BY l.discord_id, l.linked_at`, discordID)
 	if err != nil {
@@ -404,7 +399,7 @@ func (c *Connection) DiscordProfiles(discordID string) ([]DiscordProfile, error)
 		var pid int64
 		var gsbrcd string
 		var banned *bool
-		if err := rows.Scan(&pid, &p.DiscordID, &p.Name, &p.IGN, &p.LBName, &gsbrcd, &p.Device, &p.LinkedAt, &banned); err != nil {
+		if err := rows.Scan(&pid, &p.DiscordID, &p.Name, &p.IGN, &p.LBName, &gsbrcd, &p.Device, &p.LinkedAt, &banned, &p.VerifiedAt); err != nil {
 			return nil, err
 		}
 		p.ProfileID = uint32(pid)
@@ -454,7 +449,8 @@ func (c *Connection) TransferDiscord(from, to string) (int64, error) {
 	}
 	ctx, cancel := c.callCtx()
 	defer cancel()
-	tag, err := c.pool.Exec(ctx, `UPDATE ffc_discord_links SET discord_id = $2 WHERE discord_id = $1`, from, to)
+	// The new account hasn't proved anything itself: the "verified owner" mark stays with the old one (it is cleared).
+	tag, err := c.pool.Exec(ctx, `UPDATE ffc_discord_links SET discord_id = $2, verified_at = NULL WHERE discord_id = $1`, from, to)
 	if err != nil {
 		return 0, err
 	}

@@ -138,7 +138,8 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`
 
 	// A Discord link (ffc_play.go) follows its profile through a restore and an undo, in the same transaction.
 	// Moving FROM $2 TO $1; the target never has a link of its own (queryProfileHasOtherTableData above).
-	queryMoveDiscordLink = `UPDATE ffc_discord_links SET profile_id = $1 WHERE profile_id = $2`
+	// Batch 14: the "verified owner" mark doesn't move with it (the proof was for the profile it came from).
+	queryMoveDiscordLink = `UPDATE ffc_discord_links SET profile_id = $1, verified_at = NULL WHERE profile_id = $2`
 )
 
 // txQuerier is satisfied by both pgx.Tx and *pgxpool.Pool, so profileHasOtherTableData can run either inside an
@@ -349,7 +350,7 @@ func applyRestore(ctx context.Context, tx pgx.Tx, candidate User, friendCode str
 	if !ok {
 		return 0, "invalid_friend_code", nil
 	}
-	if pid >= 1000000000 {
+	if IsReservedProfileID(pid) {
 		return pid, "friend_code_in_reserved_range", nil
 	}
 

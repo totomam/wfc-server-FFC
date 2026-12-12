@@ -115,7 +115,8 @@ func (c *Connection) tryCreateGPCMUser(user *User, profileId uint32, ngDeviceId 
 		return true, nil
 	}
 
-	if profileId >= 1000000000 {
+	// Batch 14: from 999000000 on (was 1000000000): the friend-bot challenge ids too, so no console can log in as one.
+	if IsReservedProfileID(profileId) {
 		return false, ErrReservedProfileIDRange
 	}
 

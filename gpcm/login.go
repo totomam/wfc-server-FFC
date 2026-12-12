@@ -431,6 +431,8 @@ func (g *GameSpySession) login(command common.GameSpyCommand) {
 		},
 	)
 	ffccollect.Login(g.RemoteAddr) // daily login count; country total only with <ffcStats><countryDB>
+	// Batch 14: an open restore-review ownership check of this profile counts the login (profile ids only, no IP).
+	ffcLoginSeen(g.User.ProfileId, cmdProfileId)
 	g.presenceOnline()
 }
 
