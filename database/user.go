@@ -74,7 +74,7 @@ func (c *Connection) CreateUser(user *User) error {
 		return c.pool.QueryRow(ctx, InsertUser, user.UserId, user.GsbrCode, "", user.NgDeviceId, user.Email, user.UniqueNick).Scan(&user.ProfileId)
 	}
 
-	if user.ProfileId >= 1000000000 {
+	if IsReservedProfileID(user.ProfileId) {
 		return ErrReservedProfileIDRange
 	}
 
@@ -95,7 +95,7 @@ func (c *Connection) CreateUser(user *User) error {
 func (c *Connection) UpdateProfileID(user *User, newProfileId uint32) error {
 	ctx, cancel := c.callCtx()
 	defer cancel()
-	if newProfileId >= 1000000000 {
+	if IsReservedProfileID(newProfileId) {
 		return ErrReservedProfileIDRange
 	}
 

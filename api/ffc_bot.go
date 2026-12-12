@@ -34,6 +34,7 @@ import (
 //   GET  /api/ffc/bot/results?a=PID&b=PID&from=RFC3339&to=RFC3339      -> confirmed modded-ROM battle results of the pair
 //   GET  /api/ffc/bot/restore_reviews, POST restore_review, POST restore_review/undo  -> ffc_bot_restore.go (batch 13)
 //   GET  /api/ffc/bot/status                                           -> counts only: online, in battle, rooms, commit, uptime (ffc_bot_status.go, batch 14)
+//   POST /api/ffc/bot/owner_check/start, GET owner_check/status, GET owner_checks       -> ffc_bot_owner_check.go (batch 14)
 
 const BotKeyHeader = "X-Bot-Key"
 

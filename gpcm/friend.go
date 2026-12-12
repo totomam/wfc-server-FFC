@@ -74,6 +74,12 @@ func (g *GameSpySession) isBm1AuthMessageNeeded() bool {
 	return g.UnitCode == UnitCodeDS || g.UnitCode == UnitCodeDSAndWii || g.GameName == "jissenpachwii" || g.GameName == "drmariowii" || g.GameName == "pokebattlewii"
 }
 
+// Test seams (batch 14): what addFriend and login hand to ffcplay.
+var (
+	ffcFriendSeen = ffcplay.Friend
+	ffcLoginSeen  = ffcplay.Login
+)
+
 func (g *GameSpySession) addFriend(command common.GameSpyCommand) {
 	strNewProfileId := command.OtherValues["newprofileid"]
 	newProfileId, err := strconv.ParseUint(strNewProfileId, 10, 32)
@@ -90,8 +96,10 @@ func (g *GameSpySession) addFriend(command common.GameSpyCommand) {
 
 	fc := common.CalcFriendCodeString(uint32(newProfileId), g.User.GsbrCode[:4])
 	logging.Info(g.ModuleName, "Add friend:", aurora.Cyan(strNewProfileId), aurora.Cyan(fc))
-	// A Discord link challenge (ffcplay): the profile proves it is theirs by adding the one-time friend code.
-	ffcplay.Friend(g.User.ProfileId, g.User.UserId, uint32(newProfileId))
+	// A Discord link challenge or ownership check (ffcplay): the profile proves it is theirs by adding the one-time
+	// friend code. The DS sends this for every roster entry the server doesn't list as a buddy at each login (one-sided:
+	// the challenge id is never online, so it stays a friend that never comes online; see FFC.md "Ownership checks").
+	ffcFriendSeen(g.User.ProfileId, g.User.UserId, uint32(newProfileId))
 
 	mutex.Lock()
 	defer mutex.Unlock()

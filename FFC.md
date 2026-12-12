@@ -311,6 +311,43 @@ Read-only JSON on the NAS HTTP port, no auth, CORS `*`; computed on read from `m
   `rooms` = the game's QR2 groups, `commit`, `db`, `uptime_s` of the server process), for the bot's presence and
   its status embed (ffcbot/README.md "Batch 14"); the bot asks once a minute.
 - Results, Elo, levels and the leaderboard live in the bot's own database (ffcbot/README.md), not here.
+
+## Ownership checks: friend-bot codes (batch 14, bot key)
+How a DS friend add reaches the server: the DS keeps its friend roster on the console. Adding a friend code in the
+game is offline; at the next GPCM login the DWC friend sync sends `addbuddy` (`newprofileid` = the code's profile id)
+for every roster entry the server doesn't list as a buddy, and this server lists none (WiiLink keeps no buddy table,
+`gpcm/friend.go` rebuilds each session's list from these). So the add is seen one-sided, at every login, whether
+the other id exists or not (`Add friend: <id> ... Destination is not online` in the log for each roster entry). The
+/link flow above relies on the same path (REVIEW.md 2026-12-06: inferred from those log lines, not yet seen on a
+real DS by this batch).
+- The "friend bot" is a one-time id per check from the /link challenge range (999100000..999199999; one allocator,
+  one 30-day reuse rule for both). It is never a `users` row and nobody can become one: since batch 14 no login,
+  restore or profile id update creates or moves a profile to an id the client asks for from 999000000 up (was
+  1000000000). In the game it is a friend that never comes online (never mutual, never in a friend list as online);
+  the player can delete it afterwards.
+- Table `ffc_owner_checks` (kind `verify` | `restore`, the Discord player, profile, challenge, R-code, the starting
+  mod, created/expires (10 min), `friend_at`, `login_at`, `login_count`, `presented_old`); `ffc_discord_links.verified_at`.
+  No IP. Rows older than 30 days are swept daily (they keep challenge ids unique meanwhile).
+- `verify` (`/verify` in the bot, optional): a profile linked to that Discord account adds the code -> `verified_at`
+  (the bot's "verified owner"). A link made through the /link challenge starts verified; a `transfer` and a link
+  moving through a restore, its undo or the admin restore_fc clear it (the proof was another account's / profile's).
+  Links made before batch 14 have none until the player runs /verify.
+- `restore` (a main-server mod, `/restore-review action:Check`): for a candidate of a pending review and the Discord
+  player who asked. Two signals, shown apart: **added the code** (`friend_at`: only a console logged in as that
+  candidate, whoever was shown the code, i.e. the player) and **connected** (`login_at`: the candidate completed a
+  GPCM login inside the window). A console stuck in error 60000 can only show the second: it logs in as the throwaway
+  id, gets that id back, and the game disconnects before the friend sync. Connected is weaker: any connect of that
+  console counts, whoever is behind it, and stuck players retry; `login_count` and `presented_old` (the login carried
+  the profile id of the friend code typed on the restore page, i.e. that save holds it; an edited save can carry any
+  id) help judge it.
+- Limits (what a check does NOT prove): it shows which console a Discord player controls, not who owns the OLD friend
+  code; an attacker who filed the review from their own console passes a check on their own candidate. Mods still
+  confirm the code itself. A copied save or the same emulator files pass as the owner.
+- Bot API: `POST owner_check/start {"kind":"verify","discord_id","friend_code"}` (not_linked, too_many_checks: 3 open
+  per account) or `{"kind":"restore","discord_id","mod_id","ref","profile_id"}` (review_not_found 404,
+  review_closed, not_a_candidate, candidate_gone, too_many_checks: 5 open per review); `GET owner_check/status?id=`
+  (state `verified` | `connected` | `pending` | `expired`); `GET owner_checks?refs=R-12,R-13` (newest first). Log
+  lines `Ownership check` (profile ids and Discord ids only).
   Bot v2 (2026-12-09) uses `banned` (hides banned players, skips their sessions), `transfer` (/transfer) and
   `results` (finalises a session from confirmed modded-ROM reports, 24 h dispute); see ffcbot/README.md "v2".
   Bot batch 14 (no-show forfeits, round robin, the bracket embed, tournament edge-case fixes) is bot-only: no server

@@ -65,6 +65,7 @@ func StartServer(reload bool) {
 	if config.DiscordBot.Enabled {
 		botAPIKey = loadBotAPIKey(config.DiscordBot.APIKeyPath)
 		botDB = &db
+		ownerCheckDB = &db // batch 14 (ffc_bot_owner_check.go)
 	}
 	ffcbonus.NewsSource = ffcNews   // #76 in-game news (ffc_news.go)
 	ffcbonus.BadgeSource = ffcBadge // #78 Plaza ghost badges (ffc_badge.go)
@@ -148,4 +149,7 @@ func RegisterHandlers(mux *http.ServeMux) {
 	mux.HandleFunc("/api/ffc/bot/restore_review", botGuard(HandleFFCBotRestoreReview))
 	mux.HandleFunc("/api/ffc/bot/restore_review/undo", botGuard(HandleFFCBotRestoreReviewUndo))
 	mux.HandleFunc("/api/ffc/bot/status", botGuard(HandleFFCBotStatus)) // batch 14: counts for the bot's presence and status embed (ffc_bot_status.go)
+	mux.HandleFunc("/api/ffc/bot/owner_check/start", botGuard(HandleFFCBotOwnerCheckStart)) // batch 14 (ffc_bot_owner_check.go)
+	mux.HandleFunc("/api/ffc/bot/owner_check/status", botGuard(HandleFFCBotOwnerCheckStatus))
+	mux.HandleFunc("/api/ffc/bot/owner_checks", botGuard(HandleFFCBotOwnerChecks))
 }
