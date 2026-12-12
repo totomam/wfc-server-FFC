@@ -467,6 +467,20 @@ func SwissStandings(players []string, rating map[string]float64, ms []*TMatch) [
 	return out
 }
 
+// SwissChampion: the best-placed player who didn't drop (a player who dropped out can still top the table on points
+// and Buchholz); the top line when everyone dropped, "" without standings.
+func SwissChampion(st []Standing, dropped map[string]bool) string {
+	for _, s := range st {
+		if !dropped[s.ID] {
+			return s.ID
+		}
+	}
+	if len(st) > 0 {
+		return st[0].ID
+	}
+	return ""
+}
+
 // ForfeitDropped: dropped players lose their open (playable) Swiss sets by forfeit; when both dropped, A takes it
 // (the round still completes).
 func ForfeitDropped(ms []*TMatch, dropped map[string]bool) {

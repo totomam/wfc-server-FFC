@@ -534,9 +534,7 @@ func (b *Bot) advance(ctx context.Context, t *Tournament) {
 					ids = append(ids, p.ID)
 					rating[p.ID] = p.Rating
 				}
-				if st := SwissStandings(ids, rating, ms); len(st) > 0 {
-					champion = st[0].ID
-				}
+				champion = SwissChampion(SwissStandings(ids, rating, ms), dropped)
 			} else {
 				t.Round++
 				ms = SwissRoundMatches(ms, ps, t.Round)
