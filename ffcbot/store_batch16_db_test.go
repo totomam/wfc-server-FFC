@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -415,5 +416,66 @@ func TestTransferConfirmPostgres(t *testing.T) {
 	b.onInteraction(b.s, button(testMain, mod, transferPrefix+"222:333:"+testMod))
 	if logs := modLogPosts(fd.take()); len(logs) != 1 || !strings.Contains(logs[0], "No simple undo") {
 		t.Fatal(logs)
+	}
+}
+
+// modalSubmit: a score form coming back from member m.
+func modalSubmit(guild string, m *discordgo.Member, id int64, mine, theirs, draws string) *discordgo.InteractionCreate {
+	box := func(cid, v string) discordgo.MessageComponent {
+		return &discordgo.ActionsRow{Components: []discordgo.MessageComponent{&discordgo.TextInput{CustomID: cid, Value: v}}}
+	}
+	return &discordgo.InteractionCreate{Interaction: &discordgo.Interaction{ID: "i3", AppID: "app", Token: "tok3", Type: discordgo.InteractionModalSubmit,
+		GuildID: guild, ChannelID: "battles", Member: m, Data: discordgo.ModalSubmitInteractionData{CustomID: scoreModalPrefix + strconv.FormatInt(id, 10),
+			Components: []discordgo.MessageComponent{box(fieldMine, mine), box(fieldTheirs, theirs), box(fieldDraws, draws)}}}}
+}
+
+// Batch 16: a mismatching answer gets a private Fix mine / Send to mods prompt instead of a dispute; Send to mods
+// disputes it; ✅ Agree makes it count.
+func TestMismatchPromptPostgres(t *testing.T) {
+	b, fd, _, s := dbBot(t)
+	ctx := context.Background()
+	b.cfgp.Store(&Config{Guilds: []GuildConfig{{GuildID: testMain, Main: true, ModRole: testModRole, LogChannel: testModLog,
+		BattleChannel: "battles", ModQueueChannel: "mq"}}})
+	now := time.Now()
+	for _, id := range []int64{21, 22} {
+		m := &Match{ID: id, A: "111", B: "222", APID: 1, BPID: 2, StartedAt: now.Add(-time.Hour), EndedAt: now.Add(-50 * time.Minute), DurationS: 600}
+		m.Report = Report{EndedAt: m.EndedAt, State: StatePending}
+		_, _ = s.InsertMatch(ctx, m)
+		_ = s.AddPost(ctx, Post{MatchID: id, GuildID: testMain, Kind: "battle", ChannelID: "battles", MessageID: "p" + strconv.FormatInt(id, 10)})
+	}
+	b.onInteraction(b.s, modalSubmit(testMain, member("111"), 21, "3", "2", ""))
+	if out := sentText(fd.take()); !strings.Contains(out, "rep:21:agreea") || !strings.Contains(out, "You can change it") {
+		t.Fatal(out)
+	}
+	b.onInteraction(b.s, modalSubmit(testMain, member("222"), 21, "3", "2", "")) // 222 says THEY won 3-2
+	out := sentText(fd.take())
+	if !strings.Contains(out, "rep:21:fix") || !strings.Contains(out, "rep:21:mods") || !strings.Contains(out, "doesn't match") ||
+		strings.Contains(out, "/channels/mq/") {
+		t.Fatal(out)
+	}
+	if got, _ := s.Match(ctx, 21); got.Report.State != StateWaiting || !got.Report.ConfirmB || got.Report.ConfirmA {
+		t.Fatalf("%+v", got.Report)
+	}
+	// Someone else can't press it; the player's Send to mods disputes it (mod queue post).
+	b.onInteraction(b.s, button(testMain, member("333"), "rep:21:mods"))
+	if out := sentText(fd.take()); !strings.Contains(out, "isn't your match") {
+		t.Fatal(out)
+	}
+	b.onInteraction(b.s, button(testMain, member("222"), "rep:21:mods"))
+	out = sentText(fd.take())
+	if got, _ := s.Match(ctx, 21); got.Report.State != StateDisputed || !strings.Contains(out, "/channels/mq/messages") {
+		t.Fatal(got.Report.State, out)
+	}
+	// ✅ Agree: one press by the other player.
+	b.onInteraction(b.s, modalSubmit(testMain, member("222"), 22, "1", "2", "1"))
+	fd.take()
+	b.onInteraction(b.s, button(testMain, member("222"), "rep:22:agreeb"))
+	if out := sentText(fd.take()); !strings.Contains(out, "your own answer") {
+		t.Fatal(out)
+	}
+	b.onInteraction(b.s, button(testMain, member("111"), "rep:22:agreeb"))
+	fd.take()
+	if got, _ := s.Match(ctx, 22); got.Report.State != StateFinal || got.Report.Outcome != sc(2, 1, 1) {
+		t.Fatalf("%+v", got.Report)
 	}
 }

@@ -86,6 +86,15 @@ func BattleText(m *Match) string {
 		}
 		return t
 	case StateWaiting:
+		if r.Mismatch() {
+			t := fmt.Sprintf("%s\n%s says %s; %s says %s. These don't match: fix yours with **Report score**, or press ✅ Agree. "+
+				"Still different %s = the mods decide.%s", head, mention(m.A), claimText(m, r.ClaimA), mention(m.B), claimText(m, r.ClaimB),
+				ts(r.FirstAt.Add(ReportWindow), "R"), ref)
+			if m.Reminder == ReminderWindow {
+				t += "\n⏳ About 6 h left to agree before the mods decide."
+			}
+			return t
+		}
 		who, silent, claim := m.A, m.B, r.ClaimA
 		if r.ClaimA == ClaimNone {
 			who, silent, claim = m.B, m.A, r.ClaimB
@@ -168,7 +177,10 @@ func FinalLine(m *Match, sc Score) string {
 	return line + fmt.Sprintf(" · %s %d (%s) · %s %d (%s)", mention(w), Shown(rw), signed(dw), mention(l), Shown(rl), signed(dl))
 }
 
-func BattleButtons(m *Match) []discordgo.MessageComponent {
+// BattleButtons: the post's buttons. nameA/nameB (display names in that server) label the ✅ Agree buttons (batch 16):
+// once a player reported, the other can agree with that score in one press ("agreea" = agree with A's answer, only
+// B can press it; "agreeb" the other way round).
+func BattleButtons(m *Match, nameA, nameB string) []discordgo.MessageComponent {
 	id := strconv.FormatInt(m.ID, 10)
 	if m.Report.State == StateFinal && m.Report.FinalBy == FinalByModded && !m.AutoWindowDone {
 		return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
@@ -178,10 +190,36 @@ func BattleButtons(m *Match) []discordgo.MessageComponent {
 	if !m.Report.Open() {
 		return []discordgo.MessageComponent{}
 	}
-	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
+	row := []discordgo.MessageComponent{}
+	r := m.Report
+	both := r.ClaimA != ClaimNone && r.ClaimB != ClaimNone
+	if r.ClaimA != ClaimNone && r.ClaimA != r.ClaimB {
+		row = append(row, discordgo.Button{Label: AgreeLabel(r.ClaimA, nameA, nameB, nameA, both), Style: discordgo.SuccessButton, CustomID: "rep:" + id + ":agreea"})
+	}
+	if r.ClaimB != ClaimNone && r.ClaimA != r.ClaimB {
+		row = append(row, discordgo.Button{Label: AgreeLabel(r.ClaimB, nameA, nameB, nameB, both), Style: discordgo.SuccessButton, CustomID: "rep:" + id + ":agreeb"})
+	}
+	row = append(row,
 		discordgo.Button{Label: "Report score", Style: discordgo.PrimaryButton, CustomID: "rep:" + id + ":score"},
-		discordgo.Button{Label: "Didn't finish", Style: discordgo.SecondaryButton, CustomID: "rep:" + id + ":dnf"},
-	}}}
+		discordgo.Button{Label: "Didn't finish", Style: discordgo.SecondaryButton, CustomID: "rep:" + id + ":dnf"})
+	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: row}}
+}
+
+// AgreeLabel: "✅ Agree: Nate 3–2 Tyra" (the claim in the A/B frame, plain names); with both answers on the post,
+// "✅ Agree with Tyra: Nate 2–3 Tyra" says whose answer it is. At most 80 characters (Discord's limit).
+func AgreeLabel(claim, nameA, nameB, by string, both bool) string {
+	what := "didn't finish"
+	nameA, nameB, by = truncRunes(nameA, 20), truncRunes(nameB, 20), truncRunes(by, 20)
+	if sc, ok := ParseClaim(claim); ok {
+		what = fmt.Sprintf("%s %d–%d %s", nameA, sc.A, sc.B, nameB)
+		if sc.D > 0 {
+			what += " (" + plural(sc.D, "draw", "draws") + ")"
+		}
+	}
+	if both {
+		return label("✅ Agree with " + by + ": " + what)
+	}
+	return label("✅ Agree: " + what)
 }
 
 // Score form (Discord modal): custom ids, so the submit handler can find the match and the three boxes.

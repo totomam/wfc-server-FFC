@@ -118,6 +118,7 @@ func TestReminders(t *testing.T) {
 		t.Fatal("window")
 	}
 	r.Answer(ClaimB, "s0-1-0", t0.Add(time.Hour))
+	r.Escalate(ClaimB, t0.Add(time.Hour)) // batch 16: a mismatch is disputed once a player sends it to the mods
 	if r.State != StateDisputed || r.DisputeReminderDue(t0.Add(47*time.Hour)) || !r.DisputeReminderDue(t0.Add(49*time.Hour)) {
 		t.Fatalf("dispute reminder %+v", r)
 	}

@@ -776,7 +776,7 @@ func (b *Bot) render(ctx context.Context, m *Match) {
 		var text string
 		var comps []discordgo.MessageComponent
 		if p.Kind == "battle" {
-			text, comps = BattleText(m), BattleButtons(m)
+			text, comps = BattleText(m), BattleButtons(m, b.displayName(p.GuildID, m.A), b.displayName(p.GuildID, m.B))
 			if label != "" {
 				text = label + "\n" + text
 			}
@@ -909,7 +909,7 @@ func (b *Bot) postMatch(ctx context.Context, m *Match) {
 			mainPosted = mainPosted || g.Main
 			continue
 		}
-		msg, err := b.sendTo(g.BattleChannel, text, BattleButtons(m), tg.Mentions)
+		msg, err := b.sendTo(g.BattleChannel, text, BattleButtons(m, b.displayName(g.GuildID, m.A), b.displayName(g.GuildID, m.B)), tg.Mentions)
 		if err != nil {
 			log.Printf("post match %d in %s: %v", m.ID, g.GuildID, err)
 			continue
@@ -1010,7 +1010,12 @@ func (b *Bot) ackUpdate(i *discordgo.InteractionCreate) {
 // "dnf" records Didn't finish. Checks first (answer within Discord's 3 s), then the change under b.mu.
 func (b *Bot) onReportButton(i *discordgo.InteractionCreate, customID string) {
 	_, id, answer, ok := parseCustomID(customID)
-	if !ok || (answer != "score" && answer != "dnf" && answer != "dispute") {
+	switch answer {
+	case "score", "dnf", "dispute", "agreea", "agreeb", "fix", "mods":
+	default:
+		ok = false
+	}
+	if !ok {
 		return
 	}
 	ctx, cancel := b.ctx()
@@ -1034,7 +1039,31 @@ func (b *Bot) onReportButton(i *discordgo.InteractionCreate, customID string) {
 		b.replyEphemeral(i, "This session is already settled.")
 		return
 	}
-	if answer == "score" {
+	switch answer {
+	case "agreea", "agreeb": // batch 16: one press to agree with the other player's answer
+		by, claim := ClaimA, m.Report.ClaimA
+		if answer == "agreeb" {
+			by, claim = ClaimB, m.Report.ClaimB
+		}
+		if side == by {
+			b.replyEphemeral(i, "That's your own answer. To change it, press **Report score**.")
+			return
+		}
+		if claim == ClaimNone {
+			b.replyEphemeral(i, "There's nothing to agree with any more.")
+			return
+		}
+		b.ackUpdate(i)
+		if b.applyClaim(ctx, i, id, side, claim) {
+			b.followup(i, "Thanks: you agreed, so the result counts now.")
+		}
+		return
+	case "mods": // batch 16: "Send to mods" from the private mismatch prompt
+		b.ackUpdate(i)
+		b.escalate(ctx, i, id, side)
+		return
+	}
+	if answer == "score" || answer == "fix" {
 		prev := m.Report.ClaimA
 		if side == ClaimB {
 			prev = m.Report.ClaimB
@@ -1050,7 +1079,90 @@ func (b *Bot) onReportButton(i *discordgo.InteractionCreate, customID string) {
 		return
 	}
 	b.ackUpdate(i)
-	b.applyClaim(ctx, i, id, side, ClaimDNF)
+	if b.applyClaim(ctx, i, id, side, ClaimDNF) {
+		b.afterAnswer(ctx, i, id, side, "Saved: it didn't finish.")
+	}
+}
+
+// afterAnswer: the private reply after a player's answer was saved: "saved", or, when it doesn't match the other
+// player's answer, the difference with "Fix mine" (the form again) and "Send to mods" (batch 16, owner: no dispute
+// at once).
+func (b *Bot) afterAnswer(ctx context.Context, i *discordgo.InteractionCreate, id int64, side, saved string) {
+	m, err := b.store.Match(ctx, id)
+	if err != nil {
+		b.followup(i, saved)
+		return
+	}
+	r := m.Report
+	switch {
+	case r.State == StateDisputed:
+		b.followup(i, "You both stand by different scores, so the mods decide. You'll see their decision on the post.")
+		return
+	case r.State == StateFinal:
+		b.followup(i, saved+" You both agree, so the result counts now.")
+		return
+	case !r.Mismatch():
+		b.followup(i, saved+" You can change it until the result counts.")
+		return
+	}
+	mine, theirs, other := r.ClaimA, r.ClaimB, m.B
+	if side == ClaimB {
+		mine, theirs, other = r.ClaimB, r.ClaimA, m.A
+	}
+	ids := strconv.FormatInt(id, 10)
+	b.followupComps(i, MismatchText(side, mine, theirs, mention(other), r.FirstAt.Add(ReportWindow)),
+		[]discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
+			discordgo.Button{Label: "Fix mine", Style: discordgo.PrimaryButton, CustomID: "rep:" + ids + ":fix"},
+			discordgo.Button{Label: "Send to mods", Style: discordgo.DangerButton, CustomID: "rep:" + ids + ":mods"},
+		}}})
+}
+
+// MismatchText: the private note to a player whose answer doesn't match the other's (scores from their side).
+func MismatchText(side, mine, theirs, otherName string, decideAt time.Time) string {
+	return fmt.Sprintf("Your answer (%s) doesn't match %s's (%s). If yours is wrong, press **Fix mine**. If you're sure, "+
+		"press **Send to mods**. If nobody changes anything, the mods decide %s.", claimFromSide(side, mine), otherName,
+		claimFromSide(side, theirs), ts(decideAt, "R"))
+}
+
+// claimFromSide: a claim from one player's side: "you 3, them 2 (1 draw)" or "didn't finish".
+func claimFromSide(side, claim string) string {
+	sc, ok := ParseClaim(claim)
+	if !ok {
+		if claim == ClaimDNF {
+			return "didn't finish"
+		}
+		return "nothing yet"
+	}
+	my, their := sc.A, sc.B
+	if side == ClaimB {
+		my, their = sc.B, sc.A
+	}
+	t := fmt.Sprintf("you %d, them %d", my, their)
+	if sc.D > 0 {
+		t += ", " + plural(sc.D, "draw", "draws")
+	}
+	return t
+}
+
+// escalate: "Send to mods" on a mismatch.
+func (b *Bot) escalate(ctx context.Context, i *discordgo.InteractionCreate, id int64, side string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	m, err := b.store.Match(ctx, id)
+	if err != nil {
+		return
+	}
+	prev := m.Report.State
+	if !m.Report.Escalate(side, b.now()) {
+		b.followup(i, "There's nothing to send: the answers match now, or the result was already decided.")
+		return
+	}
+	if err := b.store.SaveReport(ctx, m); err != nil {
+		b.followup(i, "Couldn't save that. Try again.")
+		return
+	}
+	b.afterChange(ctx, m, prev)
+	b.followup(i, "Sent to the mods. You'll see their decision on the post.")
 }
 
 // onScoreSubmit: the score form came back. Validate, then record the claim in the session's A/B frame.
@@ -1087,7 +1199,7 @@ func (b *Bot) onScoreSubmit(i *discordgo.InteractionCreate, d discordgo.ModalSub
 		if draws > 0 {
 			saved += ", " + plural(draws, "draw", "draws")
 		}
-		b.followup(i, saved+". You can change it until the session is settled.")
+		b.afterAnswer(ctx, i, id, side, saved+".")
 	}
 }
 

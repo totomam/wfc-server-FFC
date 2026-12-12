@@ -126,11 +126,17 @@ func TestReportDNFCombos(t *testing.T) {
 	if r.State != StateFinal || r.Outcome != ClaimDNF || r.FinalBy != "timeout" {
 		t.Fatalf("one dnf + 24h: %+v", r)
 	}
+	// Batch 16: a score against Didn't finish is a mismatch, not a dispute at once; it is one when the first player
+	// answers again (both confirmed).
 	r = newReport()
 	r.Answer(ClaimA, ClaimDNF, t0)
 	r.Answer(ClaimB, sc(1, 0, 0), t0)
-	if r.State != StateDisputed {
+	if r.State != StateWaiting || !r.Mismatch() || r.ConfirmA || !r.ConfirmB {
 		t.Fatalf("dnf vs score: %+v", r)
+	}
+	r.Answer(ClaimA, ClaimDNF, t0.Add(time.Minute))
+	if r.State != StateDisputed || !r.DisputedAt.Equal(t0.Add(time.Minute)) {
+		t.Fatalf("dnf vs score, both confirmed: %+v", r)
 	}
 }
 
@@ -174,6 +180,10 @@ func TestReportDisputeAndMod(t *testing.T) {
 	r := newReport()
 	r.Answer(ClaimA, sc(3, 1, 0), t0)
 	r.Answer(ClaimB, sc(2, 2, 0), t0)
+	if r.State != StateWaiting || !r.Mismatch() { // batch 16: no dispute at once
+		t.Fatal(r.State)
+	}
+	r.Answer(ClaimA, sc(3, 1, 0), t0) // A answers again, knowing B's answer: both confirmed
 	if r.State != StateDisputed {
 		t.Fatal(r.State)
 	}
@@ -195,12 +205,20 @@ func TestReportDisputeAndMod(t *testing.T) {
 	r2 := newReport()
 	r2.Answer(ClaimA, ClaimDNF, t0)
 	r2.Answer(ClaimB, sc(1, 0, 0), t0)
+	if r2.ModResolve(ClaimA, "7", t0) {
+		t.Fatal("a mismatch nobody sent to the mods was resolved")
+	}
+	r2.Escalate(ClaimB, t0)
 	if !r2.ModResolve(ClaimA, "7", t0) || r2.Outcome != ClaimDNF {
 		t.Fatalf("use A's dnf: %+v", r2)
 	}
 	r3 := newReport()
 	r3.Answer(ClaimA, ClaimDNF, t0)
 	r3.Answer(ClaimB, sc(1, 0, 0), t0)
+	r3.Tick(t0.Add(ReportWindow)) // the window ended with a mismatch: disputed
+	if r3.State != StateDisputed || !r3.DisputedAt.Equal(t0.Add(ReportWindow)) {
+		t.Fatalf("%+v", r3)
+	}
 	if !r3.ModResolve(StateVoid, "7", t0) || r3.State != StateVoid {
 		t.Fatalf("%+v", r3)
 	}
@@ -535,7 +553,7 @@ func TestRender(t *testing.T) {
 	if s := BattleText(mt); !strings.Contains(s, "<@111> vs <@222>") || !strings.Contains(s, "12 min") || !strings.Contains(s, "whole session") {
 		t.Fatal(s)
 	}
-	btns := BattleButtons(mt)
+	btns := BattleButtons(mt, "Nate", "Tyra")
 	row := btns[0].(discordgo.ActionsRow)
 	if len(btns) != 1 || len(row.Components) != 2 || row.Components[0].(discordgo.Button).CustomID != "rep:7:score" ||
 		row.Components[1].(discordgo.Button).CustomID != "rep:7:dnf" {
@@ -547,7 +565,7 @@ func TestRender(t *testing.T) {
 	if s := BattleText(mt); s != want {
 		t.Fatalf("%q", s)
 	}
-	if len(BattleButtons(mt)) != 0 {
+	if len(BattleButtons(mt, "Nate", "Tyra")) != 0 {
 		t.Fatal("buttons on a final session")
 	}
 	mt.Report.Outcome = sc(1, 4, 0) // B won: B first
@@ -578,7 +596,7 @@ func TestRender(t *testing.T) {
 		t.Fatal(s)
 	}
 	mt.Report = Report{State: StateSkipped}
-	if s := BattleText(mt); !strings.Contains(s, "under 2 minutes") || len(BattleButtons(mt)) != 0 {
+	if s := BattleText(mt); !strings.Contains(s, "under 2 minutes") || len(BattleButtons(mt, "Nate", "Tyra")) != 0 {
 		t.Fatal(s)
 	}
 	mt.Report = Report{State: StateDisputed, ClaimA: sc(3, 1, 0), ClaimB: ClaimDNF}

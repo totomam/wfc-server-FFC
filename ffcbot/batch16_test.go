@@ -109,7 +109,7 @@ func TestIntegrityDisputes(t *testing.T) {
 		m.Report = Report{EndedAt: t0, State: StatePending}
 		m.Report.Answer(ClaimA, ca, t0)
 		m.Report.Answer(ClaimB, cb, t0.Add(time.Minute))
-		m.Report.Tick(t0.Add(time.Minute))
+		m.Report.Answer(ClaimA, ca, t0.Add(2*time.Minute)) // both stand by their answers
 		return m
 	}
 	var ms []*Match
@@ -256,5 +256,89 @@ func TestCommandList(t *testing.T) {
 	}
 	if r := fs.take(); len(r) != 0 {
 		t.Fatal(r)
+	}
+}
+
+// Batch 16 report state machine: a mismatch waits for a fix, a confirm from both, "Send to mods" or the window.
+func TestReportMismatchFlow(t *testing.T) {
+	// The second answer differs: waiting, only it is confirmed; fixing it to match makes the result count.
+	r := newReport()
+	r.Answer(ClaimA, sc(3, 2, 0), t0)
+	r.Answer(ClaimB, sc(2, 3, 0), t0.Add(time.Minute))
+	if r.State != StateWaiting || !r.Mismatch() || r.ConfirmA || !r.ConfirmB || !r.DisputedAt.IsZero() {
+		t.Fatalf("%+v", r)
+	}
+	r.Answer(ClaimB, sc(3, 2, 0), t0.Add(2*time.Minute)) // Fix mine
+	if r.State != StateFinal || r.Outcome != sc(3, 2, 0) || r.FinalBy != "players" {
+		t.Fatalf("%+v", r)
+	}
+	// ✅ Agree = answering with the other player's claim.
+	r = newReport()
+	r.Answer(ClaimA, sc(1, 2, 1), t0)
+	if !r.Answer(ClaimB, r.ClaimA, t0.Add(time.Hour)) || r.State != StateFinal || r.Outcome != sc(1, 2, 1) {
+		t.Fatalf("%+v", r)
+	}
+	// The first player can also come round to the second's answer.
+	r = newReport()
+	r.Answer(ClaimA, sc(3, 2, 0), t0)
+	r.Answer(ClaimB, ClaimDNF, t0.Add(time.Minute))
+	r.Answer(ClaimA, ClaimDNF, t0.Add(2*time.Minute))
+	if r.State != StateFinal || r.Outcome != ClaimDNF {
+		t.Fatalf("%+v", r)
+	}
+	// The window ends with a mismatch: disputed at the window's end (also when only the tick sees it), and later
+	// answers are refused.
+	r = newReport()
+	r.Answer(ClaimA, sc(3, 2, 0), t0)
+	r.Answer(ClaimB, sc(2, 3, 0), t0.Add(time.Hour))
+	if r.Tick(t0.Add(ReportWindow - time.Second)) {
+		t.Fatal("disputed before the window ended")
+	}
+	if r.Answer(ClaimB, sc(3, 2, 0), t0.Add(ReportWindow+time.Minute)) || r.State != StateDisputed || !r.DisputedAt.Equal(t0.Add(ReportWindow)) {
+		t.Fatalf("%+v", r)
+	}
+	// Send to mods: only on an open mismatch.
+	r = newReport()
+	r.Answer(ClaimA, sc(1, 0, 0), t0)
+	if r.Escalate(ClaimA, t0) || r.State != StateWaiting {
+		t.Fatal("escalated without a mismatch")
+	}
+	r.Answer(ClaimB, sc(0, 1, 0), t0)
+	if r.Escalate("x", t0) || !r.Escalate(ClaimA, t0.Add(time.Minute)) || r.State != StateDisputed || !r.ConfirmA ||
+		!r.DisputedAt.Equal(t0.Add(time.Minute)) {
+		t.Fatalf("%+v", r)
+	}
+	if r.Escalate(ClaimB, t0.Add(2*time.Minute)) || r.Answer(ClaimB, sc(1, 0, 0), t0.Add(2*time.Minute)) {
+		t.Fatal("changed while disputed")
+	}
+	// A one-sided report still counts after the window (unchanged).
+	r = newReport()
+	r.Answer(ClaimB, sc(0, 2, 0), t0)
+	if !r.Tick(t0.Add(ReportWindow)) || r.State != StateFinal || r.FinalBy != "timeout" {
+		t.Fatalf("%+v", r)
+	}
+}
+
+// Batch 16: the post shows both answers on a mismatch, and ✅ Agree buttons with the other player's score.
+func TestRenderMismatchAndAgree(t *testing.T) {
+	m := &Match{ID: 7, A: "111", B: "222", StartedAt: t0, DurationS: 725, Report: Report{State: StatePending, EndedAt: t0}}
+	m.Report.Answer(ClaimA, sc(3, 2, 1), t0)
+	row := BattleButtons(m, "Nate", "Tyra")[0].(discordgo.ActionsRow)
+	if len(row.Components) != 3 || row.Components[0].(discordgo.Button).CustomID != "rep:7:agreea" ||
+		row.Components[0].(discordgo.Button).Label != "✅ Agree: Nate 3–2 Tyra (1 draw)" {
+		t.Fatal(row.Components)
+	}
+	m.Report.Answer(ClaimB, ClaimDNF, t0.Add(time.Minute))
+	s := BattleText(m)
+	if !strings.Contains(s, "<@111> says <@111> 3–2 <@222> (1 draw); <@222> says it didn't finish") || !strings.Contains(s, "the mods decide") {
+		t.Fatal(s)
+	}
+	row = BattleButtons(m, "Nate", strings.Repeat("T", 50))[0].(discordgo.ActionsRow)
+	if len(row.Components) != 4 || row.Components[1].(discordgo.Button).CustomID != "rep:7:agreeb" ||
+		!strings.HasPrefix(row.Components[1].(discordgo.Button).Label, "✅ Agree with TTTT") || len([]rune(row.Components[0].(discordgo.Button).Label)) > 80 {
+		t.Fatal(row.Components)
+	}
+	if s := MismatchText(ClaimB, ClaimDNF, sc(3, 2, 1), "<@111>", t0); !strings.Contains(s, "Your answer (didn't finish) doesn't match <@111>'s (you 2, them 3, 1 draw)") {
+		t.Fatal(s)
 	}
 }

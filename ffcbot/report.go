@@ -8,8 +8,15 @@ import "time"
 //   - Each of the two players may submit a score (my wins / their wins / draws) or press Didn't finish. That is the
 //     player's CLAIM, stored in the A/B frame (score.go). A player may change it until the session is final.
 //   - Both answered and the claims are identical -> final with that claim as the outcome.
-//   - Both answered and they differ (different scores, or a score against Didn't finish) -> disputed: a mod picks
-//     "use A's score" / "use B's score" / void in #mod-queue.
+//   - Both answered and they differ (different scores, or a score against Didn't finish): NOT disputed at once
+//     (batch 16, owner). A claim given while the opponent's different claim was already on record counts as
+//     CONFIRMED (the player saw the other score: it is on the post, on the "Agree" button and in the private
+//     reply), so the second answer of a mismatch is confirmed and the first is not. The session is disputed
+//     (a mod picks "use A's score" / "use B's score" / void in #mod-queue) when
+//       - both claims are confirmed (the first player answered again, still differently), or
+//       - a player presses "Send to mods" (Escalate), or
+//       - the one-sided window ends with the claims still different.
+//     Until then either player can change their answer (an equal answer makes it final at once).
 //   - One answered and the other said nothing for ReportWindow (24 h) after the first answer -> the answer counts.
 //   - Nobody answered within ExpireAfter (7 days) of the session's end -> expired, nothing counts.
 //   - A final session can be voided by a mod within VoidWindow (7 days) of becoming final.
@@ -79,6 +86,14 @@ type Report struct {
 	// disputed a modded result ("" for a normal dispute).
 	DisputedAt time.Time
 	DisputedBy string
+	// ConfirmA/ConfirmB (batch 16): that player's current claim was given while the other's different claim was
+	// on record (or they pressed Send to mods). Both confirmed and different = disputed.
+	ConfirmA, ConfirmB bool
+}
+
+// Mismatch: both players answered and the answers differ (waiting for a fix, a confirm or the window).
+func (r *Report) Mismatch() bool {
+	return r.ClaimA != ClaimNone && r.ClaimB != ClaimNone && r.ClaimA != r.ClaimB
 }
 
 // Open: still accepting player answers.
@@ -99,8 +114,10 @@ func (r *Report) Answer(side, claim string, now time.Time) bool {
 	}
 	if side == ClaimA {
 		r.ClaimA = claim
+		r.ConfirmA = r.ClaimB != ClaimNone && r.ClaimB != claim
 	} else {
 		r.ClaimB = claim
+		r.ConfirmB = r.ClaimA != ClaimNone && r.ClaimA != claim
 	}
 	if r.FirstAt.IsZero() {
 		r.FirstAt = now
@@ -123,13 +140,15 @@ func (r *Report) evaluate(now time.Time) {
 	a, b := r.ClaimA, r.ClaimB
 	switch {
 	case a != ClaimNone && b != ClaimNone:
-		if a == b {
+		switch {
+		case a == b:
 			r.finish(a, "players", now)
-		} else {
-			r.State = StateDisputed
-			if r.DisputedAt.IsZero() {
-				r.DisputedAt = now
-			}
+		case r.ConfirmA && r.ConfirmB:
+			r.dispute(now)
+		case !now.Before(r.FirstAt.Add(ReportWindow)):
+			r.dispute(r.FirstAt.Add(ReportWindow)) // the window ended with the answers still different
+		default:
+			r.State = StateWaiting
 		}
 	case a != ClaimNone || b != ClaimNone:
 		r.State = StateWaiting
@@ -147,6 +166,29 @@ func (r *Report) evaluate(now time.Time) {
 			r.FinalAt = r.EndedAt.Add(ExpireAfter)
 		}
 	}
+}
+
+func (r *Report) dispute(at time.Time) {
+	r.State = StateDisputed
+	if r.DisputedAt.IsZero() {
+		r.DisputedAt = at
+	}
+}
+
+// Escalate: player side presses "Send to mods" on a mismatch: their claim counts as confirmed and the session goes
+// to the mods now. ok=false when there is no open mismatch (agreed meanwhile, already decided, window over).
+func (r *Report) Escalate(side string, now time.Time) bool {
+	r.evaluate(now)
+	if !r.Open() || !r.Mismatch() || (side != ClaimA && side != ClaimB) {
+		return false
+	}
+	if side == ClaimA {
+		r.ConfirmA = true
+	} else {
+		r.ConfirmB = true
+	}
+	r.dispute(now)
+	return true
 }
 
 func (r *Report) finish(outcome, by string, at time.Time) {

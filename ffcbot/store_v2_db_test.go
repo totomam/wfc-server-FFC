@@ -59,6 +59,14 @@ func TestStoreV2Postgres(t *testing.T) {
 	// Dispute bookkeeping.
 	back.Report.Answer(ClaimA, "s1-0-0", t0.Add(2*time.Hour))
 	back.Report.Answer(ClaimB, "s0-1-0", t0.Add(3*time.Hour))
+	// Batch 16: the mismatch is stored with its confirm flags, then disputed by Send to mods.
+	if err := s.SaveReport(ctx, back); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Match(ctx, 2); got.Report.State != StateWaiting || got.Report.ConfirmA || !got.Report.ConfirmB {
+		t.Fatalf("%+v", got.Report)
+	}
+	back.Report.Escalate(ClaimB, t0.Add(3*time.Hour))
 	if err := s.SaveReport(ctx, back); err != nil {
 		t.Fatal(err)
 	}
