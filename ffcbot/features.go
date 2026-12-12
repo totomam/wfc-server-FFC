@@ -26,8 +26,17 @@ import (
 
 const cacheTTL = 5 * time.Minute
 
+// bannedRetry: how soon a failed refresh is tried again while the last known ban list is in use.
+const bannedRetry = time.Minute
+
+// metaBanned: the meta key of the last known ban list (Discord ids, comma-separated), so a bot that starts while the
+// game server is down still hides banned players (batch 16).
+const metaBanned = "banned_discord"
+
 // refreshCaches reloads the banned Discord ids and in-game names from the game server (at most every cacheTTL) and
-// logs newly banned players in the mod logs.
+// logs newly banned players in the mod logs. When the game server doesn't answer, the last known ban list (kept in
+// meta) stands in until a later refresh works (tried again after bannedRetry), so banned players never show up on
+// leaderboards just because the bot started while the game server was down (batch 16).
 func (b *Bot) refreshCaches(ctx context.Context) {
 	b.cacheMu.Lock()
 	fresh := b.banned != nil && b.now().Sub(b.cacheAt) < cacheTTL
@@ -36,11 +45,26 @@ func (b *Bot) refreshCaches(ctx context.Context) {
 		return
 	}
 	bl, err := b.api.Banned(ctx)
-	if err != nil {
-		return
+	var ps []Profile
+	if err == nil {
+		ps, err = b.api.Profiles(ctx, "")
 	}
-	ps, err := b.api.Profiles(ctx, "")
 	if err != nil {
+		b.cacheMu.Lock()
+		missing := b.banned == nil
+		b.cacheMu.Unlock()
+		var last map[string]bool
+		if missing {
+			last = b.lastKnownBanned(ctx)
+		}
+		b.cacheMu.Lock()
+		if b.banned == nil && last != nil {
+			b.banned = last
+		}
+		if b.banned != nil {
+			b.cacheAt = b.now().Add(bannedRetry - cacheTTL) // stale: the next refresh after bannedRetry asks again
+		}
+		b.cacheMu.Unlock()
 		return
 	}
 	banned := map[string]bool{}
@@ -58,6 +82,10 @@ func (b *Bot) refreshCaches(ctx context.Context) {
 	prev := b.banned
 	b.banned, b.ignOf, b.codeOf, b.cacheAt = banned, igns, codes, b.now()
 	b.cacheMu.Unlock()
+	if prev == nil {
+		prev = b.lastKnownBanned(ctx) // bans made while the bot was down are announced too
+	}
+	b.saveBanned(ctx, prev, banned)
 	if prev != nil {
 		for id := range banned {
 			if !prev[id] {
@@ -65,6 +93,56 @@ func (b *Bot) refreshCaches(ctx context.Context) {
 			}
 		}
 	}
+}
+
+// lastKnownBanned: the ban list saved by the last successful refresh (nil when none was saved yet).
+func (b *Bot) lastKnownBanned(ctx context.Context) map[string]bool {
+	if b.store == nil {
+		return nil
+	}
+	v, err := b.store.Meta(ctx, metaBanned)
+	if err != nil {
+		log.Printf("last known bans: %v", err)
+		return nil
+	}
+	return ParseBanned(v)
+}
+
+// saveBanned keeps the ban list in meta when it changed (or was never saved).
+func (b *Bot) saveBanned(ctx context.Context, prev, now map[string]bool) {
+	if b.store == nil || (prev != nil && BannedText(prev) == BannedText(now)) {
+		return
+	}
+	if err := b.store.SetMeta(ctx, metaBanned, BannedText(now)); err != nil {
+		log.Printf("save bans: %v", err)
+	}
+}
+
+// BannedText: a ban list as stored in meta: "ban:" and the sorted ids, comma-separated ("ban:" = nobody banned).
+func BannedText(ids map[string]bool) string {
+	var out []string
+	for id, v := range ids {
+		if v {
+			out = append(out, id)
+		}
+	}
+	sort.Strings(out)
+	return "ban:" + strings.Join(out, ",")
+}
+
+// ParseBanned reads BannedText; nil when v isn't a saved list (never saved).
+func ParseBanned(v string) map[string]bool {
+	rest, ok := strings.CutPrefix(v, "ban:")
+	if !ok {
+		return nil
+	}
+	out := map[string]bool{}
+	for _, id := range strings.Split(rest, ",") {
+		if id = strings.TrimSpace(id); id != "" {
+			out[id] = true
+		}
+	}
+	return out
 }
 
 // bannedSet: Discord ids with a banned linked profile.
