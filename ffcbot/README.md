@@ -84,7 +84,7 @@ database. No privileged gateway intents; it cannot read chat.
   battle report (labelled "Tournament match: <name> (<server>) …"), and disputes of tournament matches go to the main
   server's mod queue like any other. The tournament's own mods can still `/tournament set-result` and `forfeit`.
 - `/tournament create name format best_of [signup_deadline] [round_hours] [swiss_rounds] [seeding] [bracket_reset]`:
-  format `double_elimination` or `swiss`; best of 1, 3 or 5; tournament sets never count for Elo (owner 2026-12-09:
+  format `double_elimination`, `swiss` or `round_robin` (batch 14, below); best of 1, 3 or 5; tournament sets never count for Elo (owner 2026-12-09:
   no `rated` option; they change no Elo and give no match XP, their battles still count in the battle record); sign-up deadline `YYYY-MM-DD HH:MM` Eastern; `round_hours` = time to play each set
   (0 = none); Swiss rounds default ceil(log2 players); seeding by Elo (default) or random; `bracket_reset` (off by
   default) replays the grand final when the losers-bracket player wins it.
@@ -247,6 +247,35 @@ restore reviews yet).
   `watchdog_minutes`. No bot database migration. Needs wwfc with `GET /api/ffc/bot/status` for rooms and uptime
   (install wwfc first; without it the bot falls back to the public counts).
 
+## Tournaments, batch 14 (owner, 2026-12-12)
+- No-show auto-forfeit: `/tournament create … noshow_minutes:N` (0 = off, the default). N minutes after a set opens,
+  if exactly one player pressed **Ready**, the other forfeits; the pairing post is edited (no pings) and the mod log
+  gets a line. If neither pressed it (double no-show), the set is flagged once to the mod queue and shown on the
+  post, never decided automatically. Nothing happens once a session between them is attached or being reported.
+  A mod undoes it with `/tournament set-result` (the forfeit mark goes). Open pairing posts say "Press Ready by …"
+  only when the option is on.
+- Round robin (`format:Round robin`): everyone plays everyone once, scheduled at the start by the circle (Berger)
+  method over the seeds; an odd field gets one bye a round (one per player, no points). Rounds open one at a time
+  like Swiss (`/tournament next-round` works too). Standings: points, then head-to-head among the players tied on
+  points, then game difference (battle wins minus losses; a forfeit counts 0–0), then Elo at the start, then the
+  Discord id. Corrections are never blocked by later rounds (results don't change the schedule). The champion is
+  the best-placed player who didn't drop. Not built: pools followed by a double-elimination playoff.
+- `/tournament bracket` answers with an embed (one field per round, the winner in bold, standings for Swiss and
+  round robin; the oldest rounds are left out to stay within Discord's limits) because the code block wraps badly on
+  phones. The bracket post in the tournament channel is unchanged. No web server, no image.
+- Rules settled by the edge-case tests: Swiss gives the bye to the lowest-ranked player (points, then Elo) without
+  one; when no rematch-free pairing is left it allows the rematch rather than extra byes; Buchholz is a plain sum (a
+  bye adds nothing, a dropped opponent's points count; no OMW%, so no floor or division); everyone tied falls back to
+  the Discord id, and the same state always gives the same pairings. A player who dropped can't be the Swiss (or
+  round robin) champion. Late entries are not supported. Double elimination: losers drop into the losers bracket in
+  the order with the fewest possible early rematches; byes are only ever decided automatically (never a playable set
+  or a grand-final slot), at most one free losers round per player; the reset only when the losers-bracket player
+  wins the grand final, and the champion role goes to the last set's winner. A correction after a later set was
+  played is refused (correct the newest first); later sets decided by a bye, an unneeded reset or a drop forfeit are
+  re-resolved instead. `/tournament set-result` takes only scores a set can end on (winner exactly 1/2/3 wins in a
+  Bo1/3/5, the other fewer).
+- Database (idempotent, on start): `tournaments.noshow_minutes`, `tournament_matches.noshow_flagged`.
+
 ## Install (ops, on ffc-wfc)
 1. Game server: release with the server part, then in `/opt/wfc/config.xml`
    `<discordBot><enabled>true</enabled><apiKeyPath>/etc/ffc/bot-api-key</apiKeyPath></discordBot>` and
@@ -273,6 +302,9 @@ expired answers, modded results and disputes, reminders, frozen caps, set recomp
 pairing, check-in, leaderboard pages, head-to-head, profile extras, CSV export; batch 14: error table and lookups,
 /error and /dns public no-ping replies, config keys, inactivity window and decay, season replay and peak, integrity
 flags, watchdog detection, status embed edited in place / re-posted when deleted / main server only; restore reviews against a fake game
+
+pairing, check-in, leaderboard pages, head-to-head, profile extras, CSV export; batch 14: no-show actions and tick, round
+robin schedule/standings/drops, the bracket embed's limits, Swiss and double-elimination edge cases; restore reviews against a fake game
 server and a fake Discord: main-server-mod gate, confirm buttons, ephemeral replies, mod log without friend codes or
 candidates, no DMs). Store tests:
 `FFCBOT_TEST_PG=postgres://user:pass@host:port/throwawaydb go test -run Postgres ./...` (wipes that database's tables).
