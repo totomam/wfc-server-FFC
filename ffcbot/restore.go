@@ -33,8 +33,10 @@ var restoreReviewCommand = &discordgo.ApplicationCommand{
 				{Name: "Resolve: give the friend code to one profile", Value: "resolve"},
 				{Name: "Dismiss: close it without restoring", Value: "dismiss"},
 				{Name: "Undo: take back a resolved restore", Value: "undo"},
+				{Name: "Check: the player proves which profile is their console", Value: "check"}, // batch 14, verify.go
 			}},
-		{Type: discordgo.ApplicationCommandOptionInteger, Name: "profile", Description: "Resolve: the candidate's profile id (from /restore-reviews)", MinValue: ptrF(1)},
+		{Type: discordgo.ApplicationCommandOptionInteger, Name: "profile", Description: "Resolve/Check: the candidate's profile id (from /restore-reviews)", MinValue: ptrF(1)},
+		{Type: discordgo.ApplicationCommandOptionUser, Name: "player", Description: "Check: the player who asked (the steps are posted in this channel)"},
 	},
 }
 
@@ -61,7 +63,10 @@ func ParseRestoreRef(s string) (int64, bool) {
 func refText(ref int64) string { return "R-" + strconv.FormatInt(ref, 10) }
 
 // RestoreReviewsText: the pending reviews for the ephemeral /restore-reviews reply.
-func RestoreReviewsText(rs []RestoreReview) string {
+func RestoreReviewsText(rs []RestoreReview) string { return RestoreReviewsTextChecks(rs, nil) }
+
+// RestoreReviewsTextChecks: the same with each candidate's ownership checks (batch 14, verify.go) under it.
+func RestoreReviewsTextChecks(rs []RestoreReview, checks []OwnerCheck) string {
 	if len(rs) == 0 {
 		return "No pending restore reviews."
 	}
@@ -73,9 +78,15 @@ func RestoreReviewsText(rs []RestoreReview) string {
 		for _, c := range r.Candidates {
 			b.WriteString(RestoreCandidateLine(c))
 			b.WriteByte('\n')
+			for _, o := range checksFor(checks, r.Ref, c.ThrowawayProfileID) {
+				b.WriteString("  ↳ " + OwnerCheckLine(o) + "\n")
+			}
 		}
 	}
 	b.WriteString("Resolve: `/restore-review ref:R-n action:Resolve profile:<id>` · Dismiss: `action:Dismiss`")
+	if checks != nil || len(rs) > 0 {
+		b.WriteString(" · Check: `action:Check profile:<id> player:@user`")
+	}
 	return truncRunes(b.String(), 1900)
 }
 
@@ -168,7 +179,15 @@ func (b *Bot) cmdRestoreReviews(i *discordgo.InteractionCreate, g *GuildConfig) 
 		b.editReply(i, restoreErrorText(err, 0, 0))
 		return
 	}
-	b.editReply(i, RestoreReviewsText(rs))
+	var checks []OwnerCheck
+	if len(rs) > 0 {
+		refs := make([]int64, len(rs))
+		for k, r := range rs {
+			refs[k] = r.ID
+		}
+		checks, _ = b.reviewChecks(ctx, refs)
+	}
+	b.editReply(i, RestoreReviewsTextChecks(rs, checks))
 }
 
 func (b *Bot) cmdRestoreReview(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {
@@ -189,7 +208,11 @@ func (b *Bot) cmdRestoreReview(i *discordgo.InteractionCreate, g *GuildConfig, o
 			b.replyEphemeral(i, "Resolve needs `profile:` - the candidate's profile id from `/restore-reviews`.")
 			return
 		}
-		b.confirmRestore(i, fmt.Sprintf("**Resolve %s onto profile `%d`?**\n%s", refText(ref), pid, RestoreConfirmText),
+		ctx, cancel := b.ctx()
+		cs, offered := b.reviewChecks(ctx, []int64{ref})
+		cancel()
+		b.confirmRestore(i, fmt.Sprintf("**Resolve %s onto profile `%d`?**\n%s%s", refText(ref), pid, RestoreConfirmText,
+			restoreCheckSummary(cs, ref, uint32(pid), offered)),
 			"Resolve", fmt.Sprintf("%sresolve:%d:%d:%s", restoreConfirmPrefix, ref, pid, mod))
 	case "undo":
 		b.confirmRestore(i, fmt.Sprintf("**Undo the restore of %s?** The friend code goes back off that profile, which gets its "+
@@ -206,8 +229,10 @@ func (b *Bot) cmdRestoreReview(i *discordgo.InteractionCreate, g *GuildConfig, o
 		log.Printf("mod %s dismissed restore review %s", mod, refText(ref))
 		b.modLogMain(ctx, fmt.Sprintf("🗃️ %s dismissed restore review `%s` (nothing restored).", mention(mod), refText(ref)))
 		b.editReply(i, fmt.Sprintf("Dismissed %s: nothing was restored. If the player still needs their old code, they can ask again.", refText(ref)))
+	case "check":
+		b.restoreCheck(i, ref, opts)
 	default:
-		b.replyEphemeral(i, "Pick an action: resolve, dismiss or undo.")
+		b.replyEphemeral(i, "Pick an action: resolve, dismiss, undo or check.")
 	}
 }
 

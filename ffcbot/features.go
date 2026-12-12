@@ -227,7 +227,7 @@ func HelpText(g *GuildConfig) string {
 	}
 	return strings.Join([]string{
 		"**How FFC BOT works**",
-		"**Linking** · `/link <friend code>` gives you a one-time friend code. Add it in the game, connect to Wi-Fi, and your profile is linked. `/code` shows your friend codes; `/unlink` removes one.",
+		"**Linking** · `/link <friend code>` gives you a one-time friend code. Add it in the game, connect to Wi-Fi, and your profile is linked. `/code` shows your friend codes; `/unlink` removes one. `/verify` proves a linked profile again the same way (✅ verified owner).",
 		"**Battle reports** · When two linked players finish a session (everything you played before disconnecting), a post appears in " + where + ". Press **Report score**: **My wins** = battles *you* won, **Their wins** = battles your opponent won, **Draws** = drawn battles. Or press **Didn't finish**.",
 		"· Both answers match → the result counts. Only one player answers → it counts 24 h later unless the other disagrees (a reminder line appears 6 h before). Answers differ → the mods decide. Nobody answers in 7 days → it expires.",
 		"· Modded ROM: when both consoles report every battle, the score is filled in for you; press **Dispute** within 24 h if it's wrong.",
@@ -237,6 +237,8 @@ func HelpText(g *GuildConfig) string {
 		"**Connection help** · `/error code:<number>` explains an error code; `/dns` shows our DNS and Wi-Fi tips.",
 		"**Tournaments** · `/tournament join` when one is open. Play your set as a normal friend battle and report it as usual; first to the needed wins (best of 1/3/5) takes it. Press **Ready** on your pairing post (when the tournament has a no-show time, a player who isn't ready by then while the opponent is loses the set). `/tournament bracket` shows the bracket.",
 		"**Friend-code restore** · If the restore page gives you an R-code (like R-12), post it in the main FFC server or ask a mod there; that code is all a mod needs (the bot never DMs). A mod checks the friend code is really yours before moving it onto your profile. Main-server mods: `/restore-reviews` lists the codes, `/restore-review` resolves, dismisses or undoes one.",
+		"**Tournaments** · `/tournament join` when one is open. Play your set as a normal friend battle and report it as usual; first to the needed wins (best of 1/3/5) takes it. Press **Ready** on your pairing post.",
+		"**Friend-code restore** · If the restore page gives you an R-code (like R-12), post it in the main FFC server or ask a mod there; that code is all a mod needs (the bot never DMs). A mod checks the friend code is really yours before moving it onto your profile, and may post a code for you to add in the game to show which profile is your console (error 60000 while connecting is expected; it still counts). Main-server mods: `/restore-reviews` lists the codes, `/restore-review` resolves, dismisses, undoes or checks one.",
 		"**Your data** · `/profile`, `/h2h @player`, `/history` (your sessions), `/leaderboard`. `/settings` hides you from leaderboards or from reminder lines. `/forget-me` deletes your bot data.",
 	}, "\n")
 }

@@ -73,6 +73,7 @@ var commands = []*discordgo.ApplicationCommand{
 	{Name: "link", Description: "Link your Fossil Fighters: Champions profile to this Discord account", Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionString, Name: "friend_code", Description: "Your in-game friend code (12 digits), e.g. 123456 789012", Required: true},
 	}},
+	verifyCommand, // verify.go (batch 14)
 	{Name: "code", Description: "Show your in-game friend code(s)", Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionString, Name: "ign", Description: "Which in-game name (if you linked more than one)", Autocomplete: true},
 	}},
@@ -230,6 +231,8 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 			b.cmdLink(i, g, d.Options)
 		case "code":
 			b.cmdCode(i, d.Options)
+		case "verify":
+			b.cmdVerify(i, d.Options)
 		case "unlink":
 			b.cmdUnlink(i, d.Options)
 		case "profile":
@@ -1659,7 +1662,11 @@ func CodeText(ps []Profile, ign string) (string, bool) {
 	}
 	var lines []string
 	for _, p := range sel {
-		lines = append(lines, fmt.Sprintf("**%s**: `%s`", escapeName(p.Name), fmtFC(p.FriendCode)))
+		line := fmt.Sprintf("**%s**: `%s`", escapeName(p.Name), fmtFC(p.FriendCode))
+		if p.VerifiedAt != nil {
+			line += " · ✅ verified owner" // batch 14: proved in game by this account (/link challenge or /verify)
+		}
+		lines = append(lines, line)
 	}
 	return strings.Join(lines, "\n"), true
 }
