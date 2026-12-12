@@ -313,6 +313,8 @@ Read-only JSON on the NAS HTTP port, no auth, CORS `*`; computed on read from `m
 - Results, Elo, levels and the leaderboard live in the bot's own database (ffcbot/README.md), not here.
   Bot v2 (2026-12-09) uses `banned` (hides banned players, skips their sessions), `transfer` (/transfer) and
   `results` (finalises a session from confirmed modded-ROM reports, 24 h dispute); see ffcbot/README.md "v2".
+  Bot batch 14 (no-show forfeits, round robin, the bracket embed, tournament edge-case fixes) is bot-only: no server
+  or bot API change; see ffcbot/README.md "Tournaments, batch 14".
 
 ## Stats collection for the ops dashboard (ops 2026-12-07, owner: "Implement all")
 Off unless config.xml `<ffcStats><enabled>true</enabled>` (`backupDir` default `/var/backups`, `backupGlob` default
