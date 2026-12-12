@@ -87,6 +87,7 @@ type Config struct {
 
 	// SourceURL (AGPL-3.0 section 13): repository linked from the footer of the served HTML pages. Absent = the
 	// default below. The running commit is appended automatically (build info or -ldflags).
+	// "request" = the repository is private: the footer offers the source on request in the Discord instead (owner 2026-12-12).
 	SourceURL string `xml:"sourceURL"`
 
 	// QR2StrictIP (code audit of release 2dcfbc3, tier 1 item 2): when true, qr2.setProfileID rejects a dwc_pid

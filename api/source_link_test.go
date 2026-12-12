@@ -56,3 +56,16 @@ func TestPagesCarryFooter(t *testing.T) {
 		t.Fatal("widget")
 	}
 }
+
+// <sourceURL>request</sourceURL>: no repository link (the repository is private); the footer offers the source on
+// request through the Discord instead, still with the running version.
+func TestSourceFooterOnRequest(t *testing.T) {
+	old := sourceRepoURL
+	t.Cleanup(func() { sourceRepoURL = old })
+	sourceRepoURL = " Request "
+	f := sourceFooterHTML()
+	if strings.Contains(f, "github.com") || !strings.Contains(f, "Source code (AGPL-3.0) on request") ||
+		!strings.Contains(f, `href="https://discord.gg/Qrtjxj4"`) || !strings.Contains(f, "version ") {
+		t.Fatal(f)
+	}
+}

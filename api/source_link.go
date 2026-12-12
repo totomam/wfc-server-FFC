@@ -67,9 +67,12 @@ func sourceFooterHTML() string {
 	if len(short) > 12 {
 		short = short[:12]
 	}
-	return `<p class="src" style="margin:2em 0 .5em;font-size:.8em;opacity:.7"><a href="/ffc/privacy" target="_blank" rel="noopener noreferrer">Privacy</a> - <a href="` +
-		html.EscapeString(sourceLinkURL(sourceRepoURL, commit)) + `" target="_blank" rel="noopener noreferrer">Source code (AGPL-3.0)</a> - version ` +
-		html.EscapeString(short) + `</p>
+	src := `<a href="` + html.EscapeString(sourceLinkURL(sourceRepoURL, commit)) + `" target="_blank" rel="noopener noreferrer">Source code (AGPL-3.0)</a>`
+	if sourceOnRequest() {
+		src = `Source code (AGPL-3.0) on request: <a href="` + sourceRequestURL + `" target="_blank" rel="noopener noreferrer">ask in our Discord</a>`
+	}
+	return `<p class="src" style="margin:2em 0 .5em;font-size:.8em;opacity:.7"><a href="/ffc/privacy" target="_blank" rel="noopener noreferrer">Privacy</a> - ` +
+		src + ` - version ` + html.EscapeString(short) + `</p>
 `
 }
 
@@ -81,3 +84,10 @@ func withSourceFooter(page string) string {
 	}
 	return page[:i] + sourceFooterHTML() + page[i:]
 }
+
+// sourceRequestURL is where players ask for the source when the repository is private (config.xml
+// <sourceURL>request</sourceURL>, owner 2026-12-12: the repository stays private, the pages offer the source on
+// request instead of linking a repository players can't open).
+const sourceRequestURL = "https://discord.gg/Qrtjxj4"
+
+func sourceOnRequest() bool { return strings.EqualFold(strings.TrimSpace(sourceRepoURL), "request") }
