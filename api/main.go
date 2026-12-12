@@ -148,7 +148,7 @@ func RegisterHandlers(mux *http.ServeMux) {
 	mux.HandleFunc("/api/ffc/bot/restore_reviews", botGuard(HandleFFCBotRestoreReviews)) // batch 13 (ffc_bot_restore.go)
 	mux.HandleFunc("/api/ffc/bot/restore_review", botGuard(HandleFFCBotRestoreReview))
 	mux.HandleFunc("/api/ffc/bot/restore_review/undo", botGuard(HandleFFCBotRestoreReviewUndo))
-	mux.HandleFunc("/api/ffc/bot/status", botGuard(HandleFFCBotStatus)) // batch 14: counts for the bot's presence and status embed (ffc_bot_status.go)
+	mux.HandleFunc("/api/ffc/bot/status", botGuard(HandleFFCBotStatus))                     // batch 14: counts for the bot's presence and status embed (ffc_bot_status.go)
 	mux.HandleFunc("/api/ffc/bot/owner_check/start", botGuard(HandleFFCBotOwnerCheckStart)) // batch 14 (ffc_bot_owner_check.go)
 	mux.HandleFunc("/api/ffc/bot/owner_check/status", botGuard(HandleFFCBotOwnerCheckStatus))
 	mux.HandleFunc("/api/ffc/bot/owner_checks", botGuard(HandleFFCBotOwnerChecks))
