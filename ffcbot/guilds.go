@@ -229,6 +229,11 @@ func (b *Bot) cmdSetup(i *discordgo.InteractionCreate, g *GuildConfig, opts []*d
 			}
 		case "log_channel":
 			set.LogChannel = optID(o)
+		case "status_channel": // batch 14: status.go (main server only; kept in meta, not guild_settings)
+			if msg := b.setupStatusChannel(i, g, optID(o)); msg != "" {
+				b.replyEphemeral(i, msg)
+				return
+			}
 		}
 	}
 	postRules, _ := optBool(opts, "post_rules")
@@ -243,6 +248,7 @@ func (b *Bot) cmdSetup(i *discordgo.InteractionCreate, g *GuildConfig, opts []*d
 	log.Printf("setup in %s by %s", g.GuildID, i.Member.User.ID)
 	cur := *b.guild(g.GuildID)
 	text := SetupText(cur)
+	text += b.statusSetupLine(g) // batch 14: status.go
 	if postRules {
 		text += "\n" + b.postRules(&cur)
 	}
@@ -294,11 +300,11 @@ func SetupText(g GuildConfig) string {
 
 // cmdLeaderboardScoped: global board with this server's names; scope "here" keeps only this server's members. page
 // (1-based, 20 a page; 0 = 1) and a footer with the viewer's own place.
-func (b *Bot) cmdLeaderboardScoped(i *discordgo.InteractionCreate, g *GuildConfig, scope string, page int) {
+func (b *Bot) cmdLeaderboardScoped(i *discordgo.InteractionCreate, g *GuildConfig, scope string, page int, rating string) {
 	b.defer_(i, false)
 	ctx, cancel := b.ctx()
 	defer cancel()
-	board, err := b.visibleBoard(ctx, g.GuildID, scope == "here")
+	board, view, err := b.leaderboardOf(ctx, g.GuildID, scope == "here", rating) // season_rating.go
 	if err != nil {
 		b.editReply(i, "Couldn't read the leaderboard. Try again in a minute.")
 		return
@@ -316,7 +322,7 @@ func (b *Bot) cmdLeaderboardScoped(i *discordgo.InteractionCreate, g *GuildConfi
 		title = "**This server's players**\n"
 	}
 	viewer := i.Member.User.ID
-	b.editReply(i, title+LeaderboardPage(board, names, igns, page, per, viewer, RankOf(board, viewer)))
+	b.editReply(i, title+LeaderboardPageOf(board, names, igns, page, per, viewer, RankOf(board, viewer), view))
 }
 
 // sendTo posts text in a channel with only the given users pingable.

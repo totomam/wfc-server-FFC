@@ -325,8 +325,20 @@ func LeaderboardText(board []*PlayerRating, names map[string]string, limit int) 
 
 // LeaderboardPage is LeaderboardText with in-game names, a page and the viewer's place.
 func LeaderboardPage(board []*PlayerRating, names, igns map[string]string, page, per int, viewer string, own int) string {
+	return LeaderboardPageOf(board, names, igns, page, per, viewer, own, BoardView{Days: DefaultInactiveDays})
+}
+
+// BoardView: which board a page shows (batch 14): Season > 0 = that season's rating (else all-time Elo), and the
+// configured inactivity days for the footer.
+type BoardView struct {
+	Season int
+	Days   int
+}
+
+// LeaderboardPageOf is LeaderboardPage for a BoardView.
+func LeaderboardPageOf(board []*PlayerRating, names, igns map[string]string, page, per int, viewer string, own int, v BoardView) string {
 	if len(board) == 0 {
-		return fmt.Sprintf("No one on the board yet: it takes %d rated sessions, with one in the last 30 days.", LeaderboardMinN)
+		return fmt.Sprintf("No one on the board yet: it takes %d rated sessions, with one in the last %d days.", LeaderboardMinN, v.Days)
 	}
 	pages := (len(board) + per - 1) / per
 	if page < 1 {
@@ -336,7 +348,11 @@ func LeaderboardPage(board []*PlayerRating, names, igns map[string]string, page,
 		page = pages
 	}
 	var b strings.Builder
-	b.WriteString("**FFC leaderboard** (Elo · sessions W–L–D)")
+	if v.Season > 0 {
+		fmt.Fprintf(&b, "**FFC leaderboard · Season %d** (season Elo · season sessions W–L–D)", v.Season)
+	} else {
+		b.WriteString("**FFC leaderboard** (Elo · sessions W–L–D)")
+	}
 	if pages > 1 {
 		fmt.Fprintf(&b, " · page %d/%d", page, pages)
 	}
@@ -356,7 +372,11 @@ func LeaderboardPage(board []*PlayerRating, names, igns map[string]string, page,
 			b.WriteString("You're not on this board yet.\n")
 		}
 	}
-	fmt.Fprintf(&b, "-# %d rated sessions and one in the last 30 days to appear.", LeaderboardMinN)
+	if v.Season > 0 {
+		fmt.Fprintf(&b, "-# %d rated sessions this season and one in the last %d days to appear.", LeaderboardMinN, v.Days)
+	} else {
+		fmt.Fprintf(&b, "-# %d rated sessions and one in the last %d days to appear.", LeaderboardMinN, v.Days)
+	}
 	return truncRunes(b.String(), 1990)
 }
 

@@ -64,6 +64,9 @@ type PlayerRating struct {
 	// Battle record over every final session score, rated or not.
 	BattleWins, BattleLosses, BattleDraws int
 	LastRatedAt                           time.Time
+	// Peak: the highest rating after one of the player's rated sessions (0 = none yet). Batch 14: with a season replay
+	// (season_rating.go) this is the season peak.
+	Peak float64
 }
 
 func expected(ra, rb float64) float64 { return 1 / (1 + math.Pow(10, (rb-ra)/400)) }
@@ -100,6 +103,12 @@ func Replay(in []RatedInput) (map[string]*PlayerRating, map[int64]MatchDelta) {
 
 // ReplayWith is Replay with the server-day function from the config.
 func ReplayWith(in []RatedInput, dayOf DayFunc) (map[string]*PlayerRating, map[int64]MatchDelta) {
+	return ReplayRules(in, dayOf, DecayRule{})
+}
+
+// ReplayRules is ReplayWith with the optional inactivity decay (batch 14, inactive.go; off by default): before a
+// player's next rated session after a long gap, their rating first loses what the decay rule takes for that gap.
+func ReplayRules(in []RatedInput, dayOf DayFunc, decay DecayRule) (map[string]*PlayerRating, map[int64]MatchDelta) {
 	ms := append([]RatedInput(nil), in...)
 	sort.Slice(ms, func(i, j int) bool {
 		if !ms[i].StartedAt.Equal(ms[j].StartedAt) {
@@ -163,6 +172,10 @@ func ReplayWith(in []RatedInput, dayOf DayFunc) (map[string]*PlayerRating, map[i
 			perPlayerDay[aDay]++
 			perPlayerDay[bDay]++
 		}
+		if decay.Enabled {
+			pa.Rating = decay.Apply(pa.Rating, pa.LastRatedAt, m.StartedAt)
+			pb.Rating = decay.Apply(pb.Rating, pb.LastRatedAt, m.StartedAt)
+		}
 		sa := SessionResult(sc)
 		ea := expected(pa.Rating, pb.Rating)
 		da := kFor(pa.Rated) * (sa - ea)
@@ -183,6 +196,7 @@ func ReplayWith(in []RatedInput, dayOf DayFunc) (map[string]*PlayerRating, map[i
 			pb.Draws++
 		}
 		pa.LastRatedAt, pb.LastRatedAt = m.StartedAt, m.StartedAt
+		pa.Peak, pb.Peak = math.Max(pa.Peak, pa.Rating), math.Max(pb.Peak, pb.Rating)
 		deltas[m.ID] = MatchDelta{Rated: true, DeltaA: int(math.Round(da)), DeltaB: int(math.Round(db)), AfterA: pa.Rating, AfterB: pb.Rating}
 	}
 	return players, deltas
@@ -190,9 +204,15 @@ func ReplayWith(in []RatedInput, dayOf DayFunc) (map[string]*PlayerRating, map[i
 
 // Board is the leaderboard order: >= LeaderboardMinN rated sessions and one in the last ActiveWindow, by rating.
 func Board(players map[string]*PlayerRating, now time.Time) []*PlayerRating {
+	return BoardWindow(players, now, ActiveWindow)
+}
+
+// BoardWindow is Board with the configured inactivity window (batch 14: leaderboard_inactive_days). Players outside
+// it keep their rating and are back on the board with their next rated session.
+func BoardWindow(players map[string]*PlayerRating, now time.Time, window time.Duration) []*PlayerRating {
 	var out []*PlayerRating
 	for _, p := range players {
-		if p.Rated >= LeaderboardMinN && now.Sub(p.LastRatedAt) <= ActiveWindow {
+		if p.Rated >= LeaderboardMinN && now.Sub(p.LastRatedAt) <= window {
 			out = append(out, p)
 		}
 	}
