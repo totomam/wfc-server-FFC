@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 // Batch 16 unit tests (the DB parts: store_batch16_db_test.go).
@@ -94,5 +95,59 @@ func TestSetupWarnings(t *testing.T) {
 	}
 	if s := SetupWarnings(GuildConfig{}); s != "" {
 		t.Fatal("offshoot warned:", s)
+	}
+}
+
+// Batch 16: the integrity summary counts disputes per player and who loses them (counts only, no pings).
+func TestIntegrityDisputes(t *testing.T) {
+	disputed := func(id int64, a, b, ca, cb string) *Match {
+		m := sess(id, a, b, "", t0, t0)
+		m.Report = Report{EndedAt: t0, State: StatePending}
+		m.Report.Answer(ClaimA, ca, t0)
+		m.Report.Answer(ClaimB, cb, t0.Add(time.Minute))
+		m.Report.Tick(t0.Add(time.Minute))
+		return m
+	}
+	var ms []*Match
+	for k := int64(1); k <= 3; k++ { // x vs y three times: the mods use y's report twice, void once
+		m := disputed(k, "x", "y", sc(2, 0, 0), sc(0, 2, 0))
+		if m.Report.State != StateDisputed {
+			t.Fatalf("not disputed: %+v", m.Report)
+		}
+		pick := ClaimB
+		if k == 3 {
+			pick = StateVoid
+		}
+		m.Report.ModResolve(pick, "mod", t0.Add(time.Hour))
+		ms = append(ms, m)
+	}
+	// z disputes a modded result twice; the mods keep it both times.
+	for k := int64(4); k <= 5; k++ {
+		m := sess(k, "z", "w", "", t0, t0)
+		m.Report = Report{EndedAt: t0, State: StatePending}
+		m.Report.AutoFinal(sc(2, 1, 0), t0)
+		m.Report.DisputeAuto("z", t0.Add(time.Hour))
+		m.Report.ModResolve(ClaimA, "mod", t0.Add(2*time.Hour))
+		ms = append(ms, m)
+	}
+	th := IntegritySummary{}.Thresholds()
+	rep := Integrity(ms, th)
+	got := map[string]int{}
+	for _, row := range rep.Disputes {
+		got[row.A] = row.N
+	}
+	if got["x"] != 3 || got["y"] != 3 || got["z"] != 2 || got["w"] != 0 {
+		t.Fatal(rep.Disputes)
+	}
+	lost := map[string]int{}
+	for _, row := range rep.LostDisputes {
+		lost[row.A] = row.N
+	}
+	if lost["x"] != 2 || lost["y"] != 0 || lost["z"] != 2 || len(lost) != 2 {
+		t.Fatal(rep.LostDisputes)
+	}
+	text := IntegrityText(rep, th, t0, t0)
+	if !strings.Contains(text, "Most disputes") || !strings.Contains(text, "<@x>: lost 2 of 3 disputes") {
+		t.Fatal(text)
 	}
 }

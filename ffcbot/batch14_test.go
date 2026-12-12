@@ -312,9 +312,18 @@ func TestIntegrity(t *testing.T) {
 	for k := 0; k < 40; k++ {
 		row := IntegrityRow{A: "157926015891853321" + string(rune('0'+k%10)), B: "1579260158918533210", N: 99, Of: 999}
 		big.Pairs, big.OneSided, big.Focus, big.Bursts = append(big.Pairs, row), append(big.OneSided, row), append(big.Focus, row), append(big.Bursts, row)
+		big.Disputes, big.LostDisputes = append(big.Disputes, row), append(big.LostDisputes, row) // batch 16
 	}
-	if s := IntegrityText(big, th, t0, t0); len([]rune(s)) > 1900 || !strings.Contains(s, "and 35 more") {
-		t.Fatal(len([]rune(s)), s)
+	// Batch 16: six sections can be longer than one message: the post is split at line ends.
+	s := IntegrityText(big, th, t0, t0)
+	parts := SplitLines(s, 1900)
+	if len(parts) < 2 || strings.Join(parts, "\n") != s || !strings.Contains(s, "and 35 more") {
+		t.Fatal(len(parts), s)
+	}
+	for _, p := range parts {
+		if len([]rune(p)) > 1900 {
+			t.Fatal(len([]rune(p)))
+		}
 	}
 }
 

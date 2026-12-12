@@ -19,7 +19,10 @@ import (
 // (integrity_summary), every one with a default:
 //
 //	"integrity_summary": {"enabled": true, "pair_sessions": 12, "one_sided_min": 6, "one_sided_pct": 90,
-//	                      "focus_min": 10, "focus_pct": 75, "burst_count": 6, "burst_minutes": 30}
+//	                      "focus_min": 10, "focus_pct": 75, "burst_count": 6, "burst_minutes": 30, "dispute_min": 2}
+//
+// Batch 16 (owner): also players in many disputes and players who lose disputes most (a mod used the other
+// player's report), counts only.
 type IntegritySummary struct {
 	Enabled      *bool `json:"enabled,omitempty"`       // default true
 	PairSessions int   `json:"pair_sessions,omitempty"` // a pair with at least this many sessions in the week
@@ -29,12 +32,13 @@ type IntegritySummary struct {
 	FocusPct     int   `json:"focus_pct,omitempty"`     // ...at least this % of them against one opponent
 	BurstCount   int   `json:"burst_count,omitempty"`   // at least this many of a player's sessions first reported...
 	BurstMinutes int   `json:"burst_minutes,omitempty"` // ...within this many minutes
+	DisputeMin   int   `json:"dispute_min,omitempty"`   // batch 16: a player in at least this many disputes / lost ones
 }
 
 // IntegrityThresholds: IntegritySummary with its defaults filled in.
 type IntegrityThresholds struct {
-	PairSessions, OneSidedMin, OneSidedPct, FocusMin, FocusPct, BurstCount int
-	Burst                                                                  time.Duration
+	PairSessions, OneSidedMin, OneSidedPct, FocusMin, FocusPct, BurstCount, DisputeMin int
+	Burst                                                                              time.Duration
 }
 
 func (c IntegritySummary) On() bool { return c.Enabled == nil || *c.Enabled }
@@ -47,12 +51,12 @@ func (c IntegritySummary) Thresholds() IntegrityThresholds {
 		return v
 	}
 	return IntegrityThresholds{PairSessions: def(c.PairSessions, 12), OneSidedMin: def(c.OneSidedMin, 6), OneSidedPct: def(c.OneSidedPct, 90),
-		FocusMin: def(c.FocusMin, 10), FocusPct: def(c.FocusPct, 75), BurstCount: def(c.BurstCount, 6),
+		FocusMin: def(c.FocusMin, 10), FocusPct: def(c.FocusPct, 75), BurstCount: def(c.BurstCount, 6), DisputeMin: def(c.DisputeMin, 2),
 		Burst: time.Duration(def(c.BurstMinutes, 30)) * time.Minute}
 }
 
 func (c IntegritySummary) validate() []error {
-	for _, v := range []int{c.PairSessions, c.OneSidedMin, c.FocusMin, c.BurstCount, c.BurstMinutes} {
+	for _, v := range []int{c.PairSessions, c.OneSidedMin, c.FocusMin, c.BurstCount, c.BurstMinutes, c.DisputeMin} {
 		if v < 0 || v > 1000 {
 			return []error{errors.New("integrity_summary: counts and minutes must be 0..1000 (0 = default)")}
 		}
@@ -71,10 +75,42 @@ type IntegrityRow struct {
 	N, Of int
 }
 
-// IntegrityReport is the week's flags.
+// IntegrityReport is the week's flags. Disputes: players in DisputeMin+ disputes (N, of Of sessions);
+// LostDisputes: players whose report a mod didn't use in DisputeMin+ settled disputes (N, of Of they were in).
 type IntegrityReport struct {
 	Pairs, OneSided, Focus, Bursts []IntegrityRow
+	Disputes, LostDisputes         []IntegrityRow
 	Sessions                       int
+}
+
+// DisputeSides: who disputed session m (both players for a disagreement; only the disputer of a modded result) and
+// who lost the dispute once a mod settled it (the player whose report the mod didn't use; nobody on a void or
+// while it is open). Batch 16, for the integrity summary.
+func DisputeSides(m *Match) (in, lost []string) {
+	r := m.Report
+	if r.DisputedAt.IsZero() {
+		return nil, nil
+	}
+	in = []string{m.A, m.B}
+	if r.DisputedBy != "" {
+		in = []string{r.DisputedBy}
+	}
+	if r.State != StateFinal || !strings.HasPrefix(r.FinalBy, "mod:") {
+		return in, nil
+	}
+	if r.DisputedBy != "" { // a modded-ROM result: the mod kept it (ClaimA) = the disputer lost
+		if r.Outcome == r.ClaimA {
+			lost = []string{r.DisputedBy}
+		}
+		return in, lost
+	}
+	switch {
+	case r.Outcome == r.ClaimA && r.ClaimB != r.ClaimA:
+		lost = []string{m.B}
+	case r.Outcome == r.ClaimB && r.ClaimA != r.ClaimB:
+		lost = []string{m.A}
+	}
+	return in, lost
 }
 
 // Integrity computes the flags over sessions ms (already limited to the week; skipped ones are ignored).
@@ -88,11 +124,19 @@ func Integrity(ms []*Match, th IntegrityThresholds) IntegrityReport {
 	opp := map[string]map[string]int{}
 	total := map[string]int{}
 	reported := map[string][]time.Time{}
+	disputes, lost := map[string]int{}, map[string]int{}
 	for _, m := range ms {
 		if m.Report.State == StateSkipped || m.A == m.B || IsTombstone(m.A) || IsTombstone(m.B) {
 			continue
 		}
 		r.Sessions++
+		in, lo := DisputeSides(m)
+		for _, id := range in {
+			disputes[id]++
+		}
+		for _, id := range lo {
+			lost[id]++
+		}
 		k := pairKey(m.A, m.B)
 		p := pairs[k]
 		if p == nil {
@@ -173,7 +217,17 @@ func Integrity(ms []*Match, th IntegrityThresholds) IntegrityReport {
 			r.Bursts = append(r.Bursts, IntegrityRow{A: id, N: best, Of: total[id]})
 		}
 	}
-	for _, rows := range [][]IntegrityRow{r.Pairs, r.OneSided, r.Focus, r.Bursts} {
+	for id, n := range disputes {
+		if n >= th.DisputeMin {
+			r.Disputes = append(r.Disputes, IntegrityRow{A: id, N: n, Of: total[id]})
+		}
+	}
+	for id, n := range lost {
+		if n >= th.DisputeMin {
+			r.LostDisputes = append(r.LostDisputes, IntegrityRow{A: id, N: n, Of: disputes[id]})
+		}
+	}
+	for _, rows := range [][]IntegrityRow{r.Pairs, r.OneSided, r.Focus, r.Bursts, r.Disputes, r.LostDisputes} {
 		sort.Slice(rows, func(i, j int) bool {
 			if rows[i].N != rows[j].N {
 				return rows[i].N > rows[j].N
@@ -217,10 +271,35 @@ func IntegrityText(r IntegrityReport, th IntegrityThresholds, from, to time.Time
 	section(fmt.Sprintf("**Report bursts** (%d+ sessions first reported within %d min):", th.BurstCount, int(th.Burst/time.Minute)), r.Bursts, func(x IntegrityRow) string {
 		return fmt.Sprintf("%s: %d sessions (of %d this week)", mention(x.A), x.N, x.Of)
 	})
-	if len(r.Pairs)+len(r.OneSided)+len(r.Focus)+len(r.Bursts) == 0 {
+	section(fmt.Sprintf("**Most disputes** (%d+):", th.DisputeMin), r.Disputes, func(x IntegrityRow) string {
+		return fmt.Sprintf("%s: %d disputes (of %d sessions)", mention(x.A), x.N, x.Of)
+	})
+	section(fmt.Sprintf("**Lost most disputes** (%d+ where a mod used the other report):", th.DisputeMin), r.LostDisputes, func(x IntegrityRow) string {
+		return fmt.Sprintf("%s: lost %d of %d disputes", mention(x.A), x.N, x.Of)
+	})
+	if len(r.Pairs)+len(r.OneSided)+len(r.Focus)+len(r.Bursts)+len(r.Disputes)+len(r.LostDisputes) == 0 {
 		sb.WriteString("Nothing over the thresholds this week.")
 	}
 	return sb.String()
+}
+
+// SplitLines cuts text into parts of at most n characters at line ends (a single longer line is cut by truncRunes).
+func SplitLines(text string, n int) []string {
+	var out []string
+	cur := ""
+	for _, line := range strings.Split(text, "\n") {
+		line = truncRunes(line, n)
+		switch {
+		case cur == "":
+			cur = line
+		case len([]rune(cur))+1+len([]rune(line)) <= n:
+			cur += "\n" + line
+		default:
+			out = append(out, cur)
+			cur = line
+		}
+	}
+	return append(out, cur)
 }
 
 // MatchesStartedSince: every session that started at or after since (any state), oldest first.
@@ -264,6 +343,8 @@ func (b *Bot) integrityWeekly() {
 		return
 	}
 	th := cfg.Integrity.Thresholds()
-	b.modLogMain(ctx, IntegrityText(Integrity(ms, th), th, from, to))
+	for _, part := range SplitLines(IntegrityText(Integrity(ms, th), th, from, to), 1900) { // batch 16: six sections can need two posts
+		b.modLogMain(ctx, part)
+	}
 	_ = b.store.SetMeta(ctx, "integrity_last", today)
 }
