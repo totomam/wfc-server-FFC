@@ -50,6 +50,8 @@ type Bot struct {
 	syncCount int // rank syncs since start (every 4th also re-checks members whose rank didn't change)
 
 	noPace bool // tests: no pause between the edits of a bulk re-render (features.go pace)
+
+	cool cooldowns // batch 16: per-user cooldowns on public answers (cooldown.go)
 }
 
 type nameEntry struct {
@@ -247,6 +249,12 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 	switch i.Type {
 	case discordgo.InteractionApplicationCommand:
 		d := i.ApplicationCommandData()
+		if cooldownCommands[d.Name] {
+			if wait := b.cool.Allow(i.Member.User.ID, d.Name, b.now()); wait > 0 {
+				b.replyEphemeral(i, CooldownText(d.Name, wait))
+				return
+			}
+		}
 		switch d.Name {
 		case "link":
 			b.cmdLink(i, g, d.Options)

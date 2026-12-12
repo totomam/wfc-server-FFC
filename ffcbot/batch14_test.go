@@ -124,6 +124,7 @@ func TestErrorAndDNSCommands(t *testing.T) {
 	cfg := *b.cfg()
 	cfg.DNSIP = "66.42.113.101"
 	b.cfgp.Store(&cfg)
+	b.cool.Reset()
 	b.onInteraction(b.s, slash(testOff, member("1"), "error", strOpt("code", "60000")))
 	if s := publicAnswer(t, fd.take()); !strings.Contains(s, DefaultRestoreURL) || strings.Contains(s, restorePage) {
 		t.Fatal(s)
@@ -131,17 +132,20 @@ func TestErrorAndDNSCommands(t *testing.T) {
 	// Batch 16: restore_url replaces the restore page everywhere in the reply.
 	cfg.RestoreURL = "https://ffc.example/restore"
 	b.cfgp.Store(&cfg)
+	b.cool.Reset()
 	b.onInteraction(b.s, slash(testOff, member("1"), "error", strOpt("code", "60123")))
 	if s := publicAnswer(t, fd.take()); !strings.Contains(s, "https://ffc.example/restore") || strings.Contains(s, DefaultRestoreURL) {
 		t.Fatal(s)
 	}
 	cfg.RestoreURL = ""
+	b.cool.Reset()
 	b.onInteraction(b.s, slash(testMain, member("1"), "dns"))
 	if s := publicAnswer(t, fd.take()); !strings.Contains(s, "`66.42.113.101`") || !strings.Contains(s, "WEP") {
 		t.Fatal(s)
 	}
 	cfg.DNSIP = ""
 	b.cfgp.Store(&cfg)
+	b.cool.Reset()
 	b.onInteraction(b.s, slash(testMain, member("1"), "dns"))
 	if s := publicAnswer(t, fd.take()); !strings.Contains(s, "ask a mod") {
 		t.Fatal(s)

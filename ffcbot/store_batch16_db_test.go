@@ -260,6 +260,7 @@ func TestProfileHiddenPlaytimePostgres(t *testing.T) {
 		t.Fatal(out)
 	}
 	_ = s.SetSettings(ctx, "111", MemberSettings{HideBoard: true, Reminders: true})
+	b.cool.Reset()
 	b.onInteraction(b.s, other)
 	if out := sentText(fd.take()); strings.Contains(out, "10.0 h") || !strings.Contains(out, "Playtime: private") {
 		t.Fatal(out)

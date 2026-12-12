@@ -47,12 +47,14 @@ func TestAPICommandsDeferFirst(t *testing.T) {
 		t.Fatal(sentText(calls))
 	}
 	// /code answers publicly: a public defer, then the edit.
+	b.cool.Reset()
 	b.onInteraction(b.s, slash(testMain, member("1"), "code"))
 	calls = fd.take()
 	if deferKind(t, calls) || len(calls) != 2 || calls[1].Method != "PATCH" || !strings.Contains(calls[1].Body, "123456 789012") {
 		t.Fatal(sentText(calls))
 	}
 	// ...and its errors go private: the public "thinking" answer is deleted, an ephemeral followup says why.
+	b.cool.Reset()
 	b.onInteraction(b.s, slash(testMain, member("1"), "code", strOpt("ign", "Someone")))
 	calls = fd.take()
 	if deferKind(t, calls) || len(calls) != 3 || calls[1].Method != "DELETE" || !strings.Contains(calls[2].Body, `"flags":64`) ||
@@ -150,4 +152,31 @@ func TestIntegrityDisputes(t *testing.T) {
 	if !strings.Contains(text, "Most disputes") || !strings.Contains(text, "<@x>: lost 2 of 3 disputes") {
 		t.Fatal(text)
 	}
+}
+
+// Batch 16: one public answer per 10 s per user per command; the next one inside that time is private.
+func TestCooldowns(t *testing.T) {
+	var c cooldowns
+	if c.Allow("1", "dns", t0) != 0 || c.Allow("2", "dns", t0) != 0 || c.Allow("1", "error", t0) != 0 {
+		t.Fatal("first uses refused")
+	}
+	if w := c.Allow("1", "dns", t0.Add(3*time.Second)); w != 7*time.Second {
+		t.Fatal(w)
+	}
+	if c.Allow("1", "dns", t0.Add(CooldownEvery)) != 0 {
+		t.Fatal("refused after the cooldown")
+	}
+	if s := CooldownText("dns", 6500*time.Millisecond); s != "You just used /dns. Try again in 7 s." {
+		t.Fatal(s)
+	}
+	b, fd, _ := restoreTestBot(t)
+	b.onInteraction(b.s, slash(testMain, member("1"), "dns"))
+	publicAnswer(t, fd.take())
+	b.onInteraction(b.s, slash(testMain, member("1"), "dns"))
+	calls := fd.take()
+	if len(calls) != 1 || !strings.Contains(calls[0].Body, `"flags":64`) || !strings.Contains(calls[0].Body, "Try again in") {
+		t.Fatal(sentText(calls))
+	}
+	b.onInteraction(b.s, slash(testMain, member("2"), "dns")) // someone else isn't affected
+	publicAnswer(t, fd.take())
 }
