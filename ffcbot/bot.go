@@ -208,6 +208,27 @@ func (b *Bot) editReply(i *discordgo.InteractionCreate, text string) {
 	}
 }
 
+// editReplyComps is editReply with buttons (a deferred confirm prompt).
+func (b *Bot) editReplyComps(i *discordgo.InteractionCreate, text string, comps []discordgo.MessageComponent) {
+	if _, err := b.s.InteractionResponseEdit(i.Interaction, &discordgo.WebhookEdit{Content: &text, Components: &comps,
+		AllowedMentions: noMentions()}); err != nil {
+		log.Printf("edit reply: %v", err)
+	}
+}
+
+// replyPrivateAfterPublicDefer: a command deferred publicly (its normal answer is public) but has to answer privately
+// (an error): the public "thinking" answer is deleted and the text goes in an ephemeral followup.
+func (b *Bot) replyPrivateAfterPublicDefer(i *discordgo.InteractionCreate, text string) {
+	if err := b.s.InteractionResponseDelete(i.Interaction); err != nil {
+		log.Printf("delete deferred answer: %v", err)
+	}
+	b.followup(i, text)
+}
+
+// Commands that call the game API answer within Discord's 3 s by deferring FIRST (ephemeral when the answer is
+// ephemeral) and editing the answer afterwards (batch 16, owner: the API timeout is 10 s). Checks that need no
+// API (wrong channel, missing option) still answer at once.
+
 func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate) {
 	if i.GuildID == "" || i.Member == nil || i.Member.User == nil {
 		return // DMs: not used
@@ -313,28 +334,29 @@ func (b *Bot) cmdLink(i *discordgo.InteractionCreate, g *GuildConfig, opts []*di
 		return
 	}
 	user := i.Member.User.ID
+	b.defer_(i, true)
 	ctx, cancel := b.ctx()
 	defer cancel()
 	res, err := b.api.LinkStart(ctx, user, optString(opts, "friend_code"))
 	if err != nil {
 		var ae *APIError
 		if errors.As(err, &ae) && linkErrors[ae.Code] != "" {
-			b.replyEphemeral(i, linkErrors[ae.Code])
+			b.editReply(i, linkErrors[ae.Code])
 			return
 		}
 		log.Printf("link start: %v", err)
-		b.replyEphemeral(i, "The game server didn't answer. Try again in a minute.")
+		b.editReply(i, "The game server didn't answer. Try again in a minute.")
 		return
 	}
 	if res.AlreadyYours {
-		b.replyEphemeral(i, fmt.Sprintf("**%s** is already linked to you.", escapeName(res.Name)))
+		b.editReply(i, fmt.Sprintf("**%s** is already linked to you.", escapeName(res.Name)))
 		return
 	}
 	if err := b.store.AddLinkRequest(ctx, LinkRequest{RequestID: res.RequestID, DiscordID: user, GuildID: i.GuildID, ProfileID: res.ProfileID, CreatedAt: b.now()}); err != nil {
 		log.Printf("store link request: %v", err)
 	}
 	b.event(ctx, EventLinkStarted, 0, i.GuildID)
-	b.replyEphemeral(i, fmt.Sprintf("**Link %s to your Discord: 3 steps, within 15 minutes**\n"+
+	b.editReply(i, fmt.Sprintf("**Link %s to your Discord: 3 steps, within 15 minutes**\n"+
 		"**1.** In Fossil Fighters: Champions, add this friend code to your friend roster:\n"+
 		"# %s\n"+
 		"**2.** Go online: connect to Nintendo Wi-Fi Connection from the game's Wi-Fi menu. Reaching the online menu is enough; you don't need to battle.\n"+
@@ -377,23 +399,24 @@ func pickProfile(ps []Profile, friendCode string) (*Profile, string) {
 
 func (b *Bot) cmdUnlink(i *discordgo.InteractionCreate, opts []*discordgo.ApplicationCommandInteractionDataOption) {
 	user := i.Member.User.ID
+	b.defer_(i, true)
 	ctx, cancel := b.ctx()
 	defer cancel()
 	ps, err := b.api.Profiles(ctx, user)
 	if err != nil {
-		b.replyEphemeral(i, "The game server didn't answer. Try again in a minute.")
+		b.editReply(i, "The game server didn't answer. Try again in a minute.")
 		return
 	}
 	p, msg := pickProfile(ps, optString(opts, "friend_code"))
 	if p == nil {
-		b.replyEphemeral(i, msg)
+		b.editReply(i, msg)
 		return
 	}
 	if ok, err := b.api.Unlink(ctx, user, p.ProfileID, false); err != nil || !ok {
-		b.replyEphemeral(i, "Couldn't unlink that profile. Try again in a minute.")
+		b.editReply(i, "Couldn't unlink that profile. Try again in a minute.")
 		return
 	}
-	b.replyEphemeral(i, fmt.Sprintf("Unlinked **%s** (%s). Your rating and match history stay.", escapeName(p.Name), fmtFC(p.FriendCode)))
+	b.editReply(i, fmt.Sprintf("Unlinked **%s** (%s). Your rating and match history stay.", escapeName(p.Name), fmtFC(p.FriendCode)))
 }
 
 func (b *Bot) cmdUnlinkPlayer(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {
@@ -406,11 +429,12 @@ func (b *Bot) cmdUnlinkPlayer(i *discordgo.InteractionCreate, g *GuildConfig, op
 		b.replyEphemeral(i, "Pick a player.")
 		return
 	}
+	b.defer_(i, true)
 	ctx, cancel := b.ctx()
 	defer cancel()
 	ps, err := b.api.Profiles(ctx, u.ID)
 	if err != nil {
-		b.replyEphemeral(i, "The game server didn't answer.")
+		b.editReply(i, "The game server didn't answer.")
 		return
 	}
 	fc := optString(opts, "friend_code")
@@ -420,7 +444,7 @@ func (b *Bot) cmdUnlinkPlayer(i *discordgo.InteractionCreate, g *GuildConfig, op
 	} else if p, msg := pickProfile(ps, fc); p != nil {
 		targets = []Profile{*p}
 	} else {
-		b.replyEphemeral(i, msg)
+		b.editReply(i, msg)
 		return
 	}
 	n := 0
@@ -431,7 +455,7 @@ func (b *Bot) cmdUnlinkPlayer(i *discordgo.InteractionCreate, g *GuildConfig, op
 	}
 	log.Printf("mod %s unlinked %d profile(s) of %s", i.Member.User.ID, n, u.ID)
 	b.modLogMain(ctx, fmt.Sprintf("🔗 %s unlinked %d profile(s) of %s.", mention(i.Member.User.ID), n, mention(u.ID)))
-	b.replyEphemeral(i, fmt.Sprintf("Unlinked %d profile(s) from %s.", n, mention(u.ID)))
+	b.editReply(i, fmt.Sprintf("Unlinked %d profile(s) from %s.", n, mention(u.ID)))
 }
 
 // displayName: server nickname, else global display name, else username. Cached for nameTTL.
@@ -491,10 +515,11 @@ func (b *Bot) cmdProfile(i *discordgo.InteractionCreate, g *GuildConfig, opts []
 		b.editReply(i, escapeName(b.displayName(g.GuildID, target))+" hasn't linked a profile yet (/link in <#"+g.LinksChannel+">).")
 		return
 	}
+	// A failed playtime lookup doesn't fail /profile (batch 16): the playtime line says so and XP counts matches only.
 	pt, err := b.api.Playtime(ctx, target)
+	ptOK := err == nil
 	if err != nil {
-		b.editReply(i, "The game server didn't answer. Try again in a minute.")
-		return
+		log.Printf("profile playtime %s: %v", target, err)
 	}
 	ratings, _ := b.store.Ratings(ctx)
 	p := ratings[target]
@@ -509,7 +534,11 @@ func (b *Bot) cmdProfile(i *discordgo.InteractionCreate, g *GuildConfig, opts []
 	if p != nil && p.BattleWins+p.BattleLosses+p.BattleDraws > 0 {
 		fmt.Fprintf(&sb, "Battles (W–L–D): %d–%d–%d\n", p.BattleWins, p.BattleLosses, p.BattleDraws)
 	}
-	fmt.Fprintf(&sb, "Playtime: %.1f h (%.1f h in the last 7 days)\n", float64(pt.All.ActiveS)/3600, float64(pt.Week.ActiveS)/3600)
+	if ptOK {
+		fmt.Fprintf(&sb, "Playtime: %.1f h (%.1f h in the last 7 days)\n", float64(pt.All.ActiveS)/3600, float64(pt.Week.ActiveS)/3600)
+	} else {
+		sb.WriteString("Playtime: unavailable right now (the level below counts matches only)\n")
+	}
 	if rank < MaxRank {
 		fmt.Fprintf(&sb, "Season %d: Level %d · %d XP (%d XP to Level %d)\n", season.N, rank, xp, XPToNext(xp), rank+1)
 	} else {
@@ -1681,33 +1710,31 @@ func CodeText(ps []Profile, ign string) (string, bool) {
 }
 
 // cmdCode: /code [ign] posts the member's friend code(s) so they can share them (no pings).
+// The answer is public, so it defers publicly; errors go private instead (replyPrivateAfterPublicDefer).
 func (b *Bot) cmdCode(i *discordgo.InteractionCreate, opts []*discordgo.ApplicationCommandInteractionDataOption) {
 	user := i.Member.User.ID
+	b.defer_(i, false)
 	ctx, cancel := b.ctx()
 	defer cancel()
 	ps, err := b.api.Profiles(ctx, user)
 	if err != nil {
-		b.replyEphemeral(i, "The game server didn't answer. Try again in a minute.")
+		b.replyPrivateAfterPublicDefer(i, "The game server didn't answer. Try again in a minute.")
 		return
 	}
 	text, ok := CodeText(ps, optString(opts, "ign"))
 	if !ok {
-		b.replyEphemeral(i, text)
+		b.replyPrivateAfterPublicDefer(i, text)
 		return
 	}
-	if err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
-		Type: discordgo.InteractionResponseChannelMessageWithSource,
-		Data: &discordgo.InteractionResponseData{Content: text, AllowedMentions: noMentions()},
-	}); err != nil {
-		log.Printf("code reply: %v", err)
-	}
+	b.editReply(i, text)
 }
 
 // autocompleteCode offers the member's own in-game names for /code.
 func (b *Bot) autocompleteCode(i *discordgo.InteractionCreate, typed string) {
 	var choices []*discordgo.ApplicationCommandOptionChoice
 	if i.Member != nil && i.Member.User != nil {
-		ctx, cancel := b.ctx()
+		// Autocomplete can't be deferred: give the game server 2 s, then answer with no suggestions.
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
 		if ps, err := b.api.Profiles(ctx, i.Member.User.ID); err == nil {
 			seen := map[string]bool{}

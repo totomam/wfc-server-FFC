@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // Batch 16 unit tests (the DB parts: store_batch16_db_test.go).
 
@@ -16,5 +19,43 @@ func TestBannedText(t *testing.T) {
 	}
 	if m := ParseBanned("ban:1,2"); !m["1"] || !m["2"] || len(m) != 2 {
 		t.Fatal(m)
+	}
+}
+
+// deferKind: the first call must be a deferred answer; ephemeral reports its flag.
+func deferKind(t *testing.T, calls []discordCall) (ephemeral bool) {
+	t.Helper()
+	if len(calls) == 0 || !strings.HasSuffix(calls[0].Path, "/callback") || !strings.Contains(calls[0].Body, `"type":5`) {
+		t.Fatalf("not deferred first: %s", sentText(calls))
+	}
+	return strings.Contains(calls[0].Body, `"flags":64`)
+}
+
+// Batch 16: commands that call the game API defer first (Discord's 3 s), ephemeral where the answer is.
+func TestAPICommandsDeferFirst(t *testing.T) {
+	b, fd, fs := restoreTestBot(t)
+	fs.answers["/api/ffc/bot/link/start"] = answer(409, `{"error":"linked_to_other_account"}`)
+	b.onInteraction(b.s, slash(testMain, member("1"), "link", strOpt("friend_code", "123456789012")))
+	calls := fd.take()
+	if !deferKind(t, calls) || len(calls) != 2 || !strings.Contains(calls[1].Body, "another Discord account") {
+		t.Fatal(sentText(calls))
+	}
+	fs.answers["/api/ffc/bot/profiles"] = answer(200, `{"profiles":[{"profile_id":5,"discord_id":"1","name":"Nate","friend_code":"123456789012"}]}`)
+	b.onInteraction(b.s, slash(testMain, member("1"), "unlink", strOpt("friend_code", "999")))
+	if calls := fd.take(); !deferKind(t, calls) || !strings.Contains(sentText(calls), "None of the linked profiles") {
+		t.Fatal(sentText(calls))
+	}
+	// /code answers publicly: a public defer, then the edit.
+	b.onInteraction(b.s, slash(testMain, member("1"), "code"))
+	calls = fd.take()
+	if deferKind(t, calls) || len(calls) != 2 || calls[1].Method != "PATCH" || !strings.Contains(calls[1].Body, "123456 789012") {
+		t.Fatal(sentText(calls))
+	}
+	// ...and its errors go private: the public "thinking" answer is deleted, an ephemeral followup says why.
+	b.onInteraction(b.s, slash(testMain, member("1"), "code", strOpt("ign", "Someone")))
+	calls = fd.take()
+	if deferKind(t, calls) || len(calls) != 3 || calls[1].Method != "DELETE" || !strings.Contains(calls[2].Body, `"flags":64`) ||
+		!strings.Contains(calls[2].Body, "None of your linked profiles") {
+		t.Fatal(sentText(calls))
 	}
 }

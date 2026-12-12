@@ -508,7 +508,8 @@ func TestStatusEmbedEditedInPlace(t *testing.T) {
 	// Offshoot admins can't set it; the main server's can (old embed removed).
 	b.onInteraction(b.s, slash(testOff, &discordgo.Member{User: &discordgo.User{ID: "9"}, Permissions: discordgo.PermissionManageGuild},
 		"setup", &discordgo.ApplicationCommandInteractionDataOption{Name: "status_channel", Type: discordgo.ApplicationCommandOptionChannel, Value: "x"}))
-	if c := gd.take(); len(c) != 1 || !strings.Contains(c[0].Body, "only for the main FFC server") {
+	// Batch 16: /setup defers (ephemeral) first, then edits the answer.
+	if c := gd.take(); len(c) != 2 || !strings.Contains(c[0].Body, `"flags":64`) || !strings.Contains(c[1].Body, "only for the main FFC server") {
 		t.Fatal(sentText(c))
 	}
 	if msg := b.setupStatusChannel(nil, b.guild(testMain), "newch"); msg != "" || kvs.m["status_channel:"+testMain] != "newch" || kvs.m["status_msg:"+testMain] != "" {

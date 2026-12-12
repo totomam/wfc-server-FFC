@@ -208,6 +208,7 @@ func (b *Bot) cmdSetup(i *discordgo.InteractionCreate, g *GuildConfig, opts []*d
 		b.replyEphemeral(i, "Only people with **Manage Server** can run /setup.")
 		return
 	}
+	b.defer_(i, true) // posting the rules and the status embed can take a while
 	set := GuildSettings{GuildID: g.GuildID}
 	for _, o := range opts {
 		switch o.Name {
@@ -231,7 +232,7 @@ func (b *Bot) cmdSetup(i *discordgo.InteractionCreate, g *GuildConfig, opts []*d
 			set.LogChannel = optID(o)
 		case "status_channel": // batch 14: status.go (main server only; kept in meta, not guild_settings)
 			if msg := b.setupStatusChannel(i, g, optID(o)); msg != "" {
-				b.replyEphemeral(i, msg)
+				b.editReply(i, msg)
 				return
 			}
 		}
@@ -241,7 +242,7 @@ func (b *Bot) cmdSetup(i *discordgo.InteractionCreate, g *GuildConfig, opts []*d
 	defer cancel()
 	if err := b.store.SetGuildChannels(ctx, set, i.Member.User.ID); err != nil {
 		log.Printf("setup %s: %v", g.GuildID, err)
-		b.replyEphemeral(i, "Couldn't save that. Try again.")
+		b.editReply(i, "Couldn't save that. Try again.")
 		return
 	}
 	b.reloadGuilds(ctx)
@@ -253,7 +254,7 @@ func (b *Bot) cmdSetup(i *discordgo.InteractionCreate, g *GuildConfig, opts []*d
 		text += "\n" + b.postRules(&cur)
 	}
 	b.modLog(ctx, g.GuildID, "⚙️ "+mention(i.Member.User.ID)+" changed this server's FFC BOT settings with /setup.")
-	b.replyEphemeral(i, text)
+	b.editReply(i, text)
 }
 
 // optID: a channel/role option's id.

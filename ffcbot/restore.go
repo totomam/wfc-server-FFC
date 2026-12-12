@@ -208,10 +208,11 @@ func (b *Bot) cmdRestoreReview(i *discordgo.InteractionCreate, g *GuildConfig, o
 			b.replyEphemeral(i, "Resolve needs `profile:` - the candidate's profile id from `/restore-reviews`.")
 			return
 		}
+		b.defer_(i, true) // the ownership checks come from the game server
 		ctx, cancel := b.ctx()
 		cs, offered := b.reviewChecks(ctx, []int64{ref})
 		cancel()
-		b.confirmRestore(i, fmt.Sprintf("**Resolve %s onto profile `%d`?**\n%s%s", refText(ref), pid, RestoreConfirmText,
+		b.confirmRestoreDeferred(i, fmt.Sprintf("**Resolve %s onto profile `%d`?**\n%s%s", refText(ref), pid, RestoreConfirmText,
 			restoreCheckSummary(cs, ref, uint32(pid), offered)),
 			"Resolve", fmt.Sprintf("%sresolve:%d:%d:%s", restoreConfirmPrefix, ref, pid, mod))
 	case "undo":
@@ -248,6 +249,13 @@ func (b *Bot) confirmRestore(i *discordgo.InteractionCreate, text, label, custom
 	if err != nil {
 		log.Printf("restore review prompt: %v", err)
 	}
+}
+
+// confirmRestoreDeferred is confirmRestore after a defer: the deferred (ephemeral) answer becomes the prompt.
+func (b *Bot) confirmRestoreDeferred(i *discordgo.InteractionCreate, text, label, customID string) {
+	b.editReplyComps(i, text, []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
+		discordgo.Button{Label: label, Style: discordgo.DangerButton, CustomID: customID},
+	}}})
 }
 
 // parseRestoreConfirm: "rrv:<action>:<ref>:<profile>:<mod>".

@@ -166,3 +166,25 @@ func TestSeasonEndPostsPostgres(t *testing.T) {
 		t.Fatal("empty parsed")
 	}
 }
+
+// dbBot: the restore test bot (fake Discord and game server) with the throwaway store.
+func dbBot(t *testing.T) (*Bot, *fakeDiscord, *fakeServer, *Store) {
+	t.Helper()
+	s := batch16Store(t)
+	b, fd, fs := restoreTestBot(t)
+	b.store = s
+	fs.answers["/api/ffc/bot/banned"] = answer(200, `{"banned":[]}`)
+	fs.answers["/api/ffc/bot/profiles"] = answer(200, `{"profiles":[{"profile_id":5,"discord_id":"111","name":"Nate","friend_code":"123456789012"}]}`)
+	return b, fd, fs, s
+}
+
+// Batch 16: /profile doesn't fail when the playtime lookup fails.
+func TestProfilePlaytimeUnavailablePostgres(t *testing.T) {
+	b, fd, fs, _ := dbBot(t)
+	fs.answers["/api/ffc/bot/playtime"] = answer(500, `{}`)
+	b.onInteraction(b.s, slash(testMain, member("111"), "profile"))
+	out := sentText(fd.take())
+	if !strings.Contains(out, "Playtime: unavailable") || !strings.Contains(out, "Level 1") || strings.Contains(out, "didn't answer") {
+		t.Fatal(out)
+	}
+}
