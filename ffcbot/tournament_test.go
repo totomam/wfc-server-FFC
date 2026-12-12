@@ -35,6 +35,9 @@ func playDE(t *testing.T, ms []*TMatch, seeds []string, dropped map[string]bool,
 			return played
 		}
 		w := pick(next)
+		if w == "" { // pick decided it some other way (a drop)
+			continue
+		}
 		if w == next.A {
 			SetResult(next, 2, 1, "play")
 		} else {
