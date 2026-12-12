@@ -329,7 +329,7 @@ real DS by this batch).
   starting mod, created/expires (10 min), `friend_at`, `login_at`, `login_count`, `presented_old`). No IP. Rows
   older than 30 days are swept daily (they keep challenge ids unique meanwhile). A linked profile needs no check of
   its own: the /link challenge already proved the console.
-- `restore` (a main-server mod, `/restore-review action:Check`): for a candidate of a pending review and the Discord
+- `restore` (a main-server mod, `/restore check`; `/restore-review action:Check` before bot batch 16): for a candidate of a pending review and the Discord
   player who asked. Two signals, shown apart: **added the code** (`friend_at`: only a console logged in as that
   candidate, whoever was shown the code, i.e. the player) and **connected** (`login_at`: the candidate completed a
   GPCM login inside the window). A console stuck in error 60000 can only show the second: it logs in as the throwaway
@@ -344,10 +344,11 @@ real DS by this batch).
   bad_kind 400; review_not_found 404, review_closed, not_a_candidate, candidate_gone, too_many_checks: 5 open per
   review); `GET owner_check/status?id=` (state `verified` | `connected` | `pending` | `expired`);
   `GET owner_checks?refs=R-12,R-13` (newest first). Log lines `Ownership check` (profile ids and Discord ids only).
-  Bot v2 (2026-12-09) uses `banned` (hides banned players, skips their sessions), `transfer` (/transfer) and
+  Bot v2 (2026-12-09) uses `banned` (hides banned players, skips their sessions), `transfer` (/transfer; `/mod transfer` since bot batch 16) and
   `results` (finalises a session from confirmed modded-ROM reports, 24 h dispute); see ffcbot/README.md "v2".
   Bot batch 14 (no-show forfeits, round robin, the bracket embed, tournament edge-case fixes) is bot-only: no server
-  or bot API change; see ffcbot/README.md "Tournaments, batch 14".
+  or bot API change; see ffcbot/README.md "Tournaments, batch 14". Bot batch 16 (command merges, report flow, XP)
+  is bot-only too: no server or bot API change; see ffcbot/README.md "Batch 16".
 
 ## Stats collection for the ops dashboard (ops 2026-12-07, owner: "Implement all")
 Off unless config.xml `<ffcStats><enabled>true</enabled>` (`backupDir` default `/var/backups`, `backupGlob` default
@@ -375,5 +376,5 @@ in database/ffc_stats.go; writes go through bounded queues off the game paths. N
 - `GET /api/ffc/admin/stats_daily?days=N` (moderator, default 14, max 120): snapshots, downloads, restore funnel,
   country totals and searches per day (counts by outcome, median wait, median wait of matched searches).
 - ffcbot `bot_events` (its own database): link_started/done/expired, report_posted/answered, final, disputed,
-  expired, voided, with the match id; mods see 7-day counts with `/stats`.
+  expired, voided, with the match id; mods see 7-day counts with `/mod stats` (`/stats` before bot batch 16).
 

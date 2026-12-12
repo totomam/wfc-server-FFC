@@ -8,7 +8,7 @@ database. No privileged gateway intents; it cannot read chat.
 - `/link <friend code>` (only in the links channel): the player gets, privately, a one-time friend code to add in game
   within 15 minutes; when the game server sees that friend added, the profile is linked. A public "✅ @user linked
   <name> (melonDS|DS)" follows (`announce_links`). One Discord account can link many profiles; a profile belongs to
-  one account. `/unlink [friend_code]`. Mods: `/unlink-player @user [friend_code]`.
+  one account. `/unlink [friend_code]`. Mods: `/mod unlink-player @user [friend_code]`.
 - Session reports (owner decision 2026-12-07): the game server only sees two friends connect and leave; every
   rematch in between is console to console. So each SESSION the server saw connect and end, between two linked
   players on different accounts and lasting at least 2 minutes (shorter ones are stored as skipped, never posted),
@@ -16,16 +16,16 @@ database. No privileged gateway intents; it cannot read chat.
   Buttons: **Report score** opens a form (My wins / Their wins / Draws, each 0-20, empty = 0, at least 1 battle) and
   **Didn't finish**; usable only by the two players (anyone else gets a private "not your match"). A player may
   re-submit until the session is final (latest counts). Same score from both -> final. One reports and the other is
-  silent for 24 h -> that report counts. Different scores, or a score against Didn't finish -> the mod queue with
+  silent for 24 h -> that report counts (48 h, batch 16, when the silent player isn't in the main server). Different scores, or a score against Didn't finish -> (batch 16) a private Fix mine / Send to mods prompt; the mod queue with
   "Use <A>'s score / Use <B>'s score / Void". Nobody reports in 7 days -> expired. Final posts collapse to one line:
   `🏆 @A won 3–2 vs @B (1 draw) · @A 1032 (+16) · @B 984 (−16) · #123`, a drawn session
-  `🤝 @A 2–2 @B · …`, and `(unrated: daily limit)` when a cap applied.
+  `🤝 @A 2–2 @B · …`, and (batch 16) "(didn't count for rating: you two already played 3 matches that counted today)" when a cap applied.
 - Elo: one rating per Discord account, start 1000, ONE update per session: whoever won more battles in the score wins
   the session (3-2 = one win); equal wins, including only draws, = a drawn session (0.5). K 40 for a player's first
   10 rated sessions, then 20. Daily caps per SERVER day (`rating_day`, default 06:00 America/New_York, DST-aware;
   a session belongs to the day it started): at most 3 rated sessions per pair and 20 per player; sessions over a cap
   are recorded (their battles count in the battle record) but unrated. "Didn't finish" = no change; never the same
-  account on both sides. Mods can `/void <session>` up to 7 days after its result; ratings are replayed in session
+  account on both sides. Mods can `/match void <session>` up to 7 days after its result; ratings are replayed in session
   order, so a void can also free a cap.
 - Leaderboard (`/leaderboard`, weekly post `weekly_post`: default Monday 13:00 America/New_York; the old `hour_utc`
   key alone still means that hour in UTC): Discord names as plain text (server nickname, else display name), rating
@@ -53,8 +53,8 @@ database. No privileged gateway intents; it cannot read chat.
   "Season N ended — final ranks" (top 10 by season XP, Discord names as text) in the leaderboard channel; each
   player's final XP and rank are kept (`season_results`). `/profile` shows the current rank, season XP, XP to the
   next rank and last season's final rank. Elo is not reset by seasons.
-- Mods (configured role, or Administrator): `/history @user`, `/void`, the mod-queue buttons, `/unlink-player`,
-  `/stats` (bot activity in the last 7 days: link attempts, links, battle posts, score reports, settled, disputes,
+- Mods (configured role, or Administrator): `/profile @user` (their last matches, privately), `/match void`, the mod-queue buttons, `/mod unlink-player`,
+  `/mod stats` (bot activity in the last 7 days: link attempts, links, battle posts, score reports, settled, disputes,
   expired, voided; from the `bot_events` table, which stores what happened and when, never message content).
 - `/code [ign]`: posts your linked friend code(s) (6+6 digits, no pings), with autocomplete of your in-game names.
 - It leaves any server that is not in `guilds`, after a short note in that server's system channel.
@@ -71,7 +71,7 @@ database. No privileged gateway intents; it cannot read chat.
   players; every offshoot (with a battle channel) where at least one of them is a member gets an identical copy
   (mentions rendered, same working buttons, edited together) that pings nobody. Edits never ping.
 - Disputes go to the main server's mod queue only, and only main-server mods (mod role or Administrator) can settle
-  them, `/void`, `/unlink-player`, `/history` and the restore reviews (`/restore-reviews`, `/restore-review`).
+  them, `/match void`, `/mod unlink-player`, someone else's match list in `/profile` and the restore reviews (`/restore`).
   Offshoot mods are told results are handled in the main server.
 - `/link` in an offshoot adds a line that reports appear there and in the main server; `main_invite_url` (optional,
   a discord.gg / discord.com/invite link) is shown with it for players not in the main server yet.
@@ -84,18 +84,18 @@ database. No privileged gateway intents; it cannot read chat.
   profile can join. Run by that server's mods (its mod role, Manage Server or Administrator), in the main server or any
   offshoot. Pairings and the bracket stay in that server's tournament channel; the set itself is decided by the normal
   battle report (labelled "Tournament match: <name> (<server>) …"), and disputes of tournament matches go to the main
-  server's mod queue like any other. The tournament's own mods can still `/tournament set-result` and `forfeit`.
-- `/tournament create name format best_of [signup_deadline] [round_hours] [swiss_rounds] [seeding] [bracket_reset]`:
+  server's mod queue like any other. The tournament's own mods can still `/tournament-admin set-result` and `forfeit`.
+- `/tournament-admin create name format best_of [signup_deadline] [round_hours] [swiss_rounds] [seeding] [bracket_reset]`:
   format `double_elimination`, `swiss` or `round_robin` (batch 14, below); best of 1, 3 or 5; tournament sets never count for Elo (owner 2026-12-09:
   no `rated` option; they change no Elo and give no match XP, their battles still count in the battle record); sign-up deadline `YYYY-MM-DD HH:MM` Eastern; `round_hours` = time to play each set
   (0 = none); Swiss rounds default ceil(log2 players); seeding by Elo (default) or random; `bracket_reset` (off by
   default) replays the grand final when the losers-bracket player wins it.
 - Players: `/tournament join`, `/tournament leave` (before the start), `/tournament bracket` (anyone).
-- Mods: `/tournament start` (seeds, posts the bracket and the pairings), `/tournament forfeit @player` (drops the
-  player: every remaining set is lost), `/tournament set-result match a_wins b_wins` (match = #n on the bracket;
+- Mods: `/tournament-admin start` (seeds, posts the bracket and the pairings), `/tournament-admin forfeit @player` (drops the
+  player: every remaining set is lost), `/tournament-admin set-result match a_wins b_wins` (match = #n on the bracket;
   a_wins = the first-listed player; it must be a score the set can end on: the winner has exactly 1/2/3 wins in a
-  Bo1/3/5 and the other fewer, so 2–2 or 3–0 in a Bo3 is refused; a mod's result replaces a forfeit), `/tournament next-round` (Swiss; also automatic when a round is complete),
-  `/tournament cancel`.
+  Bo1/3/5 and the other fewer, so 2–2 or 3–0 in a Bo3 is refused; a mod's result replaces a forfeit), `/tournament-admin next-round` (Swiss; also automatic when a round is complete),
+  `/tournament-admin cancel`.
 - Playing: each set gets a pairing post in the tournament channel (else the battle channel) pinging both players,
   with a deadline when `round_hours` is set and a Ready button. A battle session between the two (either host)
   after the set opened is that set's session: its battle post says "Tournament match: <name> · <round> · match n
@@ -127,7 +127,7 @@ Rules and fixes
   still being reported: the set's score is recomputed from all its final sessions in session order, up to the one
   that decides it. A void (or a mod score change) of a session of a decided set recomputes it; if no later set that
   depends on it was played, the bracket rolls back and re-resolves (old pairing posts say they changed), else the
-  mods are told. Mods correct a decided set with `/tournament set-result` under the same rule.
+  mods are told. Mods correct a decided set with `/tournament-admin set-result` under the same rule.
 - Reports: once the 24 h window has passed, the first player's report is final even if the bot's minute tick hasn't
   run yet (a late second answer is refused); answers after the 7-day expiry are refused.
 - Rated status is FROZEN when a session is posted as final: a later void or a late-resolved earlier session can't
@@ -136,37 +136,37 @@ Rules and fixes
   Numbers (Elo deltas) may still move on a replay; the rated/capped label doesn't.
 - Battle polling: the poll cursor moves only after a battle is stored; a failed post is retried every tick
   (`posted` column). Each session in the tick has its own timeout. A failed rating replay is retried each tick.
-- Tournaments never change Elo and give no match XP (owner 2026-12-09); their sessions are labelled "(unrated tournament)". Labels: "(unrated tournament)", "(unrated: daily limit)", "(rating pending)" (replay not done yet).
+- Tournaments never change Elo and give no match XP (owner 2026-12-09); their sessions are labelled "(tournament match: ratings don't change)". Labels (batch 16 wording): that one, "(didn't count for rating: …)" with the cap, "(ratings update in a minute)" (replay not done yet).
 - Level roles: failures are retried, members who rejoin are re-checked (full check hourly), roles are applied at
-  4/s. The weekly post saves its "last sent" only after it was sent (per server). `/stats` needs main-server mod.
+  4/s. The weekly post saves its "last sent" only after it was sent (per server). `/mod stats` needs main-server mod.
   Ratings are shown rounded the same way everywhere. Text cuts never split a character. A 404 on a link request
   marks it expired. Pairing posts are edited only when their text changes.
 
 Reminders and the mod log
 - Battle posts: ~18 h after a one-sided report (6 h before it counts) and 3 days after the session with no report,
-  the post gets a reminder line naming the players as text, no ping (`/settings reminders:false` = not named).
+  the post gets a reminder line naming the players as text, no ping (batch 16: `/settings reminders` was cut).
 - Disputes open for 48 h get one reminder line in the mod queue.
 - Tournaments: pairing posts show both friend codes and get a reminder line at half the play time and 1 h before
-  the deadline. Optional check-in: `/tournament create … check_in_minutes:N`; `/tournament start` then opens
+  the deadline. Optional check-in: `/tournament-admin create … check_in_minutes:N`; `/tournament-admin start` then opens
   check-in (one post pinging the signed-up players, a **Check in** button); it starts by itself when the time is up
-  with the players who checked in (fewer than 2 = cancelled), or early with a second `/tournament start`.
+  with the players who checked in (fewer than 2 = cancelled), or early with a second `/tournament-admin start`.
   `/tournament drop`: a player leaves (before the start) or forfeits the rest (after).
 - Mod log (`log_channel`, config or `/setup`): every mod action (voids, mod-queue decisions, set-result, forfeits,
-  /match, /transfer, /unlink-player, /export, setup changes), forget-me requests, season rollovers, new game-server
+  /match, /mod transfer, /mod unlink-player, /mod export, setup changes), forget-me requests, season rollovers, new game-server
   bans; in the main server also the bot's start (with its version) and a game-server API/poll failure lasting over
   5 minutes, then its recovery.
 
 New commands
 - `/help` (private), `/setup post_rules` (rules post, pinned when the bot may).
 - `/leaderboard [page]` (25 a page; "You are #k"); names show "DiscordName (in-game name)" when they differ.
-- `/h2h @player` (sessions W–L–D, battles, rated count). `/history [@user]`: your own sessions; main-server mods any.
+- `/h2h @player` (sessions W–L–D, battles, rated count). (`/history` was folded into `/profile` in batch 16.)
 - `/profile`: also win/loss streak (2+), best rating, rival (most-played opponent) and past seasons' levels.
-- `/settings hide_from_leaderboard reminders`.
+- `/settings hide_from_leaderboard` (batch 16: `reminders` cut).
 - `/forget-me` (with a confirm button): unlinks every profile through the game-server API, replaces the account
   in past sessions with a "(deleted player)" stand-in (opponents keep their results), deletes ratings, levels,
   settings and season results, removes level/champion roles, replays ratings and logs it (not the reason).
-- Main-server mods: `/transfer old new` (moves the profile links through the API, rewrites sessions, tournament
-  rows, settings, season results; replays; moves the champion role), `/export` (two CSV files: ratings and sessions,
+- Main-server mods: `/mod transfer old new` (batch 16: confirm button first; moves the profile links through the API, rewrites sessions, tournament
+  rows, settings, season results; replays; moves the champion role), `/mod export` (two CSV files: ratings and sessions,
   Discord ids only), `/match create @a @b a_wins b_wins [draws] [time]` (a session the server didn't see; negative id)
   and `/match set-score session a_wins b_wins [draws]` (also corrects a final one; ratings replayed).
 - Game-server bans: banned players (an active ban on any linked profile) are hidden from leaderboards, their
@@ -186,22 +186,24 @@ tie_flagged. Needs the game server's v2 bot API (`banned`, `transfer`, `results`
 the server first.
 
 Privacy: `/forget-me` deletes what the bot holds about a member except anonymous session rows (the opponent's
-result stays, with a "(deleted player)" stand-in that is not linked to the account). Discord keeps the messages the
-bot already posted; mods can delete those by hand. The game server's own records (battles, playtime) follow its
+result stays, with a "(deleted player)" stand-in that is not linked to the account). Batch 16: the bot then edits
+every post it keeps ids of (battle and mod-queue posts of their matches, bracket, pairing and check-in posts of
+their tournaments) to show "(deleted player)", one edit every 1.1 s; posts without stored ids (the ✅ link post,
+champion announcements, the mod log) stay as they are and mods can delete those by hand. The game server's own records (battles, playtime) follow its
 privacy page.
 
 ## Restore reviews (batch 13)
 When the game server's restore page (`/ffc/restore_fc`) finds more than one fresh profile under the typed name, it
 keeps the attempt as a pending review and gives the player an R-code (e.g. `R-12`) to post in the Discord (wwfc
 FFC.md "Self-service restore: mod review"). Main-server mods (mod role or Administrator: the same gate as disputes,
-`/void` and `/unlink-player`) handle them here, without the admin secret:
-- `/restore-reviews`: the pending reviews, newest first (up to 25): the R-code, the name and friend code the player
+`/match void` and `/mod unlink-player`) handle them here, without the admin secret:
+- `/restore list`: the pending reviews, newest first (up to 25): the R-code, the name and friend code the player
   typed, and per candidate the throwaway profile id, its current in-game name, profile creation time, first and last
   day with recorded playtime, battle sessions, and whether it has played matches (then it can't be picked). Never an IP.
-- `/restore-review ref:R-12 action:Resolve profile:<id>`: a confirm button first, with the reminder "Confirm this
+- `/restore resolve ref:R-12 profile:<id>`: a confirm button first, with the reminder "Confirm this
   player really owns the friend code before resolving (ask them something only the owner would know, or check with
   their friends). Resolving moves the old friend code onto this profile." Only the mod who asked can press it.
-- `action:Dismiss`: closes the review without restoring anything. `action:Undo`: (confirm button) undoes the restore
+- `/restore dismiss ref:R-12`: closes the review without restoring anything. `/restore undo ref:R-12`: (confirm button) undoes the restore
   that review made, never forced: if the player has played or saved data since, the server refuses and an admin
   decides (admin undo with force).
 Every check is the game server's, the same code as the admin route (wwfc api/ffc_bot_restore.go). All replies are
@@ -246,15 +248,15 @@ restore reviews yet).
   (install wwfc first; without it the bot falls back to the public counts).
 
 ## Tournaments, batch 14 (owner, 2026-12-12)
-- No-show auto-forfeit: `/tournament create … noshow_minutes:N` (0 = off, the default). N minutes after a set opens,
+- No-show auto-forfeit: `/tournament-admin create … noshow_minutes:N` (0 = off, the default). N minutes after a set opens,
   if exactly one player pressed **Ready**, the other forfeits; the pairing post is edited (no pings) and the mod log
   gets a line. If neither pressed it (double no-show), the set is flagged once to the mod queue and shown on the
   post, never decided automatically. Nothing happens once a session between them is attached or being reported.
-  A mod undoes it with `/tournament set-result` (the forfeit mark goes). Open pairing posts say "Press Ready by …"
+  A mod undoes it with `/tournament-admin set-result` (the forfeit mark goes). Open pairing posts say "Press Ready by …"
   only when the option is on.
 - Round robin (`format:Round robin`): everyone plays everyone once, scheduled at the start by the circle (Berger)
   method over the seeds; an odd field gets one bye a round (one per player, no points). Rounds open one at a time
-  like Swiss (`/tournament next-round` works too). Standings: points, then head-to-head among the players tied on
+  like Swiss (`/tournament-admin next-round` works too). Standings: points, then head-to-head among the players tied on
   points, then game difference (battle wins minus losses; a forfeit counts 0–0), then Elo at the start, then the
   Discord id. Corrections are never blocked by later rounds (results don't change the schedule). The champion is
   the best-placed player who didn't drop. Not built: pools followed by a double-elimination playoff.
@@ -270,7 +272,7 @@ restore reviews yet).
   or a grand-final slot), at most one free losers round per player; the reset only when the losers-bracket player
   wins the grand final, and the champion role goes to the last set's winner. A correction after a later set was
   played is refused (correct the newest first); later sets decided by a bye, an unneeded reset or a drop forfeit are
-  re-resolved instead. `/tournament set-result` takes only scores a set can end on (winner exactly 1/2/3 wins in a
+  re-resolved instead. `/tournament-admin set-result` takes only scores a set can end on (winner exactly 1/2/3 wins in a
   Bo1/3/5, the other fewer).
 - Database (idempotent, on start): `tournaments.noshow_minutes`, `tournament_matches.noshow_flagged`.
 ## Ownership checks (batch 14)
@@ -278,10 +280,10 @@ The game server issues a one-time "friend bot" friend code (wwfc FFC.md "Ownersh
 friend roster in the game and connects; the DS's friend sync at login tells the server which profile added it. The
 friend never comes online; it can be deleted afterwards. Codes last 10 minutes. Everything is on the game server
 (`owner_check/*` bot routes); no bot database change. No DMs.
-- `/restore-review ref:R-12 action:Check profile:<candidate> player:@user` (main-server mods): posts the steps in the
+- `/restore check ref:R-12 profile:<candidate> player:@user` (main-server mods): posts the steps in the
   channel where the mod runs it, pinging only that player, with the R-code and the code (never the candidate profile
   or the typed friend code), and edits that post as the check moves. Mod log: "started an ownership check" with the
-  R-code and the two mentions. `/restore-reviews` shows each candidate's checks; the resolve prompt shows the latest.
+  R-code and the two mentions. `/restore list` shows each candidate's checks; the resolve prompt shows the latest.
   - ✅ **added the check code**: that candidate's console added the code after it was shown to the player.
   - 📶 **connected**: that candidate's console logged in during the 10 minutes. A console stuck in error 60000 can
     only show this (it never reaches the friend sync). Weaker: any connect of that console counts, whoever is behind
@@ -291,8 +293,56 @@ friend never comes online; it can be deleted afterwards. Codes last 10 minutes. 
     filed the restore from their own console passes a check on their own candidate. Keep confirming the code itself
     (the confirm reminder stands).
 - A linked profile needs no check of its own: `/link`'s challenge already proved the console.
-- If the bot restarts during a check, the post stops updating; `/restore-reviews` still shows the result. An older
+- If the bot restarts during a check, the post stops updating; `/restore list` still shows the result. An older
   game server answers 404 and the command says it needs its batch 14 update.
+
+## Batch 16 (owner "All of it", 2026-12-12)
+Commands (bulk-overwritten in every server on start and on SIGHUP, so removed commands disappear from Discord):
+- Players: `/link`, `/code`, `/unlink`, `/profile [user]`, `/leaderboard [scope] [page]`, `/h2h user [vs]`, `/reports`,
+  `/settings hide_from_leaderboard`, `/forget-me`, `/help [topic]`, `/error`, `/dns`, `/tournament join|leave|drop|bracket`.
+- Mods (hidden from regular members with DefaultMemberPermissions Manage Messages; /setup Manage Server; server
+  admins can change who sees them under Server Settings > Integrations, and the bot's own checks stay the real gate,
+  so a mod-role member without Manage Messages needs that override to see them): `/match create|set-score|void`,
+  `/mod unlink-player|transfer|export|stats`, `/restore list|resolve|dismiss|undo|check`,
+  `/tournament-admin create|start|forfeit|set-result|next-round|cancel`, `/setup`.
+- Gone: `/void`, `/history` (folded into `/profile`), `/transfer`, `/export`, `/stats`, `/unlink-player`,
+  `/restore-reviews`, `/restore-review`, `/settings reminders`, `/leaderboard rating:`. `/h2h vs` stays: it is the
+  only way to see two other players' record.
+Reports
+- Once one player reported, the post has "✅ Agree: <their score>" (one press for the other player). An answer that
+  doesn't match the other's gets a private note with the difference, **Fix mine** (the form again) and **Send to
+  mods**. Auto-dispute only when both stand by different answers (an answer given while the other's different
+  answer is on record counts as confirmed) or when the window ends with a mismatch. The one-sided window is 48 h when
+  the silent player wasn't in the main server at the first answer. Frozen rated status and late-answer refusal as
+  before.
+- Players only in offshoots (never pinged) see "You have N reports waiting" with links in `/profile`, `/link`, `/code`
+  (privately) and `/reports`.
+- Mods can't decide matches or tournament sets they played in (`/match`, mod-queue buttons, `/tournament-admin
+  set-result`; `forfeit` while they still play in that tournament).
+- `/mod transfer` has a confirm button (only the asking mod) and logs the undo: the same command the other way round
+  when the new account had no profile or match before; otherwise "no simple undo".
+Other fixes
+- Commands that call the game API defer first; `/profile` says "Playtime: unavailable" instead of failing, and
+  "Playtime: private" to others for a player hidden from the leaderboard.
+- `/link` step 3 matches `announce_links` and the links channel; no `<#>` without a battle channel.
+- The last known ban list is kept in meta (`banned_discord`) and used while the game server doesn't answer.
+- The season-end top 10 uses the leaderboard filter (no banned, hidden or deleted players), skips servers without
+  a leaderboard channel, retries failed posts every 10 min for 24 h (meta `season_posts_pending`, `season_post:<guild>`).
+- `/setup` warns when the main server lacks a mod log or mod queue channel; the startup journal line says so.
+- Per-user cooldowns: one public answer per 10 s per command (`/code`, `/dns`, `/error`, `/profile`,
+  `/leaderboard`, `/h2h`), in memory.
+- Integrity summary: also disputes per player and who loses them (`dispute_min`, default 2).
+- `/help` is a short index; `/help topic:` shows linking, battles and reports, rating and levels, tournaments,
+  connection help, your data, and (mods only) for mods.
+- Plain words: "match" instead of session in player texts; "didn't count for rating: you two already played 3
+  matches that counted today" (the replay stores which cap: `cap_kind`).
+- Removed: the season rating and peak (all-time Elo is the single rating), `rating_decay`.
+- XP: win 40, draw 30, loss 25 per rated match (was 100/30/10); thresholds kept until Season 1 ends. Season XP is
+  recomputed from the stored matches, so current-season levels move at the next level sync after the install.
+- Config: `restore_url` (optional; default `http://66.42.113.101/ffc/restore_fc`). `rating_decay` is no longer
+  accepted (a config that has it fails `-check`; remove the key).
+Database (idempotent, on start): `matches.confirm_a`, `matches.confirm_b`, `matches.long_window` (boolean, default
+false), `matches.cap_kind` (text, default ''). No wwfc change.
 
 ## Install (ops, on ffc-wfc)
 1. Game server: release with the server part, then in `/opt/wfc/config.xml`
@@ -321,6 +371,9 @@ pairing, check-in, leaderboard pages, head-to-head, profile extras, CSV export; 
 /error and /dns public no-ping replies, config keys, inactivity window, integrity
 flags, watchdog detection, status embed edited in place / re-posted when deleted / main server only; no-show actions
 and tick, round robin schedule/standings/drops, the bracket embed's limits, Swiss and double-elimination edge cases;
+batch 16: mismatch flow and ✅ Agree, cap kinds, cooldowns, help topics, the command list, deferred
+answers, waiting reports and the 48 h window, forget-me re-render, transfer confirm, season-end posts, ban fallback,
+own-match refusals (most against a fake Discord and game server; the database ones need FFCBOT_TEST_PG);
 restore reviews against a fake game
 server and a fake Discord: main-server-mod gate, confirm buttons, ephemeral replies, mod log without friend codes or
 candidates, no DMs; ownership checks: mod-only Check edited in place until verified or expired, with
