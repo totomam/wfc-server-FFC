@@ -307,6 +307,9 @@ Read-only JSON on the NAS HTTP port, no auth, CORS `*`; computed on read from `m
   bot moves the ratings), `GET results?a=PID&b=PID&from=RFC3339&to=RFC3339` (confirmed modded-ROM battle reports of
   the pair, either order, window at most 24 h; abandon and single rows left out). Restore reviews (batch 13):
   `GET restore_reviews`, `POST restore_review`, `POST restore_review/undo` (see "Self-service restore" above).
+  Live status (batch 14): `GET status` -> counts only (`online`, `matchmaking`, `in_battle` as in `/api/ffc/online`,
+  `rooms` = the game's QR2 groups, `commit`, `db`, `uptime_s` of the server process), for the bot's presence and
+  its status embed (ffcbot/README.md "Batch 14"); the bot asks once a minute.
 - Results, Elo, levels and the leaderboard live in the bot's own database (ffcbot/README.md), not here.
   Bot v2 (2026-12-09) uses `banned` (hides banned players, skips their sessions), `transfer` (/transfer) and
   `results` (finalises a session from confirmed modded-ROM reports, 24 h dispute); see ffcbot/README.md "v2".
