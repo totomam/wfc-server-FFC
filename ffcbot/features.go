@@ -371,7 +371,7 @@ func HelpTopic(g *GuildConfig, topic string) string {
 			"**Rating** (Elo): one per Discord account, starting at 1000. Each match changes it once: whoever won more battles wins the match (equal = a draw).",
 			fmt.Sprintf("Per day (the day starts at 6 AM Eastern), only your first %d matches against the same player and %d matches in total change your rating; later ones still count in your battle record.", PairDailyRated, PlayerDailyRated),
 			fmt.Sprintf("Leaderboard: %d matches that counted for rating, and one in the last 30 days. Play again and you're back.", LeaderboardMinN),
-			fmt.Sprintf("**Levels** 1–10 from season XP: 36 XP per hour you play (up to 4 hours a day), plus %d per match won, %d per draw, %d per loss (matches that counted for rating).", XPWin, XPDraw, XPLoss),
+			fmt.Sprintf("**Levels** 1–10 from season XP: 36 XP per hour you play (up to 4 hours a day), plus %d XP per rated match, whatever the result.", XPMatch),
 			"Seasons last three months: levels start again at 1, your rating stays."}, "\n")
 	case HelpTournaments:
 		return strings.Join([]string{"**Tournaments**",

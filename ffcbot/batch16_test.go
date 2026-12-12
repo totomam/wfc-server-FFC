@@ -389,7 +389,7 @@ func TestHelpTopics(t *testing.T) {
 			t.Fatalf("topic %v: %q", c.Value, s)
 		}
 	}
-	if !strings.Contains(HelpTopic(nil, HelpRating), "40 per match won, 30 per draw, 25 per loss") {
+	if !strings.Contains(HelpTopic(nil, HelpRating), "50 XP per rated match, whatever the result") {
 		t.Fatal(HelpTopic(nil, HelpRating))
 	}
 	if HelpTopic(nil, "nope") != "" || len([]rune(HelpText(nil))) > 4000 {

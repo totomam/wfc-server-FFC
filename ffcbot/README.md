@@ -33,14 +33,14 @@ database. No privileged gateway intents; it cannot read chat.
 - `/profile [@user]`: rating, leaderboard place, session W–L–D (rated), battle W–L–D (every confirmed battle), active
   playtime, season level and XP, last season's final level, in-game names.
 - XP and levels (per SEASON; called "rank" in the code): playtime XP = 36 XP per active hour (1 XP per 100 s), at most 144 XP (4 hours) per
-  server day (days = the game server's playtime rows); match XP per RATED session by its result: win 40, draw 30,
-  loss 25 (batch 16, owner 2026-12-12; was 100/30/10. The session winner is whoever won more battles; sessions over a daily cap, voided, expired or didn't
+  server day (days = the game server's playtime rows); match XP per RATED session: 50, the same for a win, draw
+  or loss (batch 16, owner 2026-12-12: "give everyone the same amount"; was win 100, draw 30, loss 10. Sessions over a daily cap, voided, expired or didn't
   finish give none, so match XP has the same daily limits as rating, and a void takes it back). Levels by season XP
   (config `rank_xp`, one table so it can be retuned after real data; default `DefaultRankXP` in ranks.go): Level 1 = 0
   (every linked player), 2 = 100, 3 = 225, 4 = 450, 5 = 900, 6 = 1,800, 7 = 3,600, 8 = 6,300, 9 = 11,700,
   10 = 21,500. Basis (owner 2026-12-07): Level 10 = "2 hours a day, every day, for the whole season" at the old match
   XP (72 XP of playtime + ~3 rated sessions at a 50% win rate, 55 XP each, ≈ 237 XP a day x ~91 days ≈ 21,600 XP).
-  Batch 16 kept the thresholds with the new match XP (the same day is ≈ 169 XP, ≈ 15,400 a season: Level 9); they get
+  Batch 16 kept the thresholds with the new match XP (the same day is 222 XP, ≈ 20,200 a season: Level 9, just short of 10); they get
   retuned after Season 1. XP is recomputed from the stored sessions every time, so the new values apply to the whole
   current season at once (past seasons' saved final levels don't change). Roles
   "FFC Level 1" .. "FFC Level 10" are created under the bot's role, ordered so Level 10 is highest; each linked member
@@ -337,7 +337,7 @@ Other fixes
 - Plain words: "match" instead of session in player texts; "didn't count for rating: you two already played 3
   matches that counted today" (the replay stores which cap: `cap_kind`).
 - Removed: the season rating and peak (all-time Elo is the single rating), `rating_decay`.
-- XP: win 40, draw 30, loss 25 per rated match (was 100/30/10); thresholds kept until Season 1 ends. Season XP is
+- XP: 50 per rated match, whatever the result (was win 100, draw 30, loss 10); thresholds kept until Season 1 ends. Season XP is
   recomputed from the stored matches, so current-season levels move at the next level sync after the install.
 - Config: `restore_url` (optional; default `http://66.42.113.101/ffc/restore_fc`). `rating_decay` is no longer
   accepted (a config that has it fails `-check`; remove the key).
