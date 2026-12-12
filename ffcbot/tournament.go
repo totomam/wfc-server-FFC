@@ -406,6 +406,9 @@ type Standing struct {
 	Rating    float64
 	Byes      int
 	Opponents []string
+	// Round robin only (RoundRobinStandings).
+	GameDiff   int // battle wins minus losses over decided sets
+	HeadToHead int // set wins against the players with the same points
 }
 
 // SwissStandings: every player's points, Buchholz and opponents from the decided matches. Sorted: points, Buchholz,
@@ -467,8 +470,8 @@ func SwissStandings(players []string, rating map[string]float64, ms []*TMatch) [
 	return out
 }
 
-// SwissChampion: the best-placed player who didn't drop (a player who dropped out can still top the table on points
-// and Buchholz); the top line when everyone dropped, "" without standings.
+// SwissChampion (Swiss and round robin): the best-placed player who didn't drop (a player who dropped out can still
+// top the table on points and Buchholz); the top line when everyone dropped, "" without standings.
 func SwissChampion(st []Standing, dropped map[string]bool) string {
 	for _, s := range st {
 		if !dropped[s.ID] {
@@ -619,9 +622,12 @@ func autoDecided(m *TMatch) bool {
 
 // CanRollback: whether set key's result can change without undoing a set that was already played. hasSessions(k)
 // reports battle sessions attached to set k. Double elimination: every set downstream (through byes) must be
-// undecided and without sessions. Swiss: only sets of the newest round (no later round paired yet). blockers are the
-// keys that prevent it.
+// undecided and without sessions. Swiss: only sets of the newest round (no later round paired yet). Round robin:
+// always. blockers are the keys that prevent it.
 func CanRollback(ms []*TMatch, key int, swiss bool, hasSessions func(int) bool) (ok bool, blockers []int) {
+	if ms[key].Bracket == BracketRoundRobin {
+		return true, nil // the schedule never depends on results
+	}
 	if swiss {
 		round := ms[key].Round
 		for _, m := range ms {
