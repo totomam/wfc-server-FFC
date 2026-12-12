@@ -103,7 +103,7 @@ database. No privileged gateway intents; it cannot read chat.
 - Deadline passed, no session in progress: if exactly one player pressed Ready, that player advances (forfeit);
   otherwise the set is posted once to the mod queue for set-result/forfeit.
 - Double elimination: winners and losers brackets (standard seeding, byes for fields that aren't a power of two;
-  losers drop in reverse order to avoid early rematches), one grand final (optional reset). Swiss: pair by points then
+  losers drop in the order with the fewest possible early rematches: reversed, or halves/quarters swapped), one grand final (optional reset). Swiss: pair by points then
   Elo, no rematches while avoidable, a bye (= a win) to the lowest-ranked player without one, standings by points then
   Buchholz (sum of opponents' points) then Elo; the leader after the last round wins.
 - The bracket/standings are one message in the tournament channel, edited in place (code block, older rounds cut

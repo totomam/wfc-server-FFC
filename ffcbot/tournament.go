@@ -169,21 +169,33 @@ func NewDoubleElim(n int, reset bool) []*TMatch {
 		}
 	}
 	// Losers bracket: rounds 1..2(k-1). Odd rounds pair the survivors among themselves (round 1: losers of WB round 1),
-	// even rounds bring in the losers of the next WB round (in reverse order, to avoid early rematches).
+	// even rounds bring in the losers of the next WB round in the order that avoids early rematches (dropOrder).
 	var lbPrev []int
 	lbRound := 0
 	if k >= 2 {
+		// pool: the WB matches whose losers can reach an LB match (byes of WB round 1 bring nobody).
+		pool := map[int][]int{}
+		for j, w := range wb[1] {
+			if order[2*j] <= n && order[2*j+1] <= n {
+				pool[w] = []int{w}
+			}
+		}
 		lbRound = 1
 		for j := 0; j < len(wb[1])/2; j++ {
-			lbPrev = append(lbPrev, add(BracketLosers, lbRound, Source{Kind: "lose", Match: wb[1][2*j]}, Source{Kind: "lose", Match: wb[1][2*j+1]}))
+			key := add(BracketLosers, lbRound, Source{Kind: "lose", Match: wb[1][2*j]}, Source{Kind: "lose", Match: wb[1][2*j+1]})
+			pool[key] = append(append([]int(nil), pool[wb[1][2*j]]...), pool[wb[1][2*j+1]]...)
+			lbPrev = append(lbPrev, key)
 		}
 		for m := 1; m <= k-1; m++ {
 			// Even round: LB survivors vs losers of WB round m+1.
 			lbRound++
 			drop := wb[m+1]
+			perm := dropOrder(ms, lbPrev, drop, pool)
 			var cur []int
 			for j := range lbPrev {
-				cur = append(cur, add(BracketLosers, lbRound, Source{Kind: "win", Match: lbPrev[j]}, Source{Kind: "lose", Match: drop[len(drop)-1-j]}))
+				key := add(BracketLosers, lbRound, Source{Kind: "win", Match: lbPrev[j]}, Source{Kind: "lose", Match: drop[perm[j]]})
+				pool[key] = append(append([]int(nil), pool[lbPrev[j]]...), drop[perm[j]])
+				cur = append(cur, key)
 			}
 			lbPrev = cur
 			if m == k-1 {
@@ -193,7 +205,9 @@ func NewDoubleElim(n int, reset bool) []*TMatch {
 			lbRound++
 			cur = nil
 			for j := 0; j < len(lbPrev)/2; j++ {
-				cur = append(cur, add(BracketLosers, lbRound, Source{Kind: "win", Match: lbPrev[2*j]}, Source{Kind: "win", Match: lbPrev[2*j+1]}))
+				key := add(BracketLosers, lbRound, Source{Kind: "win", Match: lbPrev[2*j]}, Source{Kind: "win", Match: lbPrev[2*j+1]})
+				pool[key] = append(append([]int(nil), pool[lbPrev[2*j]]...), pool[lbPrev[2*j+1]]...)
+				cur = append(cur, key)
 			}
 			lbPrev = cur
 		}
@@ -208,6 +222,64 @@ func NewDoubleElim(n int, reset bool) []*TMatch {
 		add(BracketReset, 1, Source{Kind: "win", Match: gf}, Source{Kind: "lose", Match: gf})
 	}
 	return ms
+}
+
+// wbBelow: whether winners-bracket match x feeds match y (directly or through later rounds): the loser of y may be
+// the player who won x, so the losers of x and y may have met.
+func wbBelow(ms []*TMatch, x, y int) bool {
+	for _, src := range []Source{ms[y].SrcA, ms[y].SrcB} {
+		if src.Kind == "win" && (src.Match == x || wbBelow(ms, x, src.Match)) {
+			return true
+		}
+	}
+	return false
+}
+
+// lbConflict: whether a player from LB pool a may already have met one from pool b in the winners bracket.
+func lbConflict(ms []*TMatch, a, b []int) bool {
+	for _, x := range a {
+		for _, y := range b {
+			if wbBelow(ms, x, y) || wbBelow(ms, y, x) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// dropOrder: which loser of the WB round (drop) meets each LB survivor (lbPrev[j] meets drop[perm[j]]). The
+// candidates are j XOR mask (reverse = mask len-1, the classic order, tried first; swapped halves, quarters, ...);
+// the one with the fewest possible rematches in this round, then in the next LB round (survivors paired 2j, 2j+1),
+// wins. Deterministic. The old fixed reverse order allowed rematches in LB round 4 of 32+ player brackets that a
+// half swap avoids.
+func dropOrder(ms []*TMatch, lbPrev, drop []int, pool map[int][]int) []int {
+	n := len(lbPrev)
+	best, bestNow, bestNext := []int(nil), 0, 0
+	masks := []int{n - 1}
+	for mask := 0; mask < n-1; mask++ {
+		masks = append(masks, mask)
+	}
+	for _, mask := range masks {
+		perm := make([]int, n)
+		now, next := 0, 0
+		merged := make([][]int, n)
+		for j := range perm {
+			perm[j] = j ^ mask
+			if lbConflict(ms, pool[lbPrev[j]], []int{drop[perm[j]]}) {
+				now++
+			}
+			merged[j] = append(append([]int(nil), pool[lbPrev[j]]...), drop[perm[j]])
+		}
+		for j := 0; j+1 < n; j += 2 {
+			if lbConflict(ms, merged[j], merged[j+1]) {
+				next++
+			}
+		}
+		if best == nil || now < bestNow || (now == bestNow && next < bestNext) {
+			best, bestNow, bestNext = perm, now, next
+		}
+	}
+	return best
 }
 
 // slot resolves a source to a player id ("" = not known yet).
