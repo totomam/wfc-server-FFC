@@ -27,7 +27,8 @@ var tournamentCommand = &discordgo.ApplicationCommand{
 			Options: []*discordgo.ApplicationCommandOption{
 				{Type: discordgo.ApplicationCommandOptionString, Name: "name", Description: "Tournament name", Required: true, MaxLength: 60},
 				{Type: discordgo.ApplicationCommandOptionString, Name: "format", Description: "Format", Required: true, Choices: []*discordgo.ApplicationCommandOptionChoice{
-					{Name: "Double elimination", Value: FormatDoubleElim}, {Name: "Swiss", Value: FormatSwiss}}},
+					{Name: "Double elimination", Value: FormatDoubleElim}, {Name: "Swiss", Value: FormatSwiss},
+					{Name: "Round robin", Value: FormatRoundRobin}}},
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "best_of", Description: "Battles per set", Required: true, Choices: []*discordgo.ApplicationCommandOptionChoice{
 					{Name: "Best of 1", Value: 1}, {Name: "Best of 3", Value: 3}, {Name: "Best of 5", Value: 5}}},
 				{Type: discordgo.ApplicationCommandOptionString, Name: "signup_deadline", Description: "Sign-ups close at YYYY-MM-DD HH:MM (Eastern)"},
@@ -123,7 +124,7 @@ func (b *Bot) tCreate(i *discordgo.InteractionCreate, g *GuildConfig, opts []*di
 	if t.Seeding == "" {
 		t.Seeding = "elo"
 	}
-	if t.Name == "" || (t.Format != FormatDoubleElim && t.Format != FormatSwiss) || !ValidBestOf(t.BestOf) {
+	if t.Name == "" || (t.Format != FormatDoubleElim && t.Format != FormatSwiss && t.Format != FormatRoundRobin) || !ValidBestOf(t.BestOf) {
 		b.editReply(i, "Pick a name, a format and best of 1, 3 or 5.")
 		return
 	}
@@ -347,8 +348,15 @@ func (b *Bot) startTournament(ctx context.Context, t *Tournament, ps []TPlayer) 
 		t.SwissRounds = SwissRounds(len(ps))
 	}
 	t.State, t.StartedAt, t.Round = TStateRunning, b.now(), 1
-	if t.Format == FormatSwiss {
+	switch t.Format {
+	case FormatSwiss:
 		ms = SwissRoundMatches(nil, ps, 1)
+	case FormatRoundRobin:
+		ids := make([]string, len(ps))
+		for k, p := range ps {
+			ids[k] = p.ID
+		}
+		ms = NewRoundRobin(ids)
 	}
 	if err := b.store.SaveTMatches(ctx, t.ID, ms); err != nil {
 		return "Couldn't save the bracket. Try again."
@@ -521,10 +529,23 @@ func (b *Bot) advance(ctx context.Context, t *Tournament) {
 		}
 	}
 	champion := ""
-	if t.Format == FormatDoubleElim {
+	switch t.Format {
+	case FormatDoubleElim:
 		ResolveDoubleElim(ms, seeds, dropped)
 		champion = DoubleElimChampion(ms)
-	} else {
+	case FormatRoundRobin:
+		round, over := AdvanceRoundRobin(ms, t.Round, dropped, activeCount(ps))
+		t.Round = round
+		if over {
+			ids := make([]string, 0, len(ps))
+			rating := map[string]float64{}
+			for _, p := range ps {
+				ids = append(ids, p.ID)
+				rating[p.ID] = p.Rating
+			}
+			champion = SwissChampion(RoundRobinStandings(ids, rating, ms), dropped)
+		}
+	default:
 		ForfeitDropped(ms, dropped)
 		if roundDone(ms, t.Round) {
 			if t.Round >= t.SwissRounds || activeCount(ps) < 2 {
@@ -567,7 +588,7 @@ func (b *Bot) advance(ctx context.Context, t *Tournament) {
 func roundDone(ms []*TMatch, round int) bool {
 	any := false
 	for _, m := range ms {
-		if m.Bracket == BracketSwiss && m.Round == round {
+		if (m.Bracket == BracketSwiss || m.Bracket == BracketRoundRobin) && m.Round == round {
 			any = true
 			if m.State != TMDone {
 				return false
@@ -679,8 +700,11 @@ func (b *Bot) tournamentText(ctx context.Context, t *Tournament) string {
 		rating[p.ID] = p.Rating
 	}
 	var st []Standing
-	if t.Format == FormatSwiss {
+	switch t.Format {
+	case FormatSwiss:
 		st = SwissStandings(ids, rating, ms)
+	case FormatRoundRobin:
+		st = RoundRobinStandings(ids, rating, ms)
 	}
 	text := TournamentText(t, ms, st, names)
 	if t.State == TStateSignup || t.State == TStateCheckIn {
@@ -842,8 +866,8 @@ func (b *Bot) tNextRound(i *discordgo.InteractionCreate, g *GuildConfig) {
 	if !ok {
 		return
 	}
-	if t.Format != FormatSwiss {
-		b.editReply(i, "Only Swiss tournaments have rounds to start; the bracket moves on by itself.")
+	if t.Format != FormatSwiss && t.Format != FormatRoundRobin {
+		b.editReply(i, "Only Swiss and round robin tournaments have rounds to start; the bracket moves on by itself.")
 		return
 	}
 	var open []string

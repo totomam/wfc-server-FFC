@@ -24,10 +24,13 @@ func RoundLabel(m *TMatch) string {
 	return fmt.Sprintf("Round %d", m.Round)
 }
 
-// FormatLabel: "double elimination" / "Swiss".
+// FormatLabel: "double elimination" / "Swiss" / "round robin".
 func FormatLabel(f string) string {
-	if f == FormatSwiss {
+	switch f {
+	case FormatSwiss:
 		return "Swiss"
+	case FormatRoundRobin:
+		return "round robin"
 	}
 	return "double elimination"
 }
@@ -89,8 +92,8 @@ func TournamentText(t *Tournament, ms []*TMatch, standings []Standing, names map
 		}
 	}
 	for _, m := range ms {
-		if m.NotNeeded {
-			continue
+		if m.NotNeeded || (m.Bracket == BracketRoundRobin && m.Round > t.Round) {
+			continue // round robin: rounds not open yet aren't shown
 		}
 		if l := RoundLabel(m); l != label {
 			flush()
@@ -118,6 +121,17 @@ func TournamentText(t *Tournament, ms []*TMatch, standings []Standing, names map
 				break
 			}
 			lines = append(lines, fmt.Sprintf("%2d. %s %2d · %d", k+1, codeName(names, s.ID, 14), s.Points, s.Buchholz))
+		}
+		blocks = append(blocks, strings.Join(lines, "\n"))
+	}
+	if t.Format == FormatRoundRobin && len(standings) > 0 {
+		lines := []string{fmt.Sprintf("Standings · round %d of %d (points · games ±)", t.Round, RoundRobinRounds(ms))}
+		for k, s := range standings {
+			if k >= 16 {
+				lines = append(lines, fmt.Sprintf("… %d more", len(standings)-k))
+				break
+			}
+			lines = append(lines, fmt.Sprintf("%2d. %s %2d · %+d", k+1, codeName(names, s.ID, 14), s.Points, s.GameDiff))
 		}
 		blocks = append(blocks, strings.Join(lines, "\n"))
 	}
