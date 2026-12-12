@@ -35,3 +35,16 @@ func adminGuard(h http.HandlerFunc) http.HandlerFunc {
 		h(w, r)
 	}
 }
+
+// loopbackOnly wraps a route that only processes on this host may use, whatever adminLoopbackOnly says. Owner
+// decision 2026-12-12: /api/groups lists the players in each open room with their in-game names, profile ids and
+// friend codes, so it is not public; the Discord bot (same host) still reads it. Others get 404, like adminGuard.
+func loopbackOnly(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !isLoopbackAddr(r.RemoteAddr) {
+			http.NotFound(w, r)
+			return
+		}
+		h(w, r)
+	}
+}
