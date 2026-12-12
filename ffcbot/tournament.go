@@ -60,6 +60,14 @@ func DecideSet(bo, aw, bw int) string {
 	return ""
 }
 
+// ValidSetScore: a score a best-of-bo set can end on, for a mod's set result: the winner has exactly Need(bo) wins
+// and the loser fewer. (Sets decided by play can end past Need, e.g. 3–2 in a Bo3 from added-up sessions; a mod
+// enters the set as it would have ended.)
+func ValidSetScore(bo, aw, bw int) bool {
+	n := Need(bo)
+	return (aw == n && bw < n) || (bw == n && aw < n)
+}
+
 // SetTie: both players reached the required wins with the same count: the set can't be decided by play (mods).
 func SetTie(bo, aw, bw int) bool { return aw == bw && aw >= Need(bo) }
 

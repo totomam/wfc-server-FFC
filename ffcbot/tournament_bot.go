@@ -781,8 +781,8 @@ func (b *Bot) tSetResult(i *discordgo.InteractionCreate, g *GuildConfig, opts []
 		b.editReply(i, "Match #"+strconv.Itoa(n)+" isn't playable (its players aren't known yet, or it's a bye).")
 		return
 	}
-	if DecideSet(t.BestOf, aw, bw) == "" {
-		b.editReply(i, fmt.Sprintf("That doesn't decide a best of %d: one player needs at least %d wins and more wins than the other.", t.BestOf, Need(t.BestOf)))
+	if !ValidSetScore(t.BestOf, aw, bw) {
+		b.editReply(i, fmt.Sprintf("That isn't a best of %d result: the winner needs exactly %d wins and the other player fewer.", t.BestOf, Need(t.BestOf)))
 		return
 	}
 	if m.State == TMDone {
@@ -836,7 +836,7 @@ func (b *Bot) setsWithSessions(ctx context.Context, tid int64) map[int]bool {
 
 // SetResult decides set m with aw/bw battle wins (first-listed / second-listed player).
 func SetResult(m *TMatch, aw, bw int, by string) {
-	m.AWins, m.BWins, m.State, m.DecidedBy = aw, bw, TMDone, by
+	m.AWins, m.BWins, m.State, m.DecidedBy, m.Forfeit = aw, bw, TMDone, by, false
 	m.Winner, m.Loser = m.A, m.B
 	if bw > aw {
 		m.Winner, m.Loser = m.B, m.A
