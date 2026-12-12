@@ -89,7 +89,7 @@ func BattleText(m *Match) string {
 		if r.Mismatch() {
 			t := fmt.Sprintf("%s\n%s says %s; %s says %s. These don't match: fix yours with **Report score**, or press ✅ Agree. "+
 				"Still different %s = the mods decide.%s", head, mention(m.A), claimText(m, r.ClaimA), mention(m.B), claimText(m, r.ClaimB),
-				ts(r.FirstAt.Add(ReportWindow), "R"), ref)
+				ts(r.FirstAt.Add(r.Window()), "R"), ref)
 			if m.Reminder == ReminderWindow {
 				t += "\n⏳ About 6 h left to agree before the mods decide."
 			}
@@ -100,7 +100,7 @@ func BattleText(m *Match) string {
 			who, silent, claim = m.B, m.A, r.ClaimB
 		}
 		t := fmt.Sprintf("%s\n%s reported %s. Counts %s unless %s reports something different.%s", head,
-			mention(who), claimText(m, claim), ts(r.FirstAt.Add(ReportWindow), "R"), mention(silent), ref)
+			mention(who), claimText(m, claim), ts(r.FirstAt.Add(r.Window()), "R"), mention(silent), ref)
 		if m.Reminder == ReminderWindow {
 			name := "the other player"
 			if m.ReminderNamed {

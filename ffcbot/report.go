@@ -18,6 +18,8 @@ import "time"
 //       - the one-sided window ends with the claims still different.
 //     Until then either player can change their answer (an equal answer makes it final at once).
 //   - One answered and the other said nothing for ReportWindow (24 h) after the first answer -> the answer counts.
+//     Batch 16: ReportWindowLong (48 h) when the other player wasn't a member of the main server at the first answer
+//     (LongWindow): only the main server's post pings, so they may hear of it later.
 //   - Nobody answered within ExpireAfter (7 days) of the session's end -> expired, nothing counts.
 //   - A final session can be voided by a mod within VoidWindow (7 days) of becoming final.
 //   - Sessions shorter than MinSessionS are stored as skipped and never posted.
@@ -33,6 +35,7 @@ import "time"
 
 const (
 	ReportWindow         = 24 * time.Hour
+	ReportWindowLong     = 48 * time.Hour // batch 16: the silent player isn't in the main server (offshoots never ping)
 	ExpireAfter          = 7 * 24 * time.Hour
 	VoidWindow           = 7 * 24 * time.Hour
 	MinSessionS          = 120 // shorter sessions are skipped (no post): a 30 s connect-and-drop is not a battle
@@ -89,6 +92,17 @@ type Report struct {
 	// ConfirmA/ConfirmB (batch 16): that player's current claim was given while the other's different claim was
 	// on record (or they pressed Send to mods). Both confirmed and different = disputed.
 	ConfirmA, ConfirmB bool
+	// LongWindow (batch 16): the one-sided window is ReportWindowLong, set at the first answer (the bot checks the
+	// silent player's main-server membership then).
+	LongWindow bool
+}
+
+// Window: how long after the first answer the one-sided rule (or the mismatch dispute) applies.
+func (r *Report) Window() time.Duration {
+	if r.LongWindow {
+		return ReportWindowLong
+	}
+	return ReportWindow
 }
 
 // Mismatch: both players answered and the answers differ (waiting for a fix, a confirm or the window).
@@ -145,19 +159,19 @@ func (r *Report) evaluate(now time.Time) {
 			r.finish(a, "players", now)
 		case r.ConfirmA && r.ConfirmB:
 			r.dispute(now)
-		case !now.Before(r.FirstAt.Add(ReportWindow)):
-			r.dispute(r.FirstAt.Add(ReportWindow)) // the window ended with the answers still different
+		case !now.Before(r.FirstAt.Add(r.Window())):
+			r.dispute(r.FirstAt.Add(r.Window())) // the window ended with the answers still different
 		default:
 			r.State = StateWaiting
 		}
 	case a != ClaimNone || b != ClaimNone:
 		r.State = StateWaiting
-		if !now.Before(r.FirstAt.Add(ReportWindow)) {
+		if !now.Before(r.FirstAt.Add(r.Window())) {
 			claim := a
 			if claim == ClaimNone {
 				claim = b
 			}
-			r.finish(claim, "timeout", r.FirstAt.Add(ReportWindow))
+			r.finish(claim, "timeout", r.FirstAt.Add(r.Window()))
 		}
 	default:
 		r.State = StatePending
@@ -274,7 +288,7 @@ func (r *Report) DisputeAuto(userID string, now time.Time) bool {
 func (r *Report) ReminderDue(now time.Time) string {
 	switch r.State {
 	case StateWaiting:
-		if !now.Before(r.FirstAt.Add(ReportWindow - RemindBeforeWindow)) {
+		if !now.Before(r.FirstAt.Add(r.Window() - RemindBeforeWindow)) {
 			return ReminderWindow
 		}
 	case StatePending:

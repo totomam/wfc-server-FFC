@@ -97,6 +97,8 @@ UPDATE matches SET disputed_at = COALESCE(first_at, created_at) WHERE state = 'd
 -- 2026-12-12 batch 16: a claim given while the other's different claim was on record is confirmed (report.go).
 ALTER TABLE matches ADD COLUMN IF NOT EXISTS confirm_a boolean NOT NULL DEFAULT false;
 ALTER TABLE matches ADD COLUMN IF NOT EXISTS confirm_b boolean NOT NULL DEFAULT false;
+-- long_window: the one-sided window is 48 h (the silent player wasn't in the main server at the first answer).
+ALTER TABLE matches ADD COLUMN IF NOT EXISTS long_window boolean NOT NULL DEFAULT false;
 CREATE TABLE IF NOT EXISTS member_settings (
 	discord_id text PRIMARY KEY,
 	hide_board boolean NOT NULL DEFAULT false,  -- hidden from leaderboards (rating kept)
@@ -165,7 +167,7 @@ type Match struct {
 
 const matchCols = `id, a_discord, b_discord, a_pid, b_pid, mtype, started_at, ended_at, duration_s, claim_a, claim_b, first_at, state,
 	outcome, final_at, final_by, voided_by, rated, delta_a, delta_b, after_a, after_b, created_at, capped, t_id, t_key, t_rated,
-	posted, skip_reason, frozen, reminder, reminder_named, disputed_at, disputed_by, modq_reminded, auto_window_done, confirm_a, confirm_b`
+	posted, skip_reason, frozen, reminder, reminder_named, disputed_at, disputed_by, modq_reminded, auto_window_done, confirm_a, confirm_b, long_window`
 
 func scanMatch(row pgx.Row) (*Match, error) {
 	var m Match
@@ -175,7 +177,7 @@ func scanMatch(row pgx.Row) (*Match, error) {
 		&first, &m.Report.State, &m.Report.Outcome, &final, &m.Report.FinalBy, &m.Report.VoidedBy, &m.Rated, &m.DeltaA, &m.DeltaB,
 		&m.AfterA, &m.AfterB, &m.Report.CreatedAt, &m.Capped, &m.TID, &m.TKey, &m.TRated,
 		&m.Posted, &m.SkipReason, &m.Frozen, &m.Reminder, &m.ReminderNamed, &disputed, &m.Report.DisputedBy, &m.ModqReminded, &m.AutoWindowDone,
-		&m.Report.ConfirmA, &m.Report.ConfirmB)
+		&m.Report.ConfirmA, &m.Report.ConfirmB, &m.Report.LongWindow)
 	if err != nil {
 		return nil, err
 	}
@@ -224,9 +226,9 @@ func nullTime(t time.Time) *time.Time {
 func (s *Store) SaveReport(ctx context.Context, m *Match) error {
 	r := m.Report
 	_, err := s.pool.Exec(ctx, `UPDATE matches SET claim_a = $2, claim_b = $3, first_at = $4, state = $5, outcome = $6, final_at = $7,
-		final_by = $8, voided_by = $9, disputed_at = $10, disputed_by = $11, confirm_a = $12, confirm_b = $13 WHERE id = $1`, m.ID, r.ClaimA,
-		r.ClaimB, nullTime(r.FirstAt), r.State, r.Outcome, nullTime(r.FinalAt), r.FinalBy, r.VoidedBy, nullTime(r.DisputedAt), r.DisputedBy,
-		r.ConfirmA, r.ConfirmB)
+		final_by = $8, voided_by = $9, disputed_at = $10, disputed_by = $11, confirm_a = $12, confirm_b = $13, long_window = $14 WHERE id = $1`,
+		m.ID, r.ClaimA, r.ClaimB, nullTime(r.FirstAt), r.State, r.Outcome, nullTime(r.FinalAt), r.FinalBy, r.VoidedBy, nullTime(r.DisputedAt),
+		r.DisputedBy, r.ConfirmA, r.ConfirmB, r.LongWindow)
 	return err
 }
 

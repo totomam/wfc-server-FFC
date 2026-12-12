@@ -479,3 +479,60 @@ func TestMismatchPromptPostgres(t *testing.T) {
 		t.Fatalf("%+v", got.Report)
 	}
 }
+
+// notMember: a fake Discord where the users in out aren't members of the main server.
+type notMember struct {
+	*fakeDiscord
+	out map[string]bool
+}
+
+func (f *notMember) RoundTrip(r *http.Request) (*http.Response, error) {
+	for id := range f.out {
+		if r.Method == "GET" && r.URL.Path == "/api/v9/guilds/"+testMain+"/members/"+id {
+			_, _ = f.fakeDiscord.RoundTrip(r)
+			return &http.Response{StatusCode: 404, Header: http.Header{"Content-Type": {"application/json"}},
+				Body: io.NopCloser(strings.NewReader(`{"message":"Unknown Member","code":10007}`)), Request: r}, nil
+		}
+	}
+	return f.fakeDiscord.RoundTrip(r)
+}
+
+// Batch 16: players only in offshoots hear about reports waiting for them (/reports, /profile, /code), with a link
+// to the copy in their server; a silent player outside the main server gets 48 h.
+func TestOffshootPlayersWaitingPostgres(t *testing.T) {
+	b, fd, fs, s := dbBot(t)
+	ctx := context.Background()
+	b.s.Client = &http.Client{Transport: &notMember{fakeDiscord: fd, out: map[string]bool{"222": true}}}
+	fs.answers["/api/ffc/bot/playtime"] = answer(200, `{"all":{},"last_7_days":{},"days":{}}`)
+	fs.answers["/api/ffc/bot/profiles"] = answer(200, `{"profiles":[{"profile_id":6,"discord_id":"222","name":"Tyra","friend_code":"123456789013"}]}`)
+	now := time.Now()
+	m := &Match{ID: 31, A: "111", B: "222", APID: 1, BPID: 2, StartedAt: now.Add(-time.Hour), EndedAt: now.Add(-50 * time.Minute), DurationS: 600}
+	m.Report = Report{EndedAt: m.EndedAt, State: StatePending}
+	_, _ = s.InsertMatch(ctx, m)
+	_ = s.AddPost(ctx, Post{MatchID: 31, GuildID: testMain, Kind: "battle", ChannelID: "battles", MessageID: "pm"})
+	_ = s.AddPost(ctx, Post{MatchID: 31, GuildID: testOff, Kind: "battle", ChannelID: "offb", MessageID: "po"})
+	b.onInteraction(b.s, slash(testOff, member("222"), "reports"))
+	if out := sentText(fd.take()); !strings.Contains(out, "1 report waiting") || !strings.Contains(out, "channels/"+testOff+"/offb/po") {
+		t.Fatal(out)
+	}
+	b.onInteraction(b.s, slash(testOff, member("222"), "profile"))
+	if out := sentText(fd.take()); !strings.Contains(out, "1 report waiting") {
+		t.Fatal(out)
+	}
+	b.onInteraction(b.s, slash(testOff, member("222"), "code"))
+	calls := fd.take()
+	if last := calls[len(calls)-1]; !strings.Contains(last.Body, "1 report waiting") || !strings.Contains(last.Body, `"flags":64`) {
+		t.Fatal(sentText(calls))
+	}
+	// 111 answers first; 222 isn't in the main server: 48 h, not 24 h.
+	b.onInteraction(b.s, modalSubmit(testMain, member("111"), 31, "2", "0", ""))
+	fd.take()
+	got, _ := s.Match(ctx, 31)
+	if !got.Report.LongWindow || got.Report.Tick(got.Report.FirstAt.Add(25*time.Hour)) || !got.Report.Tick(got.Report.FirstAt.Add(48*time.Hour)) {
+		t.Fatalf("%+v", got.Report)
+	}
+	b.onInteraction(b.s, slash(testMain, member("111"), "reports"))
+	if out := sentText(fd.take()); !strings.Contains(out, "Nothing is waiting") {
+		t.Fatal(out)
+	}
+}

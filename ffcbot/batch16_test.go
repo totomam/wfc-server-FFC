@@ -192,7 +192,7 @@ func TestCommandList(t *testing.T) {
 		}
 		byName[c.Name] = c
 	}
-	players := []string{"link", "code", "unlink", "profile", "leaderboard", "help", "error", "dns", "h2h", "settings", "forget-me", "tournament"}
+	players := []string{"link", "code", "unlink", "profile", "leaderboard", "help", "error", "dns", "h2h", "settings", "forget-me", "reports", "tournament"}
 	mods := []string{"match", "mod", "restore", "tournament-admin"}
 	for _, n := range players {
 		if c := byName[n]; c == nil || c.DefaultMemberPermissions != nil {
@@ -340,5 +340,35 @@ func TestRenderMismatchAndAgree(t *testing.T) {
 	}
 	if s := MismatchText(ClaimB, ClaimDNF, sc(3, 2, 1), "<@111>", t0); !strings.Contains(s, "Your answer (didn't finish) doesn't match <@111>'s (you 2, them 3, 1 draw)") {
 		t.Fatal(s)
+	}
+}
+
+// Batch 16: which open reports wait for a player, and the line with links.
+func TestWaitingReports(t *testing.T) {
+	m := &Match{ID: 5, A: "a", B: "b", Report: Report{State: StatePending, EndedAt: t0}}
+	if !WaitsFor(m, "a") || !WaitsFor(m, "b") || WaitsFor(m, "c") {
+		t.Fatal("pending")
+	}
+	m.Report.Answer(ClaimA, sc(1, 0, 0), t0)
+	if WaitsFor(m, "a") || !WaitsFor(m, "b") {
+		t.Fatal("one answer")
+	}
+	m.Report.Answer(ClaimB, sc(0, 1, 0), t0) // b says b won: a mismatch only b stands by
+	if !WaitsFor(m, "a") || WaitsFor(m, "b") {
+		t.Fatal("mismatch")
+	}
+	m.Report.Answer(ClaimA, sc(0, 1, 0), t0)
+	if WaitsFor(m, "a") || WaitsFor(m, "b") {
+		t.Fatal("final")
+	}
+	ms := []*Match{{ID: 12}, {ID: 13}}
+	if s := WaitingText(ms, map[int64]string{12: "https://discord.com/channels/g/c/m"}); s != "📝 You have 2 reports waiting for your score: [#12](https://discord.com/channels/g/c/m) · #13" {
+		t.Fatal(s)
+	}
+	if WaitingText(nil, nil) != "" || !strings.Contains(WaitingText(ms[:1], nil), "1 report waiting") {
+		t.Fatal("counts")
+	}
+	if r := (Report{LongWindow: true}); r.Window() != 48*time.Hour || (&Report{}).Window() != 24*time.Hour {
+		t.Fatal("window")
 	}
 }

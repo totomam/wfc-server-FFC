@@ -111,6 +111,7 @@ var commands = []*discordgo.ApplicationCommand{
 		{Type: discordgo.ApplicationCommandOptionBoolean, Name: "hide_from_leaderboard", Description: "Leave you off leaderboards (your rating is kept)"},
 	}},
 	{Name: "forget-me", Description: "Delete your FFC BOT data and unlink your profiles"},
+	reportsCommand, // batch 16: reports.go
 	tournamentCommand,
 	// Mods.
 	matchCommand,
@@ -308,6 +309,8 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 			b.cmdSettings(i, d.Options)
 		case "forget-me":
 			b.cmdForgetMe(i)
+		case "reports":
+			b.cmdReports(i)
 		case "match":
 			b.cmdMatch(i, g, d)
 		case "mod":
@@ -383,14 +386,22 @@ func (b *Bot) cmdLink(i *discordgo.InteractionCreate, g *GuildConfig, opts []*di
 		return
 	}
 	if res.AlreadyYours {
-		b.editReply(i, fmt.Sprintf("**%s** is already linked to you.", escapeName(res.Name)))
+		text := fmt.Sprintf("**%s** is already linked to you.", escapeName(res.Name))
+		if w := b.waitingLine(ctx, i.GuildID, user); w != "" {
+			text += "\n" + w
+		}
+		b.editReply(i, text)
 		return
 	}
 	if err := b.store.AddLinkRequest(ctx, LinkRequest{RequestID: res.RequestID, DiscordID: user, GuildID: i.GuildID, ProfileID: res.ProfileID, CreatedAt: b.now()}); err != nil {
 		log.Printf("store link request: %v", err)
 	}
 	b.event(ctx, EventLinkStarted, 0, i.GuildID)
-	b.editReply(i, LinkStepsText(g, b.mainGuild(), res.Name, res.ChallengeCode, b.cfg().AnnounceLinks, b.cfg().MainInviteURL))
+	text := LinkStepsText(g, b.mainGuild(), res.Name, res.ChallengeCode, b.cfg().AnnounceLinks, b.cfg().MainInviteURL)
+	if w := b.waitingLine(ctx, i.GuildID, user); w != "" {
+		text += "\n" + w
+	}
+	b.editReply(i, truncRunes(text, 1990))
 }
 
 // mainGuild: the main server's effective settings (nil when none is configured).
@@ -653,6 +664,9 @@ func (b *Bot) cmdProfile(i *discordgo.InteractionCreate, g *GuildConfig, opts []
 		comps := []discordgo.MessageComponent{}
 		if more {
 			comps = historyButton(target, 1)
+		}
+		if w := b.waitingLine(ctx, g.GuildID, target); w != "" {
+			hist += "\n" + w
 		}
 		b.editReplyComps(i, truncRunes(sb.String()+"\n"+hist, 1990), comps)
 	case CanModerate(g, i.Member):
@@ -1110,7 +1124,7 @@ func (b *Bot) afterAnswer(ctx context.Context, i *discordgo.InteractionCreate, i
 		mine, theirs, other = r.ClaimB, r.ClaimA, m.A
 	}
 	ids := strconv.FormatInt(id, 10)
-	b.followupComps(i, MismatchText(side, mine, theirs, mention(other), r.FirstAt.Add(ReportWindow)),
+	b.followupComps(i, MismatchText(side, mine, theirs, mention(other), r.FirstAt.Add(r.Window())),
 		[]discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
 			discordgo.Button{Label: "Fix mine", Style: discordgo.PrimaryButton, CustomID: "rep:" + ids + ":fix"},
 			discordgo.Button{Label: "Send to mods", Style: discordgo.DangerButton, CustomID: "rep:" + ids + ":mods"},
@@ -1234,6 +1248,10 @@ func (b *Bot) applyClaim(ctx context.Context, i *discordgo.InteractionCreate, id
 		return false
 	}
 	prev := m.Report.State
+	if m.Report.FirstAt.IsZero() {
+		// The first answer: a silent player who isn't in the main server gets 48 h (batch 16).
+		m.Report.LongWindow = b.outsideMain(OtherPlayer(m, side))
+	}
 	if !m.Report.Answer(side, claim, b.now()) {
 		b.followup(i, "This session is already settled.")
 		return false
@@ -1246,6 +1264,20 @@ func (b *Bot) applyClaim(ctx context.Context, i *discordgo.InteractionCreate, id
 	b.event(ctx, EventReportAnswered, m.ID, i.GuildID)
 	b.afterChange(ctx, m, prev)
 	return true
+}
+
+// OtherPlayer: the Discord id of the other side of m.
+func OtherPlayer(m *Match, side string) string {
+	if side == ClaimA {
+		return m.B
+	}
+	return m.A
+}
+
+// outsideMain: user isn't a member of the main server (where battle posts ping). false when unknown.
+func (b *Bot) outsideMain(user string) bool {
+	main := b.mainGuild()
+	return main != nil && !IsTombstone(user) && !b.isMember(main.GuildID, user)
 }
 
 // afterChange: record the state change (prev -> now), replay ratings if a result changed, post to #mod-queue if
@@ -1909,11 +1941,18 @@ func (b *Bot) cmdCode(i *discordgo.InteractionCreate, opts []*discordgo.Applicat
 		return
 	}
 	text, ok := CodeText(ps, optString(opts, "ign"))
+	w := b.waitingLine(ctx, i.GuildID, user) // batch 16: privately, never in the public answer
 	if !ok {
+		if w != "" {
+			text += "\n" + w
+		}
 		b.replyPrivateAfterPublicDefer(i, text)
 		return
 	}
 	b.editReply(i, text)
+	if w != "" {
+		b.followup(i, w)
+	}
 }
 
 // autocompleteCode offers the member's own in-game names for /code.
