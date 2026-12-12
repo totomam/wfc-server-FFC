@@ -408,7 +408,7 @@ func TestRestoreReviewTexts(t *testing.T) {
 			t.Fatalf("%s has no text of its own: %s", code, s)
 		}
 	}
-	if h := HelpText(&GuildConfig{GuildID: "1", Main: true}); !strings.Contains(h, "/restore") || !strings.Contains(h, "never DMs") ||
+	if h := HelpText(&GuildConfig{GuildID: "1", Main: true}); !strings.Contains(HelpTopic(nil, HelpMods), "/restore list") || !strings.Contains(h, "never DMs") ||
 		utf8.RuneCountInString(h) > 4000 {
 		t.Fatal("help:", utf8.RuneCountInString(h))
 	}

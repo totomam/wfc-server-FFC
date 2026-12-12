@@ -372,3 +372,39 @@ func TestWaitingReports(t *testing.T) {
 		t.Fatal("window")
 	}
 }
+
+// Batch 16: /help is a short index; topics answer one section; the mods topic only for mods.
+func TestHelpTopics(t *testing.T) {
+	idx := HelpIndex(false)
+	if lines := strings.Count(idx, "\n") + 1; lines > 10 || len([]rune(idx)) > 600 || strings.Contains(idx, "For mods") {
+		t.Fatalf("index too long for a phone screen (%d lines): %s", lines, idx)
+	}
+	if !strings.Contains(HelpIndex(true), "For mods") {
+		t.Fatal("mods line")
+	}
+	for _, c := range helpCommand.Options[0].Choices {
+		s := HelpTopic(&GuildConfig{Main: true}, c.Value.(string))
+		if s == "" || len([]rune(s)) > 1500 || strings.Contains(strings.ToLower(s), "session") {
+			t.Fatalf("topic %v: %q", c.Value, s)
+		}
+	}
+	if !strings.Contains(HelpTopic(nil, HelpRating), "40 per match won, 30 per draw, 25 per loss") {
+		t.Fatal(HelpTopic(nil, HelpRating))
+	}
+	if HelpTopic(nil, "nope") != "" || len([]rune(HelpText(nil))) > 4000 {
+		t.Fatal("rules post")
+	}
+	b, fd, _ := restoreTestBot(t)
+	b.onInteraction(b.s, slash(testMain, member("1"), "help", strOpt("topic", HelpMods)))
+	if out := sentText(fd.take()); strings.Contains(out, "For mods**\\n") || strings.Contains(out, "/mod unlink-player") || !strings.Contains(out, `"flags":64`) {
+		t.Fatal("mods topic shown to a member:", out)
+	}
+	b.onInteraction(b.s, slash(testMain, member("2", testModRole), "help", strOpt("topic", HelpMods)))
+	if out := sentText(fd.take()); !strings.Contains(out, "/mod unlink-player") {
+		t.Fatal(out)
+	}
+	b.onInteraction(b.s, slash(testMain, member("3"), "help", strOpt("topic", HelpBattles)))
+	if out := sentText(fd.take()); !strings.Contains(out, "Agree") {
+		t.Fatal(out)
+	}
+}

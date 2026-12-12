@@ -308,35 +308,116 @@ func (b *Bot) startupMessage() {
 
 // ---------------------------------------------------------------- /help and the rules post
 
-// HelpText: the rules, for /help and the pinned rules post. Every time is a Discord timestamp or a duration.
-func HelpText(g *GuildConfig) string {
+// /help by topic (batch 16, owner): /help shows a short index that fits one phone screen; /help topic:<x> shows one
+// section. The mods topic is answered only to mods (that server's mod role, Manage Server or Administrator). Plain
+// words for casual players: a "match" is everything two players play in one online connection (the code says
+// session).
+
+const (
+	HelpLinking     = "linking"
+	HelpBattles     = "battles"
+	HelpRating      = "rating"
+	HelpTournaments = "tournaments"
+	HelpConnection  = "connection"
+	HelpData        = "data"
+	HelpMods        = "mods"
+)
+
+var helpCommand = &discordgo.ApplicationCommand{Name: "help", Description: "How FFC BOT works (pick a topic for details)",
+	Options: []*discordgo.ApplicationCommandOption{{Type: discordgo.ApplicationCommandOptionString, Name: "topic", Description: "Which part",
+		Choices: []*discordgo.ApplicationCommandOptionChoice{
+			{Name: "Linking your game", Value: HelpLinking}, {Name: "Battles and reports", Value: HelpBattles},
+			{Name: "Rating and levels", Value: HelpRating}, {Name: "Tournaments", Value: HelpTournaments},
+			{Name: "Connection help", Value: HelpConnection}, {Name: "Your data", Value: HelpData}, {Name: "For mods", Value: HelpMods}}}}}
+
+// HelpIndex: the short /help answer (mods = add the mods line).
+func HelpIndex(mods bool) string {
+	lines := []string{
+		"**FFC BOT help** · `/help topic:` for details",
+		"• **Linking your game**: `/link`, `/code`",
+		"• **Battles and reports**: report your scores",
+		"• **Rating and levels**",
+		"• **Tournaments**",
+		"• **Connection help**: error codes, DNS",
+		"• **Your data**: profile, settings, delete",
+	}
+	if mods {
+		lines = append(lines, "• **For mods**")
+	}
+	return strings.Join(append(lines, "**Start:** `/link <your friend code>`, battle a linked friend online, then press **Report score** on the post."), "\n")
+}
+
+// HelpTopic: one section ("" for an unknown topic).
+func HelpTopic(g *GuildConfig, topic string) string {
 	where := "this server's battle-report channel"
 	if g != nil && !g.Main {
 		where = "the main FFC server's battle-report channel (a copy without pings appears here too)"
 	}
-	return strings.Join([]string{
-		"**How FFC BOT works**",
-		"**Linking** · `/link <friend code>` gives you a one-time friend code. Add it in the game, connect to Wi-Fi, and your profile is linked. `/code` shows your friend codes; `/unlink` removes one.",
-		"**Battle reports** · When two linked players finish a session (everything you played before disconnecting), a post appears in " + where + ". Press **Report score**: **My wins** = battles *you* won, **Their wins** = battles your opponent won, **Draws** = drawn battles. Or press **Didn't finish**.",
-		"· Both answers match → the result counts. Only one player answers → it counts 24 h later unless the other disagrees (a reminder line appears 6 h before). Answers differ → the mods decide. Nobody answers in 7 days → it expires.",
-		"· Modded ROM: when both consoles report every battle, the score is filled in for you; press **Dispute** within 24 h if it's wrong.",
-		"**Rating (Elo)** · One rating per Discord account, start 1000. One change per session: whoever won more battles wins it (equal = a draw). Daily limits per server day (from 6 AM Eastern): 3 rated sessions with the same player, 20 in total; extra sessions still count in your battle record.",
-		"**Levels** · Levels 1–10 from season XP: 36 XP per active hour (up to 4 h a day) + 40 per rated session won, 30 per draw, 25 per loss. Seasons reset every quarter; Elo does not.",
-		"**Leaderboard** · No recent rated session (30 days by default) = off the leaderboard until you play again; your rating is kept.",
-		"**Connection help** · `/error code:<number>` explains an error code; `/dns` shows our DNS and Wi-Fi tips.",
-		"**Tournaments** · `/tournament join` when one is open. Play your set as a normal friend battle and report it as usual; first to the needed wins (best of 1/3/5) takes it. Press **Ready** on your pairing post (when the tournament has a no-show time, a player who isn't ready by then while the opponent is loses the set). `/tournament bracket` shows the bracket.",
-		"**Friend-code restore** · If the restore page gives you an R-code (like R-12), post it in the main FFC server or ask a mod there; that code is all a mod needs (the bot never DMs). A mod checks the friend code is really yours before moving it onto your profile, and may post a code for you to add in the game to show which profile is your console (error 60000 while connecting is expected; it still counts). Main-server mods: `/restore list` shows the codes; `/restore resolve|dismiss|undo|check` acts on one.",
-		"**Your data** · `/profile` (with your last matches), `/h2h @player`, `/leaderboard`. `/settings` hides you from leaderboards. `/forget-me` deletes your bot data.",
-	}, "\n")
+	switch topic {
+	case HelpLinking:
+		return strings.Join([]string{"**Linking your game**",
+			"`/link <friend code>` gives you a one-time friend code. Add it to your friend roster in the game, then go online (the Wi-Fi menu). Your profile is linked within a minute; the code works for 15 minutes.",
+			"`/code` shows your friend codes so others can add you. `/unlink` removes a profile. You can link more than one profile."}, "\n")
+	case HelpBattles:
+		return strings.Join([]string{"**Battles and reports**",
+			"A **match** is everything you and a linked friend play in one online connection, until one of you disconnects. When it ends, a post appears in " + where + ".",
+			"Press **Report score**: **My wins** = battles you won, **Their wins** = battles your opponent won, **Draws**. Or press **Didn't finish**.",
+			"Once one of you has reported, the other can press **✅ Agree** in one go. If your scores don't match, you're asked privately to fix yours or send it to the mods.",
+			"Only one of you reports: it counts after 24 hours (48 hours when the other player isn't in the main server). Nobody reports within 7 days: it doesn't count.",
+			"Modded ROM: the score is filled in for you; press **Dispute** within 24 hours if it's wrong.",
+			"`/reports` lists the matches waiting for your score."}, "\n")
+	case HelpRating:
+		return strings.Join([]string{"**Rating and levels**",
+			"**Rating** (Elo): one per Discord account, starting at 1000. Each match changes it once: whoever won more battles wins the match (equal = a draw).",
+			fmt.Sprintf("Per day (the day starts at 6 AM Eastern), only your first %d matches against the same player and %d matches in total change your rating; later ones still count in your battle record.", PairDailyRated, PlayerDailyRated),
+			fmt.Sprintf("Leaderboard: %d matches that counted for rating, and one in the last 30 days. Play again and you're back.", LeaderboardMinN),
+			fmt.Sprintf("**Levels** 1–10 from season XP: 36 XP per hour you play (up to 4 hours a day), plus %d per match won, %d per draw, %d per loss (matches that counted for rating).", XPWin, XPDraw, XPLoss),
+			"Seasons last three months: levels start again at 1, your rating stays."}, "\n")
+	case HelpTournaments:
+		return strings.Join([]string{"**Tournaments**",
+			"`/tournament join` when one is open, `/tournament leave` before it starts, `/tournament drop` to stop playing, `/tournament bracket` to see it.",
+			"Play your set as a normal friend battle and report it as usual; the first to the needed wins (best of 1, 3 or 5) takes the set. Press **Ready** on your pairing post. If the tournament has a no-show time, a player who isn't ready by then while the opponent is loses the set.",
+			"Tournament matches never change your rating."}, "\n")
+	case HelpConnection:
+		return strings.Join([]string{"**Connection help**",
+			"`/error code:<number>` explains an error code. `/dns` shows our DNS and Wi-Fi tips.",
+			"**Friend-code restore:** if the restore page gives you an R-code (like R-12), post it in the main FFC server or ask a mod there; that code is all a mod needs (the bot never DMs). A mod checks the friend code is really yours before moving it onto your profile, and may post a code for you to add in the game (error 60000 while connecting is expected then; it still counts)."}, "\n")
+	case HelpData:
+		return strings.Join([]string{"**Your data**",
+			"`/profile`: your rating, record, playtime, level and last matches (`/profile @someone` for others). `/h2h @player`: your record against them. `/leaderboard`. `/reports`: matches waiting for your score.",
+			"`/settings hide_from_leaderboard:True` keeps you off the leaderboards (and others can't see your playtime).",
+			"`/forget-me` unlinks your profiles and deletes your bot data; old posts then say \"(deleted player)\". The bot never DMs you."}, "\n")
+	case HelpMods:
+		return strings.Join([]string{"**For mods**",
+			"Main-server mods: the mod-queue buttons settle disputed matches; `/match create|set-score|void`; `/mod unlink-player|transfer|export|stats`; `/restore list|resolve|dismiss|undo|check` for R-codes. A mod's own matches are decided by another mod.",
+			"Any server's mods: `/tournament-admin create|start|forfeit|set-result|next-round|cancel`.",
+			"Server admins (Manage Server): `/setup` for channels, the mod role and the rules post. Every mod action goes to the mod log."}, "\n")
+	}
+	return ""
 }
 
-var helpCommand = &discordgo.ApplicationCommand{Name: "help", Description: "How FFC BOT works: reports, ratings, levels, tournaments"}
+// HelpText: the rules post (pinned by /setup post_rules): the player topics in one embed.
+func HelpText(g *GuildConfig) string {
+	var parts []string
+	for _, t := range []string{HelpLinking, HelpBattles, HelpRating, HelpTournaments, HelpConnection, HelpData} {
+		parts = append(parts, HelpTopic(g, t))
+	}
+	return strings.Join(parts, "\n\n")
+}
 
-func (b *Bot) cmdHelp(i *discordgo.InteractionCreate, g *GuildConfig, _ string) {
+func (b *Bot) cmdHelp(i *discordgo.InteractionCreate, g *GuildConfig, topic string) {
+	mods := IsMod(g, i.Member) || CanSetup(i.Member)
+	text := HelpIndex(mods)
+	if topic != "" {
+		text = HelpTopic(g, topic)
+		if text == "" || (topic == HelpMods && !mods) {
+			text = HelpIndex(mods)
+		}
+	}
 	err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
 		Type: discordgo.InteractionResponseChannelMessageWithSource,
 		Data: &discordgo.InteractionResponseData{Flags: discordgo.MessageFlagsEphemeral, AllowedMentions: noMentions(),
-			Embeds: []*discordgo.MessageEmbed{{Description: truncRunes(HelpText(g), 4000)}}},
+			Embeds: []*discordgo.MessageEmbed{{Description: truncRunes(text, 4000)}}},
 	})
 	if err != nil {
 		log.Printf("help: %v", err)
