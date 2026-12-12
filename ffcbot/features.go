@@ -292,7 +292,18 @@ func (b *Bot) startupMessage() {
 	if _, err := b.store.Meta(ctx, "battle_cursor"); err != nil {
 		db = "NOT answering"
 	}
-	b.modLogMain(ctx, fmt.Sprintf("🤖 FFC BOT started %s · game API %s · database %s · %d server(s)", Version(), api, db, len(b.guildList())))
+	line := fmt.Sprintf("🤖 FFC BOT started %s · game API %s · database %s · %d server(s)", Version(), api, db, len(b.guildList()))
+	main := b.mainGuild()
+	if main == nil || main.ModQueueChannel == "" {
+		line += " · no mod queue channel set"
+	}
+	if main == nil || main.LogChannel == "" {
+		// modLogMain writes it to the journal (there is no channel); batch 16: and says so.
+		b.modLogMain(ctx, line+" · no mod log channel set")
+		return
+	}
+	log.Print(line) // the journal gets the startup line too
+	b.modLogMain(ctx, line)
 }
 
 // ---------------------------------------------------------------- /help and the rules post

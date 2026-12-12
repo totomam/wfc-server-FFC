@@ -248,7 +248,7 @@ func (b *Bot) cmdSetup(i *discordgo.InteractionCreate, g *GuildConfig, opts []*d
 	b.reloadGuilds(ctx)
 	log.Printf("setup in %s by %s", g.GuildID, i.Member.User.ID)
 	cur := *b.guild(g.GuildID)
-	text := SetupText(cur)
+	text := SetupText(cur) + SetupWarnings(cur)
 	text += b.statusSetupLine(g) // batch 14: status.go
 	if postRules {
 		text += "\n" + b.postRules(&cur)
@@ -297,6 +297,25 @@ func SetupText(g GuildConfig) string {
 		"Weekly leaderboard shows: " + weekly,
 		"Status: " + trust,
 	}, "\n")
+}
+
+// SetupWarnings: what the main server still lacks (batch 16, owner): without a mod log channel mod actions are only
+// in the bot's journal; without a mod queue disputes go nowhere. "" when nothing is missing (offshoots: nothing).
+func SetupWarnings(g GuildConfig) string {
+	if !g.Main {
+		return ""
+	}
+	var out []string
+	if g.ModQueueChannel == "" {
+		out = append(out, "⚠️ No mod queue channel: disputed results have nowhere to go. Set `modqueue_channel`.")
+	}
+	if g.LogChannel == "" {
+		out = append(out, "⚠️ No mod log channel: mod actions and bot alerts only go to the bot's journal. Set `log_channel`.")
+	}
+	if len(out) == 0 {
+		return ""
+	}
+	return "\n" + strings.Join(out, "\n")
 }
 
 // cmdLeaderboardScoped: global board with this server's names; scope "here" keeps only this server's members. page

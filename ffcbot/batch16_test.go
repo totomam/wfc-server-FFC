@@ -83,3 +83,16 @@ func TestLinkStepsText(t *testing.T) {
 		t.Fatal(linkWhere(off))
 	}
 }
+
+// Batch 16: /setup warns when the main server has no mod log or mod queue channel.
+func TestSetupWarnings(t *testing.T) {
+	if s := SetupWarnings(GuildConfig{Main: true}); !strings.Contains(s, "No mod queue channel") || !strings.Contains(s, "No mod log channel") {
+		t.Fatal(s)
+	}
+	if s := SetupWarnings(GuildConfig{Main: true, LogChannel: "1", ModQueueChannel: "2"}); s != "" {
+		t.Fatal(s)
+	}
+	if s := SetupWarnings(GuildConfig{}); s != "" {
+		t.Fatal("offshoot warned:", s)
+	}
+}
