@@ -729,7 +729,7 @@ func (b *Bot) tBracket(i *discordgo.InteractionCreate, g *GuildConfig) {
 		b.editReply(i, "No tournaments here yet.")
 		return
 	}
-	b.editReply(i, b.tournamentText(ctx, t))
+	b.editReplyEmbed(i, b.tournamentEmbed(ctx, t)) // an embed reads better on phones than the code block (tournament_bracket.go)
 }
 
 // findTMatch: the current tournament's match by its number (#n), or the open set of a player.
