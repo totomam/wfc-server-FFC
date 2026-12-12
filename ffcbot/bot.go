@@ -340,6 +340,8 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 			b.onForgetConfirm(i, id)
 		case strings.HasPrefix(id, historyPrefix):
 			b.onHistoryButton(i, g, id)
+		case strings.HasPrefix(id, transferPrefix):
+			b.onTransferConfirm(i, g, id)
 		case strings.HasPrefix(id, restoreConfirmPrefix):
 			b.onRestoreConfirm(i, g, id)
 		}

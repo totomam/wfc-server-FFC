@@ -782,6 +782,14 @@ func (b *Bot) replayAndRender(ctx context.Context) {
 
 // ---------------------------------------------------------------- /transfer
 
+// /mod transfer (batch 16, owner): a confirm button first (only the mod who asked can press it), then the move, a
+// mod-log line with how to undo it. The undo is the same command the other way round, and it is only clean when
+// the new account had nothing before (no linked profile, no match): then moving everything back restores exactly
+// the old state. Otherwise an undo would also take the new account's own earlier profiles and matches, so the log
+// says to ask an admin instead.
+
+const transferPrefix = "xfer:"
+
 func (b *Bot) cmdTransfer(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {
 	if !CanModerate(g, i.Member) {
 		b.replyEphemeral(i, onlyModsText(g))
@@ -793,35 +801,95 @@ func (b *Bot) cmdTransfer(i *discordgo.InteractionCreate, g *GuildConfig, opts [
 		return
 	}
 	b.defer_(i, true)
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	ctx, cancel := b.ctx()
 	defer cancel()
-	moved, err := b.api.Transfer(ctx, oldU.ID, newU.ID)
+	clean, err := b.transferClean(ctx, newU.ID)
 	if err != nil {
 		b.editReply(i, "The game server didn't answer, nothing was moved.")
 		return
 	}
+	undo := "It can be undone with the same command the other way round (" + mention(newU.ID) + " has no profile or match yet)."
+	if !clean {
+		undo = "⚠️ " + mention(newU.ID) + " already has profiles or matches: after this they are mixed, and an undo would move those too " +
+			"(ask an admin to sort it out by hand)."
+	}
+	b.editReplyComps(i, fmt.Sprintf("**Move everything of %s to %s?** Their linked profiles, matches, tournament entries, settings "+
+		"and season results move; ratings are recalculated.\n%s", mention(oldU.ID), mention(newU.ID), undo),
+		[]discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
+			discordgo.Button{Label: "Move it", Style: discordgo.DangerButton, CustomID: transferPrefix + oldU.ID + ":" + newU.ID + ":" + i.Member.User.ID},
+		}}})
+}
+
+// transferClean: account id has no linked profile and no match in the bot (an undo of a move onto it is clean).
+func (b *Bot) transferClean(ctx context.Context, id string) (bool, error) {
+	ps, err := b.api.Profiles(ctx, id)
+	if err != nil {
+		return false, err
+	}
+	if len(ps) > 0 {
+		return false, nil
+	}
+	_, n, err := b.store.HistoryPage(ctx, id, 0, 1)
+	return n == 0 && err == nil, err
+}
+
+// onTransferConfirm: the confirm button of /mod transfer, "xfer:<old>:<new>:<mod>".
+func (b *Bot) onTransferConfirm(i *discordgo.InteractionCreate, g *GuildConfig, customID string) {
+	parts := strings.Split(strings.TrimPrefix(customID, transferPrefix), ":")
+	if len(parts) != 3 || parts[0] == parts[1] {
+		return
+	}
+	oldID, newID, mod := parts[0], parts[1], parts[2]
+	if !CanModerate(g, i.Member) {
+		b.replyEphemeral(i, onlyModsText(g))
+		return
+	}
+	if mod != i.Member.User.ID {
+		b.replyEphemeral(i, "That button isn't yours.")
+		return
+	}
+	b.ackUpdate(i)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	clean, err := b.transferClean(ctx, newID)
+	if err != nil {
+		b.replaceComponentMessage(i, "The game server didn't answer, nothing was moved.")
+		return
+	}
+	moved, err := b.api.Transfer(ctx, oldID, newID)
+	if err != nil {
+		b.replaceComponentMessage(i, "The game server didn't answer, nothing was moved.")
+		return
+	}
 	b.mu.Lock()
-	err = b.store.RewriteMember(ctx, oldU.ID, newU.ID, false)
+	err = b.store.RewriteMember(ctx, oldID, newID, false)
 	if err == nil {
 		b.replayAndRender(ctx)
 	}
 	b.mu.Unlock()
 	if err != nil {
-		log.Printf("transfer %s -> %s: %v", oldU.ID, newU.ID, err)
-		b.editReply(i, fmt.Sprintf("Moved %d profile link(s), but moving the bot history failed. Check the logs.", moved))
+		log.Printf("transfer %s -> %s: %v", oldID, newID, err)
+		b.modLogMain(ctx, fmt.Sprintf("🔁 %s moved %s's profile links (%d) to %s, but moving the bot history FAILED: check the logs.",
+			mention(mod), mention(oldID), moved, mention(newID)))
+		b.replaceComponentMessage(i, fmt.Sprintf("Moved %d profile link(s), but moving the bot history failed. Check the logs.", moved))
 		return
 	}
 	// The champion role follows; the old account loses its level roles (the next sync gives the new one its level).
 	for _, gc := range b.guildList() {
 		gs := b.guildSettings(gc.GuildID)
-		if gs.ChampionRole != "" && gs.ChampionHolder == newU.ID {
-			_ = b.s.GuildMemberRoleRemove(gc.GuildID, oldU.ID, gs.ChampionRole)
-			_ = b.s.GuildMemberRoleAdd(gc.GuildID, newU.ID, gs.ChampionRole)
+		if gs.ChampionRole != "" && gs.ChampionHolder == newID {
+			_ = b.s.GuildMemberRoleRemove(gc.GuildID, oldID, gs.ChampionRole)
+			_ = b.s.GuildMemberRoleAdd(gc.GuildID, newID, gs.ChampionRole)
 		}
 	}
-	b.removeMemberRoles(ctx, oldU.ID)
-	b.modLogMain(ctx, fmt.Sprintf("🔁 %s moved %s's profiles (%d) and history to %s.", mention(i.Member.User.ID), mention(oldU.ID), moved, mention(newU.ID)))
-	b.editReply(i, fmt.Sprintf("Moved %d profile link(s) and the history of %s to %s. Ratings recalculated.", moved, mention(oldU.ID), mention(newU.ID)))
+	b.removeMemberRoles(ctx, oldID)
+	undo := fmt.Sprintf("Undo: `/mod transfer old:%s new:%s` (%s had nothing before, so that restores it exactly).", newID, oldID, mention(newID))
+	if !clean {
+		undo = fmt.Sprintf("No simple undo: %s already had profiles or matches, which an undo would move too. Ask an admin.", mention(newID))
+	}
+	b.modLogMain(ctx, fmt.Sprintf("🔁 %s moved %s's profiles (%d) and history to %s. %s", mention(mod), mention(oldID), moved, mention(newID), undo))
+	b.replaceComponentMessage(i, fmt.Sprintf("Moved %d profile link(s) and the history of %s to %s. Ratings recalculated. %s",
+		moved, mention(oldID), mention(newID), undo))
 }
 
 // ---------------------------------------------------------------- /export

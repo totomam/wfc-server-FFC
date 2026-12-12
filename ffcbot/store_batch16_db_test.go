@@ -373,3 +373,47 @@ func TestModsCantDecideOwnMatchesPostgres(t *testing.T) {
 		t.Fatal(ms[0].State)
 	}
 }
+
+// Batch 16: /mod transfer asks first (only the asking mod's button works) and logs how to undo it.
+func TestTransferConfirmPostgres(t *testing.T) {
+	b, fd, fs, s := dbBot(t)
+	ctx := context.Background()
+	mod := member(testMod, testModRole)
+	fs.answers["/api/ffc/bot/profiles"] = answer(200, `{"profiles":[]}`) // the new account has no profile
+	fs.answers["/api/ffc/bot/transfer"] = answer(200, `{"moved":1}`)
+	m := &Match{ID: 3, A: "111", B: "222", APID: 1, BPID: 2, StartedAt: t0, EndedAt: t0.Add(10 * time.Minute), DurationS: 600}
+	m.Report = Report{EndedAt: m.EndedAt, State: StatePending}
+	_, _ = s.InsertMatch(ctx, m)
+	b.onInteraction(b.s, slash(testMain, mod, "mod", subOpt("transfer", userOpt("old", "111"), userOpt("new", "333"))))
+	out := sentText(fd.take())
+	if !strings.Contains(out, transferPrefix+"111:333:"+testMod) || !strings.Contains(out, "can be undone") {
+		t.Fatal(out)
+	}
+	for _, r := range fs.take() {
+		if strings.Contains(r, "/transfer") {
+			t.Fatal("moved before the confirm")
+		}
+	}
+	b.onInteraction(b.s, button(testMain, member("777", testModRole), transferPrefix+"111:333:"+testMod))
+	if out := sentText(fd.take()); !strings.Contains(out, "isn't yours") {
+		t.Fatal(out)
+	}
+	b.onInteraction(b.s, button(testMain, mod, transferPrefix+"111:333:"+testMod))
+	calls := fd.take()
+	logs := modLogPosts(calls)
+	if len(logs) != 1 || !strings.Contains(logs[0], "/mod transfer old:333 new:111") {
+		t.Fatal(sentText(calls))
+	}
+	if got, _ := s.Match(ctx, 3); got.A != "333" {
+		t.Fatal(got.A)
+	}
+	// Onto an account that already has matches: no simple undo.
+	b.onInteraction(b.s, slash(testMain, mod, "mod", subOpt("transfer", userOpt("old", "222"), userOpt("new", "333"))))
+	if out := sentText(fd.take()); !strings.Contains(out, "already has profiles or matches") {
+		t.Fatal(out)
+	}
+	b.onInteraction(b.s, button(testMain, mod, transferPrefix+"222:333:"+testMod))
+	if logs := modLogPosts(fd.take()); len(logs) != 1 || !strings.Contains(logs[0], "No simple undo") {
+		t.Fatal(logs)
+	}
+}
