@@ -574,9 +574,11 @@ func Dependents(ms []*TMatch, key int) []int {
 	return out
 }
 
-// autoDecided: decided without anyone playing (a bye or an unneeded reset): it is simply re-resolved.
+// autoDecided: decided without anyone playing (a bye, an unneeded reset, or a forfeit because a player dropped):
+// it is simply re-resolved (ResolveDoubleElim decides a dropped player's set again). A forfeit by deadline or no-show
+// is a decision of its own and blocks like a played set.
 func autoDecided(m *TMatch) bool {
-	return m.State == TMDone && (m.DecidedBy == "bye" || m.DecidedBy == "not_needed" || m.NotNeeded)
+	return m.State == TMDone && (m.DecidedBy == "bye" || m.DecidedBy == "not_needed" || m.NotNeeded || m.DecidedBy == "forfeit")
 }
 
 // CanRollback: whether set key's result can change without undoing a set that was already played. hasSessions(k)
