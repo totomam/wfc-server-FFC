@@ -270,3 +270,47 @@ func TestProfileHiddenPlaytimePostgres(t *testing.T) {
 		t.Fatal("own profile hides own playtime:", out)
 	}
 }
+
+// Batch 16: /history folded into /profile: your last 5 matches, "More matches" pages privately; a main-server mod
+// gets someone else's list privately; nobody else sees it.
+func TestProfileHistoryPostgres(t *testing.T) {
+	b, fd, fs, s := dbBot(t)
+	ctx := context.Background()
+	fs.answers["/api/ffc/bot/playtime"] = answer(200, `{"all":{},"last_7_days":{},"days":{}}`)
+	for k := int64(1); k <= 7; k++ {
+		at := t0.Add(time.Duration(k) * time.Hour)
+		m := &Match{ID: k, A: "111", B: "222", APID: 1, BPID: 2, StartedAt: at, EndedAt: at.Add(10 * time.Minute), DurationS: 600}
+		m.Report = Report{EndedAt: m.EndedAt, State: StatePending}
+		if _, err := s.InsertMatch(ctx, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b.onInteraction(b.s, slash(testMain, member("111"), "profile"))
+	out := sentText(fd.take())
+	if !strings.Contains(out, "Last matches") || !strings.Contains(out, "`#7`") || strings.Contains(out, "`#2`") ||
+		!strings.Contains(out, historyPrefix+"111:1") {
+		t.Fatal(out)
+	}
+	b.onInteraction(b.s, button(testMain, member("222"), historyPrefix+"111:1"))
+	if out := sentText(fd.take()); !strings.Contains(out, "Only that player") {
+		t.Fatal(out)
+	}
+	b.onInteraction(b.s, button(testMain, member("111"), historyPrefix+"111:1"))
+	out = sentText(fd.take())
+	if !strings.Contains(out, "`#2`") || !strings.Contains(out, "`#1`") || strings.Contains(out, "`#3`") || !strings.Contains(out, `"flags":64`) {
+		t.Fatal(out)
+	}
+	// Someone else's profile: no list for a regular member, a private one for a main-server mod.
+	b.cool.Reset()
+	b.onInteraction(b.s, slash(testMain, member("222"), "profile", userOpt("user", "111")))
+	if out := sentText(fd.take()); strings.Contains(out, "Last matches") {
+		t.Fatal(out)
+	}
+	b.onInteraction(b.s, slash(testMain, member(testMod, testModRole), "profile", userOpt("user", "111")))
+	calls := fd.take()
+	last := calls[len(calls)-1]
+	if !strings.Contains(last.Path, "/webhooks/") || last.Method != "POST" || !strings.Contains(last.Body, "Last matches") ||
+		!strings.Contains(last.Body, `"flags":64`) {
+		t.Fatal(sentText(calls))
+	}
+}

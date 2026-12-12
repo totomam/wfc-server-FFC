@@ -9,7 +9,7 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
-// Batch 14 ownership checks: /restore-review action:Check against the fake game server and fake Discord
+// Batch 14 ownership checks: /restore check (batch 16; was /restore-review action:Check) against the fake game server and fake Discord
 // of restore_test.go. No DMs, steps edited in place, mod gate, nothing mod-only in the public post.
 
 // withoutCheckReads drops the ownership-check reads (batch 14) the restore commands now make next to their own calls.
@@ -61,8 +61,8 @@ func TestRestoreCheck(t *testing.T) {
 	exp := time.Now().Add(10 * time.Minute).UTC().Format(time.RFC3339)
 	mod := member(testMod, testModRole)
 	check := func(m *discordgo.Member, guild string, opts ...*discordgo.ApplicationCommandInteractionDataOption) {
-		all := append([]*discordgo.ApplicationCommandInteractionDataOption{strOpt("ref", "R-12"), strOpt("action", "check")}, opts...)
-		b.onInteraction(b.s, slash(guild, m, "restore-review", all...))
+		all := append([]*discordgo.ApplicationCommandInteractionDataOption{strOpt("ref", "R-12")}, opts...)
+		b.onInteraction(b.s, slash(guild, m, "restore", subOpt("check", all...)))
 	}
 
 	// Not a main-server mod: refused before the game server.
@@ -145,8 +145,8 @@ func TestRestoreCheckExpires(t *testing.T) {
 	exp := time.Now().Add(time.Minute).UTC().Format(time.RFC3339)
 	fs.answers["/api/ffc/bot/owner_check/start"] = answer(200, `{"check_id":8,"kind":"restore","profile_id":1000000001,"challenge_code":"9991-0000-0002","expires_at":"`+exp+`"}`)
 	fs.answers["/api/ffc/bot/owner_check/status"] = answer(200, `{"check_id":8,"state":"expired"}`)
-	b.onInteraction(b.s, slash(testMain, member(testMod, testModRole), "restore-review", strOpt("ref", "R-12"), strOpt("action", "check"),
-		intOpt("profile", 1000000001), userOpt("player", "111")))
+	b.onInteraction(b.s, slash(testMain, member(testMod, testModRole), "restore", subOpt("check", strOpt("ref", "R-12"),
+		intOpt("profile", 1000000001), userOpt("player", "111"))))
 	noDM(t, waitFor(t, fd, "ended without seeing your console"))
 }
 
@@ -157,7 +157,7 @@ func TestRestoreReviewsShowChecks(t *testing.T) {
 		{"check_id":9,"kind":"restore","discord_id":"111","profile_id":1000000001,"ref":"R-12","state":"connected","login_count":2,"presented_old":true},
 		{"check_id":8,"kind":"restore","discord_id":"111","profile_id":1000000001,"ref":"R-12","state":"verified","friend_at":"2026-12-12T01:00:00Z"},
 		{"check_id":7,"kind":"restore","discord_id":"222","profile_id":1000000002,"ref":"R-12","state":"expired"}]}`)
-	b.onInteraction(b.s, slash(testMain, member(testMod, testModRole), "restore-reviews"))
+	b.onInteraction(b.s, slash(testMain, member(testMod, testModRole), "restore", subOpt("list")))
 	reqs := fs.take()
 	if len(reqs) != 2 || !strings.HasPrefix(reqs[1], "GET /api/ffc/bot/owner_checks") {
 		t.Fatal(reqs)
@@ -171,7 +171,7 @@ func TestRestoreReviewsShowChecks(t *testing.T) {
 		}
 	}
 	// The resolve prompt names the latest check of that candidate.
-	b.onInteraction(b.s, slash(testMain, member(testMod, testModRole), "restore-review", strOpt("ref", "R-12"), strOpt("action", "resolve"), intOpt("profile", 1000000002)))
+	b.onInteraction(b.s, slash(testMain, member(testMod, testModRole), "restore", subOpt("resolve", strOpt("ref", "R-12"), intOpt("profile", 1000000002))))
 	if out := sentText(fd.take()); !strings.Contains(out, "Ownership check (latest)") || !strings.Contains(out, "expired") {
 		t.Fatal(out)
 	}

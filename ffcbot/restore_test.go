@@ -14,7 +14,7 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
-// Batch 13: /restore-reviews and /restore-review against a fake game-server bot API (httptest) and a fake Discord
+// Batch 13: /restore list and /restore resolve|dismiss|undo (batch 16; were /restore-reviews and /restore-review) against a fake game-server bot API (httptest) and a fake Discord
 // (an http.RoundTripper under the discordgo session that records every request), through onInteraction.
 
 type discordCall struct {
@@ -140,6 +140,11 @@ func strOpt(name, v string) *discordgo.ApplicationCommandInteractionDataOption {
 	return &discordgo.ApplicationCommandInteractionDataOption{Name: name, Type: discordgo.ApplicationCommandOptionString, Value: v}
 }
 
+// subOpt: a subcommand with its options (batch 16: /restore, /mod, /match, /tournament-admin).
+func subOpt(name string, opts ...*discordgo.ApplicationCommandInteractionDataOption) *discordgo.ApplicationCommandInteractionDataOption {
+	return &discordgo.ApplicationCommandInteractionDataOption{Name: name, Type: discordgo.ApplicationCommandOptionSubCommand, Options: opts}
+}
+
 func intOpt(name string, v float64) *discordgo.ApplicationCommandInteractionDataOption {
 	return &discordgo.ApplicationCommandInteractionDataOption{Name: name, Type: discordgo.ApplicationCommandOptionInteger, Value: v}
 }
@@ -207,9 +212,9 @@ func TestRestoreReviewsPermissions(t *testing.T) {
 		{testOff, &discordgo.Member{User: &discordgo.User{ID: "2"}, Permissions: discordgo.PermissionAdministrator}},
 	} {
 		for _, i := range []*discordgo.InteractionCreate{
-			slash(tc.guild, tc.m, "restore-reviews"),
-			slash(tc.guild, tc.m, "restore-review", strOpt("ref", "R-12"), strOpt("action", "dismiss")),
-			slash(tc.guild, tc.m, "restore-review", strOpt("ref", "R-12"), strOpt("action", "resolve"), intOpt("profile", 1000000001)),
+			slash(tc.guild, tc.m, "restore", subOpt("list")),
+			slash(tc.guild, tc.m, "restore", subOpt("dismiss", strOpt("ref", "R-12"))),
+			slash(tc.guild, tc.m, "restore", subOpt("resolve", strOpt("ref", "R-12"), intOpt("profile", 1000000001))),
 			button(tc.guild, tc.m, "rrv:resolve:12:1000000001:"+tc.m.User.ID),
 			button(tc.guild, tc.m, "rrv:undo:12:0:"+tc.m.User.ID),
 		} {
@@ -229,7 +234,7 @@ func TestRestoreReviewsPermissions(t *testing.T) {
 func TestRestoreReviewsList(t *testing.T) {
 	b, fd, fs := restoreTestBot(t)
 	fs.answers["/api/ffc/bot/restore_reviews"] = answer(200, reviewsJSON)
-	b.onInteraction(b.s, slash(testMain, member(testMod, testModRole), "restore-reviews"))
+	b.onInteraction(b.s, slash(testMain, member(testMod, testModRole), "restore", subOpt("list")))
 	if reqs := withoutCheckReads(fs.take()); len(reqs) != 1 || !strings.HasPrefix(reqs[0], "GET /api/ffc/bot/restore_reviews") {
 		t.Fatal(reqs)
 	}
@@ -248,7 +253,7 @@ func TestRestoreReviewsList(t *testing.T) {
 
 	// The game server down.
 	fs.answers["/api/ffc/bot/restore_reviews"] = nil
-	b.onInteraction(b.s, slash(testMain, member(testMod, testModRole), "restore-reviews"))
+	b.onInteraction(b.s, slash(testMain, member(testMod, testModRole), "restore", subOpt("list")))
 	fs.take()
 	if out := sentText(fd.take()); !strings.Contains(out, "doesn't offer restore reviews yet") {
 		t.Fatal(out)
@@ -261,7 +266,7 @@ func TestRestoreReviewResolveNeedsConfirm(t *testing.T) {
 	mod := member(testMod, testModRole)
 
 	// The command only asks: nothing reaches the game server until the button.
-	b.onInteraction(b.s, slash(testMain, mod, "restore-review", strOpt("ref", "r-12"), strOpt("action", "resolve"), intOpt("profile", 1000000001)))
+	b.onInteraction(b.s, slash(testMain, mod, "restore", subOpt("resolve", strOpt("ref", "r-12"), intOpt("profile", 1000000001))))
 	if reqs := withoutCheckReads(fs.take()); len(reqs) != 0 {
 		t.Fatal("resolved without a confirm:", reqs)
 	}
@@ -311,8 +316,8 @@ func TestRestoreReviewResolveNeedsConfirm(t *testing.T) {
 
 	// Bad input never reaches the server.
 	for _, i := range []*discordgo.InteractionCreate{
-		slash(testMain, mod, "restore-review", strOpt("ref", "R-12"), strOpt("action", "resolve")),
-		slash(testMain, mod, "restore-review", strOpt("ref", "twelve"), strOpt("action", "dismiss")),
+		slash(testMain, mod, "restore", subOpt("resolve", strOpt("ref", "R-12"))),
+		slash(testMain, mod, "restore", subOpt("dismiss", strOpt("ref", "twelve"))),
 		button(testMain, mod, "rrv:resolve:12:0:"+testMod),
 		button(testMain, mod, "rrv:steal:12:1:"+testMod),
 	} {
@@ -330,7 +335,7 @@ func TestRestoreReviewDismissAndUndo(t *testing.T) {
 	fs.answers["/api/ffc/bot/restore_review/undo"] = answer(200, `{"restored_profile_id":123456789,"throwaway_profile_id":1000000001}`)
 	mod := member(testMod, testModRole)
 
-	b.onInteraction(b.s, slash(testMain, mod, "restore-review", strOpt("ref", "R-14"), strOpt("action", "dismiss")))
+	b.onInteraction(b.s, slash(testMain, mod, "restore", subOpt("dismiss", strOpt("ref", "R-14"))))
 	if reqs := fs.take(); len(reqs) != 1 || !strings.Contains(reqs[0], `"dismiss":true`) || !strings.Contains(reqs[0], `"mod_id":"`+testMod+`"`) {
 		t.Fatal(reqs)
 	}
@@ -341,7 +346,7 @@ func TestRestoreReviewDismissAndUndo(t *testing.T) {
 	}
 
 	// Undo: a confirm first, then the server's undo by R-code.
-	b.onInteraction(b.s, slash(testMain, mod, "restore-review", strOpt("ref", "R-12"), strOpt("action", "undo")))
+	b.onInteraction(b.s, slash(testMain, mod, "restore", subOpt("undo", strOpt("ref", "R-12"))))
 	if reqs := fs.take(); len(reqs) != 0 {
 		t.Fatal("undo without a confirm:", reqs)
 	}
@@ -403,7 +408,7 @@ func TestRestoreReviewTexts(t *testing.T) {
 			t.Fatalf("%s has no text of its own: %s", code, s)
 		}
 	}
-	if h := HelpText(&GuildConfig{GuildID: "1", Main: true}); !strings.Contains(h, "/restore-reviews") || !strings.Contains(h, "never DMs") ||
+	if h := HelpText(&GuildConfig{GuildID: "1", Main: true}); !strings.Contains(h, "/restore") || !strings.Contains(h, "never DMs") ||
 		utf8.RuneCountInString(h) > 4000 {
 		t.Fatal("help:", utf8.RuneCountInString(h))
 	}
@@ -411,7 +416,7 @@ func TestRestoreReviewTexts(t *testing.T) {
 	for _, c := range commands {
 		names[c.Name] = true
 	}
-	if !names["restore-reviews"] || !names["restore-review"] {
+	if !names["restore"] || names["restore-reviews"] || names["restore-review"] {
 		t.Fatal("commands not registered")
 	}
 }

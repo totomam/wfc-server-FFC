@@ -325,12 +325,14 @@ func HelpText(g *GuildConfig) string {
 		"**Leaderboard** · No recent rated session (30 days by default) = off the leaderboard until you play again; your rating is kept.",
 		"**Connection help** · `/error code:<number>` explains an error code; `/dns` shows our DNS and Wi-Fi tips.",
 		"**Tournaments** · `/tournament join` when one is open. Play your set as a normal friend battle and report it as usual; first to the needed wins (best of 1/3/5) takes it. Press **Ready** on your pairing post (when the tournament has a no-show time, a player who isn't ready by then while the opponent is loses the set). `/tournament bracket` shows the bracket.",
-		"**Friend-code restore** · If the restore page gives you an R-code (like R-12), post it in the main FFC server or ask a mod there; that code is all a mod needs (the bot never DMs). A mod checks the friend code is really yours before moving it onto your profile, and may post a code for you to add in the game to show which profile is your console (error 60000 while connecting is expected; it still counts). Main-server mods: `/restore-reviews` lists the codes, `/restore-review` resolves, dismisses, undoes or checks one.",
-		"**Your data** · `/profile`, `/h2h @player`, `/history` (your sessions), `/leaderboard`. `/settings` hides you from leaderboards or from reminder lines. `/forget-me` deletes your bot data.",
+		"**Friend-code restore** · If the restore page gives you an R-code (like R-12), post it in the main FFC server or ask a mod there; that code is all a mod needs (the bot never DMs). A mod checks the friend code is really yours before moving it onto your profile, and may post a code for you to add in the game to show which profile is your console (error 60000 while connecting is expected; it still counts). Main-server mods: `/restore list` shows the codes; `/restore resolve|dismiss|undo|check` acts on one.",
+		"**Your data** · `/profile` (with your last matches), `/h2h @player`, `/leaderboard`. `/settings` hides you from leaderboards. `/forget-me` deletes your bot data.",
 	}, "\n")
 }
 
-func (b *Bot) cmdHelp(i *discordgo.InteractionCreate, g *GuildConfig) {
+var helpCommand = &discordgo.ApplicationCommand{Name: "help", Description: "How FFC BOT works: reports, ratings, levels, tournaments"}
+
+func (b *Bot) cmdHelp(i *discordgo.InteractionCreate, g *GuildConfig, _ string) {
 	err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
 		Type: discordgo.InteractionResponseChannelMessageWithSource,
 		Data: &discordgo.InteractionResponseData{Flags: discordgo.MessageFlagsEphemeral, AllowedMentions: noMentions(),
@@ -384,9 +386,6 @@ func (b *Bot) cmdSettings(i *discordgo.InteractionCreate, opts []*discordgo.Appl
 	if v, ok := optBool(opts, "hide_from_leaderboard"); ok {
 		st.HideBoard, changed = v, true
 	}
-	if v, ok := optBool(opts, "reminders"); ok {
-		st.Reminders, changed = v, true
-	}
 	if changed {
 		if err := b.store.SetSettings(ctx, user, st); err != nil {
 			b.replyEphemeral(i, "Couldn't save that. Try again.")
@@ -396,7 +395,8 @@ func (b *Bot) cmdSettings(i *discordgo.InteractionCreate, opts []*discordgo.Appl
 	b.replyEphemeral(i, SettingsText(st, changed))
 }
 
-// SettingsText: a member's settings for the /settings reply.
+// SettingsText: a member's settings for the /settings reply. (Batch 16: the reminders setting was cut; reminder lines
+// never pinged, and the post names both players anyway.)
 func SettingsText(st MemberSettings, changed bool) string {
 	head := "**Your settings**"
 	if changed {
@@ -404,13 +404,9 @@ func SettingsText(st MemberSettings, changed bool) string {
 	}
 	board := "shown on leaderboards"
 	if st.HideBoard {
-		board = "hidden from leaderboards (your rating is kept)"
+		board = "hidden from leaderboards (your rating is kept; others can't see your playtime)"
 	}
-	rem := "reminder lines name you (no pings)"
-	if !st.Reminders {
-		rem = "reminder lines don't name you"
-	}
-	return head + ":\n· " + board + "\n· " + rem
+	return head + ":\n· " + board
 }
 
 // ---------------------------------------------------------------- /h2h
@@ -893,7 +889,7 @@ func (b *Bot) cmdExport(i *discordgo.InteractionCreate, g *GuildConfig) {
 // ---------------------------------------------------------------- /match create, /match set-score
 
 var matchCommand = &discordgo.ApplicationCommand{
-	Name: "match", Description: "Main-server mods: enter or correct a session result",
+	Name: "match", Description: "Main-server mods: enter, correct or void a match result", DefaultMemberPermissions: &permModOnly,
 	Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "create", Description: "Enter a session the server missed",
 			Options: []*discordgo.ApplicationCommandOption{
@@ -912,6 +908,10 @@ var matchCommand = &discordgo.ApplicationCommand{
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "draws", Description: "Drawn battles", MinValue: ptrF(0), MaxValue: MaxPerField},
 				{Type: discordgo.ApplicationCommandOptionBoolean, Name: "didnt_finish", Description: "The session didn't finish (no result)"},
 			}},
+		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "void", Description: "Void a match (within 7 days of its result)",
+			Options: []*discordgo.ApplicationCommandOption{
+				{Type: discordgo.ApplicationCommandOptionInteger, Name: "match", Description: "Match number (the #number on its post)", Required: true},
+			}},
 	},
 }
 
@@ -926,6 +926,8 @@ func (b *Bot) cmdMatch(i *discordgo.InteractionCreate, g *GuildConfig, d discord
 		b.matchCreate(i, opts)
 	case "set-score":
 		b.matchSetScore(i, opts)
+	case "void":
+		b.cmdVoid(i, g, opts)
 	}
 }
 

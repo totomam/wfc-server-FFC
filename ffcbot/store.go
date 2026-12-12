@@ -427,9 +427,17 @@ func (s *Store) MatchesOf(ctx context.Context, id string) ([]*Match, error) {
 	return s.queryMatches(ctx, `WHERE a_discord = $1 OR b_discord = $1 ORDER BY id`, id)
 }
 
-// History: a player's latest matches.
-func (s *Store) History(ctx context.Context, discordID string, limit int) ([]*Match, error) {
-	return s.queryMatches(ctx, `WHERE a_discord = $1 OR b_discord = $1 ORDER BY id DESC LIMIT $2`, discordID, limit)
+// HistoryPage: a player's matches newest first (by start; skipped ones left out), limit from offset, and how many
+// there are in all (/profile's match list, batch 16).
+func (s *Store) HistoryPage(ctx context.Context, discordID string, offset, limit int) ([]*Match, int, error) {
+	var total int
+	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM matches WHERE (a_discord = $1 OR b_discord = $1) AND state <> 'skipped'`,
+		discordID).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	ms, err := s.queryMatches(ctx, `WHERE (a_discord = $1 OR b_discord = $1) AND state <> 'skipped' ORDER BY started_at DESC, id DESC
+		OFFSET $2 LIMIT $3`, discordID, offset, limit)
+	return ms, total, err
 }
 
 // SaveReplay stores ratings and per-match deltas; returns the ids whose shown numbers changed.

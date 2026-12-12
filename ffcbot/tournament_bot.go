@@ -20,10 +20,22 @@ import (
 
 const ChampionRoleName = "FFC Champion"
 
+// Batch 16 (owner): players use /tournament, mods /tournament-admin (hidden from regular members; the bot's
+// CanRunTournament check is the real gate).
 var tournamentCommand = &discordgo.ApplicationCommand{
-	Name: "tournament", Description: "Tournaments",
+	Name: "tournament", Description: "Tournaments: join, leave, drop out, see the bracket",
 	Options: []*discordgo.ApplicationCommandOption{
-		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "create", Description: "Mods: create a tournament (sign-ups open)",
+		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "join", Description: "Join this server's open tournament"},
+		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "leave", Description: "Leave before it starts"},
+		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "drop", Description: "Drop out (after the start you forfeit your remaining sets)"},
+		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "bracket", Description: "Show the bracket / standings"},
+	},
+}
+
+var tournamentAdminCommand = &discordgo.ApplicationCommand{
+	Name: "tournament-admin", Description: "This server's mods: run a tournament", DefaultMemberPermissions: &permModOnly,
+	Options: []*discordgo.ApplicationCommandOption{
+		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "create", Description: "Create a tournament (sign-ups open)",
 			Options: []*discordgo.ApplicationCommandOption{
 				{Type: discordgo.ApplicationCommandOptionString, Name: "name", Description: "Tournament name", Required: true, MaxLength: 60},
 				{Type: discordgo.ApplicationCommandOptionString, Name: "format", Description: "Format", Required: true, Choices: []*discordgo.ApplicationCommandOptionChoice{
@@ -40,21 +52,17 @@ var tournamentCommand = &discordgo.ApplicationCommand{
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "check_in_minutes", Description: "Check-in before the start (0 = none)", MinValue: ptrF(0), MaxValue: 1440},
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "noshow_minutes", Description: "Minutes to press Ready once a set opens; a no-show loses to a ready opponent (0 = off)", MinValue: ptrF(0), MaxValue: 1440},
 			}},
-		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "join", Description: "Join this server's open tournament"},
-		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "leave", Description: "Leave before it starts"},
-		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "drop", Description: "Drop out (after the start you forfeit your remaining sets)"},
-		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "start", Description: "Mods: close sign-ups, seed and post the bracket"},
-		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "bracket", Description: "Show the bracket / standings"},
-		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "forfeit", Description: "Mods: a player forfeits (drops out)",
+		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "start", Description: "Close sign-ups, seed and post the bracket"},
+		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "forfeit", Description: "A player forfeits (drops out)",
 			Options: []*discordgo.ApplicationCommandOption{{Type: discordgo.ApplicationCommandOptionUser, Name: "player", Description: "The player", Required: true}}},
-		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "set-result", Description: "Mods: set or correct a set's result",
+		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "set-result", Description: "Set or correct a set's result",
 			Options: []*discordgo.ApplicationCommandOption{
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "match", Description: "Match number (#n on the bracket)", Required: true, MinValue: ptrF(1)},
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "a_wins", Description: "Battle wins of the first-listed player", Required: true, MinValue: ptrF(0), MaxValue: 5},
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "b_wins", Description: "Battle wins of the second-listed player", Required: true, MinValue: ptrF(0), MaxValue: 5},
 			}},
-		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "next-round", Description: "Mods (Swiss): start the next round"},
-		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "cancel", Description: "Mods: cancel the tournament"},
+		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "next-round", Description: "Swiss and round robin: start the next round"},
+		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "cancel", Description: "Cancel the tournament"},
 	},
 }
 
@@ -76,10 +84,14 @@ func optBool(opts []*discordgo.ApplicationCommandInteractionDataOption, name str
 	return false, false
 }
 
-func (b *Bot) cmdTournament(i *discordgo.InteractionCreate, g *GuildConfig, d discordgo.ApplicationCommandInteractionData) {
+// cmdTournament: /tournament (players: admin false) and /tournament-admin (mods: admin true).
+func (b *Bot) cmdTournament(i *discordgo.InteractionCreate, g *GuildConfig, d discordgo.ApplicationCommandInteractionData, admin bool) {
 	sub, opts := subOpts(d)
 	mod := map[string]bool{"create": true, "start": true, "forfeit": true, "set-result": true, "next-round": true, "cancel": true}
-	if mod[sub] && !CanRunTournament(g, i.Member) {
+	if mod[sub] != admin {
+		return // not a subcommand of that command
+	}
+	if admin && !CanRunTournament(g, i.Member) {
 		b.replyEphemeral(i, "Only this server's mods can do that.")
 		return
 	}
@@ -162,7 +174,7 @@ func (b *Bot) tCreate(i *discordgo.InteractionCreate, g *GuildConfig, opts []*di
 		dl = " Sign-ups close " + ts(t.SignupDeadline, "f") + "."
 	}
 	b.modLog(ctx, g.GuildID, fmt.Sprintf("🏟️ %s created the tournament **%s**.", mention(i.Member.User.ID), escapeName(t.Name)))
-	b.editReply(i, fmt.Sprintf("Created **%s**. Players join with `/tournament join`.%s Start it with `/tournament start`.", escapeName(t.Name), dl))
+	b.editReply(i, fmt.Sprintf("Created **%s**. Players join with `/tournament join`.%s Start it with `/tournament-admin start`.", escapeName(t.Name), dl))
 }
 
 func (b *Bot) tJoin(i *discordgo.InteractionCreate, g *GuildConfig) {
@@ -267,7 +279,7 @@ func (b *Bot) tStart(i *discordgo.InteractionCreate, g *GuildConfig) {
 	}
 	if t.State == TStateSignup && t.CheckInMinutes > 0 {
 		b.openCheckIn(ctx, t, ps)
-		b.editReply(i, fmt.Sprintf("Check-in is open until %s. Players press **Check in**; run `/tournament start` again to start early.", ts(t.CheckInEnds, "t")))
+		b.editReply(i, fmt.Sprintf("Check-in is open until %s. Players press **Check in**; run `/tournament-admin start` again to start early.", ts(t.CheckInEnds, "t")))
 		return
 	}
 	if t.State == TStateCheckIn {
@@ -1112,7 +1124,7 @@ func (b *Bot) onTournamentSession(ctx context.Context, m *Match) {
 			hs := b.setsWithSessions(ctx, t.ID)
 			ok, blockers := CanRollback(ms, set.Key, t.Format == FormatSwiss, func(k int) bool { return k != set.Key && hs[k] })
 			if !ok {
-				modNote = fmt.Sprintf("⚠️ **%s** match %d (%s vs %s): a session changed after the set was decided, so its result would now be %d–%d, but later sets (%s) were already played. Check it and use `/tournament set-result` if needed.",
+				modNote = fmt.Sprintf("⚠️ **%s** match %d (%s vs %s): a session changed after the set was decided, so its result would now be %d–%d, but later sets (%s) were already played. Check it and use `/tournament-admin set-result` if needed.",
 					escapeName(t.Name), set.Key+1, mention(set.A), mention(set.B), aw, bw, keyList(blockers))
 				break
 			}
@@ -1136,7 +1148,7 @@ func (b *Bot) onTournamentSession(ctx context.Context, m *Match) {
 			SetResult(set, aw, bw, "play")
 		case tie && !set.TieFlagged:
 			set.TieFlagged = true
-			modNote = fmt.Sprintf("⚖️ **%s** match %d: %s and %s are tied %d–%d at or past the %d wins needed. The set stays open (the next session counts) unless you decide it with `/tournament set-result`.",
+			modNote = fmt.Sprintf("⚖️ **%s** match %d: %s and %s are tied %d–%d at or past the %d wins needed. The set stays open (the next session counts) unless you decide it with `/tournament-admin set-result`.",
 				escapeName(t.Name), set.Key+1, mention(set.A), mention(set.B), aw, bw, Need(t.BestOf))
 		case (aw != prevA || bw != prevB) && aw+bw > 0:
 			notes = append(notes, fmt.Sprintf("🏟️ Match %d: %s vs %s is %d–%d, first to %d. Play on: your next session counts toward the set (or a mod sets the result).",
@@ -1216,7 +1228,7 @@ func (b *Bot) tournamentTick(ctx context.Context) {
 				b.modLog(ctx, t.GuildID, fmt.Sprintf("⏰ **%s** match %d: %s advances (deadline; only they pressed Ready).", escapeName(t.Name), m.Key+1, mention(w)))
 			case "flag":
 				m.Flagged, changed = true, true
-				b.modQueueNote(ctx, t.GuildID, fmt.Sprintf("⏰ **%s** match %d (%s): %s vs %s passed its deadline. Use `/tournament set-result` or `/tournament forfeit`.",
+				b.modQueueNote(ctx, t.GuildID, fmt.Sprintf("⏰ **%s** match %d (%s): %s vs %s passed its deadline. Use `/tournament-admin set-result` or `/tournament-admin forfeit`.",
 					escapeName(t.Name), m.Key+1, RoundLabel(m), mention(m.A), mention(m.B)))
 			}
 		}

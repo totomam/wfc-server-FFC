@@ -13,8 +13,8 @@ import (
 // Restore reviews (batch 13; owner: Discord mods should handle R-codes without the admin secret). When the game
 // server's restore page finds more than one fresh profile under the typed name, it keeps the attempt as a pending
 // review and gives the player an R-code to post in the Discord (wwfc FFC.md "Self-service restore: mod review").
-// Main-server mods (CanModerate, the gate of disputes and /void) list them with /restore-reviews and act with
-// /restore-review; every check is the game server's (the same code as the admin route), the bot only asks.
+// Main-server mods (CanModerate, the gate of disputes and /void) list them with /restore list and act with
+// /restore resolve/dismiss/undo/check; every check is the game server's (the same code as the admin route), the bot only asks.
 //
 // Everything is ephemeral: the typed friend code and the candidate profiles are mod-only data and never go into a
 // public channel. Resolve and undo need a confirm button; every resolve, dismiss and undo is posted in the main mod
@@ -23,24 +23,41 @@ import (
 // There is no "new review" note in the mod log: the bot reads no game-server events (it polls battles and its own
 // link requests only), so that would be a new poll of its own; mods list the queue when a player posts a code.
 
-var restoreReviewsCommand = &discordgo.ApplicationCommand{Name: "restore-reviews", Description: "Main-server mods: pending friend-code restore reviews (R-codes)"}
-
-var restoreReviewCommand = &discordgo.ApplicationCommand{
-	Name: "restore-review", Description: "Main-server mods: resolve, dismiss or undo a friend-code restore review", Options: []*discordgo.ApplicationCommandOption{
-		{Type: discordgo.ApplicationCommandOptionString, Name: "ref", Description: "The player's R-code, e.g. R-12", Required: true},
-		{Type: discordgo.ApplicationCommandOptionString, Name: "action", Description: "What to do", Required: true,
-			Choices: []*discordgo.ApplicationCommandOptionChoice{
-				{Name: "Resolve: give the friend code to one profile", Value: "resolve"},
-				{Name: "Dismiss: close it without restoring", Value: "dismiss"},
-				{Name: "Undo: take back a resolved restore", Value: "undo"},
-				{Name: "Check: the player proves which profile is their console", Value: "check"}, // batch 14, ownercheck.go
-			}},
-		{Type: discordgo.ApplicationCommandOptionInteger, Name: "profile", Description: "Resolve/Check: the candidate's profile id (from /restore-reviews)", MinValue: ptrF(1)},
-		{Type: discordgo.ApplicationCommandOptionUser, Name: "player", Description: "Check: the player who asked (the steps are posted in this channel)"},
+// restoreCommand: /restore list|resolve|dismiss|undo|check (batch 16: was /restore-reviews and /restore-review).
+var restoreCommand = &discordgo.ApplicationCommand{
+	Name: "restore", Description: "Main-server mods: friend-code restore reviews (R-codes)", DefaultMemberPermissions: &permModOnly,
+	Options: []*discordgo.ApplicationCommandOption{
+		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "list", Description: "The pending reviews, newest first"},
+		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "resolve", Description: "Give the old friend code to one profile (confirm button)",
+			Options: []*discordgo.ApplicationCommandOption{restoreRefOption, restoreProfileOption}},
+		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "dismiss", Description: "Close a review without restoring",
+			Options: []*discordgo.ApplicationCommandOption{restoreRefOption}},
+		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "undo", Description: "Take back a resolved restore (confirm button)",
+			Options: []*discordgo.ApplicationCommandOption{restoreRefOption}},
+		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "check", Description: "The player proves which profile is their console", // batch 14, ownercheck.go
+			Options: []*discordgo.ApplicationCommandOption{restoreRefOption, restoreProfileOption,
+				{Type: discordgo.ApplicationCommandOptionUser, Name: "player", Description: "The player who asked (the steps are posted in this channel)", Required: true}}},
 	},
 }
 
-// restoreReviewsShown: how many reviews /restore-reviews asks for (the reply is cut to one message anyway).
+var (
+	restoreRefOption = &discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionString, Name: "ref",
+		Description: "The player's R-code, e.g. R-12", Required: true}
+	restoreProfileOption = &discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionInteger, Name: "profile",
+		Description: "The candidate's profile id (from /restore list)", Required: true, MinValue: ptrF(1)}
+)
+
+// cmdRestore: /restore <sub>.
+func (b *Bot) cmdRestore(i *discordgo.InteractionCreate, g *GuildConfig, d discordgo.ApplicationCommandInteractionData) {
+	sub, opts := subOpts(d)
+	if sub == "list" {
+		b.cmdRestoreReviews(i, g)
+		return
+	}
+	b.cmdRestoreReview(i, g, sub, opts)
+}
+
+// restoreReviewsShown: how many reviews /restore list asks for (the reply is cut to one message anyway).
 const restoreReviewsShown = 25
 
 // restoreConfirmPrefix: confirm buttons, "rrv:<resolve|undo>:<ref>:<profile>:<mod id>".
@@ -62,7 +79,7 @@ func ParseRestoreRef(s string) (int64, bool) {
 
 func refText(ref int64) string { return "R-" + strconv.FormatInt(ref, 10) }
 
-// RestoreReviewsText: the pending reviews for the ephemeral /restore-reviews reply.
+// RestoreReviewsText: the pending reviews for the ephemeral /restore list reply.
 func RestoreReviewsText(rs []RestoreReview) string { return RestoreReviewsTextChecks(rs, nil) }
 
 // RestoreReviewsTextChecks: the same with each candidate's ownership checks (batch 14, ownercheck.go) under it.
@@ -83,10 +100,7 @@ func RestoreReviewsTextChecks(rs []RestoreReview, checks []OwnerCheck) string {
 			}
 		}
 	}
-	b.WriteString("Resolve: `/restore-review ref:R-n action:Resolve profile:<id>` · Dismiss: `action:Dismiss`")
-	if checks != nil || len(rs) > 0 {
-		b.WriteString(" · Check: `action:Check profile:<id> player:@user`")
-	}
+	b.WriteString("Resolve: `/restore resolve ref:R-n profile:<id>` · Dismiss: `/restore dismiss ref:R-n` · Check: `/restore check ref:R-n profile:<id> player:@user`")
 	return truncRunes(b.String(), 1900)
 }
 
@@ -135,7 +149,7 @@ func restoreErrorText(err error, ref int64, pid uint32) string {
 	case "review_closed":
 		return r + " isn't pending any more (already resolved or dismissed)."
 	case "not_a_candidate":
-		return fmt.Sprintf("Profile `%d` isn't one of %s's candidates. `/restore-reviews` lists them.", pid, r)
+		return fmt.Sprintf("Profile `%d` isn't one of %s's candidates. `/restore list` lists them.", pid, r)
 	case "candidate_gone":
 		return fmt.Sprintf("Profile `%d` no longer exists on its console (restored elsewhere or deleted). Pick another or dismiss %s.", pid, r)
 	case "candidate_has_played":
@@ -190,7 +204,7 @@ func (b *Bot) cmdRestoreReviews(i *discordgo.InteractionCreate, g *GuildConfig) 
 	b.editReply(i, RestoreReviewsTextChecks(rs, checks))
 }
 
-func (b *Bot) cmdRestoreReview(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {
+func (b *Bot) cmdRestoreReview(i *discordgo.InteractionCreate, g *GuildConfig, action string, opts []*discordgo.ApplicationCommandInteractionDataOption) {
 	if !CanModerate(g, i.Member) {
 		b.replyEphemeral(i, onlyModsText(g))
 		return
@@ -201,11 +215,11 @@ func (b *Bot) cmdRestoreReview(i *discordgo.InteractionCreate, g *GuildConfig, o
 		return
 	}
 	mod := i.Member.User.ID
-	switch action := optString(opts, "action"); action {
+	switch action {
 	case "resolve":
 		pid := optInt(opts, "profile")
 		if pid <= 0 || pid > 0xFFFFFFFF {
-			b.replyEphemeral(i, "Resolve needs `profile:` - the candidate's profile id from `/restore-reviews`.")
+			b.replyEphemeral(i, "Resolve needs `profile:` - the candidate's profile id from `/restore list`.")
 			return
 		}
 		b.defer_(i, true) // the ownership checks come from the game server
@@ -299,9 +313,9 @@ func (b *Bot) onRestoreConfirm(i *discordgo.InteractionCreate, g *GuildConfig, c
 			break
 		}
 		log.Printf("mod %s resolved restore review %s onto profile %d (request %d)", mod, refText(ref), pid, res.RequestID)
-		b.modLogMain(ctx, fmt.Sprintf("♻️ %s resolved restore review `%s`: the old friend code was restored (undo: `/restore-review ref:%s action:Undo`).",
+		b.modLogMain(ctx, fmt.Sprintf("♻️ %s resolved restore review `%s`: the old friend code was restored (undo: `/restore undo ref:%s`).",
 			mention(mod), refText(ref), refText(ref)))
-		text = fmt.Sprintf("Resolved %s: profile `%d` now has the friend code %s. The player just connects again. Undo: `/restore-review ref:%s action:Undo`.",
+		text = fmt.Sprintf("Resolved %s: profile `%d` now has the friend code %s. The player just connects again. Undo: `/restore undo ref:%s`.",
 			refText(ref), pid, fmtFC(res.FriendCode), refText(ref))
 	case "undo":
 		if err := b.api.UndoRestoreReview(ctx, ref, mod); err != nil {

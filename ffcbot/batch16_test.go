@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/bwmarrin/discordgo"
 )
 
 // Batch 16 unit tests (the DB parts: store_batch16_db_test.go).
@@ -179,4 +181,80 @@ func TestCooldowns(t *testing.T) {
 	}
 	b.onInteraction(b.s, slash(testMain, member("2"), "dns")) // someone else isn't affected
 	publicAnswer(t, fd.take())
+}
+
+// Batch 16: the command list after the cuts and merges; mod commands are hidden from regular members by default.
+func TestCommandList(t *testing.T) {
+	byName := map[string]*discordgo.ApplicationCommand{}
+	for _, c := range commands {
+		if byName[c.Name] != nil {
+			t.Fatal("duplicate", c.Name)
+		}
+		byName[c.Name] = c
+	}
+	players := []string{"link", "code", "unlink", "profile", "leaderboard", "help", "error", "dns", "h2h", "settings", "forget-me", "tournament"}
+	mods := []string{"match", "mod", "restore", "tournament-admin"}
+	for _, n := range players {
+		if c := byName[n]; c == nil || c.DefaultMemberPermissions != nil {
+			t.Fatalf("player command %s missing or hidden", n)
+		}
+	}
+	for _, n := range mods {
+		if c := byName[n]; c == nil || c.DefaultMemberPermissions == nil || *c.DefaultMemberPermissions != discordgo.PermissionManageMessages {
+			t.Fatalf("mod command %s missing or not hidden", n)
+		}
+	}
+	if c := byName["setup"]; c == nil || c.DefaultMemberPermissions == nil || *c.DefaultMemberPermissions != discordgo.PermissionManageGuild {
+		t.Fatal("setup")
+	}
+	for _, gone := range []string{"void", "history", "transfer", "export", "stats", "unlink-player", "restore-reviews", "restore-review"} {
+		if byName[gone] != nil {
+			t.Fatalf("/%s should be gone", gone)
+		}
+	}
+	if len(byName) != len(players)+len(mods)+1 {
+		t.Fatalf("unexpected commands: %d", len(byName))
+	}
+	subs := func(c *discordgo.ApplicationCommand) string {
+		var out []string
+		for _, o := range c.Options {
+			out = append(out, o.Name)
+		}
+		return strings.Join(out, ",")
+	}
+	for n, want := range map[string]string{"match": "create,set-score,void", "mod": "unlink-player,transfer,export,stats",
+		"restore": "list,resolve,dismiss,undo,check", "tournament": "join,leave,drop,bracket",
+		"tournament-admin": "create,start,forfeit,set-result,next-round,cancel", "settings": "hide_from_leaderboard"} {
+		if got := subs(byName[n]); got != want {
+			t.Fatalf("/%s: %s, want %s", n, got, want)
+		}
+	}
+	// The mod gate stays the bot's own: a regular member who calls a mod command is refused.
+	b, fd, fs := restoreTestBot(t)
+	for _, i := range []*discordgo.InteractionCreate{
+		slash(testMain, member("1"), "mod", subOpt("stats")),
+		slash(testMain, member("1"), "match", subOpt("void", intOpt("match", 5))),
+		slash(testMain, member("1"), "restore", subOpt("list")),
+		slash(testMain, member("1"), "mod", subOpt("unlink-player", userOpt("user", "2"))),
+		slash(testOff, member("1", testModRole), "mod", subOpt("export")), // offshoot mods: main-server only
+	} {
+		b.onInteraction(b.s, i)
+		calls := fd.take()
+		if len(calls) != 1 || !strings.Contains(calls[0].Body, `"flags":64`) ||
+			!(strings.Contains(calls[0].Body, "Only mods") || strings.Contains(calls[0].Body, "main FFC server")) {
+			t.Fatal(sentText(calls))
+		}
+	}
+	b.onInteraction(b.s, slash(testOff, member("1"), "tournament-admin", subOpt("cancel")))
+	if c := fd.take(); len(c) != 1 || !strings.Contains(c[0].Body, "Only this server's mods") {
+		t.Fatal(sentText(c))
+	}
+	// A mod subcommand sent under the player command does nothing.
+	b.onInteraction(b.s, slash(testOff, member("1", testModRole), "tournament", subOpt("cancel")))
+	if c := fd.take(); len(c) != 0 {
+		t.Fatal(sentText(c))
+	}
+	if r := fs.take(); len(r) != 0 {
+		t.Fatal(r)
+	}
 }

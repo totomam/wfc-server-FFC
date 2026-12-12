@@ -73,6 +73,16 @@ func (b *Bot) ctx() (context.Context, context.CancelFunc) {
 
 // ---------------------------------------------------------------- commands
 
+// Command list (batch 16, owner): player commands first; the mod commands are grouped (/match, /mod, /restore,
+// /tournament-admin) and hidden from regular members with DefaultMemberPermissions (Manage Messages; /setup: Manage
+// Server). That is only what Discord SHOWS: server admins can change it under Server Settings > Integrations, and
+// the bot's own checks (CanModerate, CanRunTournament, CanSetup) stay the real gate. Every server gets this exact
+// list by a bulk overwrite (onGuildCreate, reloadConfig), so commands removed here disappear from Discord.
+var (
+	permModOnly   int64 = discordgo.PermissionManageMessages
+	permSetupOnly int64 = discordgo.PermissionManageGuild
+)
+
 var commands = []*discordgo.ApplicationCommand{
 	{Name: "link", Description: "Link your Fossil Fighters: Champions profile to this Discord account", Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionString, Name: "friend_code", Description: "Your in-game friend code (12 digits), e.g. 123456 789012", Required: true},
@@ -83,7 +93,7 @@ var commands = []*discordgo.ApplicationCommand{
 	{Name: "unlink", Description: "Unlink one of your profiles", Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionString, Name: "friend_code", Description: "Which profile (needed when you linked more than one)"},
 	}},
-	{Name: "profile", Description: "Rating, record, playtime and level", Options: []*discordgo.ApplicationCommandOption{
+	{Name: "profile", Description: "Rating, record, playtime, level and your last matches", Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionUser, Name: "user", Description: "Someone else (default: you)"},
 	}},
 	{Name: "leaderboard", Description: "The Elo leaderboard", Options: []*discordgo.ApplicationCommandOption{
@@ -91,7 +101,7 @@ var commands = []*discordgo.ApplicationCommand{
 			Choices: []*discordgo.ApplicationCommandOptionChoice{{Name: "Everyone", Value: "global"}, {Name: "This server", Value: "here"}}},
 		{Type: discordgo.ApplicationCommandOptionInteger, Name: "page", Description: "Page (20 players each)", MinValue: ptrF(1)},
 	}},
-	{Name: "help", Description: "How FFC BOT works: reports, ratings, levels, tournaments"},
+	helpCommand,
 	errorCommand, dnsCommand, // batch 14: errorcodes.go, dns.go
 	{Name: "h2h", Description: "Head-to-head record against another player", Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionUser, Name: "user", Description: "The other player", Required: true},
@@ -99,42 +109,62 @@ var commands = []*discordgo.ApplicationCommand{
 	}},
 	{Name: "settings", Description: "Your FFC BOT settings", Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionBoolean, Name: "hide_from_leaderboard", Description: "Leave you off leaderboards (your rating is kept)"},
-		{Type: discordgo.ApplicationCommandOptionBoolean, Name: "reminders", Description: "Name you in report reminder lines (no pings either way)"},
 	}},
 	{Name: "forget-me", Description: "Delete your FFC BOT data and unlink your profiles"},
-	{Name: "transfer", Description: "Main-server mods: move a player's profiles and history to a new Discord account", Options: []*discordgo.ApplicationCommandOption{
-		{Type: discordgo.ApplicationCommandOptionUser, Name: "old", Description: "The old account", Required: true},
-		{Type: discordgo.ApplicationCommandOptionUser, Name: "new", Description: "The new account", Required: true},
-	}},
-	{Name: "export", Description: "Main-server mods: ratings and sessions as CSV"},
-	matchCommand,
-	{Name: "unlink-player", Description: "Mods: unlink a player's profile", Options: []*discordgo.ApplicationCommandOption{
-		{Type: discordgo.ApplicationCommandOptionUser, Name: "user", Description: "The player", Required: true},
-		{Type: discordgo.ApplicationCommandOptionString, Name: "friend_code", Description: "Which profile (default: all of theirs)"},
-	}},
-	{Name: "history", Description: "Your recent sessions (main-server mods: anyone's)", Options: []*discordgo.ApplicationCommandOption{
-		{Type: discordgo.ApplicationCommandOptionUser, Name: "user", Description: "Another player (mods)"},
-	}},
-	{Name: "void", Description: "Mods: void a match (within 7 days of its result)", Options: []*discordgo.ApplicationCommandOption{
-		{Type: discordgo.ApplicationCommandOptionInteger, Name: "match", Description: "Match number (the #number on its post)", Required: true},
-	}},
-	{Name: "stats", Description: "Mods: bot activity in the last 7 days"},
-	restoreReviewsCommand, // restore.go
-	restoreReviewCommand,
-	{Name: "setup", Description: "Server admins: set this server's FFC BOT channels and mod role", Options: []*discordgo.ApplicationCommandOption{
-		{Type: discordgo.ApplicationCommandOptionChannel, Name: "links_channel", Description: "Where /link is used", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
-		{Type: discordgo.ApplicationCommandOptionChannel, Name: "battle_channel", Description: "Battle reports", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
-		{Type: discordgo.ApplicationCommandOptionChannel, Name: "leaderboard_channel", Description: "Weekly leaderboard", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
-		{Type: discordgo.ApplicationCommandOptionChannel, Name: "modqueue_channel", Description: "Private mod queue", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
-		{Type: discordgo.ApplicationCommandOptionChannel, Name: "tournament_channel", Description: "Tournament brackets and pairings", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
-		{Type: discordgo.ApplicationCommandOptionRole, Name: "mod_role", Description: "The mod role"},
-		{Type: discordgo.ApplicationCommandOptionString, Name: "weekly_scope", Description: "Weekly leaderboard: everyone, or only this server's members",
-			Choices: []*discordgo.ApplicationCommandOptionChoice{{Name: "Everyone", Value: ScopeGlobal}, {Name: "This server only", Value: ScopeServer}}},
-		{Type: discordgo.ApplicationCommandOptionChannel, Name: "log_channel", Description: "Mod log (every mod action)", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
-		{Type: discordgo.ApplicationCommandOptionBoolean, Name: "post_rules", Description: "Post the rules in the link and battle channels (and pin them if allowed)"},
-		statusChannelOption, // batch 14: status.go
-	}},
 	tournamentCommand,
+	// Mods.
+	matchCommand,
+	modCommand,
+	restoreCommand, // restore.go
+	tournamentAdminCommand,
+	{Name: "setup", Description: "Server admins: set this server's FFC BOT channels and mod role", DefaultMemberPermissions: &permSetupOnly,
+		Options: []*discordgo.ApplicationCommandOption{
+			{Type: discordgo.ApplicationCommandOptionChannel, Name: "links_channel", Description: "Where /link is used", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
+			{Type: discordgo.ApplicationCommandOptionChannel, Name: "battle_channel", Description: "Battle reports", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
+			{Type: discordgo.ApplicationCommandOptionChannel, Name: "leaderboard_channel", Description: "Weekly leaderboard", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
+			{Type: discordgo.ApplicationCommandOptionChannel, Name: "modqueue_channel", Description: "Private mod queue", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
+			{Type: discordgo.ApplicationCommandOptionChannel, Name: "tournament_channel", Description: "Tournament brackets and pairings", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
+			{Type: discordgo.ApplicationCommandOptionRole, Name: "mod_role", Description: "The mod role"},
+			{Type: discordgo.ApplicationCommandOptionString, Name: "weekly_scope", Description: "Weekly leaderboard: everyone, or only this server's members",
+				Choices: []*discordgo.ApplicationCommandOptionChoice{{Name: "Everyone", Value: ScopeGlobal}, {Name: "This server only", Value: ScopeServer}}},
+			{Type: discordgo.ApplicationCommandOptionChannel, Name: "log_channel", Description: "Mod log (every mod action)", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
+			{Type: discordgo.ApplicationCommandOptionBoolean, Name: "post_rules", Description: "Post the rules in the link and battle channels (and pin them if allowed)"},
+			statusChannelOption, // batch 14: status.go
+		}},
+}
+
+// modCommand: main-server mod tools that were separate commands before batch 16.
+var modCommand = &discordgo.ApplicationCommand{
+	Name: "mod", Description: "Main-server mods: player accounts, export and stats", DefaultMemberPermissions: &permModOnly,
+	Options: []*discordgo.ApplicationCommandOption{
+		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "unlink-player", Description: "Unlink a player's profile",
+			Options: []*discordgo.ApplicationCommandOption{
+				{Type: discordgo.ApplicationCommandOptionUser, Name: "user", Description: "The player", Required: true},
+				{Type: discordgo.ApplicationCommandOptionString, Name: "friend_code", Description: "Which profile (default: all of theirs)"},
+			}},
+		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "transfer", Description: "Move a player's profiles and history to a new Discord account",
+			Options: []*discordgo.ApplicationCommandOption{
+				{Type: discordgo.ApplicationCommandOptionUser, Name: "old", Description: "The old account", Required: true},
+				{Type: discordgo.ApplicationCommandOptionUser, Name: "new", Description: "The new account", Required: true},
+			}},
+		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "export", Description: "Ratings and matches as CSV"},
+		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "stats", Description: "Bot activity in the last 7 days"},
+	},
+}
+
+// cmdMod: /mod <sub> (the main-server mod gate is in each handler).
+func (b *Bot) cmdMod(i *discordgo.InteractionCreate, g *GuildConfig, d discordgo.ApplicationCommandInteractionData) {
+	sub, opts := subOpts(d)
+	switch sub {
+	case "unlink-player":
+		b.cmdUnlinkPlayer(i, g, opts)
+	case "transfer":
+		b.cmdTransfer(i, g, opts)
+	case "export":
+		b.cmdExport(i, g)
+	case "stats":
+		b.cmdStats(i, g)
+	}
 }
 
 func (b *Bot) onReady(s *discordgo.Session, r *discordgo.Ready) {
@@ -267,7 +297,7 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 		case "leaderboard":
 			b.cmdLeaderboardScoped(i, g, optString(d.Options, "scope"), int(optInt(d.Options, "page")))
 		case "help":
-			b.cmdHelp(i, g)
+			b.cmdHelp(i, g, optString(d.Options, "topic"))
 		case "error":
 			b.cmdError(i, d.Options)
 		case "dns":
@@ -278,28 +308,18 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 			b.cmdSettings(i, d.Options)
 		case "forget-me":
 			b.cmdForgetMe(i)
-		case "transfer":
-			b.cmdTransfer(i, g, d.Options)
-		case "export":
-			b.cmdExport(i, g)
 		case "match":
 			b.cmdMatch(i, g, d)
+		case "mod":
+			b.cmdMod(i, g, d)
 		case "setup":
 			b.cmdSetup(i, g, d.Options)
 		case "tournament":
-			b.cmdTournament(i, g, d)
-		case "unlink-player":
-			b.cmdUnlinkPlayer(i, g, d.Options)
-		case "history":
-			b.cmdHistory(i, g, d.Options)
-		case "void":
-			b.cmdVoid(i, g, d.Options)
-		case "stats":
-			b.cmdStats(i, g)
-		case "restore-reviews":
-			b.cmdRestoreReviews(i, g)
-		case "restore-review":
-			b.cmdRestoreReview(i, g, d.Options)
+			b.cmdTournament(i, g, d, false)
+		case "tournament-admin":
+			b.cmdTournament(i, g, d, true)
+		case "restore":
+			b.cmdRestore(i, g, d)
 		}
 	case discordgo.InteractionApplicationCommandAutocomplete:
 		if d := i.ApplicationCommandData(); d.Name == "code" {
@@ -318,6 +338,8 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 			b.onCheckInButton(i, id)
 		case strings.HasPrefix(id, "forget:"):
 			b.onForgetConfirm(i, id)
+		case strings.HasPrefix(id, historyPrefix):
+			b.onHistoryButton(i, g, id)
 		case strings.HasPrefix(id, restoreConfirmPrefix):
 			b.onRestoreConfirm(i, g, id)
 		}
@@ -620,7 +642,28 @@ func (b *Bot) cmdProfile(i *discordgo.InteractionCreate, g *GuildConfig, opts []
 		names = append(names, escapeName(pr.Name))
 	}
 	fmt.Fprintf(&sb, "In-game names: %s", strings.Join(names, ", "))
-	b.editReply(i, sb.String())
+	// Batch 16: /history folded in. Your own /profile lists your last matches; a main-server mod looking at
+	// someone else's gets them privately.
+	viewer := i.Member.User.ID
+	switch {
+	case viewer == target:
+		hist, more := b.historyBlock(ctx, target)
+		comps := []discordgo.MessageComponent{}
+		if more {
+			comps = historyButton(target, 1)
+		}
+		b.editReplyComps(i, truncRunes(sb.String()+"\n"+hist, 1990), comps)
+	case CanModerate(g, i.Member):
+		b.editReply(i, sb.String())
+		hist, more := b.historyBlock(ctx, target)
+		comps := []discordgo.MessageComponent{}
+		if more {
+			comps = historyButton(target, 1)
+		}
+		b.followupComps(i, "(Only you can see this.) "+hist, comps)
+	default:
+		b.editReply(i, sb.String())
+	}
 }
 
 func (b *Bot) boardText(ctx context.Context, guildID string, limit int) (string, error) {
@@ -715,34 +758,6 @@ func (b *Bot) cmdStats(i *discordgo.InteractionCreate, g *GuildConfig) {
 		return
 	}
 	b.replyEphemeral(i, StatsText(counts))
-}
-
-// cmdHistory: a player's latest sessions. Everyone can see their own; main-server mods can see anyone's.
-func (b *Bot) cmdHistory(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {
-	target := i.Member.User.ID
-	if u := optUser(b.s, opts, "user"); u != nil && u.ID != target {
-		if !CanModerate(g, i.Member) {
-			b.replyEphemeral(i, "You can only see your own history (main-server mods can see anyone's).")
-			return
-		}
-		target = u.ID
-	}
-	ctx, cancel := b.ctx()
-	defer cancel()
-	ms, err := b.store.History(ctx, target, 15)
-	if err != nil {
-		b.replyEphemeral(i, "Couldn't read the history.")
-		return
-	}
-	if len(ms) == 0 {
-		b.replyEphemeral(i, "No sessions for "+mention(target)+".")
-		return
-	}
-	var lines []string
-	for _, m := range ms {
-		lines = append(lines, BattleText(m))
-	}
-	b.replyEphemeral(i, truncRunes(strings.Join(lines, "\n"), 1900))
 }
 
 // ---------------------------------------------------------------- match posts
@@ -1332,16 +1347,8 @@ func (b *Bot) tickMatch(id int64, now time.Time) {
 		return
 	}
 	if due := m.Report.ReminderDue(now); due != ReminderNone && due != m.Reminder {
+		// Batch 16: /settings reminders was cut; the line names the silent player as text (no ping), like the post.
 		m.Reminder, m.ReminderNamed = due, true
-		if due == ReminderWindow {
-			silent := m.B
-			if m.Report.ClaimA == ClaimNone {
-				silent = m.A
-			}
-			if st, err := b.store.Settings(ctx, silent); err == nil {
-				m.ReminderNamed = st.Reminders
-			}
-		}
 		if err := b.store.SetMatchFlags(ctx, m); err == nil {
 			b.render(ctx, m)
 		}

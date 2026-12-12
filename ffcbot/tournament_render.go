@@ -151,7 +151,7 @@ func PairingText(t *Tournament, m *TMatch, codes map[string]string) string {
 	head := fmt.Sprintf("🏟️ **%s** · %s · match %d", escapeName(t.Name), RoundLabel(m), m.Key+1)
 	if m.State == TMDone {
 		if m.Forfeit && m.DecidedBy == DecidedNoShow {
-			return fmt.Sprintf("%s\n✅ %s advances: %s didn't press **Ready** within %d minutes (no-show). A mod can change this with `/tournament set-result`.",
+			return fmt.Sprintf("%s\n✅ %s advances: %s didn't press **Ready** within %d minutes (no-show). A mod can change this with `/tournament-admin set-result`.",
 				head, mention(m.Winner), mention(m.Loser), t.NoShowMinutes)
 		}
 		if m.Forfeit {

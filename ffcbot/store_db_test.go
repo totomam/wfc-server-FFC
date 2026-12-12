@@ -129,8 +129,12 @@ func TestStorePostgres(t *testing.T) {
 	if open, _ := s.OpenMatches(ctx); len(open) != 0 {
 		t.Fatal("skipped or settled sessions listed as open", open)
 	}
-	if h, _ := s.History(ctx, "x", 10); len(h) != 4 || h[0].ID != 4 {
-		t.Fatal(h)
+	// Batch 16: /profile's match list (newest first, skipped sessions left out: #4 is skipped).
+	if h, n, _ := s.HistoryPage(ctx, "x", 0, 10); len(h) != 3 || n != 3 || h[0].Report.State == StateSkipped {
+		t.Fatal(h, n)
+	}
+	if h, n, _ := s.HistoryPage(ctx, "x", 2, 10); len(h) != 1 || n != 3 {
+		t.Fatal(h, n)
 	}
 	// Posts, meta, link requests, levels.
 	if err := s.AddPost(ctx, Post{MatchID: 2, GuildID: "g", Kind: "battle", ChannelID: "c", MessageID: "m"}); err != nil {

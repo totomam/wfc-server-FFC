@@ -7,10 +7,10 @@ import (
 	"time"
 )
 
-// No-show auto-forfeit (batch 14, owner): `/tournament create … noshow_minutes:N` (0 = off). When a set has been
+// No-show auto-forfeit (batch 14, owner): `/tournament-admin create … noshow_minutes:N` (0 = off). When a set has been
 // playable for N minutes and exactly one player pressed Ready, the other forfeits; when neither did, it's a double
 // no-show: flagged once to the mods, never decided automatically. The result is shown by editing the pairing post
-// (no pings), logged in the mod log; a mod undoes it with `/tournament set-result`.
+// (no pings), logged in the mod log; a mod undoes it with `/tournament-admin set-result`.
 
 // DecidedNoShow is the DecidedBy of a set lost by a no-show.
 const DecidedNoShow = "noshow"
@@ -50,12 +50,12 @@ func (b *Bot) noShow(ctx context.Context, t *Tournament, m *TMatch, now time.Tim
 		}
 		m.State, m.Winner, m.Loser, m.Forfeit, m.DecidedBy = TMDone, w, l, true, DecidedNoShow
 		log.Printf("tournament %d: match %d no-show, %s advances", t.ID, m.Key+1, w)
-		b.modLog(ctx, t.GuildID, fmt.Sprintf("⏰ **%s** match %d (%s): %s advances; %s didn't press Ready within %d minutes (no-show). Undo with `/tournament set-result`.",
+		b.modLog(ctx, t.GuildID, fmt.Sprintf("⏰ **%s** match %d (%s): %s advances; %s didn't press Ready within %d minutes (no-show). Undo with `/tournament-admin set-result`.",
 			escapeName(t.Name), m.Key+1, RoundLabel(m), mention(w), mention(l), t.NoShowMinutes))
 		return true
 	case "flag":
 		m.NoShowFlagged = true
-		b.modQueueNote(ctx, t.GuildID, fmt.Sprintf("⏰ **%s** match %d (%s): neither %s nor %s pressed Ready within %d minutes (double no-show). Not decided automatically: use `/tournament set-result` or `/tournament forfeit`.",
+		b.modQueueNote(ctx, t.GuildID, fmt.Sprintf("⏰ **%s** match %d (%s): neither %s nor %s pressed Ready within %d minutes (double no-show). Not decided automatically: use `/tournament-admin set-result` or `/tournament-admin forfeit`.",
 			escapeName(t.Name), m.Key+1, RoundLabel(m), mention(m.A), mention(m.B), t.NoShowMinutes))
 		return true
 	}

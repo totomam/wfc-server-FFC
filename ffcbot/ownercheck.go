@@ -17,13 +17,13 @@ import (
 // server hands out a one-time "friend bot" code; the player adds it in the game and connects, and the server sees the
 // DS's friend sync (addbuddy) from that profile. The bot only asks and shows the steps; every check is the server's.
 //
-//   - /restore-review action:Check profile:<candidate> player:@user (main-server mods): the steps are posted in the
+//   - /restore check ref:R-n profile:<candidate> player:@user (main-server mods): the steps are posted in the
 //     channel the mod uses, pinging only that player, with the R-code and the code (never the candidate profile or
-//     the typed friend code); the post is edited as the check moves. /restore-reviews and the resolve prompt show
+//     the typed friend code); the post is edited as the check moves. /restore list and the resolve prompt show
 //     each candidate's checks. A console stuck in error 60000 can only show "connected" (weaker; see the server).
 //
 // No DMs, no bot database: a check lives on the game server; if the bot restarts mid-check, the post stops updating
-// but /restore-reviews still shows the result. A linked profile needs no check: /link's challenge already proved it.
+// but /restore list still shows the result. A linked profile needs no check: /link's challenge already proved it.
 
 var ownerPollEvery = 30 * time.Second
 
@@ -180,12 +180,12 @@ func RestoreCheckStatusText(ref int64, player string, st OwnerCheckStart, o Owne
 	return fmt.Sprintf("⌛ %s: the check for restore %s ended without seeing your console. Ask the mod for a new one.", mention(player), refText(ref))
 }
 
-// restoreCheck: /restore-review action:Check (the mod gate is the caller's).
+// restoreCheck: /restore check (the mod gate is the caller's).
 func (b *Bot) restoreCheck(i *discordgo.InteractionCreate, ref int64, opts []*discordgo.ApplicationCommandInteractionDataOption) {
 	pid := optInt(opts, "profile")
 	playerID := optUserID(opts, "player")
 	if pid <= 0 || pid > 0xFFFFFFFF || playerID == "" {
-		b.replyEphemeral(i, "Check needs `profile:` (the candidate's profile id from `/restore-reviews`) and `player:` (who asked). "+
+		b.replyEphemeral(i, "Check needs `profile:` (the candidate's profile id from `/restore list`) and `player:` (who asked). "+
 			"Run it in a channel the player can see: the steps are posted there.")
 		return
 	}
@@ -216,7 +216,7 @@ func (b *Bot) restoreCheck(i *discordgo.InteractionCreate, ref int64, opts []*di
 	}
 	log.Printf("mod %s started ownership check %d for restore review %s", mod, st.CheckID, refText(ref))
 	b.modLogMain(ctx, fmt.Sprintf("🔎 %s started an ownership check for restore review `%s` (player %s).", mention(mod), refText(ref), mention(playerID)))
-	b.editReply(i, fmt.Sprintf("Posted the steps for %s here (10 minutes). The post updates itself; `/restore-reviews` shows the result "+
+	b.editReply(i, fmt.Sprintf("Posted the steps for %s here (10 minutes). The post updates itself; `/restore list` shows the result "+
 		"under the candidate. A check shows which console the player controls, not who owns the old friend code.", mention(playerID)))
 	channel, msgID := i.ChannelID, msg.ID
 	go b.watchCheck(st, func(o OwnerCheck) {
@@ -260,7 +260,7 @@ func restoreCheckSummary(cs []OwnerCheck, ref int64, pid uint32, offered bool) s
 	}
 	mine := checksFor(cs, refText(ref), pid)
 	if len(mine) == 0 {
-		return "\nOwnership check: none for this profile yet (`action:Check` asks the player to prove it)."
+		return "\nOwnership check: none for this profile yet (`/restore check` asks the player to prove it)."
 	}
 	return "\nOwnership check (latest): " + OwnerCheckLine(mine[0])
 }
