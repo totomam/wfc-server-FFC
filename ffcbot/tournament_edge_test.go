@@ -251,3 +251,35 @@ func TestDoubleElimCorrectionAfterLaterSets(t *testing.T) {
 		t.Fatalf("w2 after the correction: %+v", w2)
 	}
 }
+
+// A later set decided only because a player dropped is re-resolved by a correction, not a blocker: the mods
+// could otherwise never correct the earlier set (a forfeit can't be reopened).
+func TestDoubleElimCorrectionThroughDropForfeit(t *testing.T) {
+	seeds := players(4)
+	ms := NewDoubleElim(4, false)
+	ResolveDoubleElim(ms, seeds, nil)
+	w1a, w1b := ms[0], ms[1] // p01 vs p04, p02 vs p03
+	SetResult(w1a, 2, 0, "play")
+	SetResult(w1b, 2, 0, "play")
+	dropped := map[string]bool{"p01": true}
+	ResolveDoubleElim(ms, seeds, dropped) // the WB final p01 vs p02: p02 by forfeit
+	wf := ms[2]
+	if wf.State != TMDone || wf.Winner != "p02" || wf.DecidedBy != "forfeit" {
+		t.Fatalf("%+v", wf)
+	}
+	if ok, bl := CanRollback(ms, w1a.Key, false, nil); !ok {
+		t.Fatal("a drop forfeit downstream blocked the correction", bl)
+	}
+	Rollback(ms, w1a.Key)
+	SetResult(w1a, 0, 2, "mod:x") // p04 really won
+	ResolveDoubleElim(ms, seeds, dropped)
+	if wf.State != TMPlayable || wf.A != "p04" || wf.B != "p02" {
+		t.Fatalf("WB final after the correction: %+v", wf)
+	}
+	// A forfeit by deadline or no-show is a decision of its own: it still blocks.
+	SetResult(wf, 0, 0, "deadline")
+	wf.Forfeit = true
+	if ok, _ := CanRollback(ms, w1a.Key, false, nil); ok {
+		t.Fatal("a deadline forfeit downstream must block")
+	}
+}
