@@ -38,6 +38,7 @@ var tournamentCommand = &discordgo.ApplicationCommand{
 					{Name: "By Elo", Value: "elo"}, {Name: "Random", Value: "random"}}},
 				{Type: discordgo.ApplicationCommandOptionBoolean, Name: "bracket_reset", Description: "Double elimination: replay the grand final if the losers-bracket player wins it"},
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "check_in_minutes", Description: "Check-in before the start (0 = none)", MinValue: ptrF(0), MaxValue: 1440},
+				{Type: discordgo.ApplicationCommandOptionInteger, Name: "noshow_minutes", Description: "Minutes to press Ready once a set opens; a no-show loses to a ready opponent (0 = off)", MinValue: ptrF(0), MaxValue: 1440},
 			}},
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "join", Description: "Join this server's open tournament"},
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "leave", Description: "Leave before it starts"},
@@ -121,6 +122,7 @@ func (b *Bot) tCreate(i *discordgo.InteractionCreate, g *GuildConfig, opts []*di
 	t.Rated = false // owner 2026-12-09: no tournament gives Elo (and so no match XP); results still show in brackets
 	t.BracketReset, _ = optBool(opts, "bracket_reset")
 	t.CheckInMinutes = int(optInt(opts, "check_in_minutes"))
+	t.NoShowMinutes = int(optInt(opts, "noshow_minutes"))
 	if t.Seeding == "" {
 		t.Seeding = "elo"
 	}
@@ -1198,6 +1200,10 @@ func (b *Bot) tournamentTick(ctx context.Context) {
 				if !m.RemindHalf {
 					m.RemindHalf, remind = true, true
 				}
+			}
+			if b.noShow(ctx, t, m, now, busy[m.Key]) {
+				changed = true
+				continue
 			}
 			switch act := DeadlineAction(m, now, busy[m.Key]); act {
 			case ClaimA, ClaimB:

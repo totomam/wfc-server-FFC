@@ -150,6 +150,10 @@ func TournamentText(t *Tournament, ms []*TMatch, standings []Standing, names map
 func PairingText(t *Tournament, m *TMatch, codes map[string]string) string {
 	head := fmt.Sprintf("🏟️ **%s** · %s · match %d", escapeName(t.Name), RoundLabel(m), m.Key+1)
 	if m.State == TMDone {
+		if m.Forfeit && m.DecidedBy == DecidedNoShow {
+			return fmt.Sprintf("%s\n✅ %s advances: %s didn't press **Ready** within %d minutes (no-show). A mod can change this with `/tournament set-result`.",
+				head, mention(m.Winner), mention(m.Loser), t.NoShowMinutes)
+		}
 		if m.Forfeit {
 			return fmt.Sprintf("%s\n✅ %s advances: %s forfeited", head, mention(m.Winner), mention(m.Loser))
 		}
@@ -186,6 +190,13 @@ func PairingText(t *Tournament, m *TMatch, codes map[string]string) string {
 		ready = "\n" + mention(m.A) + " is ready."
 	case m.ReadyB:
 		ready = "\n" + mention(m.B) + " is ready."
+	}
+	switch {
+	case m.NoShowFlagged:
+		ready += fmt.Sprintf("\n⏰ Neither player pressed **Ready** within %d minutes; the mods were told.", t.NoShowMinutes)
+	case t.NoShowMinutes > 0 && !m.PlayableAt.IsZero() && !(m.ReadyA && m.ReadyB) && m.SessionID == 0 && m.AWins+m.BWins == 0:
+		ready += fmt.Sprintf("\nPress **Ready** by %s: if only your opponent is ready by then, the set is theirs (no-show).",
+			ts(NoShowAt(m, t.NoShowMinutes), "t"))
 	}
 	progress := ""
 	if m.AWins+m.BWins > 0 {

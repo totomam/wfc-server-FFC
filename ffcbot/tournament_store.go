@@ -61,6 +61,9 @@ ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS checkin_ends timestamptz;
 ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS checkin_channel text NOT NULL DEFAULT '';
 ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS checkin_msg text NOT NULL DEFAULT '';
 ALTER TABLE tournament_players ADD COLUMN IF NOT EXISTS checked_in boolean NOT NULL DEFAULT false;
+-- 2026-12-12 batch 14: no-show auto-forfeit (0 = off) and its double no-show flag.
+ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS noshow_minutes int NOT NULL DEFAULT 0;
+ALTER TABLE tournament_matches ADD COLUMN IF NOT EXISTS noshow_flagged boolean NOT NULL DEFAULT false;
 `
 
 const (
@@ -96,6 +99,7 @@ type Tournament struct {
 	CheckInEnds    time.Time // during TStateCheckIn
 	CheckInChannel string
 	CheckInMsg     string
+	NoShowMinutes  int // 0 = off; else a player not Ready this long after the set opened forfeits (NoShowAction)
 }
 
 // TPlayer is a tournament_players row.
@@ -109,14 +113,14 @@ type TPlayer struct {
 
 const tCols = `id, guild_id, name, format, best_of, rated, bracket_reset, seeding, state, signup_deadline, round_hours, swiss_rounds,
 	round, created_by, created_at, started_at, finished_at, champion, bracket_channel, bracket_msg, check_in_minutes, checkin_ends,
-	checkin_channel, checkin_msg`
+	checkin_channel, checkin_msg, noshow_minutes`
 
 func scanTournament(row pgx.Row) (*Tournament, error) {
 	var t Tournament
 	var sd, st, fi, ce *time.Time
 	if err := row.Scan(&t.ID, &t.GuildID, &t.Name, &t.Format, &t.BestOf, &t.Rated, &t.BracketReset, &t.Seeding, &t.State, &sd,
 		&t.RoundHours, &t.SwissRounds, &t.Round, &t.CreatedBy, &t.CreatedAt, &st, &fi, &t.Champion, &t.BracketChannel, &t.BracketMsg,
-		&t.CheckInMinutes, &ce, &t.CheckInChannel, &t.CheckInMsg); err != nil {
+		&t.CheckInMinutes, &ce, &t.CheckInChannel, &t.CheckInMsg, &t.NoShowMinutes); err != nil {
 		return nil, err
 	}
 	if ce != nil {
@@ -155,9 +159,10 @@ func (s *Store) CreateTournament(ctx context.Context, t *Tournament) error {
 		return ErrActiveTournament
 	}
 	err = tx.QueryRow(ctx, `INSERT INTO tournaments (guild_id, name, format, best_of, rated, bracket_reset, seeding, signup_deadline,
-		round_hours, swiss_rounds, created_by, check_in_minutes) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id, created_at`,
+		round_hours, swiss_rounds, created_by, check_in_minutes, noshow_minutes) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+		RETURNING id, created_at`,
 		t.GuildID, t.Name, t.Format, t.BestOf, t.Rated, t.BracketReset, t.Seeding, nullTime(t.SignupDeadline), t.RoundHours, t.SwissRounds,
-		t.CreatedBy, t.CheckInMinutes).Scan(&t.ID, &t.CreatedAt)
+		t.CreatedBy, t.CheckInMinutes, t.NoShowMinutes).Scan(&t.ID, &t.CreatedAt)
 	if err != nil {
 		return err
 	}
@@ -282,18 +287,19 @@ func (s *Store) SaveTMatches(ctx context.Context, tid int64, ms []*TMatch) error
 		src, _ := json.Marshal([2]Source{m.SrcA, m.SrcB})
 		if _, err := tx.Exec(ctx, `INSERT INTO tournament_matches (tournament_id, key, bracket, round, src, a, b, state, winner, loser,
 			a_wins, b_wins, forfeit, not_needed, session_id, decided_by, ready_a, ready_b, playable_at, deadline, flagged, msg_channel, msg_id,
-			remind_half, remind_hour, msg_hash, tie_flagged)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27)
+			remind_half, remind_hour, msg_hash, tie_flagged, noshow_flagged)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28)
 			ON CONFLICT (tournament_id, key) DO UPDATE SET bracket = EXCLUDED.bracket, round = EXCLUDED.round, src = EXCLUDED.src,
 			a = EXCLUDED.a, b = EXCLUDED.b, state = EXCLUDED.state, winner = EXCLUDED.winner, loser = EXCLUDED.loser,
 			a_wins = EXCLUDED.a_wins, b_wins = EXCLUDED.b_wins, forfeit = EXCLUDED.forfeit, not_needed = EXCLUDED.not_needed,
 			session_id = EXCLUDED.session_id, decided_by = EXCLUDED.decided_by, ready_a = EXCLUDED.ready_a, ready_b = EXCLUDED.ready_b,
 			playable_at = EXCLUDED.playable_at, deadline = EXCLUDED.deadline, flagged = EXCLUDED.flagged,
 			msg_channel = EXCLUDED.msg_channel, msg_id = EXCLUDED.msg_id, remind_half = EXCLUDED.remind_half,
-			remind_hour = EXCLUDED.remind_hour, msg_hash = EXCLUDED.msg_hash, tie_flagged = EXCLUDED.tie_flagged`,
+			remind_hour = EXCLUDED.remind_hour, msg_hash = EXCLUDED.msg_hash, tie_flagged = EXCLUDED.tie_flagged,
+			noshow_flagged = EXCLUDED.noshow_flagged`,
 			tid, m.Key, m.Bracket, m.Round, string(src), m.A, m.B, m.State, m.Winner, m.Loser, m.AWins, m.BWins, m.Forfeit, m.NotNeeded,
 			m.SessionID, m.DecidedBy, m.ReadyA, m.ReadyB, nullTime(m.PlayableAt), nullTime(m.Deadline), m.Flagged, m.MsgChannel, m.MsgID,
-			m.RemindHalf, m.RemindHour, m.MsgHash, m.TieFlagged); err != nil {
+			m.RemindHalf, m.RemindHour, m.MsgHash, m.TieFlagged, m.NoShowFlagged); err != nil {
 			return err
 		}
 	}
@@ -304,7 +310,7 @@ func (s *Store) SaveTMatches(ctx context.Context, tid int64, ms []*TMatch) error
 func (s *Store) TMatches(ctx context.Context, tid int64) ([]*TMatch, error) {
 	rows, err := s.pool.Query(ctx, `SELECT key, bracket, round, src, a, b, state, winner, loser, a_wins, b_wins, forfeit, not_needed,
 		session_id, decided_by, ready_a, ready_b, playable_at, deadline, flagged, msg_channel, msg_id, remind_half, remind_hour, msg_hash,
-		tie_flagged FROM tournament_matches WHERE tournament_id = $1 ORDER BY key`, tid)
+		tie_flagged, noshow_flagged FROM tournament_matches WHERE tournament_id = $1 ORDER BY key`, tid)
 	if err != nil {
 		return nil, err
 	}
@@ -316,7 +322,7 @@ func (s *Store) TMatches(ctx context.Context, tid int64) ([]*TMatch, error) {
 		var pa, dl *time.Time
 		if err := rows.Scan(&m.Key, &m.Bracket, &m.Round, &src, &m.A, &m.B, &m.State, &m.Winner, &m.Loser, &m.AWins, &m.BWins,
 			&m.Forfeit, &m.NotNeeded, &m.SessionID, &m.DecidedBy, &m.ReadyA, &m.ReadyB, &pa, &dl, &m.Flagged, &m.MsgChannel, &m.MsgID,
-			&m.RemindHalf, &m.RemindHour, &m.MsgHash, &m.TieFlagged); err != nil {
+			&m.RemindHalf, &m.RemindHour, &m.MsgHash, &m.TieFlagged, &m.NoShowFlagged); err != nil {
 			return nil, err
 		}
 		var srcs [2]Source
