@@ -938,6 +938,10 @@ func (b *Bot) matchCreate(i *discordgo.InteractionCreate, opts []*discordgo.Appl
 		b.replyEphemeral(i, "Pick two different players.")
 		return
 	}
+	if PlayedIn(i.Member.User.ID, ua.ID, ub.ID) {
+		b.replyEphemeral(i, OwnMatchText)
+		return
+	}
 	sc := Score{A: aw, B: bw, D: dr}
 	if sc.Total() == 0 {
 		b.replyEphemeral(i, "Enter at least one battle.")
@@ -1004,6 +1008,11 @@ func (b *Bot) matchSetScore(i *discordgo.InteractionCreate, opts []*discordgo.Ap
 	if err != nil {
 		b.mu.Unlock()
 		b.editReply(i, "No session with that number.")
+		return
+	}
+	if PlayedIn(i.Member.User.ID, m.A, m.B) {
+		b.mu.Unlock()
+		b.editReply(i, OwnMatchText)
 		return
 	}
 	prev := m.Report.State

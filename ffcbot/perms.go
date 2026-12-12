@@ -28,3 +28,9 @@ func IsMod(g *GuildConfig, member *discordgo.Member) bool {
 	}
 	return false
 }
+
+// OwnMatchText: why a mod can't decide a match or set they played in (batch 16, owner).
+const OwnMatchText = "You played in this match, so another mod has to decide it."
+
+// PlayedIn: userID is one of the two players (a mod never decides their own match or set; batch 16, owner).
+func PlayedIn(userID, a, b string) bool { return userID != "" && (userID == a || userID == b) }

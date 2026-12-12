@@ -192,11 +192,11 @@ func optString(opts []*discordgo.ApplicationCommandInteractionDataOption, name s
 	return ""
 }
 
-func optUser(s *discordgo.Session, opts []*discordgo.ApplicationCommandInteractionDataOption, name string) *discordgo.User {
-	for _, o := range opts {
-		if o.Name == name && o.Type == discordgo.ApplicationCommandOptionUser {
-			return o.UserValue(s)
-		}
+// optUser: a user option (only its ID is used). Batch 16: no user lookup (UserValue asked Discord's REST API
+// every time, before the 3 s answer).
+func optUser(_ *discordgo.Session, opts []*discordgo.ApplicationCommandInteractionDataOption, name string) *discordgo.User {
+	if id := optUserID(opts, name); id != "" {
+		return &discordgo.User{ID: id}
 	}
 	return nil
 }
@@ -1238,6 +1238,10 @@ func (b *Bot) onModButton(i *discordgo.InteractionCreate, g *GuildConfig, custom
 		b.followup(i, "I can't find that match.")
 		return
 	}
+	if PlayedIn(i.Member.User.ID, m.A, m.B) {
+		b.followup(i, OwnMatchText)
+		return
+	}
 	prev := m.Report.State
 	if !m.Report.ModResolve(pick, i.Member.User.ID, b.now()) {
 		b.followup(i, "That match isn't waiting for a mod any more.")
@@ -1270,6 +1274,10 @@ func (b *Bot) cmdVoid(i *discordgo.InteractionCreate, g *GuildConfig, opts []*di
 	m, err := b.store.Match(ctx, id)
 	if err != nil {
 		b.editReply(i, "No match with that number.")
+		return
+	}
+	if PlayedIn(i.Member.User.ID, m.A, m.B) {
+		b.editReply(i, OwnMatchText)
 		return
 	}
 	prev := m.Report.State

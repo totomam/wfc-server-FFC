@@ -771,6 +771,14 @@ func (b *Bot) tForfeit(i *discordgo.InteractionCreate, g *GuildConfig, opts []*d
 		return
 	}
 	ps, _ := b.store.Players(ctx, t.ID)
+	// A mod who still plays in this tournament doesn't forfeit others (that decides their sets); /tournament drop
+	// is for themselves (batch 16, owner).
+	for _, p := range ps {
+		if p.ID == i.Member.User.ID && !p.Dropped {
+			b.editReply(i, "You play in this tournament, so another mod has to forfeit players. (Use `/tournament drop` to leave it yourself.)")
+			return
+		}
+	}
 	found := false
 	for k := range ps {
 		if ps[k].ID == u.ID {
@@ -804,6 +812,10 @@ func (b *Bot) tSetResult(i *discordgo.InteractionCreate, g *GuildConfig, opts []
 		return
 	}
 	m := ms[n-1]
+	if PlayedIn(i.Member.User.ID, m.A, m.B) {
+		b.editReply(i, OwnMatchText)
+		return
+	}
 	if m.State == TMWaiting || m.A == ByeID || m.B == ByeID || m.NotNeeded {
 		b.editReply(i, "Match #"+strconv.Itoa(n)+" isn't playable (its players aren't known yet, or it's a bye).")
 		return

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/bwmarrin/discordgo"
 )
 
 // batch16Store: the store on a THROWAWAY Postgres (FFCBOT_TEST_PG; its tables are wiped), skipped without it.
@@ -312,5 +314,62 @@ func TestProfileHistoryPostgres(t *testing.T) {
 	if !strings.Contains(last.Path, "/webhooks/") || last.Method != "POST" || !strings.Contains(last.Body, "Last matches") ||
 		!strings.Contains(last.Body, `"flags":64`) {
 		t.Fatal(sentText(calls))
+	}
+}
+
+// Batch 16: a mod can't create, set, void or settle a match they played in.
+func TestModsCantDecideOwnMatchesPostgres(t *testing.T) {
+	b, fd, _, s := dbBot(t)
+	ctx := context.Background()
+	mod := member(testMod, testModRole)
+	m := &Match{ID: 9, A: testMod, B: "222", APID: 1, BPID: 2, StartedAt: t0, EndedAt: t0.Add(10 * time.Minute), DurationS: 600}
+	m.Report = Report{EndedAt: m.EndedAt, State: StatePending}
+	_, _ = s.InsertMatch(ctx, m)
+	m.Report.Answer(ClaimA, sc(2, 0, 0), t0.Add(time.Minute))
+	m.Report.Answer(ClaimB, sc(0, 2, 0), t0.Add(2*time.Minute))
+	m.Report.State, m.Report.DisputedAt = StateDisputed, t0.Add(2*time.Minute)
+	_ = s.SaveReport(ctx, m)
+	for _, i := range []*discordgo.InteractionCreate{
+		slash(testMain, mod, "match", subOpt("create", userOpt("a", testMod), userOpt("b", "222"), intOpt("a_wins", 2), intOpt("b_wins", 0))),
+		slash(testMain, mod, "match", subOpt("set-score", intOpt("match", 9), intOpt("a_wins", 2), intOpt("b_wins", 0))),
+		slash(testMain, mod, "match", subOpt("void", intOpt("match", 9))),
+		button(testMain, mod, "mod:9:a"),
+	} {
+		b.onInteraction(b.s, i)
+		if out := sentText(fd.take()); !strings.Contains(out, OwnMatchText) {
+			t.Fatal(out)
+		}
+	}
+	if got, _ := s.Match(ctx, 9); got.Report.State != StateDisputed {
+		t.Fatal("changed:", got.Report.State)
+	}
+	// Another mod can.
+	b.onInteraction(b.s, button(testMain, member("777", testModRole), "mod:9:a"))
+	if got, _ := s.Match(ctx, 9); got.Report.State != StateFinal {
+		t.Fatal(got.Report.State)
+	}
+	if !PlayedIn("1", "1", "2") || PlayedIn("3", "1", "2") || PlayedIn("", "", "2") {
+		t.Fatal("PlayedIn")
+	}
+	// Tournament sets: set-result of their own set, and forfeiting others while they play, are refused.
+	tr := &Tournament{GuildID: testMain, Name: "Cup", Format: FormatSwiss, BestOf: 3, Seeding: "elo", CreatedBy: "9"}
+	if err := s.CreateTournament(ctx, tr); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = s.AddPlayer(ctx, tr.ID, testMod, 1000)
+	_, _ = s.AddPlayer(ctx, tr.ID, "222", 1000)
+	tr.State = TStateRunning
+	_ = s.SaveTournament(ctx, tr)
+	_ = s.SaveTMatches(ctx, tr.ID, []*TMatch{{Key: 0, Bracket: "S", Round: 1, A: testMod, B: "222", State: TMPlayable}})
+	b.onInteraction(b.s, slash(testMain, mod, "tournament-admin", subOpt("set-result", intOpt("match", 1), intOpt("a_wins", 2), intOpt("b_wins", 0))))
+	if out := sentText(fd.take()); !strings.Contains(out, OwnMatchText) {
+		t.Fatal(out)
+	}
+	b.onInteraction(b.s, slash(testMain, mod, "tournament-admin", subOpt("forfeit", userOpt("player", "222"))))
+	if out := sentText(fd.take()); !strings.Contains(out, "another mod has to forfeit") {
+		t.Fatal(out)
+	}
+	if ms, _ := s.TMatches(ctx, tr.ID); ms[0].State != TMPlayable {
+		t.Fatal(ms[0].State)
 	}
 }
