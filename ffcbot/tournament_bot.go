@@ -525,16 +525,7 @@ func (b *Bot) advance(ctx context.Context, t *Tournament) {
 		ResolveDoubleElim(ms, seeds, dropped)
 		champion = DoubleElimChampion(ms)
 	} else {
-		// Dropped players lose their open Swiss sets.
-		for _, m := range ms {
-			if m.State == TMPlayable && (dropped[m.A] || dropped[m.B]) {
-				w, l := m.A, m.B
-				if dropped[m.A] && !dropped[m.B] {
-					w, l = m.B, m.A
-				}
-				m.State, m.Winner, m.Loser, m.Forfeit, m.DecidedBy = TMDone, w, l, true, "forfeit"
-			}
-		}
+		ForfeitDropped(ms, dropped)
 		if roundDone(ms, t.Round) {
 			if t.Round >= t.SwissRounds || activeCount(ps) < 2 {
 				ids := make([]string, 0, len(ps))
