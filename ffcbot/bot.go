@@ -38,7 +38,9 @@ type Bot struct {
 	gorder []string                 // config order
 	gset   map[string]GuildSettings // raw /setup rows (champion role and holder)
 
-	health healthState // game API / polling health for the mod log (health.go)
+	health healthState   // game API / polling health for the mod log (health.go)
+	status statusState   // batch 14: presence and status embed (status.go)
+	wd     watchdogState // batch 14: gateway watchdog (watchdog.go)
 
 	cacheMu   sync.Mutex
 	banned    map[string]bool   // Discord ids with a banned linked profile (cached, bans.go)
@@ -84,8 +86,10 @@ var commands = []*discordgo.ApplicationCommand{
 		{Type: discordgo.ApplicationCommandOptionString, Name: "scope", Description: "Everyone (default) or only this server's members",
 			Choices: []*discordgo.ApplicationCommandOptionChoice{{Name: "Everyone", Value: "global"}, {Name: "This server", Value: "here"}}},
 		{Type: discordgo.ApplicationCommandOptionInteger, Name: "page", Description: "Page (20 players each)", MinValue: ptrF(1)},
+		leaderboardRatingOption, // batch 14: season | all-time (season_rating.go)
 	}},
 	{Name: "help", Description: "How FFC BOT works: reports, ratings, levels, tournaments"},
+	errorCommand, dnsCommand, // batch 14: errorcodes.go, dns.go
 	{Name: "h2h", Description: "Head-to-head record against another player", Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionUser, Name: "user", Description: "The other player", Required: true},
 		{Type: discordgo.ApplicationCommandOptionUser, Name: "vs", Description: "Compare two other players instead of you"},
@@ -125,6 +129,7 @@ var commands = []*discordgo.ApplicationCommand{
 			Choices: []*discordgo.ApplicationCommandOptionChoice{{Name: "Everyone", Value: ScopeGlobal}, {Name: "This server only", Value: ScopeServer}}},
 		{Type: discordgo.ApplicationCommandOptionChannel, Name: "log_channel", Description: "Mod log (every mod action)", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
 		{Type: discordgo.ApplicationCommandOptionBoolean, Name: "post_rules", Description: "Post the rules in the link and battle channels (and pin them if allowed)"},
+		statusChannelOption, // batch 14: status.go
 	}},
 	tournamentCommand,
 }
@@ -230,9 +235,13 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 		case "profile":
 			b.cmdProfile(i, g, d.Options)
 		case "leaderboard":
-			b.cmdLeaderboardScoped(i, g, optString(d.Options, "scope"), int(optInt(d.Options, "page")))
+			b.cmdLeaderboardScoped(i, g, optString(d.Options, "scope"), int(optInt(d.Options, "page")), optString(d.Options, "rating"))
 		case "help":
 			b.cmdHelp(i, g)
+		case "error":
+			b.cmdError(i, d.Options)
+		case "dns":
+			b.cmdDNS(i)
 		case "h2h":
 			b.cmdH2H(i, g, d.Options)
 		case "settings":
@@ -490,6 +499,7 @@ func (b *Bot) cmdProfile(i *discordgo.InteractionCreate, g *GuildConfig, opts []
 	}
 	ratings, _ := b.store.Ratings(ctx)
 	p := ratings[target]
+	views := b.ratingViews(ctx) // batch 14: season rating and peak (season_rating.go)
 	season := b.cfg().SeasonRule().At(b.now())
 	counts, _ := b.store.RatedSessionXP(ctx, season.Start, season.End)
 	xp := b.cfg().SeasonRule().SeasonXP(season, pt.Days, counts[target])
@@ -497,17 +507,7 @@ func (b *Bot) cmdProfile(i *discordgo.InteractionCreate, g *GuildConfig, opts []
 	board, _ := b.visibleBoard(ctx, g.GuildID, false)
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "**%s**\n", escapeName(b.displayName(g.GuildID, target)))
-	if p == nil || p.Rated == 0 {
-		fmt.Fprintf(&sb, "Rating: 1000 (no rated sessions yet)\n")
-	} else {
-		rank := RankOf(board, target)
-		rankText := fmt.Sprintf("not on the board yet (%d rated sessions, one in the last 30 days)", LeaderboardMinN)
-		if rank > 0 {
-			rankText = "#" + strconv.Itoa(rank)
-		}
-		fmt.Fprintf(&sb, "Rating: %d · Rank: %s\nSessions (W–L–D): %d–%d–%d (%d rated)\n", Shown(p.Rating), rankText,
-			p.Wins, p.Losses, p.Draws, p.Rated)
-	}
+	sb.WriteString(b.profileRatingText(ctx, g.GuildID, target, p, board, views))
 	if p != nil && p.BattleWins+p.BattleLosses+p.BattleDraws > 0 {
 		fmt.Fprintf(&sb, "Battles (W–L–D): %d–%d–%d\n", p.BattleWins, p.BattleLosses, p.BattleDraws)
 	}
@@ -553,7 +553,7 @@ func (b *Bot) boardTextScope(ctx context.Context, guildID, scope string, limit i
 	if scope == ScopeServer {
 		title = "**This server's players**\n"
 	}
-	return title + LeaderboardPage(board, names, igns, 1, limit, "", 0), nil
+	return title + LeaderboardPageOf(board, names, igns, 1, limit, "", 0, BoardView{Days: b.cfg().InactiveDays()}), nil
 }
 
 // visibleBoard: the leaderboard without banned players, players who chose to be hidden, and deleted (forgotten)
@@ -563,15 +563,21 @@ func (b *Bot) visibleBoard(ctx context.Context, guildID string, serverOnly bool)
 	if err != nil {
 		return nil, err
 	}
+	return b.visibleBoardFrom(ctx, guildID, serverOnly, ratings), nil
+}
+
+// visibleBoardFrom is visibleBoard for given ratings (all-time, or a season's: season_rating.go), without players
+// inactive for longer than leaderboard_inactive_days.
+func (b *Bot) visibleBoardFrom(ctx context.Context, guildID string, serverOnly bool, ratings map[string]*PlayerRating) []*PlayerRating {
 	hidden, _ := b.store.HiddenFromBoard(ctx)
 	banned := b.bannedSet(ctx)
-	board := FilterBoard(Board(ratings, b.now()), func(id string) bool {
+	board := FilterBoard(BoardWindow(ratings, b.now(), b.cfg().InactiveWindow()), func(id string) bool {
 		return !hidden[id] && !banned[id] && !IsTombstone(id)
 	})
 	if serverOnly {
 		board = FilterBoard(board, func(id string) bool { return b.isMember(guildID, id) })
 	}
-	return board, nil
+	return board
 }
 
 // boardNames resolves the Discord names (this server's nicknames) and in-game names of one page of the board.
@@ -1054,12 +1060,7 @@ func (b *Bot) replay(ctx context.Context) []int64 {
 		log.Printf("replay read: %v", err)
 		return nil
 	}
-	in := make([]RatedInput, 0, len(finals))
-	for _, m := range finals {
-		in = append(in, RatedInput{ID: m.ID, A: m.A, B: m.B, Outcome: m.Report.Outcome, StartedAt: m.StartedAt,
-			Unrated: m.TID != 0 && !m.TRated, NoCap: m.TID != 0 && m.TRated, Frozen: m.Frozen, FrozenRated: m.Rated})
-	}
-	players, deltas := ReplayWith(in, b.cfg().DayOf())
+	players, deltas := ReplayRules(ratedInputs(finals), b.cfg().DayOf(), b.cfg().Decay())
 	changed, err := b.store.SaveReplay(ctx, players, deltas, finals)
 	if err != nil {
 		// The sessions stay unfrozen; tick() retries the replay every minute (NeedsReplay).
@@ -1195,6 +1196,7 @@ func (b *Bot) tick() {
 	b.mu.Unlock()
 	rcancel()
 	b.weekly()
+	b.integrityWeekly() // batch 14: integrity.go
 	b.seasonRollover()
 }
 

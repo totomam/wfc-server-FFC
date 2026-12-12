@@ -63,6 +63,7 @@ func main() {
 	s.AddHandler(b.onReady)
 	s.AddHandler(b.onGuildCreate)
 	s.AddHandler(b.onInteraction)
+	s.AddHandler(b.onGatewayEvent) // batch 14: watchdog.go
 	if err := s.Open(); err != nil {
 		log.Fatalf("discord connect: %v", err)
 	}
@@ -73,6 +74,8 @@ func main() {
 	go b.loop(pollLinksEvery, b.pollLinks)
 	go b.loop(tickEvery, b.tick)
 	go b.loop(rankSyncEvery, b.syncRanks)
+	go b.loop(statusEvery, b.statusTick) // batch 14: status.go
+	go b.watchdog(cfg.Watchdog())        // batch 14: watchdog.go
 
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
