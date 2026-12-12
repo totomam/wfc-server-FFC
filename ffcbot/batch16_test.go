@@ -59,3 +59,27 @@ func TestAPICommandsDeferFirst(t *testing.T) {
 		t.Fatal(sentText(calls))
 	}
 }
+
+// Batch 16: /link's steps match the configuration and never show a broken channel mention.
+func TestLinkStepsText(t *testing.T) {
+	main := &GuildConfig{GuildID: "m", Main: true, LinksChannel: "L", BattleChannel: "B"}
+	s := LinkStepsText(main, main, "Nate", "999100000123", true, "")
+	if !strings.Contains(s, "✅ message in <#L>") || !strings.Contains(s, "posted in <#B>") || !strings.Contains(s, "999100 000123") {
+		t.Fatal(s)
+	}
+	if s := LinkStepsText(main, main, "Nate", "1", false, ""); strings.Contains(s, "✅") || !strings.Contains(s, "/profile") {
+		t.Fatal("announce_links off still promises the ✅ message:", s)
+	}
+	off := &GuildConfig{GuildID: "o"}
+	s = LinkStepsText(off, main, "Nate", "1", true, "https://discord.gg/x")
+	if strings.Contains(s, "<#>") || strings.Contains(s, "✅") || !strings.Contains(s, "main FFC server's battle-report channel") ||
+		!strings.Contains(s, "https://discord.gg/x") {
+		t.Fatal(s)
+	}
+	if s := LinkStepsText(off, nil, "Nate", "1", true, ""); strings.Contains(s, "<#") {
+		t.Fatal(s)
+	}
+	if linkWhere(off) != "/link" || linkWhere(main) != "/link in <#L>" {
+		t.Fatal(linkWhere(off))
+	}
+}

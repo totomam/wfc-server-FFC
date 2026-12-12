@@ -356,14 +356,51 @@ func (b *Bot) cmdLink(i *discordgo.InteractionCreate, g *GuildConfig, opts []*di
 		log.Printf("store link request: %v", err)
 	}
 	b.event(ctx, EventLinkStarted, 0, i.GuildID)
-	b.editReply(i, fmt.Sprintf("**Link %s to your Discord: 3 steps, within 15 minutes**\n"+
+	b.editReply(i, LinkStepsText(g, b.mainGuild(), res.Name, res.ChallengeCode, b.cfg().AnnounceLinks, b.cfg().MainInviteURL))
+}
+
+// mainGuild: the main server's effective settings (nil when none is configured).
+func (b *Bot) mainGuild() *GuildConfig {
+	for _, g := range b.guildList() {
+		if g.Main {
+			return &g
+		}
+	}
+	return nil
+}
+
+// LinkStepsText: the private /link answer. Step 3 matches the configuration (batch 16): the ✅ post only exists when
+// announce_links is on and this server has a links channel; otherwise the player checks /profile. The battle channel
+// named is where this player's reports appear: this server's, else the main server's, else no channel at all (never
+// a broken "<#>").
+func LinkStepsText(g, main *GuildConfig, name, code string, announce bool, invite string) string {
+	step3 := "**3.** After a minute, run `/profile`: once the link is done it shows your in-game name."
+	if announce && g.LinksChannel != "" {
+		step3 = "**3.** Wait for the ✅ message in <#" + g.LinksChannel + ">. It appears within a minute of you connecting."
+	}
+	where := "in the battle-report channel"
+	switch {
+	case g.BattleChannel != "":
+		where = "in <#" + g.BattleChannel + ">"
+	case main != nil && main.BattleChannel != "":
+		where = "in the main FFC server's battle-report channel"
+	}
+	return fmt.Sprintf("**Link %s to your Discord: 3 steps, within 15 minutes**\n"+
 		"**1.** In Fossil Fighters: Champions, add this friend code to your friend roster:\n"+
 		"# %s\n"+
 		"**2.** Go online: connect to Nintendo Wi-Fi Connection from the game's Wi-Fi menu. Reaching the online menu is enough; you don't need to battle.\n"+
-		"**3.** Wait for the ✅ message in this channel. It appears within a minute of you connecting.\n"+
+		"%s\n"+
 		"If 15 minutes pass first, run /link again for a new code. You can delete this friend afterwards.\n"+
-		"ℹ️ Once linked, your battles against other linked players are posted in <#%s> and count for the public leaderboard.",
-		escapeName(res.Name), fmtFC(res.ChallengeCode), g.BattleChannel)+LinkHint(g, b.cfg().MainInviteURL))
+		"ℹ️ Once linked, your battles against other linked players are posted %s and count for the public leaderboard.",
+		escapeName(name), fmtFC(code), step3, where) + LinkHint(g, invite)
+}
+
+// linkWhere: "/link" with the channel to use it in, when the server has a links channel.
+func linkWhere(g *GuildConfig) string {
+	if g != nil && g.LinksChannel != "" {
+		return "/link in <#" + g.LinksChannel + ">"
+	}
+	return "/link"
 }
 
 // pickProfile: the profile matching friendCode, or the only one when friendCode is empty.
@@ -512,7 +549,7 @@ func (b *Bot) cmdProfile(i *discordgo.InteractionCreate, g *GuildConfig, opts []
 		return
 	}
 	if len(ps) == 0 {
-		b.editReply(i, escapeName(b.displayName(g.GuildID, target))+" hasn't linked a profile yet (/link in <#"+g.LinksChannel+">).")
+		b.editReply(i, escapeName(b.displayName(g.GuildID, target))+" hasn't linked a profile yet ("+linkWhere(g)+").")
 		return
 	}
 	// A failed playtime lookup doesn't fail /profile (batch 16): the playtime line says so and XP counts matches only.
