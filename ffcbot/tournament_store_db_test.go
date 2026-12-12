@@ -31,7 +31,7 @@ func TestTournamentStorePostgres(t *testing.T) {
 		s2.Close()
 	}
 	tr := &Tournament{GuildID: "g1", Name: "Cup", Format: FormatDoubleElim, BestOf: 3, Rated: true, Seeding: "elo",
-		SignupDeadline: t0.Add(24 * time.Hour), RoundHours: 48, CreatedBy: "mod"}
+		SignupDeadline: t0.Add(24 * time.Hour), RoundHours: 48, CreatedBy: "mod", NoShowMinutes: 20}
 	if err := s.CreateTournament(ctx, tr); err != nil || tr.ID == 0 || tr.State != TStateSignup {
 		t.Fatal(tr, err)
 	}
@@ -64,12 +64,14 @@ func TestTournamentStorePostgres(t *testing.T) {
 	ms := NewDoubleElim(2, true)
 	ResolveDoubleElim(ms, []string{"a", "b"}, nil)
 	ms[0].SessionID, ms[0].Deadline, ms[0].PlayableAt, ms[0].MsgID = 77, t0.Add(48*time.Hour), t0, "m1"
+	ms[1].NoShowFlagged = true
 	if err := s.SaveTMatches(ctx, tr.ID, ms); err != nil {
 		t.Fatal(err)
 	}
 	back, err := s.TMatches(ctx, tr.ID)
 	if err != nil || len(back) != len(ms) || back[0].SessionID != 77 || !back[0].Deadline.Equal(t0.Add(48*time.Hour)) ||
-		back[0].MsgID != "m1" || back[1].SrcA != ms[1].SrcA || back[1].SrcB != ms[1].SrcB || back[0].A != "a" {
+		back[0].MsgID != "m1" || back[1].SrcA != ms[1].SrcA || back[1].SrcB != ms[1].SrcB || back[0].A != "a" ||
+		back[0].NoShowFlagged || !back[1].NoShowFlagged {
 		t.Fatalf("%+v", back)
 	}
 	// Upsert again after a change.
@@ -85,7 +87,7 @@ func TestTournamentStorePostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	run, _ := s.RunningTournaments(ctx)
-	if len(run) != 1 || run[0].ID != tr.ID || run[0].BracketMsg != "bm" || run[0].RoundHours != 48 {
+	if len(run) != 1 || run[0].ID != tr.ID || run[0].BracketMsg != "bm" || run[0].RoundHours != 48 || run[0].NoShowMinutes != 20 {
 		t.Fatal(run)
 	}
 	if act, _ := s.ActiveTournament(ctx, "g1"); act == nil || act.ID != tr.ID {

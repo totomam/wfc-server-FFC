@@ -127,6 +127,7 @@ type TMatch struct {
 	RemindHalf, RemindHour bool   // deadline reminders shown (half the time left, 1 h left)
 	MsgHash                string // what the pairing post shows now (edit only when it changes)
 	TieFlagged             bool   // an exact tie was flagged to the mods
+	NoShowFlagged          bool   // nobody pressed Ready in the no-show time: flagged to the mods once
 }
 
 func log2ceil(n int) int {
