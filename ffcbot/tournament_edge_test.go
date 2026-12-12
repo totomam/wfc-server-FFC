@@ -546,3 +546,31 @@ func TestSwissDeterministic(t *testing.T) {
 		}
 	}
 }
+
+// A player who dropped in the last round can still top the standings (points and Buchholz), but the champion (and
+// the FFC Champion role) goes to the best player still in; only when everyone dropped does the top line win.
+func TestSwissChampionNotDropped(t *testing.T) {
+	ms := []*TMatch{
+		{Bracket: BracketSwiss, Round: 1, A: "a", B: "b", State: TMDone, Winner: "a", Loser: "b"},
+		{Bracket: BracketSwiss, Round: 1, A: "c", B: "d", State: TMDone, Winner: "c", Loser: "d"},
+		{Bracket: BracketSwiss, Round: 2, A: "a", B: "c", State: TMDone, Winner: "a", Loser: "c"},
+		{Bracket: BracketSwiss, Round: 2, A: "b", B: "d", State: TMDone, Winner: "b", Loser: "d"},
+		// a drops before round 3 and forfeits; c wins too.
+		{Bracket: BracketSwiss, Round: 3, A: "a", B: "b", State: TMDone, Winner: "b", Loser: "a", Forfeit: true, DecidedBy: "forfeit"},
+		{Bracket: BracketSwiss, Round: 3, A: "c", B: "d", State: TMDone, Winner: "c", Loser: "d"},
+	}
+	st := SwissStandings([]string{"a", "b", "c", "d"}, nil, ms)
+	// a: 2 points, Buchholz b(2)+c(2)+b(2) = 6; b: 2, a(2)+d(0)+a(2) = 4; c: 2, d(0)+a(2)+d(0) = 2.
+	if st[0].ID != "a" || st[1].ID != "b" {
+		t.Fatalf("setup: %+v", st)
+	}
+	if got := SwissChampion(st, map[string]bool{"a": true}); got != "b" {
+		t.Fatal("champion", got)
+	}
+	if got := SwissChampion(st, map[string]bool{"a": true, "b": true, "c": true, "d": true}); got != "a" {
+		t.Fatal("all dropped", got)
+	}
+	if SwissChampion(nil, nil) != "" {
+		t.Fatal("empty")
+	}
+}
