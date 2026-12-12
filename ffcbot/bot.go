@@ -539,8 +539,8 @@ func (b *Bot) displayName(guildID, userID string) string {
 
 func (b *Bot) cmdProfile(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {
 	target := i.Member.User.ID
-	if u := optUser(b.s, opts, "user"); u != nil {
-		target = u.ID
+	if id := optUserID(opts, "user"); id != "" {
+		target = id
 	}
 	b.defer_(i, false)
 	ctx, cancel := b.ctx()
@@ -573,9 +573,20 @@ func (b *Bot) cmdProfile(i *discordgo.InteractionCreate, g *GuildConfig, opts []
 	if p != nil && p.BattleWins+p.BattleLosses+p.BattleDraws > 0 {
 		fmt.Fprintf(&sb, "Battles (W–L–D): %d–%d–%d\n", p.BattleWins, p.BattleLosses, p.BattleDraws)
 	}
-	if ptOK {
+	// Batch 16 (owner): someone else's /profile is public, so a player who hid from the leaderboard keeps their
+	// playtime private (their own /profile still shows it).
+	hidePlaytime := false
+	if target != i.Member.User.ID {
+		if st, err := b.store.Settings(ctx, target); err != nil || st.HideBoard {
+			hidePlaytime = true
+		}
+	}
+	switch {
+	case hidePlaytime:
+		sb.WriteString("Playtime: private\n")
+	case ptOK:
 		fmt.Fprintf(&sb, "Playtime: %.1f h (%.1f h in the last 7 days)\n", float64(pt.All.ActiveS)/3600, float64(pt.Week.ActiveS)/3600)
-	} else {
+	default:
 		sb.WriteString("Playtime: unavailable right now (the level below counts matches only)\n")
 	}
 	if rank < MaxRank {

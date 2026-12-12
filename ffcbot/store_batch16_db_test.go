@@ -248,3 +248,24 @@ func TestForgetMeRerendersPostsPostgres(t *testing.T) {
 		t.Fatal(sentText(edits))
 	}
 }
+
+// Batch 16: someone else's public /profile doesn't show the playtime of a player who hid from the leaderboard.
+func TestProfileHiddenPlaytimePostgres(t *testing.T) {
+	b, fd, fs, s := dbBot(t)
+	ctx := context.Background()
+	fs.answers["/api/ffc/bot/playtime"] = answer(200, `{"all":{"active_s":36000},"last_7_days":{"active_s":7200},"days":{}}`)
+	other := slash(testMain, member("222"), "profile", userOpt("user", "111"))
+	b.onInteraction(b.s, other)
+	if out := sentText(fd.take()); !strings.Contains(out, "Playtime: 10.0 h") {
+		t.Fatal(out)
+	}
+	_ = s.SetSettings(ctx, "111", MemberSettings{HideBoard: true, Reminders: true})
+	b.onInteraction(b.s, other)
+	if out := sentText(fd.take()); strings.Contains(out, "10.0 h") || !strings.Contains(out, "Playtime: private") {
+		t.Fatal(out)
+	}
+	b.onInteraction(b.s, slash(testMain, member("111"), "profile"))
+	if out := sentText(fd.take()); !strings.Contains(out, "Playtime: 10.0 h") {
+		t.Fatal("own profile hides own playtime:", out)
+	}
+}
