@@ -283,3 +283,26 @@ func TestDoubleElimCorrectionThroughDropForfeit(t *testing.T) {
 		t.Fatal("a deadline forfeit downstream must block")
 	}
 }
+
+// A mod's set result must be a score a best-of set can end on: the winner has exactly the wins needed, the loser
+// fewer (2–2 or 3–0 in a Bo3, 2–0 in a Bo1, 4–1 in a Bo5 are refused).
+func TestValidSetScore(t *testing.T) {
+	for _, c := range []struct {
+		bo, a, b int
+		ok       bool
+	}{
+		{1, 1, 0, true}, {1, 0, 1, true}, {1, 2, 0, false}, {1, 1, 1, false}, {1, 0, 0, false},
+		{3, 2, 0, true}, {3, 2, 1, true}, {3, 1, 2, true}, {3, 2, 2, false}, {3, 3, 0, false}, {3, 1, 0, false}, {3, 0, 3, false},
+		{5, 3, 0, true}, {5, 3, 2, true}, {5, 2, 3, true}, {5, 4, 1, false}, {5, 3, 3, false}, {5, 2, 1, false},
+	} {
+		if got := ValidSetScore(c.bo, c.a, c.b); got != c.ok {
+			t.Errorf("Bo%d %d–%d: %v, want %v", c.bo, c.a, c.b, got, c.ok)
+		}
+	}
+	// A mod's result on a forfeited set replaces the forfeit (the bracket no longer says "forfeit").
+	m := &TMatch{A: "a", B: "b", State: TMDone, Winner: "a", Loser: "b", Forfeit: true, DecidedBy: "deadline"}
+	SetResult(m, 1, 2, "mod:x")
+	if m.Forfeit || m.Winner != "b" || m.DecidedBy != "mod:x" {
+		t.Fatalf("%+v", m)
+	}
+}

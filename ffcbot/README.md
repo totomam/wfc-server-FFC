@@ -91,7 +91,8 @@ database. No privileged gateway intents; it cannot read chat.
 - Players: `/tournament join`, `/tournament leave` (before the start), `/tournament bracket` (anyone).
 - Mods: `/tournament start` (seeds, posts the bracket and the pairings), `/tournament forfeit @player` (drops the
   player: every remaining set is lost), `/tournament set-result match a_wins b_wins` (match = #n on the bracket;
-  a_wins = the first-listed player), `/tournament next-round` (Swiss; also automatic when a round is complete),
+  a_wins = the first-listed player; it must be a score the set can end on: the winner has exactly 1/2/3 wins in a
+  Bo1/3/5 and the other fewer, so 2–2 or 3–0 in a Bo3 is refused; a mod's result replaces a forfeit), `/tournament next-round` (Swiss; also automatic when a round is complete),
   `/tournament cancel`.
 - Playing: each set gets a pairing post in the tournament channel (else the battle channel) pinging both players,
   with a deadline when `round_hours` is set and a Ready button. A battle session between the two (either host)
