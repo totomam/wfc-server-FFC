@@ -30,6 +30,7 @@ type Config struct {
 	// only posted in the main server). Optional.
 	MainInviteURL string `json:"main_invite_url,omitempty"`
 	Batch14              // dns_ip, leaderboard_inactive_days, integrity_summary, watchdog_minutes (config_batch14.go)
+	Batch16              // restore_url (config_batch16.go)
 
 	dayOf   DayFunc    // from RatingDay, set by Validate
 	seasons SeasonRule // from RatingDay + Seasons, set by Validate
@@ -261,6 +262,7 @@ func (c *Config) Validate() error {
 		}
 	}
 	errs = append(errs, c.validateBatch14()...)
+	errs = append(errs, c.validateBatch16()...)
 	return errors.Join(errs...)
 }
 

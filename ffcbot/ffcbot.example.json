@@ -10,6 +10,7 @@
   "rating_day": {"zone": "America/New_York", "reset_hour": 6},
   "seasons": {"first_season_end": "2027-04-01"},
   "dns_ip": "66.42.113.101",
+  "restore_url": "http://66.42.113.101/ffc/restore_fc",
   "leaderboard_inactive_days": 30,
   "integrity_summary": {"enabled": true},
   "watchdog_minutes": 5,

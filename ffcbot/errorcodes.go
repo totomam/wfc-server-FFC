@@ -32,8 +32,9 @@ type ErrorEntry struct {
 	Src      string // where the meaning comes from (not shown to players)
 }
 
-// restorePage: the self-service restore page for error 60000 (wwfc /ffc/restore_fc).
-const restorePage = "http://66.42.113.101/ffc/restore_fc"
+// restorePage: where the self-service restore page's URL goes in a Fix text. ErrorTextURL puts the configured
+// restore_url there (config_batch16.go; default DefaultRestoreURL, the page so far).
+const restorePage = "{restore_url}"
 
 // ErrorTable: mods edit here.
 var ErrorTable = []ErrorEntry{
@@ -167,8 +168,11 @@ func LookupError(typed string) (code string, e ErrorEntry, ok bool) {
 	return code, ErrorTable[best], true
 }
 
-// ErrorText: the /error reply. dnsIP = the config's dns_ip ("" = ask a mod).
-func ErrorText(typed, dnsIP string) string {
+// ErrorText: the /error reply with the default restore page. dnsIP = the config's dns_ip ("" = ask a mod).
+func ErrorText(typed, dnsIP string) string { return ErrorTextURL(typed, dnsIP, DefaultRestoreURL) }
+
+// ErrorTextURL is ErrorText with the configured restore page URL (restore_url).
+func ErrorTextURL(typed, dnsIP, restoreURL string) string {
 	code, e, ok := LookupError(typed)
 	if !ok {
 		shown := code
@@ -179,7 +183,7 @@ func ErrorText(typed, dnsIP string) string {
 			"Nintendo WFC Settings, and try again. Still stuck? Ask in this Discord with the code and what you were doing (%s).", escapeName(shown), discordInvite)
 	}
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "**Error %s: %s**\n%s", code, e.Title, e.Fix)
+	fmt.Fprintf(&sb, "**Error %s: %s**\n%s", code, e.Title, strings.ReplaceAll(e.Fix, restorePage, restoreURL))
 	if e.DNS {
 		if dnsIP != "" {
 			fmt.Fprintf(&sb, "\nOur DNS: `%s` (Primary and Secondary the same). More tips: `/dns`.", dnsIP)
@@ -200,7 +204,7 @@ var errorCommand = &discordgo.ApplicationCommand{Name: "error", Description: "Fi
 
 // cmdError answers publicly (help text, no pings).
 func (b *Bot) cmdError(i *discordgo.InteractionCreate, opts []*discordgo.ApplicationCommandInteractionDataOption) {
-	b.replyPublic(i, ErrorText(optString(opts, "code"), b.cfg().DNSIP))
+	b.replyPublic(i, ErrorTextURL(optString(opts, "code"), b.cfg().DNSIP, b.cfg().Restore()))
 }
 
 // replyPublic: a public interaction answer with no pings.

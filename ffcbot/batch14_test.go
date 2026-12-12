@@ -125,9 +125,17 @@ func TestErrorAndDNSCommands(t *testing.T) {
 	cfg.DNSIP = "66.42.113.101"
 	b.cfgp.Store(&cfg)
 	b.onInteraction(b.s, slash(testOff, member("1"), "error", strOpt("code", "60000")))
-	if s := publicAnswer(t, fd.take()); !strings.Contains(s, restorePage) {
+	if s := publicAnswer(t, fd.take()); !strings.Contains(s, DefaultRestoreURL) || strings.Contains(s, restorePage) {
 		t.Fatal(s)
 	}
+	// Batch 16: restore_url replaces the restore page everywhere in the reply.
+	cfg.RestoreURL = "https://ffc.example/restore"
+	b.cfgp.Store(&cfg)
+	b.onInteraction(b.s, slash(testOff, member("1"), "error", strOpt("code", "60123")))
+	if s := publicAnswer(t, fd.take()); !strings.Contains(s, "https://ffc.example/restore") || strings.Contains(s, DefaultRestoreURL) {
+		t.Fatal(s)
+	}
+	cfg.RestoreURL = ""
 	b.onInteraction(b.s, slash(testMain, member("1"), "dns"))
 	if s := publicAnswer(t, fd.take()); !strings.Contains(s, "`66.42.113.101`") || !strings.Contains(s, "WEP") {
 		t.Fatal(s)
@@ -181,7 +189,13 @@ func TestConfigBatch14(t *testing.T) {
 		c.Integrity.Thresholds().FocusPct != 60 {
 		t.Fatal(err, c)
 	}
-	for _, bad := range []string{`,"dns_ip":"ffc.example"`, `,"dns_ip":"::1"`, `,"leaderboard_inactive_days":-1`, `,"watchdog_minutes":1`,
+	if c, err := load(`,"restore_url":"https://ffc.example/r"`); err != nil || c.Restore() != "https://ffc.example/r" {
+		t.Fatal(err)
+	}
+	if c, err := load(``); err != nil || c.Restore() != DefaultRestoreURL {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{`,"restore_url":"ftp://x/y"`, `,"restore_url":"restore page"`, `,"dns_ip":"ffc.example"`, `,"dns_ip":"::1"`, `,"leaderboard_inactive_days":-1`, `,"watchdog_minutes":1`,
 		`,"rating_decay":{"enabled":false}`, `,"integrity_summary":{"one_sided_pct":120}`, `,"unknown_key":1`} {
 		if _, err := load(bad); err == nil {
 			t.Fatalf("accepted %s", bad)
