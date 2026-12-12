@@ -15,7 +15,8 @@ import (
 //   - playtime XP: 36 XP per hour of ACTIVE playtime (1 XP per SecondsPerXP = 100 s; the server already leaves idle
 //     menu time out), at most XPPerDayCap (144 = 4 hours) per server day. A day is one of the game server's ffc_playtime_daily rows (server
 //     days from the 2026-12-07 server batch; older rows are UTC days);
-//   - match XP per RATED session by its result (owner 2026-12-07): win XPWin (100), draw XPDraw (30), loss XPLoss (10);
+//   - match XP per RATED session by its result (owner 2026-12-12, batch 16; was 100/30/10): win XPWin (40), draw
+//     XPDraw (30), loss XPLoss (25), so playing counts for more than winning;
 //     the session winner is whoever won more battles (equal = draw). Unrated sessions (over a daily
 //     cap, voided, expired, didn't finish) give none, so match XP has the same daily limits as rating (3 rated
 //     sessions per pair, 20 per player per server day); a void takes the XP back on the next replay.
@@ -26,25 +27,28 @@ import (
 // and ordered so Rank 10 is highest; each linked member holds exactly the role of their current rank.
 //
 // Basis of the default table (owner, 2026-12-07): Rank 10 = "2 hours a day, every day, for the whole season".
-// 2 active hours = 72 XP, plus the ~3 rated sessions played in them; a player who wins half averages (100+10)/2 = 55
-// XP a session = 165; ~237 XP a day x ~91 days = ~21,600 -> Rank 10 at 21,500. Players who win more get there
-// earlier, players who lose more finish a rank or two lower. Retune "rank_xp" after real data.
+// 2 active hours = 72 XP, plus the ~3 rated sessions played in them; with the 2026-12-07 match XP a player who wins
+// half averaged (100+10)/2 = 55 XP a session = 165; ~237 XP a day x ~91 days = ~21,600 -> Rank 10 at 21,500.
+// Batch 16 (owner 2026-12-12) lowered match XP to 40/30/25 and KEPT these thresholds: the same day is now
+// 72 + 3 x (40+25)/2 = ~169 XP, ~15,400 a season (Level 9). The thresholds get retuned after Season 1, from real
+// data ("rank_xp" in the config; no code change needed).
 //
 // Seasons: quarters starting Jan 1, Apr 1, Jul 1 and Oct 1 at the server day's reset (06:00 America/New_York,
 // rating_day), except Season 1, which runs from launch to first_season_end (default 2027-04-01: the Jan 1 2027 reset
 // is skipped once). At a season start XP and ranks go back to 0 / Rank 1 and the bot posts the ended season's top 10.
 // Elo is NOT reset by seasons.
 const (
-	XPWin          = 100
+	XPWin          = 40
 	XPDraw         = 30
-	XPLoss         = 10
+	XPLoss         = 25
 	XPPerDayCap    = 144          // 4 h at 36 XP/h
 	SecondsPerXP   = 100          // 36 XP per active hour
 	RankRolePrefix = "FFC Level " // shown to players as levels (owner 2026-12-07); code keeps the name "rank"
 	MaxRank        = 10
 )
 
-// DefaultRankXP[i] is the season XP needed for rank i+1 (see the basis above).
+// DefaultRankXP[i] is the season XP needed for rank i+1 (see the basis above). Kept in batch 16 when match XP went to
+// 40/30/25; they get retuned after Season 1.
 var DefaultRankXP = [MaxRank]int{0, 100, 225, 450, 900, 1800, 3600, 6300, 11700, 21500}
 
 // RankXP is the table in use (main sets it from the config's "rank_xp" before anything runs).

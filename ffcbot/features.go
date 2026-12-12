@@ -232,7 +232,7 @@ func HelpText(g *GuildConfig) string {
 		"· Both answers match → the result counts. Only one player answers → it counts 24 h later unless the other disagrees (a reminder line appears 6 h before). Answers differ → the mods decide. Nobody answers in 7 days → it expires.",
 		"· Modded ROM: when both consoles report every battle, the score is filled in for you; press **Dispute** within 24 h if it's wrong.",
 		"**Rating (Elo)** · One rating per Discord account, start 1000. One change per session: whoever won more battles wins it (equal = a draw). Daily limits per server day (from 6 AM Eastern): 3 rated sessions with the same player, 20 in total; extra sessions still count in your battle record.",
-		"**Levels** · Levels 1–10 from season XP: 36 XP per active hour (up to 4 h a day) + 100 per rated session won, 30 per draw, 10 per loss. Seasons reset every quarter; Elo does not.",
+		"**Levels** · Levels 1–10 from season XP: 36 XP per active hour (up to 4 h a day) + 40 per rated session won, 30 per draw, 25 per loss. Seasons reset every quarter; Elo does not.",
 		"**Leaderboard** · No recent rated session (30 days by default) = off the leaderboard until you play again; your rating is kept.",
 		"**Connection help** · `/error code:<number>` explains an error code; `/dns` shows our DNS and Wi-Fi tips.",
 		"**Tournaments** · `/tournament join` when one is open. Play your set as a normal friend battle and report it as usual; first to the needed wins (best of 1/3/5) takes it. Press **Ready** on your pairing post (when the tournament has a no-show time, a player who isn't ready by then while the opponent is loses the set). `/tournament bracket` shows the bracket.",

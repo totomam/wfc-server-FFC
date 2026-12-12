@@ -69,7 +69,7 @@ func TestSeasonXP(t *testing.T) {
 		"2027-07-01": 600, // Season 3
 	}
 	s1, s2 := r.ByNumber(1), r.ByNumber(2)
-	if r.SeasonXP(s1, days, 2*XPWin) != 144+200 || r.SeasonXP(s2, days, XPDraw) != 18+36+30 {
+	if r.SeasonXP(s1, days, 2*XPWin) != 144+80 || r.SeasonXP(s2, days, XPDraw) != 18+36+30 {
 		t.Fatal(r.SeasonXP(s1, days, 2*XPWin), r.SeasonXP(s2, days, XPDraw))
 	}
 }
