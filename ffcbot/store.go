@@ -422,6 +422,11 @@ func (s *Store) FinalMatches(ctx context.Context) ([]*Match, error) {
 	return s.queryMatches(ctx, `WHERE state = 'final' ORDER BY id`)
 }
 
+// MatchesOf: every session of a player (any state), oldest first.
+func (s *Store) MatchesOf(ctx context.Context, id string) ([]*Match, error) {
+	return s.queryMatches(ctx, `WHERE a_discord = $1 OR b_discord = $1 ORDER BY id`, id)
+}
+
 // History: a player's latest matches.
 func (s *Store) History(ctx context.Context, discordID string, limit int) ([]*Match, error) {
 	return s.queryMatches(ctx, `WHERE a_discord = $1 OR b_discord = $1 ORDER BY id DESC LIMIT $2`, discordID, limit)

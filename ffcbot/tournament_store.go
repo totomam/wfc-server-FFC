@@ -193,6 +193,12 @@ func (s *Store) Tournament(ctx context.Context, id int64) (*Tournament, error) {
 	return scanTournament(s.pool.QueryRow(ctx, `SELECT `+tCols+` FROM tournaments WHERE id = $1`, id))
 }
 
+// TournamentsOf: every tournament player id signed up for or played a set in (any state).
+func (s *Store) TournamentsOf(ctx context.Context, id string) ([]*Tournament, error) {
+	return s.tournamentsWhere(ctx, `WHERE id IN (SELECT tournament_id FROM tournament_players WHERE discord_id = $1
+		UNION SELECT tournament_id FROM tournament_matches WHERE a = $1 OR b = $1) ORDER BY id`, id)
+}
+
 // RunningTournaments: every tournament in state running.
 func (s *Store) RunningTournaments(ctx context.Context) ([]*Tournament, error) {
 	return s.tournamentsIn(ctx, TStateRunning)
@@ -204,7 +210,11 @@ func (s *Store) CheckInTournaments(ctx context.Context) ([]*Tournament, error) {
 }
 
 func (s *Store) tournamentsIn(ctx context.Context, state string) ([]*Tournament, error) {
-	rows, err := s.pool.Query(ctx, `SELECT `+tCols+` FROM tournaments WHERE state = $1 ORDER BY id`, state)
+	return s.tournamentsWhere(ctx, `WHERE state = $1 ORDER BY id`, state)
+}
+
+func (s *Store) tournamentsWhere(ctx context.Context, where string, args ...any) ([]*Tournament, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+tCols+` FROM tournaments `+where, args...)
 	if err != nil {
 		return nil, err
 	}

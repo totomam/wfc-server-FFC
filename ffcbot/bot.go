@@ -48,6 +48,8 @@ type Bot struct {
 	codeOf    map[string]string // Discord id -> friend code of the first linked profile (cached)
 	cacheAt   time.Time
 	syncCount int // rank syncs since start (every 4th also re-checks members whose rank didn't change)
+
+	noPace bool // tests: no pause between the edits of a bulk re-render (features.go pace)
 }
 
 type nameEntry struct {

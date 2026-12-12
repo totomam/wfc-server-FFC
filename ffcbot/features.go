@@ -642,7 +642,110 @@ func (b *Bot) onForgetConfirm(i *discordgo.InteractionCreate, customID string) {
 		return
 	}
 	b.modLogMain(ctx, "🗑️ A player used /forget-me: profiles unlinked and bot data deleted.")
-	b.followup(i, "Done: your profiles are unlinked and your FFC BOT data is deleted.")
+	b.followup(i, "Done: your profiles are unlinked and your FFC BOT data is deleted. Old posts are being updated to say "+
+		"\"(deleted player)\" (this can take a few minutes).")
+	go b.rerenderMember(tomb)
+}
+
+// editPace: the pause between two post edits of a bulk re-render (Discord allows ~5 edits per 5 s per channel;
+// discordgo also waits out any 429 itself).
+const editPace = 1100 * time.Millisecond
+
+// pace waits editPace between two edits of a bulk re-render (not in tests: Bot.noPace).
+func (b *Bot) pace() {
+	if !b.noPace {
+		time.Sleep(editPace)
+	}
+}
+
+// rerenderMember edits every post that showed a member who is now the stand-in id (forget-me, batch 16 owner fix):
+// battle and mod-queue posts of their sessions, and the bracket, pairing and check-in posts of their tournaments,
+// so old posts no longer show their mention or name. One edit per editPace; each session under b.mu like any
+// other render. Posts the bot doesn't keep ids of (the ✅ link post, the champion announcement, the mod log) can't
+// be edited; mods delete those by hand when asked.
+func (b *Bot) rerenderMember(id string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Hour)
+	defer cancel()
+	ms, err := b.store.MatchesOf(ctx, id)
+	if err != nil {
+		log.Printf("re-render %s: %v", id, err)
+		return
+	}
+	edits := 0
+	for _, m := range ms {
+		b.mu.Lock()
+		if fresh, err := b.store.Match(ctx, m.ID); err == nil {
+			if posts, _ := b.store.Posts(ctx, m.ID); len(posts) > 0 {
+				b.render(ctx, fresh)
+				edits += len(posts)
+			}
+		}
+		b.mu.Unlock()
+		b.pace()
+	}
+	ts, err := b.store.TournamentsOf(ctx, id)
+	if err != nil {
+		log.Printf("re-render %s tournaments: %v", id, err)
+	}
+	for _, t := range ts {
+		b.mu.Lock()
+		edits += b.rerenderTournamentPosts(ctx, t, id)
+		b.mu.Unlock()
+	}
+	log.Printf("forget-me: %d post(s) of %d session(s) and %d tournament(s) re-rendered", edits, len(ms), len(ts))
+}
+
+// rerenderTournamentPosts edits tournament t's bracket post and the pairing and check-in posts that show player id.
+// Caller holds b.mu. Returns the number of edits.
+func (b *Bot) rerenderTournamentPosts(ctx context.Context, t *Tournament, id string) int {
+	n := 0
+	if t.BracketMsg != "" {
+		text := b.tournamentText(ctx, t)
+		if _, err := b.s.ChannelMessageEditComplex(&discordgo.MessageEdit{ID: t.BracketMsg, Channel: t.BracketChannel, Content: &text,
+			AllowedMentions: noMentions()}); err != nil {
+			log.Printf("bracket edit %d: %v", t.ID, err)
+		}
+		n++
+		b.pace()
+	}
+	if t.CheckInMsg != "" {
+		if ps, err := b.store.Players(ctx, t.ID); err == nil {
+			text, comps := CheckInText(t, ps), CheckInButtons(t)
+			if t.State != TStateCheckIn {
+				comps = []discordgo.MessageComponent{}
+			}
+			if _, err := b.s.ChannelMessageEditComplex(&discordgo.MessageEdit{ID: t.CheckInMsg, Channel: t.CheckInChannel, Content: &text,
+				Components: &comps, AllowedMentions: noMentions()}); err != nil {
+				log.Printf("check-in edit %d: %v", t.ID, err)
+			}
+			n++
+			b.pace()
+		}
+	}
+	tms, err := b.store.TMatches(ctx, t.ID)
+	if err != nil {
+		return n
+	}
+	codes := b.codeMap(ctx)
+	dirty := false
+	for _, m := range tms {
+		if m.MsgID == "" || (m.A != id && m.B != id) {
+			continue
+		}
+		text, comps := PairingText(t, m, codes), PairingButtons(t, m)
+		if _, err := b.s.ChannelMessageEditComplex(&discordgo.MessageEdit{ID: m.MsgID, Channel: m.MsgChannel, Content: &text,
+			Components: &comps, AllowedMentions: noMentions()}); err != nil {
+			log.Printf("pairing edit %d/%d: %v", t.ID, m.Key, err)
+			continue
+		}
+		m.MsgHash, dirty = pairingHash(text, comps), true
+		n++
+		b.pace()
+	}
+	if dirty {
+		_ = b.store.SaveTMatches(ctx, t.ID, tms)
+	}
+	return n
 }
 
 // removeMemberRoles takes every level role and the champion role from a member in every server.
