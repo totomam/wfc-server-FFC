@@ -467,6 +467,20 @@ func SwissStandings(players []string, rating map[string]float64, ms []*TMatch) [
 	return out
 }
 
+// ForfeitDropped: dropped players lose their open (playable) Swiss sets by forfeit; when both dropped, A takes it
+// (the round still completes).
+func ForfeitDropped(ms []*TMatch, dropped map[string]bool) {
+	for _, m := range ms {
+		if m.State == TMPlayable && (dropped[m.A] || dropped[m.B]) {
+			w, l := m.A, m.B
+			if dropped[m.A] && !dropped[m.B] {
+				w, l = m.B, m.A
+			}
+			m.State, m.Winner, m.Loser, m.Forfeit, m.DecidedBy = TMDone, w, l, true, "forfeit"
+		}
+	}
+}
+
 // SwissPair: the pairings of the next round for the active (not dropped) players, ordered by score then Elo. No
 // rematches when avoidable (backtracking); with an odd count the lowest-ranked player without a bye so far gets
 // the bye (returned as the pair {id, ByeID}).

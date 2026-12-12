@@ -2,6 +2,7 @@ package main
 
 import (
 	"math/rand"
+	"sort"
 	"testing"
 )
 
@@ -304,5 +305,244 @@ func TestValidSetScore(t *testing.T) {
 	SetResult(m, 1, 2, "mod:x")
 	if m.Forfeit || m.Winner != "b" || m.DecidedBy != "mod:x" {
 		t.Fatalf("%+v", m)
+	}
+}
+
+// ---------------------------------------------------------------- Swiss
+
+func swissField(n int) []TPlayer {
+	var ps []TPlayer
+	for i, id := range players(n) {
+		ps = append(ps, TPlayer{ID: id, Seed: i + 1, Rating: 1500 - float64(i)*10})
+	}
+	return ps
+}
+
+// playRound decides every open set of round r at random.
+func playRound(ms []*TMatch, r int, rnd *rand.Rand) {
+	for _, m := range ms {
+		if m.Round == r && m.State == TMPlayable {
+			if rnd.Intn(2) == 0 {
+				SetResult(m, 2, 0, "play")
+			} else {
+				SetResult(m, 0, 2, "play")
+			}
+		}
+	}
+}
+
+func standingsOf(ps []TPlayer, ms []*TMatch) []Standing {
+	ids := make([]string, 0, len(ps))
+	rating := map[string]float64{}
+	for _, p := range ps {
+		ids = append(ids, p.ID)
+		rating[p.ID] = p.Rating
+	}
+	return SwissStandings(ids, rating, ms)
+}
+
+// Odd field: exactly one bye per round, to the lowest-ranked player (points, then Elo) who hasn't had one, and
+// never twice to anyone while somebody hasn't had one. Up to n-1 rounds (more than the default).
+func TestSwissOddFieldByes(t *testing.T) {
+	for _, n := range []int{3, 5, 7, 9} {
+		for trial := 0; trial < 20; trial++ {
+			ps := swissField(n)
+			rnd := rand.New(rand.NewSource(int64(trial)))
+			var ms []*TMatch
+			byes := map[string]int{}
+			for r := 1; r < n; r++ {
+				// The expected bye: the last player in pairing order without a bye.
+				st := standingsOf(ps, ms)
+				sort.SliceStable(st, func(i, j int) bool {
+					if st[i].Points != st[j].Points {
+						return st[i].Points > st[j].Points
+					}
+					if st[i].Rating != st[j].Rating {
+						return st[i].Rating > st[j].Rating
+					}
+					return st[i].ID < st[j].ID
+				})
+				want := ""
+				for k := len(st) - 1; k >= 0; k-- {
+					if byes[st[k].ID] == 0 {
+						want = st[k].ID
+						break
+					}
+				}
+				ms = SwissRoundMatches(ms, ps, r)
+				got := []string{}
+				for _, m := range ms {
+					if m.Round == r && m.B == ByeID {
+						got = append(got, m.A)
+					}
+				}
+				if len(got) != 1 || got[0] != want {
+					t.Fatalf("n=%d trial %d round %d: byes %v, want [%s]", n, trial, r, got, want)
+				}
+				byes[got[0]]++
+				playRound(ms, r, rnd)
+			}
+			for id, c := range byes {
+				if c > 1 {
+					t.Fatalf("n=%d: %s got %d byes in %d rounds", n, id, c, n-1)
+				}
+			}
+		}
+	}
+}
+
+// Late rounds where no rematch-free pairing exists: everyone is still paired (a rematch), never an extra bye.
+func TestSwissUnavoidableRematch(t *testing.T) {
+	st := []Standing{
+		{ID: "a", Points: 3, Opponents: []string{"b", "c", "d"}},
+		{ID: "b", Points: 2, Opponents: []string{"a"}},
+		{ID: "c", Points: 1, Opponents: []string{"a"}},
+		{ID: "d", Points: 0, Opponents: []string{"a"}},
+	}
+	active := map[string]bool{"a": true, "b": true, "c": true, "d": true}
+	pairs := SwissPair(st, active)
+	if len(pairs) != 2 {
+		t.Fatal(pairs)
+	}
+	rematches := 0
+	for _, p := range pairs {
+		if p[1] == ByeID {
+			t.Fatal("extra bye", pairs)
+		}
+		if p[0] == "a" || p[1] == "a" {
+			rematches++
+		}
+	}
+	if rematches != 1 {
+		t.Fatal("exactly one rematch (a's)", pairs)
+	}
+	// A 4-player Swiss run past n-1 rounds: round 4 has only rematches, still 2 sets and no bye.
+	ps := swissField(4)
+	rnd := rand.New(rand.NewSource(1))
+	var ms []*TMatch
+	for r := 1; r <= 4; r++ {
+		ms = SwissRoundMatches(ms, ps, r)
+		playRound(ms, r, rnd)
+	}
+	n := 0
+	for _, m := range ms {
+		if m.Round == 4 {
+			n++
+			if m.B == ByeID {
+				t.Fatal("bye in an even field")
+			}
+		}
+	}
+	if n != 2 {
+		t.Fatal(n)
+	}
+}
+
+// A mid-round drop: the dropped player's open set goes to the opponent (forfeit) and the round completes; a drop
+// that leaves an odd field gives exactly one bye next round, to an active player, and the dropped player isn't
+// paired again.
+func TestSwissMidRoundDrop(t *testing.T) {
+	ps := swissField(6)
+	ms := SwissRoundMatches(nil, ps, 1)
+	var target *TMatch
+	for _, m := range ms {
+		if m.State == TMPlayable && target == nil {
+			target = m
+		} else {
+			SetResult(m, 2, 1, "play")
+		}
+	}
+	gone := target.A
+	for k := range ps {
+		if ps[k].ID == gone {
+			ps[k].Dropped = true
+		}
+	}
+	ForfeitDropped(ms, map[string]bool{gone: true})
+	if target.State != TMDone || target.Winner != target.B || !target.Forfeit || !roundDone(ms, 1) {
+		t.Fatalf("%+v", target)
+	}
+	ms = SwissRoundMatches(ms, ps, 2)
+	byes, seen := 0, map[string]bool{}
+	for _, m := range ms {
+		if m.Round != 2 {
+			continue
+		}
+		for _, id := range []string{m.A, m.B} {
+			if id == gone {
+				t.Fatal("dropped player paired", m)
+			}
+			if id != ByeID && seen[id] {
+				t.Fatal("paired twice", id)
+			}
+			seen[id] = true
+		}
+		if m.B == ByeID {
+			byes++
+		}
+	}
+	if byes != 1 || len(seen) != 6 { // 5 players + the bye marker
+		t.Fatal(byes, seen)
+	}
+}
+
+// Tiebreaks with a dropped opponent and a bye: Buchholz is a plain sum of the opponents' points (byes add nothing,
+// a dropped opponent's points still count); no percentages, so no division and no floor needed.
+func TestSwissTiebreakDroppedAndBye(t *testing.T) {
+	ms := []*TMatch{
+		{Bracket: BracketSwiss, Round: 1, A: "a", B: "x", State: TMDone, Winner: "a", Loser: "x"},
+		{Bracket: BracketSwiss, Round: 1, A: "b", B: ByeID, State: TMDone, Winner: "b", Loser: ByeID, DecidedBy: "bye"},
+		{Bracket: BracketSwiss, Round: 1, A: "c", B: "d", State: TMDone, Winner: "c", Loser: "d"},
+		// x dropped after round 1: forfeits round 2.
+		{Bracket: BracketSwiss, Round: 2, A: "x", B: "b", State: TMDone, Winner: "b", Loser: "x", Forfeit: true, DecidedBy: "forfeit"},
+		{Bracket: BracketSwiss, Round: 2, A: "a", B: "c", State: TMDone, Winner: "a", Loser: "c"},
+		{Bracket: BracketSwiss, Round: 2, A: "d", B: ByeID, State: TMDone, Winner: "d", Loser: ByeID, DecidedBy: "bye"},
+	}
+	st := SwissStandings([]string{"a", "b", "c", "d", "x"}, nil, ms)
+	got := map[string]Standing{}
+	for _, s := range st {
+		got[s.ID] = s
+	}
+	// a: 2 points, opponents x(0) c(1) = 1. b: 2, opponents x(0) = 0 (bye adds nothing). c: 1, a(2) d(1) = 3.
+	// d: 1, c(1) = 1. x: 0, a(2) b(2) = 4.
+	for id, want := range map[string][2]int{"a": {2, 1}, "b": {2, 0}, "c": {1, 3}, "d": {1, 1}, "x": {0, 4}} {
+		if got[id].Points != want[0] || got[id].Buchholz != want[1] {
+			t.Errorf("%s: %d points, Buchholz %d; want %v", id, got[id].Points, got[id].Buchholz, want)
+		}
+	}
+	if st[0].ID != "a" || st[1].ID != "b" || st[2].ID != "c" || st[3].ID != "d" || st[4].ID != "x" {
+		t.Fatalf("%+v", st)
+	}
+}
+
+// Everyone tied on points, Buchholz and Elo: the order falls back to the Discord id, and the same state (in any
+// input order) gives the same standings and the same pairings.
+func TestSwissDeterministic(t *testing.T) {
+	ids := players(9)
+	st := SwissStandings(ids, nil, nil)
+	for k, s := range st {
+		if s.ID != ids[k] {
+			t.Fatalf("tied order %d: %s", k, s.ID)
+		}
+	}
+	ps := swissField(9)
+	rnd := rand.New(rand.NewSource(3))
+	var ms []*TMatch
+	for r := 1; r <= 3; r++ {
+		ms = SwissRoundMatches(ms, ps, r)
+		playRound(ms, r, rnd)
+	}
+	want := SwissRoundMatches(ms, ps, 4)
+	for trial := 0; trial < 20; trial++ {
+		shuf := append([]*TMatch(nil), ms...)
+		rnd.Shuffle(len(shuf), func(i, j int) { shuf[i], shuf[j] = shuf[j], shuf[i] })
+		pshuf := append([]TPlayer(nil), ps...)
+		rnd.Shuffle(len(pshuf), func(i, j int) { pshuf[i], pshuf[j] = pshuf[j], pshuf[i] })
+		got := SwissRoundMatches(shuf, pshuf, 4)
+		for k := len(ms); k < len(want); k++ {
+			if got[k].A != want[k].A || got[k].B != want[k].B {
+				t.Fatalf("trial %d: round 4 set %d is %s vs %s, want %s vs %s", trial, k, got[k].A, got[k].B, want[k].A, want[k].B)
+			}
+		}
 	}
 }
