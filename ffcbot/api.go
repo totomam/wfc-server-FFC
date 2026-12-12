@@ -116,6 +116,8 @@ type Profile struct {
 	Device     string    `json:"device"`
 	LinkedAt   time.Time `json:"linked_at"`
 	Banned     bool      `json:"banned"` // an active game-server ban
+	// Batch 14: when this account proved the profile in game (/link challenge or /verify); nil = not (yet).
+	VerifiedAt *time.Time `json:"verified_at"`
 }
 
 // Profiles: discordID "" = every linked profile.

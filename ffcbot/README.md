@@ -6,7 +6,8 @@ database. No privileged gateway intents; it cannot read chat.
 
 ## What it does (owner decisions, 2026-12-06)
 - `/link <friend code>` (only in the links channel): the player gets, privately, a one-time friend code to add in game
-  within 15 minutes; when the game server sees that friend added, the profile is linked. A public "✅ @user linked
+  within 15 minutes; when the game server sees that friend added, the profile is linked (and counts as verified,
+  see "Ownership checks"). A public "✅ @user linked
   <name> (melonDS|DS)" follows (`announce_links`). One Discord account can link many profiles; a profile belongs to
   one account. `/unlink [friend_code]`. Mods: `/unlink-player @user [friend_code]`.
 - Session reports (owner decision 2026-12-07): the game server only sees two friends connect and leave; every
@@ -275,6 +276,30 @@ restore reviews yet).
   re-resolved instead. `/tournament set-result` takes only scores a set can end on (winner exactly 1/2/3 wins in a
   Bo1/3/5, the other fewer).
 - Database (idempotent, on start): `tournaments.noshow_minutes`, `tournament_matches.noshow_flagged`.
+## Ownership checks (batch 14)
+The game server issues a one-time "friend bot" friend code (wwfc FFC.md "Ownership checks"): the player adds it to the
+friend roster in the game and connects; the DS's friend sync at login tells the server which profile added it. The
+friend never comes online; it can be deleted afterwards. Codes last 10 minutes. Everything is on the game server
+(`owner_check/*` bot routes); no bot database change. No DMs.
+- `/verify [friend_code]` (any linked player, ephemeral): proves a linked profile again. The reply shows the code and
+  the deadline and is edited every 30 s until the code is seen (✅) or time is up. `/code` then shows
+  "✅ verified owner". A `/link` made through the challenge is verified already; `/transfer` and a friend-code restore
+  clear the mark (the proof belonged to the other account / profile); links from before batch 14 have none until
+  `/verify`.
+- `/restore-review ref:R-12 action:Check profile:<candidate> player:@user` (main-server mods): posts the steps in the
+  channel where the mod runs it, pinging only that player, with the R-code and the code (never the candidate profile
+  or the typed friend code), and edits that post as the check moves. Mod log: "started an ownership check" with the
+  R-code and the two mentions. `/restore-reviews` shows each candidate's checks; the resolve prompt shows the latest.
+  - ✅ **added the check code**: that candidate's console added the code after it was shown to the player.
+  - 📶 **connected**: that candidate's console logged in during the 10 minutes. A console stuck in error 60000 can
+    only show this (it never reaches the friend sync). Weaker: any connect of that console counts, whoever is behind
+    it, and stuck players retry often. "its save asked for the typed friend code's profile" adds weight (an edited
+    save can fake it).
+  - Neither proves who owns the OLD friend code: a check shows which console the Discord player controls. Someone who
+    filed the restore from their own console passes a check on their own candidate. Keep confirming the code itself
+    (the confirm reminder stands).
+- If the bot restarts during a check, the post stops updating; `/restore-reviews`, `/verify` and `/code` still show the
+  result. An older game server answers 404 and the commands say it needs its batch 14 update.
 
 ## Install (ops, on ffc-wfc)
 1. Game server: release with the server part, then in `/opt/wfc/config.xml`
@@ -306,5 +331,6 @@ flags, watchdog detection, status embed edited in place / re-posted when deleted
 pairing, check-in, leaderboard pages, head-to-head, profile extras, CSV export; batch 14: no-show actions and tick, round
 robin schedule/standings/drops, the bracket embed's limits, Swiss and double-elimination edge cases; restore reviews against a fake game
 server and a fake Discord: main-server-mod gate, confirm buttons, ephemeral replies, mod log without friend codes or
-candidates, no DMs). Store tests:
+candidates, no DMs; ownership checks: /verify steps edited in place until verified or expired, mod-only Check with
+nothing mod-only in the public post, checks in the review list and resolve prompt, no DMs). Store tests:
 `FFCBOT_TEST_PG=postgres://user:pass@host:port/throwawaydb go test -run Postgres ./...` (wipes that database's tables).

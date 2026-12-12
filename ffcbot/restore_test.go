@@ -230,7 +230,7 @@ func TestRestoreReviewsList(t *testing.T) {
 	b, fd, fs := restoreTestBot(t)
 	fs.answers["/api/ffc/bot/restore_reviews"] = answer(200, reviewsJSON)
 	b.onInteraction(b.s, slash(testMain, member(testMod, testModRole), "restore-reviews"))
-	if reqs := fs.take(); len(reqs) != 1 || !strings.HasPrefix(reqs[0], "GET /api/ffc/bot/restore_reviews") {
+	if reqs := withoutCheckReads(fs.take()); len(reqs) != 1 || !strings.HasPrefix(reqs[0], "GET /api/ffc/bot/restore_reviews") {
 		t.Fatal(reqs)
 	}
 	calls := fd.take()
@@ -262,7 +262,7 @@ func TestRestoreReviewResolveNeedsConfirm(t *testing.T) {
 
 	// The command only asks: nothing reaches the game server until the button.
 	b.onInteraction(b.s, slash(testMain, mod, "restore-review", strOpt("ref", "r-12"), strOpt("action", "resolve"), intOpt("profile", 1000000001)))
-	if reqs := fs.take(); len(reqs) != 0 {
+	if reqs := withoutCheckReads(fs.take()); len(reqs) != 0 {
 		t.Fatal("resolved without a confirm:", reqs)
 	}
 	calls := fd.take()
