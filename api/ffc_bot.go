@@ -33,6 +33,7 @@ import (
 //   POST /api/ffc/bot/transfer    {"from","to"}                        -> moves every link of Discord account from to to
 //   GET  /api/ffc/bot/results?a=PID&b=PID&from=RFC3339&to=RFC3339      -> confirmed modded-ROM battle results of the pair
 //   GET  /api/ffc/bot/restore_reviews, POST restore_review, POST restore_review/undo  -> ffc_bot_restore.go (batch 13)
+//   GET  /api/ffc/bot/status                                           -> counts only: online, in battle, rooms, commit, uptime (ffc_bot_status.go, batch 14)
 
 const BotKeyHeader = "X-Bot-Key"
 
