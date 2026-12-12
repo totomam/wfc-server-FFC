@@ -8,7 +8,7 @@ import (
 )
 
 // Batch 14 on a THROWAWAY Postgres (FFCBOT_TEST_PG; wiped): MatchesStartedSince for the integrity summary, the
-// status embed's meta keys, and the season view from stored final sessions (no schema change).
+// status embed's meta keys, and the replay of stored final sessions (no schema change).
 func TestBatch14Postgres(t *testing.T) {
 	url := os.Getenv("FFCBOT_TEST_PG")
 	if url == "" {
@@ -51,7 +51,7 @@ func TestBatch14Postgres(t *testing.T) {
 	if v, err := store.Meta(ctx, "status_channel:g"); err != nil || v != "c1" {
 		t.Fatal(v, err)
 	}
-	// Season view from the stored finals: final both sessions, replay, then the in-memory views.
+	// The replay from the stored finals: final both sessions, replay.
 	for _, id := range []int64{1, 2} {
 		m, err := s.Match(ctx, id)
 		if err != nil {
@@ -71,8 +71,7 @@ func TestBatch14Postgres(t *testing.T) {
 	if _, err := s.SaveReplay(ctx, players, deltas, finals); err != nil {
 		t.Fatal(err)
 	}
-	season := SeasonRatings(ratedInputs(finals), deltas, Season{N: 9, Start: t0.Add(-2 * time.Hour), End: t0.Add(time.Hour)}, defaultServerDay)
-	if season["x"] == nil || season["x"].Rated != 1 || players["x"].Rated != 2 || season["x"].Peak <= 1000 {
-		t.Fatalf("%+v %+v", season["x"], players["x"])
+	if players["x"] == nil || players["x"].Rated != 2 {
+		t.Fatalf("%+v", players["x"])
 	}
 }

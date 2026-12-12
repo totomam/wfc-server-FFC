@@ -328,11 +328,10 @@ func LeaderboardPage(board []*PlayerRating, names, igns map[string]string, page,
 	return LeaderboardPageOf(board, names, igns, page, per, viewer, own, BoardView{Days: DefaultInactiveDays})
 }
 
-// BoardView: which board a page shows (batch 14): Season > 0 = that season's rating (else all-time Elo), and the
-// configured inactivity days for the footer.
+// BoardView: the configured inactivity days for the footer (batch 14). The Elo is the single rating (the season
+// rating of batch 14 was removed before it went live, batch 16).
 type BoardView struct {
-	Season int
-	Days   int
+	Days int
 }
 
 // LeaderboardPageOf is LeaderboardPage for a BoardView.
@@ -348,11 +347,7 @@ func LeaderboardPageOf(board []*PlayerRating, names, igns map[string]string, pag
 		page = pages
 	}
 	var b strings.Builder
-	if v.Season > 0 {
-		fmt.Fprintf(&b, "**FFC leaderboard · Season %d** (season Elo · season sessions W–L–D)", v.Season)
-	} else {
-		b.WriteString("**FFC leaderboard** (Elo · sessions W–L–D)")
-	}
+	b.WriteString("**FFC leaderboard** (Elo · sessions W–L–D)")
 	if pages > 1 {
 		fmt.Fprintf(&b, " · page %d/%d", page, pages)
 	}
@@ -372,11 +367,7 @@ func LeaderboardPageOf(board []*PlayerRating, names, igns map[string]string, pag
 			b.WriteString("You're not on this board yet.\n")
 		}
 	}
-	if v.Season > 0 {
-		fmt.Fprintf(&b, "-# %d rated sessions this season and one in the last %d days to appear.", LeaderboardMinN, v.Days)
-	} else {
-		fmt.Fprintf(&b, "-# %d rated sessions and one in the last %d days to appear.", LeaderboardMinN, v.Days)
-	}
+	fmt.Fprintf(&b, "-# %d rated sessions and one in the last %d days to appear.", LeaderboardMinN, v.Days)
 	return truncRunes(b.String(), 1990)
 }
 

@@ -300,11 +300,11 @@ func SetupText(g GuildConfig) string {
 
 // cmdLeaderboardScoped: global board with this server's names; scope "here" keeps only this server's members. page
 // (1-based, 20 a page; 0 = 1) and a footer with the viewer's own place.
-func (b *Bot) cmdLeaderboardScoped(i *discordgo.InteractionCreate, g *GuildConfig, scope string, page int, rating string) {
+func (b *Bot) cmdLeaderboardScoped(i *discordgo.InteractionCreate, g *GuildConfig, scope string, page int) {
 	b.defer_(i, false)
 	ctx, cancel := b.ctx()
 	defer cancel()
-	board, view, err := b.leaderboardOf(ctx, g.GuildID, scope == "here", rating) // season_rating.go
+	board, err := b.visibleBoard(ctx, g.GuildID, scope == "here")
 	if err != nil {
 		b.editReply(i, "Couldn't read the leaderboard. Try again in a minute.")
 		return
@@ -322,7 +322,7 @@ func (b *Bot) cmdLeaderboardScoped(i *discordgo.InteractionCreate, g *GuildConfi
 		title = "**This server's players**\n"
 	}
 	viewer := i.Member.User.ID
-	b.editReply(i, title+LeaderboardPageOf(board, names, igns, page, per, viewer, RankOf(board, viewer), view))
+	b.editReply(i, title+LeaderboardPageOf(board, names, igns, page, per, viewer, RankOf(board, viewer), BoardView{Days: b.cfg().InactiveDays()}))
 }
 
 // sendTo posts text in a channel with only the given users pingable.

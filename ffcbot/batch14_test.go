@@ -190,7 +190,7 @@ func TestConfigBatch14(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------- inactivity, decay, season rating
+// ---------------------------------------------------------------- inactivity, decay
 
 func TestInactiveBoardAndDecay(t *testing.T) {
 	var in []RatedInput
@@ -236,64 +236,24 @@ func TestInactiveBoardAndDecay(t *testing.T) {
 	}
 }
 
-func TestPeakAndSeasonRatings(t *testing.T) {
-	rule, err := NewSeasonRule(DefaultDayZone, DefaultDayResetHour, DefaultFirstSeasonEnd)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s2 := rule.ByNumber(2) // 2027-04-01 .. 2027-07-01
-	before := s2.Start.Add(-48 * time.Hour)
-	in := []RatedInput{
-		m(1, "x", "y", sc(2, 0, 0), before), // season 1: x up
-		m(2, "x", "y", sc(2, 0, 0), before.Add(time.Hour)),
-		m(3, "x", "y", sc(0, 2, 0), s2.Start.Add(time.Hour)), // season 2: y wins, then x wins
-		m(4, "x", "y", sc(2, 1, 0), s2.Start.Add(2*time.Hour)),
-		m(5, "x", "y", sc(2, 1, 0), s2.Start.Add(3*time.Hour)),
-		m(6, "x", "y", sc(2, 1, 0), s2.Start.Add(4*time.Hour)), // 4th rated pair session that day: capped
-		m(7, "x", "y", sc(1, 0, 0), s2.End.Add(time.Hour)),     // next season: not counted
-	}
-	all, deltas := Replay(in)
-	if !deltas[6].Capped || all["x"].Peak < all["x"].Rating-1e-9 || all["x"].Peak < 1000 {
-		t.Fatalf("%+v %+v", deltas[6], all["x"])
-	}
-	season := SeasonRatings(in, deltas, s2, defaultServerDay)
-	x, y := season["x"], season["y"]
-	if x == nil || y == nil || x.Rated != 3 || x.Wins != 2 || x.Losses != 1 || y.Wins != 1 {
-		t.Fatalf("season record: %+v %+v", x, y)
-	}
-	// Season ratings start at 1000: y's first season session is a win from 1000 (peak 1020), whatever all-time says.
-	if math.Abs(y.Peak-1020) > 1e-9 || math.Abs(x.Rating+y.Rating-2000) > 1e-9 || x.Peak < x.Rating-1e-9 {
-		t.Fatalf("season ratings: %+v %+v", x, y)
-	}
-	if math.Abs(all["x"].Rating-season["x"].Rating) < 1e-9 {
-		t.Fatal("all-time and season are the same number")
-	}
-	// Season 1 has no lower bound; sessions all-time didn't rate stay unrated.
-	s1 := SeasonRatings(in, deltas, rule.ByNumber(1), defaultServerDay)
-	if s1["x"].Rated != 2 {
-		t.Fatalf("%+v", s1["x"])
-	}
-}
-
 func TestLeaderboardPageOf(t *testing.T) {
 	board := []*PlayerRating{{DiscordID: "1", Rating: 1043, Wins: 5, Losses: 1, Draws: 2}}
-	s := LeaderboardPageOf(board, map[string]string{"1": "Tyra"}, nil, 1, 20, "", 0, BoardView{Season: 2, Days: 14})
-	if !strings.Contains(s, "Season 2") || !strings.Contains(s, "last 14 days") || !strings.Contains(s, "1. Tyra · 1043") {
+	s := LeaderboardPageOf(board, map[string]string{"1": "Tyra"}, nil, 1, 20, "", 0, BoardView{Days: 14})
+	if strings.Contains(s, "Season") || !strings.Contains(s, "last 14 days") || !strings.Contains(s, "1. Tyra · 1043") {
 		t.Fatal(s)
 	}
 	if s := LeaderboardPage(nil, nil, nil, 1, 20, "", 0); !strings.Contains(s, "last 30 days") {
 		t.Fatal(s)
 	}
-	opt := false
+	// Batch 16: the season rating is gone; the Elo is the single rating.
 	for _, c := range commands {
 		if c.Name == "leaderboard" {
 			for _, o := range c.Options {
-				opt = opt || o == leaderboardRatingOption
+				if o.Name == "rating" {
+					t.Fatal("/leaderboard still has a rating option")
+				}
 			}
 		}
-	}
-	if !opt {
-		t.Fatal("no rating option on /leaderboard")
 	}
 }
 

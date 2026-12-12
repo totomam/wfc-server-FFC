@@ -209,7 +209,7 @@ log: the bot reads no game-server events (that would be a new poll). No bot data
 with the batch 13 bot routes (install it first; an older server answers 404 and the commands say it doesn't offer
 restore reviews yet).
 
-## Batch 14: help commands, live status, inactivity, season rating, integrity summary, watchdog
+## Batch 14: help commands, live status, inactivity, integrity summary, watchdog
 - `/error code:<n>`: fix steps for an error code, from the table in `errorcodes.go` (`ErrorTable`, the one place mods
   edit; each row notes its source, "unverified" when there is none). Narrowest matching range wins. Covers 60000 and
   60xxx (restore page `http://66.42.113.101/ffc/restore_fc`, or a mod for a new profile), 20100-20103/20110 and other
@@ -230,11 +230,8 @@ restore reviews yet).
   marked inactive. Optional decay `rating_decay` (OFF by default): past the inactive window, a rating above `floor`
   (default 1000) loses `points_per_week` (default 5) per full week, taken in the replay just before the player's next
   rated session (so ratings stay a pure replay); `/profile` shows the decayed value.
-- Season rating: the stored rating is the all-time Elo (never reset). The season rating is derived by replaying only
-  this season's sessions (start 1000, usual K), with each session's rated/capped status taken from the all-time
-  replay; season peak = the highest season rating after a rated session. `/profile` shows all-time Elo with its
-  board place and the season rating, peak, season board place and season record. `/leaderboard rating:This season`
-  (default All-time). Nothing new is stored.
+- Season rating: removed in batch 16 before it went live (owner). The all-time Elo is the single rating; seasons
+  still drive levels and XP.
 - Weekly integrity summary in the main server's mod log, at the `weekly_post` time (Monday 13:00 New York when the
   weekly post is off), over sessions started in the last 7 days: pairs with many sessions together, one-sided pair
   records, players mostly against one opponent, report bursts (sessions first reported within a short time). Counts
@@ -320,7 +317,7 @@ server day incl. DST dates, weekly post zone, levels, permissions, rendering, co
 double elimination incl. byes/reset/forfeits, Swiss pairing and Buchholz, set decisions, deadlines; v2: late and
 expired answers, modded results and disputes, reminders, frozen caps, set recompute and rollback, bounded Swiss
 pairing, check-in, leaderboard pages, head-to-head, profile extras, CSV export; batch 14: error table and lookups,
-/error and /dns public no-ping replies, config keys, inactivity window and decay, season replay and peak, integrity
+/error and /dns public no-ping replies, config keys, inactivity window and decay, integrity
 flags, watchdog detection, status embed edited in place / re-posted when deleted / main server only; no-show actions
 and tick, round robin schedule/standings/drops, the bracket embed's limits, Swiss and double-elimination edge cases;
 restore reviews against a fake game

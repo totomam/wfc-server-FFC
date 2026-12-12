@@ -33,6 +33,16 @@ const (
 	ActiveWindow     = 30 * 24 * time.Hour
 )
 
+// ratedInputs: the replay input for final sessions (tournament sets unrated; frozen rated status, see above).
+func ratedInputs(finals []*Match) []RatedInput {
+	in := make([]RatedInput, 0, len(finals))
+	for _, m := range finals {
+		in = append(in, RatedInput{ID: m.ID, A: m.A, B: m.B, Outcome: m.Report.Outcome, StartedAt: m.StartedAt,
+			Unrated: m.TID != 0 && !m.TRated, NoCap: m.TID != 0 && m.TRated, Frozen: m.Frozen, FrozenRated: m.Rated})
+	}
+	return in
+}
+
 // RatedInput is one final session for the replay.
 type RatedInput struct {
 	ID        int64
@@ -64,9 +74,6 @@ type PlayerRating struct {
 	// Battle record over every final session score, rated or not.
 	BattleWins, BattleLosses, BattleDraws int
 	LastRatedAt                           time.Time
-	// Peak: the highest rating after one of the player's rated sessions (0 = none yet). Batch 14: with a season replay
-	// (season_rating.go) this is the season peak.
-	Peak float64
 }
 
 func expected(ra, rb float64) float64 { return 1 / (1 + math.Pow(10, (rb-ra)/400)) }
@@ -196,7 +203,6 @@ func ReplayRules(in []RatedInput, dayOf DayFunc, decay DecayRule) (map[string]*P
 			pb.Draws++
 		}
 		pa.LastRatedAt, pb.LastRatedAt = m.StartedAt, m.StartedAt
-		pa.Peak, pb.Peak = math.Max(pa.Peak, pa.Rating), math.Max(pb.Peak, pb.Rating)
 		deltas[m.ID] = MatchDelta{Rated: true, DeltaA: int(math.Round(da)), DeltaB: int(math.Round(db)), AfterA: pa.Rating, AfterB: pb.Rating}
 	}
 	return players, deltas

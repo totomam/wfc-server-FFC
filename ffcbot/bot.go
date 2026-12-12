@@ -86,7 +86,6 @@ var commands = []*discordgo.ApplicationCommand{
 		{Type: discordgo.ApplicationCommandOptionString, Name: "scope", Description: "Everyone (default) or only this server's members",
 			Choices: []*discordgo.ApplicationCommandOptionChoice{{Name: "Everyone", Value: "global"}, {Name: "This server", Value: "here"}}},
 		{Type: discordgo.ApplicationCommandOptionInteger, Name: "page", Description: "Page (20 players each)", MinValue: ptrF(1)},
-		leaderboardRatingOption, // batch 14: season | all-time (season_rating.go)
 	}},
 	{Name: "help", Description: "How FFC BOT works: reports, ratings, levels, tournaments"},
 	errorCommand, dnsCommand, // batch 14: errorcodes.go, dns.go
@@ -235,7 +234,7 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 		case "profile":
 			b.cmdProfile(i, g, d.Options)
 		case "leaderboard":
-			b.cmdLeaderboardScoped(i, g, optString(d.Options, "scope"), int(optInt(d.Options, "page")), optString(d.Options, "rating"))
+			b.cmdLeaderboardScoped(i, g, optString(d.Options, "scope"), int(optInt(d.Options, "page")))
 		case "help":
 			b.cmdHelp(i, g)
 		case "error":
@@ -499,7 +498,6 @@ func (b *Bot) cmdProfile(i *discordgo.InteractionCreate, g *GuildConfig, opts []
 	}
 	ratings, _ := b.store.Ratings(ctx)
 	p := ratings[target]
-	views := b.ratingViews(ctx) // batch 14: season rating and peak (season_rating.go)
 	season := b.cfg().SeasonRule().At(b.now())
 	counts, _ := b.store.RatedSessionXP(ctx, season.Start, season.End)
 	xp := b.cfg().SeasonRule().SeasonXP(season, pt.Days, counts[target])
@@ -507,7 +505,7 @@ func (b *Bot) cmdProfile(i *discordgo.InteractionCreate, g *GuildConfig, opts []
 	board, _ := b.visibleBoard(ctx, g.GuildID, false)
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "**%s**\n", escapeName(b.displayName(g.GuildID, target)))
-	sb.WriteString(b.profileRatingText(ctx, g.GuildID, target, p, board, views))
+	sb.WriteString(b.profileRatingText(target, p, board))
 	if p != nil && p.BattleWins+p.BattleLosses+p.BattleDraws > 0 {
 		fmt.Fprintf(&sb, "Battles (W–L–D): %d–%d–%d\n", p.BattleWins, p.BattleLosses, p.BattleDraws)
 	}
@@ -566,8 +564,8 @@ func (b *Bot) visibleBoard(ctx context.Context, guildID string, serverOnly bool)
 	return b.visibleBoardFrom(ctx, guildID, serverOnly, ratings), nil
 }
 
-// visibleBoardFrom is visibleBoard for given ratings (all-time, or a season's: season_rating.go), without players
-// inactive for longer than leaderboard_inactive_days.
+// visibleBoardFrom is visibleBoard for given ratings, without players inactive for longer than
+// leaderboard_inactive_days.
 func (b *Bot) visibleBoardFrom(ctx context.Context, guildID string, serverOnly bool, ratings map[string]*PlayerRating) []*PlayerRating {
 	hidden, _ := b.store.HiddenFromBoard(ctx)
 	banned := b.bannedSet(ctx)
@@ -578,6 +576,26 @@ func (b *Bot) visibleBoardFrom(ctx context.Context, guildID string, serverOnly b
 		board = FilterBoard(board, func(id string) bool { return b.isMember(guildID, id) })
 	}
 	return board
+}
+
+// profileRatingText: the /profile rating lines: the Elo (all-time, the single rating) with its board place, the
+// session record and the inactive note. p = the stored rating; board = the visible board.
+func (b *Bot) profileRatingText(target string, p *PlayerRating, board []*PlayerRating) string {
+	cfg := b.cfg()
+	if p == nil || p.Rated == 0 {
+		return "Rating: 1000 (no rated sessions yet)\n"
+	}
+	var sb strings.Builder
+	rankText := fmt.Sprintf("not on the board (%d rated sessions, one in the last %d days)", LeaderboardMinN, cfg.InactiveDays())
+	if rank := RankOf(board, target); rank > 0 {
+		rankText = "#" + strconv.Itoa(rank)
+	}
+	fmt.Fprintf(&sb, "Rating: %d · Rank: %s\nSessions (W–L–D): %d–%d–%d (%d rated)\n", Shown(p.Rating), rankText,
+		p.Wins, p.Losses, p.Draws, p.Rated)
+	if t := InactiveText(p, b.now(), cfg.InactiveWindow(), cfg.Decay()); t != "" {
+		sb.WriteString(t + "\n")
+	}
+	return sb.String()
 }
 
 // boardNames resolves the Discord names (this server's nicknames) and in-game names of one page of the board.
