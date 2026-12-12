@@ -326,10 +326,9 @@ double elimination incl. byes/reset/forfeits, Swiss pairing and Buchholz, set de
 expired answers, modded results and disputes, reminders, frozen caps, set recompute and rollback, bounded Swiss
 pairing, check-in, leaderboard pages, head-to-head, profile extras, CSV export; batch 14: error table and lookups,
 /error and /dns public no-ping replies, config keys, inactivity window and decay, season replay and peak, integrity
-flags, watchdog detection, status embed edited in place / re-posted when deleted / main server only; restore reviews against a fake game
-
-pairing, check-in, leaderboard pages, head-to-head, profile extras, CSV export; batch 14: no-show actions and tick, round
-robin schedule/standings/drops, the bracket embed's limits, Swiss and double-elimination edge cases; restore reviews against a fake game
+flags, watchdog detection, status embed edited in place / re-posted when deleted / main server only; no-show actions
+and tick, round robin schedule/standings/drops, the bracket embed's limits, Swiss and double-elimination edge cases;
+restore reviews against a fake game
 server and a fake Discord: main-server-mod gate, confirm buttons, ephemeral replies, mod log without friend codes or
 candidates, no DMs; ownership checks: /verify steps edited in place until verified or expired, mod-only Check with
 nothing mod-only in the public post, checks in the review list and resolve prompt, no DMs). Store tests:
