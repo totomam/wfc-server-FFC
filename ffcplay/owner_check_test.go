@@ -21,7 +21,7 @@ func (o *ownerStore) CompleteOwnerCheckFriend(pid, challenge uint32, now time.Ti
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	o.friends = append(o.friends, [2]uint32{pid, challenge})
-	return 1, "verify", nil
+	return 1, "restore", nil
 }
 
 func (o *ownerStore) NoteOwnerCheckLogin(pid, presented uint32, now time.Time) (int64, error) {

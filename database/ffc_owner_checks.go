@@ -20,12 +20,10 @@ import (
 // server lists none (WiiLink keeps no buddy table), so a code added in the roster reaches gpcm/friend.go addFriend at
 // the next login, one-sided (the other side never needs to exist or answer).
 //
-//   kind 'verify'  - a linked player re-proves control of a linked profile: the check's challenge must be added by that
-//                    profile within OwnerCheckTTL. Sets ffc_discord_links.verified_at (the bot's "verified owner").
-//   kind 'restore' - a main-server mod checks which candidate of a restore review (R-code) is the requester's console.
-//                    Two signals, kept apart because they are not equally strong:
-//                      friend_at  the candidate profile added the check's code (as 'verify': binds the console to
-//                                 whoever saw the code, i.e. the Discord player the mod gave it to);
+//   kind 'restore' (the only kind) - a main-server mod checks which candidate of a restore review (R-code) is the
+//                    requester's console. Two signals, kept apart because they are not equally strong:
+//                      friend_at  the candidate profile added the check's code (binds the console to whoever saw the
+//                                 code, i.e. the Discord player the mod gave it to);
 //                      login_at   the candidate profile completed a GPCM login inside the window (a console stuck in
 //                                 error 60000 never reaches the friend sync - its login is answered with the
 //                                 throwaway id and the game disconnects - so this is the only thing such a console
@@ -34,6 +32,7 @@ import (
 //                                 profile id of the friend code typed on the restore page, i.e. the save holds it;
 //                                 an edited save can carry any id) help the mod judge it.
 //
+// A linked profile needs no check of its own: /link's challenge already proved the console (ffc_play.go).
 // Neither signal proves who owns the OLD friend code: a check shows which console the Discord player controls, so a
 // restore doesn't move a friend code onto someone else's console. The mod still confirms the code itself (RestoreConfirmText
 // in the bot). No IP is read or stored. Rows are swept after ChallengeReuseAfter (they also keep challenge ids unique).
@@ -41,7 +40,7 @@ import (
 const ffcOwnerCheckTables = `
 CREATE TABLE IF NOT EXISTS public.ffc_owner_checks (
 	id bigserial PRIMARY KEY,
-	kind character varying NOT NULL CHECK (kind IN ('verify', 'restore')),
+	kind character varying NOT NULL CHECK (kind = 'restore'),
 	discord_id character varying NOT NULL CHECK (discord_id ~ '^[0-9]{1,20}$'),
 	profile_id bigint NOT NULL,
 	challenge_pid bigint NOT NULL,
@@ -57,14 +56,11 @@ CREATE TABLE IF NOT EXISTS public.ffc_owner_checks (
 );
 CREATE INDEX IF NOT EXISTS ffc_owner_checks_challenge_idx ON public.ffc_owner_checks (challenge_pid, created_at);
 CREATE INDEX IF NOT EXISTS ffc_owner_checks_profile_idx ON public.ffc_owner_checks (profile_id, expires_at);
-CREATE INDEX IF NOT EXISTS ffc_owner_checks_ref_idx ON public.ffc_owner_checks (review_ref) WHERE review_ref <> 0;
-ALTER TABLE public.ffc_discord_links ADD COLUMN IF NOT EXISTS verified_at timestamp without time zone;`
+CREATE INDEX IF NOT EXISTS ffc_owner_checks_ref_idx ON public.ffc_owner_checks (review_ref) WHERE review_ref <> 0;`
 
 const (
 	OwnerCheckTTL = 10 * time.Minute
-	// Open (unexpired, not proved by the friend code) checks at once: per Discord account for 'verify', per review
-	// for 'restore'.
-	maxOpenVerifyChecks  = 3
+	// Open (unexpired, not proved by the friend code) checks at once, per review.
 	maxOpenRestoreChecks = 5
 	// ReservedProfileIDMin..: the server's own ids (its serial profiles from 1000000000, Plaza ghost owner 999000001,
 	// link and ownership challenges). No login, restore or profile id update may create or move a profile to one a
@@ -73,7 +69,6 @@ const (
 )
 
 var (
-	ErrOwnerCheckNotLinked     = errors.New("not_linked")
 	ErrOwnerCheckTooMany       = errors.New("too_many_checks")
 	ErrOwnerCheckNotCandidate  = errors.New("not_a_candidate")
 	ErrOwnerCheckCandidateGone = errors.New("candidate_gone")
@@ -110,58 +105,6 @@ type OwnerCheckStart struct {
 	Name          string    `json:"name"`
 	ChallengeCode string    `json:"challenge_code"`
 	ExpiresAt     time.Time `json:"expires_at"`
-}
-
-// StartVerifyCheck: discordID re-proves friendCode's profile, which must be linked to discordID.
-func (c *Connection) StartVerifyCheck(discordID, friendCode string, now time.Time) (OwnerCheckStart, error) {
-	if !ValidDiscordID(discordID) {
-		return OwnerCheckStart{}, ErrBadDiscordID
-	}
-	digits := fcDigits(friendCode)
-	if len(digits) != 12 {
-		return OwnerCheckStart{}, ErrLinkBadFriendCode
-	}
-	fc, _ := strconv.ParseUint(digits, 10, 64)
-	pid := uint32(fc & 0xffffffff)
-	if pid == 0 {
-		return OwnerCheckStart{}, ErrLinkBadFriendCode
-	}
-	now = now.UTC()
-	ctx, cancel := c.callCtx()
-	defer cancel()
-	tx, err := c.pool.Begin(ctx)
-	if err != nil {
-		return OwnerCheckStart{}, err
-	}
-	defer tx.Rollback(ctx) //nolint:errcheck
-
-	var gsbrcd, name string
-	err = tx.QueryRow(ctx, `SELECT u.gsbrcd, COALESCE(NULLIF(u.last_ingamesn, ''), NULLIF(n.name, ''), '') FROM ffc_discord_links l
-		JOIN users u ON u.profile_id = l.profile_id LEFT JOIN ffc_lb_names n ON n.profile_id = l.profile_id
-		WHERE l.profile_id = $1 AND l.discord_id = $2`, int64(pid), discordID).Scan(&gsbrcd, &name)
-	if errors.Is(err, pgx.ErrNoRows) || (err == nil && len(gsbrcd) < 4) {
-		return OwnerCheckStart{}, ErrOwnerCheckNotLinked
-	}
-	if err != nil {
-		return OwnerCheckStart{}, err
-	}
-	if p, ok := common.FriendCodePID(digits, gsbrcd[:4]); !ok || p != pid {
-		return OwnerCheckStart{}, ErrLinkBadFriendCode
-	}
-	var open int
-	if err = tx.QueryRow(ctx, `SELECT count(*) FROM ffc_owner_checks WHERE kind = 'verify' AND discord_id = $1 AND friend_at IS NULL AND expires_at > $2`,
-		discordID, now).Scan(&open); err != nil {
-		return OwnerCheckStart{}, err
-	}
-	if open >= maxOpenVerifyChecks {
-		return OwnerCheckStart{}, ErrOwnerCheckTooMany
-	}
-	res, err := insertOwnerCheck(ctx, tx, "verify", discordID, pid, gsbrcd, 0, 0, "", now)
-	if err != nil {
-		return OwnerCheckStart{}, err
-	}
-	res.Name = name
-	return res, tx.Commit(ctx)
 }
 
 // StartRestoreCheck: mod modID asks Discord player discordID to show that candidate pid of pending review ref is
@@ -243,35 +186,22 @@ func insertOwnerCheck(ctx context.Context, tx pgx.Tx, kind, discordID string, pi
 }
 
 // CompleteOwnerCheckFriend: profile pid sent addbuddy for challenge. Marks the open check with that challenge for
-// that profile (nothing for another profile, an expired check or one already proved); a 'verify' check also sets the
-// link's verified_at, as long as the profile is still linked to the same Discord account. id 0 = nothing matched.
+// that profile (nothing for another profile, an expired check or one already proved). id 0 = nothing matched.
 func (c *Connection) CompleteOwnerCheckFriend(pid, challenge uint32, now time.Time) (id int64, kind string, err error) {
 	now = now.UTC()
 	ctx, cancel := c.callCtx()
 	defer cancel()
-	tx, err := c.pool.Begin(ctx)
-	if err != nil {
-		return 0, "", err
-	}
-	defer tx.Rollback(ctx) //nolint:errcheck
-	var discordID string
-	err = tx.QueryRow(ctx, `UPDATE ffc_owner_checks SET friend_at = $3
+	err = c.pool.QueryRow(ctx, `UPDATE ffc_owner_checks SET friend_at = $3
 		WHERE friend_at IS NULL AND id = (SELECT id FROM ffc_owner_checks WHERE profile_id = $1 AND challenge_pid = $2 AND friend_at IS NULL
 			AND created_at <= $3 AND expires_at > $3 ORDER BY id DESC LIMIT 1)
-		RETURNING id, kind, discord_id`, int64(pid), int64(challenge), now).Scan(&id, &kind, &discordID)
+		RETURNING id, kind`, int64(pid), int64(challenge), now).Scan(&id, &kind)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, "", nil
 	}
 	if err != nil {
 		return 0, "", err
 	}
-	if kind == "verify" {
-		if _, err = tx.Exec(ctx, `UPDATE ffc_discord_links SET verified_at = $3 WHERE profile_id = $1 AND discord_id = $2`,
-			int64(pid), discordID, now); err != nil {
-			return 0, "", err
-		}
-	}
-	return id, kind, tx.Commit(ctx)
+	return id, kind, nil
 }
 
 // NoteOwnerCheckLogin: profile pid completed a GPCM login; presented is the profile id the console's save asked for

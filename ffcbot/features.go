@@ -227,7 +227,7 @@ func HelpText(g *GuildConfig) string {
 	}
 	return strings.Join([]string{
 		"**How FFC BOT works**",
-		"**Linking** · `/link <friend code>` gives you a one-time friend code. Add it in the game, connect to Wi-Fi, and your profile is linked. `/code` shows your friend codes; `/unlink` removes one. `/verify` proves a linked profile again the same way (✅ verified owner).",
+		"**Linking** · `/link <friend code>` gives you a one-time friend code. Add it in the game, connect to Wi-Fi, and your profile is linked. `/code` shows your friend codes; `/unlink` removes one.",
 		"**Battle reports** · When two linked players finish a session (everything you played before disconnecting), a post appears in " + where + ". Press **Report score**: **My wins** = battles *you* won, **Their wins** = battles your opponent won, **Draws** = drawn battles. Or press **Didn't finish**.",
 		"· Both answers match → the result counts. Only one player answers → it counts 24 h later unless the other disagrees (a reminder line appears 6 h before). Answers differ → the mods decide. Nobody answers in 7 days → it expires.",
 		"· Modded ROM: when both consoles report every battle, the score is filled in for you; press **Dispute** within 24 h if it's wrong.",

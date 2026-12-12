@@ -33,7 +33,7 @@ var restoreReviewCommand = &discordgo.ApplicationCommand{
 				{Name: "Resolve: give the friend code to one profile", Value: "resolve"},
 				{Name: "Dismiss: close it without restoring", Value: "dismiss"},
 				{Name: "Undo: take back a resolved restore", Value: "undo"},
-				{Name: "Check: the player proves which profile is their console", Value: "check"}, // batch 14, verify.go
+				{Name: "Check: the player proves which profile is their console", Value: "check"}, // batch 14, ownercheck.go
 			}},
 		{Type: discordgo.ApplicationCommandOptionInteger, Name: "profile", Description: "Resolve/Check: the candidate's profile id (from /restore-reviews)", MinValue: ptrF(1)},
 		{Type: discordgo.ApplicationCommandOptionUser, Name: "player", Description: "Check: the player who asked (the steps are posted in this channel)"},
@@ -65,7 +65,7 @@ func refText(ref int64) string { return "R-" + strconv.FormatInt(ref, 10) }
 // RestoreReviewsText: the pending reviews for the ephemeral /restore-reviews reply.
 func RestoreReviewsText(rs []RestoreReview) string { return RestoreReviewsTextChecks(rs, nil) }
 
-// RestoreReviewsTextChecks: the same with each candidate's ownership checks (batch 14, verify.go) under it.
+// RestoreReviewsTextChecks: the same with each candidate's ownership checks (batch 14, ownercheck.go) under it.
 func RestoreReviewsTextChecks(rs []RestoreReview, checks []OwnerCheck) string {
 	if len(rs) == 0 {
 		return "No pending restore reviews."

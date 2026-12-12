@@ -9,7 +9,7 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
-// Batch 14 ownership checks: /verify and /restore-review action:Check against the fake game server and fake Discord
+// Batch 14 ownership checks: /restore-review action:Check against the fake game server and fake Discord
 // of restore_test.go. No DMs, steps edited in place, mod gate, nothing mod-only in the public post.
 
 // withoutCheckReads drops the ownership-check reads (batch 14) the restore commands now make next to their own calls.
@@ -51,78 +51,6 @@ func waitFor(t *testing.T, fd *fakeDiscord, want string) []discordCall {
 	}
 	t.Fatalf("never sent %q: %s", want, sentText(seen))
 	return nil
-}
-
-func TestVerifyFlow(t *testing.T) {
-	saved := ownerPollEvery
-	ownerPollEvery = 10 * time.Millisecond
-	defer func() { ownerPollEvery = saved }()
-	b, fd, fs := restoreTestBot(t)
-	exp := time.Now().Add(10 * time.Minute).UTC().Format(time.RFC3339)
-	fs.answers["/api/ffc/bot/profiles"] = answer(200, `{"profiles":[{"profile_id":5,"discord_id":"111","name":"Tyra","friend_code":"1234-5678-9012"},
-		{"profile_id":6,"discord_id":"111","name":"Dino","friend_code":"2222-3333-4444"}]}`)
-	player := member("111")
-
-	// Two profiles, no friend code: asks which (nothing started).
-	b.onInteraction(b.s, slash(testMain, player, "verify"))
-	if reqs := fs.take(); len(reqs) != 1 {
-		t.Fatal(reqs)
-	}
-	if out := sentText(fd.take()); !strings.Contains(out, "More than one profile") {
-		t.Fatal(out)
-	}
-
-	fs.answers["/api/ffc/bot/owner_check/start"] = answer(200, `{"check_id":7,"kind":"verify","profile_id":5,"challenge_code":"9991-0000-0001","expires_at":"`+exp+`"}`)
-	fs.answers["/api/ffc/bot/owner_check/status"] = answer(200, `{"check_id":7,"state":"pending"}`)
-	b.onInteraction(b.s, slash(testMain, player, "verify", strOpt("friend_code", "123456 789012")))
-	calls := waitFor(t, fd, "999100 000001")
-	checkPrivate(t, calls)
-	noDM(t, calls)
-	reqs := fs.take()
-	if len(reqs) < 2 || !strings.Contains(reqs[1], `"friend_code":"1234-5678-9012"`) || !strings.Contains(reqs[1], `"kind":"verify"`) || !strings.Contains(reqs[1], `"discord_id":"111"`) {
-		t.Fatal(reqs)
-	}
-	// The server sees the add: the same ephemeral reply is edited (PATCH of the interaction's original message).
-	fs.mu.Lock()
-	fs.answers["/api/ffc/bot/owner_check/status"] = answer(200, `{"check_id":7,"state":"verified"}`)
-	fs.mu.Unlock()
-	calls = waitFor(t, fd, "is verified")
-	noDM(t, calls)
-	var edited bool
-	for _, c := range calls {
-		if c.Method == "PATCH" && strings.Contains(c.Path, "/webhooks/app/tok/messages/@original") && strings.Contains(c.Body, "is verified") {
-			edited = true
-		}
-	}
-	if !edited {
-		t.Fatal("verified state not edited into the reply:", sentText(calls))
-	}
-
-	// Server refusals.
-	fs.answers["/api/ffc/bot/owner_check/start"] = answer(409, `{"error":"not_linked"}`)
-	b.onInteraction(b.s, slash(testMain, player, "verify", strOpt("friend_code", "123456789012")))
-	if out := sentText(fd.take()); !strings.Contains(out, "isn't linked to you") {
-		t.Fatal(out)
-	}
-	fs.answers["/api/ffc/bot/owner_check/start"] = nil // older server: 404 without a code
-	b.onInteraction(b.s, slash(testMain, player, "verify", strOpt("friend_code", "123456789012")))
-	if out := sentText(fd.take()); !strings.Contains(out, "batch 14") {
-		t.Fatal(out)
-	}
-	fs.take()
-}
-
-func TestVerifyExpires(t *testing.T) {
-	saved := ownerPollEvery
-	ownerPollEvery = 10 * time.Millisecond
-	defer func() { ownerPollEvery = saved }()
-	b, fd, fs := restoreTestBot(t)
-	exp := time.Now().Add(time.Minute).UTC().Format(time.RFC3339)
-	fs.answers["/api/ffc/bot/profiles"] = answer(200, `{"profiles":[{"profile_id":5,"discord_id":"111","name":"Tyra","friend_code":"1234-5678-9012"}]}`)
-	fs.answers["/api/ffc/bot/owner_check/start"] = answer(200, `{"check_id":7,"kind":"verify","profile_id":5,"challenge_code":"9991-0000-0001","expires_at":"`+exp+`"}`)
-	fs.answers["/api/ffc/bot/owner_check/status"] = answer(200, `{"check_id":7,"state":"expired"}`)
-	b.onInteraction(b.s, slash(testMain, member("111"), "verify"))
-	waitFor(t, fd, "Time's up")
 }
 
 func TestRestoreCheck(t *testing.T) {
@@ -196,7 +124,30 @@ func TestRestoreCheck(t *testing.T) {
 	if out := sentText(fd.take()); !strings.Contains(out, "isn't one of R-12's candidates") {
 		t.Fatal(out)
 	}
+	fs.answers["/api/ffc/bot/owner_check/start"] = answer(409, `{"error":"too_many_checks"}`)
+	check(mod, testMain, intOpt("profile", 1000000001), userOpt("player", "111"))
+	if out := sentText(fd.take()); !strings.Contains(out, "has 5 checks open") {
+		t.Fatal(out)
+	}
+	fs.answers["/api/ffc/bot/owner_check/start"] = nil // older server: 404 without a code
+	check(mod, testMain, intOpt("profile", 1000000001), userOpt("player", "111"))
+	if out := sentText(fd.take()); !strings.Contains(out, "batch 14") {
+		t.Fatal(out)
+	}
 	fs.take()
+}
+
+func TestRestoreCheckExpires(t *testing.T) {
+	saved := ownerPollEvery
+	ownerPollEvery = 10 * time.Millisecond
+	defer func() { ownerPollEvery = saved }()
+	b, fd, fs := restoreTestBot(t)
+	exp := time.Now().Add(time.Minute).UTC().Format(time.RFC3339)
+	fs.answers["/api/ffc/bot/owner_check/start"] = answer(200, `{"check_id":8,"kind":"restore","profile_id":1000000001,"challenge_code":"9991-0000-0002","expires_at":"`+exp+`"}`)
+	fs.answers["/api/ffc/bot/owner_check/status"] = answer(200, `{"check_id":8,"state":"expired"}`)
+	b.onInteraction(b.s, slash(testMain, member(testMod, testModRole), "restore-review", strOpt("ref", "R-12"), strOpt("action", "check"),
+		intOpt("profile", 1000000001), userOpt("player", "111")))
+	noDM(t, waitFor(t, fd, "ended without seeing your console"))
 }
 
 func TestRestoreReviewsShowChecks(t *testing.T) {

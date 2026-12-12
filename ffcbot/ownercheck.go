@@ -17,23 +17,15 @@ import (
 // server hands out a one-time "friend bot" code; the player adds it in the game and connects, and the server sees the
 // DS's friend sync (addbuddy) from that profile. The bot only asks and shows the steps; every check is the server's.
 //
-//   - /verify [friend_code]: a linked player re-proves one of their profiles -> "✅ verified owner" (/code). Links
-//     made with /link are verified already; links moved by /transfer or a restore are not. Ephemeral steps, edited
-//     in place every ownerPollEvery until the code is seen or the 10 minutes are up.
 //   - /restore-review action:Check profile:<candidate> player:@user (main-server mods): the steps are posted in the
 //     channel the mod uses, pinging only that player, with the R-code and the code (never the candidate profile or
 //     the typed friend code); the post is edited as the check moves. /restore-reviews and the resolve prompt show
 //     each candidate's checks. A console stuck in error 60000 can only show "connected" (weaker; see the server).
 //
 // No DMs, no bot database: a check lives on the game server; if the bot restarts mid-check, the post stops updating
-// but /restore-reviews (or /verify, /code) still show the result.
+// but /restore-reviews still shows the result. A linked profile needs no check: /link's challenge already proved it.
 
 var ownerPollEvery = 30 * time.Second
-
-var verifyCommand = &discordgo.ApplicationCommand{Name: "verify", Description: "Prove in the game that a linked profile is yours (✅ verified owner)",
-	Options: []*discordgo.ApplicationCommandOption{
-		{Type: discordgo.ApplicationCommandOptionString, Name: "friend_code", Description: "Which profile (needed when you linked more than one)"},
-	}}
 
 // OwnerCheckStart is the server's answer to owner_check/start.
 type OwnerCheckStart struct {
@@ -60,12 +52,6 @@ type OwnerCheck struct {
 	LoginAt      *time.Time `json:"login_at"`
 	LoginCount   int        `json:"login_count"`
 	PresentedOld bool       `json:"presented_old"`
-}
-
-func (a *ServerAPI) StartVerifyCheck(ctx context.Context, discordID, friendCode string) (OwnerCheckStart, error) {
-	var out OwnerCheckStart
-	err := a.do(ctx, "POST", "/api/ffc/bot/owner_check/start", map[string]string{"kind": "verify", "discord_id": discordID, "friend_code": friendCode}, &out)
-	return out, err
 }
 
 func (a *ServerAPI) StartRestoreCheck(ctx context.Context, ref int64, pid uint32, playerID, modID string) (OwnerCheckStart, error) {
@@ -103,90 +89,8 @@ func notOffered(err error) bool {
 	return errors.As(err, &ae) && ae.Status == 404 && ae.Code == ""
 }
 
-func verifyErrorText(err error) string {
-	var ae *APIError
-	if !errors.As(err, &ae) {
-		return "The game server didn't answer. Try again in a minute."
-	}
-	switch {
-	case notOffered(err):
-		return "The game server doesn't offer /verify yet (it needs its batch 14 update)."
-	case ae.Code == "not_linked":
-		return "That profile isn't linked to you. Use /link first."
-	case ae.Code == "too_many_checks":
-		return "You have 3 checks open. Finish one or wait 10 minutes."
-	case ae.Code == "bad_friend_code":
-		return "That isn't the friend code of one of your linked profiles."
-	case ae.Code == "no_free_challenge":
-		return "The server ran out of check codes. Please tell a mod."
-	}
-	return "The game server refused that (" + ae.Code + ")."
-}
-
-// VerifyStepsText: the ephemeral /verify steps.
-func VerifyStepsText(name string, st OwnerCheckStart) string {
-	return fmt.Sprintf("**Prove that %s is yours: 2 steps, until %s (%s)**\n"+
-		"**1.** In Fossil Fighters: Champions, add this friend code to your friend roster:\n"+
-		"# %s\n"+
-		"**2.** Connect to Nintendo Wi-Fi Connection from the game's Wi-Fi menu (reaching the online menu is enough).\n"+
-		"This message updates itself every 30 seconds. The code works only for this profile and only now. The friend "+
-		"never comes online; delete it from your roster afterwards.",
-		bold(name), ts(st.ExpiresAt, "t"), ts(st.ExpiresAt, "R"), fmtFC(st.ChallengeCode))
-}
-
-// VerifyResultText: the /verify reply once the check is over (or still open).
-func VerifyResultText(name string, st OwnerCheckStart, o OwnerCheck) string {
-	switch o.State {
-	case "verified":
-		return fmt.Sprintf("✅ %s is verified: your console added the code. `/code` shows it as ✅ verified owner. "+
-			"You can delete that friend from your roster now.", bold(name))
-	case "pending":
-		return VerifyStepsText(name, st)
-	}
-	return "⌛ Time's up: the code wasn't seen. Run /verify again for a new code (add it in the game, then connect)."
-}
-
-func bold(name string) string {
-	if strings.TrimSpace(name) == "" {
-		return "your profile"
-	}
-	return "**" + escapeName(name) + "**"
-}
-
-func (b *Bot) cmdVerify(i *discordgo.InteractionCreate, opts []*discordgo.ApplicationCommandInteractionDataOption) {
-	user := i.Member.User.ID
-	b.defer_(i, true)
-	ctx, cancel := b.ctx()
-	defer cancel()
-	ps, err := b.api.Profiles(ctx, user)
-	if err != nil {
-		b.editReply(i, "The game server didn't answer. Try again in a minute.")
-		return
-	}
-	if len(ps) == 0 {
-		b.editReply(i, "You haven't linked a profile yet. Use /link with your friend code first (that proves it too).")
-		return
-	}
-	p, msg := pickProfile(ps, optString(opts, "friend_code"))
-	if p == nil {
-		b.editReply(i, msg)
-		return
-	}
-	st, err := b.api.StartVerifyCheck(ctx, user, p.FriendCode)
-	if err != nil {
-		if !notOffered(err) {
-			log.Printf("verify start: %v", err)
-		}
-		b.editReply(i, verifyErrorText(err))
-		return
-	}
-	b.editReply(i, VerifyStepsText(p.Name, st))
-	name := p.Name
-	go b.watchCheck(st, func(o OwnerCheck) { b.editReply(i, VerifyResultText(name, st, o)) })
-}
-
 // watchCheck polls a check every ownerPollEvery and calls update on each change of state, until it is verified or
-// past its window (plus one poll). The ephemeral /verify reply can be edited for 15 minutes; the window is 10.
+// past its window (plus one poll).
 func (b *Bot) watchCheck(st OwnerCheckStart, update func(OwnerCheck)) {
 	defer func() {
 		if r := recover(); r != nil {

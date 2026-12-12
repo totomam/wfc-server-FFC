@@ -592,7 +592,7 @@ func (tr *tracker) friend(pid uint32, userID uint64, newPID uint32) {
 		case linked:
 			logging.Notice("FFCPLAY", "Discord link: profile", aurora.Cyan(pid), "linked to Discord account", aurora.Cyan(discordID))
 		}
-		// Batch 14: the same friend-bot add can answer an ownership check (/verify, restore reviews).
+		// Batch 14: the same friend-bot add can answer an ownership check (restore reviews).
 		if oc, ok := st.(OwnerCheckStore); ok {
 			id, kind, err := oc.CompleteOwnerCheckFriend(pid, newPID, now)
 			switch {

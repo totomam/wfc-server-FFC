@@ -292,8 +292,7 @@ func (c *Connection) CompleteDiscordLink(pid, challenge uint32, device string, n
 	if err != nil {
 		return false, "", err
 	}
-	// Adding the challenge is the same proof a verify check asks for (ffc_owner_checks.go): the link starts verified.
-	tag, err := tx.Exec(ctx, `INSERT INTO ffc_discord_links (profile_id, discord_id, device, linked_at, verified_at) VALUES ($1, $2, $3, $4, $4)
+	tag, err := tx.Exec(ctx, `INSERT INTO ffc_discord_links (profile_id, discord_id, device, linked_at) VALUES ($1, $2, $3, $4)
 		ON CONFLICT (profile_id) DO NOTHING`, int64(pid), discordID, truncate(device, 16), now)
 	if err != nil {
 		return false, "", err
@@ -373,9 +372,6 @@ type DiscordProfile struct {
 	Device     string    `json:"device"`
 	LinkedAt   time.Time `json:"linked_at"`
 	Banned     bool      `json:"banned"` // an active game-server ban (/api/ban) on this profile
-	// Batch 14: when this account last proved the profile in game (the /link challenge or a /verify check); nil = not
-	// since a transfer or a restore moved the link (ffc_owner_checks.go).
-	VerifiedAt *time.Time `json:"verified_at"`
 }
 
 // activeBanSQL is true for a users row (alias u) with an active ban, the same rule as the login check.
@@ -386,7 +382,7 @@ func (c *Connection) DiscordProfiles(discordID string) ([]DiscordProfile, error)
 	ctx, cancel := c.callCtx()
 	defer cancel()
 	rows, err := c.pool.Query(ctx, `SELECT l.profile_id, l.discord_id, COALESCE(NULLIF(u.last_ingamesn, ''), NULLIF(n.name, ''), ''),
-		COALESCE(u.last_ingamesn, ''), COALESCE(n.name, ''), COALESCE(u.gsbrcd, ''), l.device, l.linked_at, `+activeBanSQL+`, l.verified_at
+		COALESCE(u.last_ingamesn, ''), COALESCE(n.name, ''), COALESCE(u.gsbrcd, ''), l.device, l.linked_at, `+activeBanSQL+`
 		FROM ffc_discord_links l LEFT JOIN users u ON u.profile_id = l.profile_id LEFT JOIN ffc_lb_names n ON n.profile_id = l.profile_id
 		WHERE $1 = '' OR l.discord_id = $1 ORDER BY l.discord_id, l.linked_at`, discordID)
 	if err != nil {
@@ -399,7 +395,7 @@ func (c *Connection) DiscordProfiles(discordID string) ([]DiscordProfile, error)
 		var pid int64
 		var gsbrcd string
 		var banned *bool
-		if err := rows.Scan(&pid, &p.DiscordID, &p.Name, &p.IGN, &p.LBName, &gsbrcd, &p.Device, &p.LinkedAt, &banned, &p.VerifiedAt); err != nil {
+		if err := rows.Scan(&pid, &p.DiscordID, &p.Name, &p.IGN, &p.LBName, &gsbrcd, &p.Device, &p.LinkedAt, &banned); err != nil {
 			return nil, err
 		}
 		p.ProfileID = uint32(pid)
@@ -449,8 +445,7 @@ func (c *Connection) TransferDiscord(from, to string) (int64, error) {
 	}
 	ctx, cancel := c.callCtx()
 	defer cancel()
-	// The new account hasn't proved anything itself: the "verified owner" mark stays with the old one (it is cleared).
-	tag, err := c.pool.Exec(ctx, `UPDATE ffc_discord_links SET discord_id = $2, verified_at = NULL WHERE discord_id = $1`, from, to)
+	tag, err := c.pool.Exec(ctx, `UPDATE ffc_discord_links SET discord_id = $2 WHERE discord_id = $1`, from, to)
 	if err != nil {
 		return 0, err
 	}

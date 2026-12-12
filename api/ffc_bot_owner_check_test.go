@@ -17,16 +17,6 @@ type fakeOwnerDB struct {
 	refs        []int64
 }
 
-func (f *fakeOwnerDB) StartVerifyCheck(discordID, friendCode string, now time.Time) (database.OwnerCheckStart, error) {
-	switch friendCode {
-	case "notmine":
-		return database.OwnerCheckStart{}, database.ErrOwnerCheckNotLinked
-	case "busy":
-		return database.OwnerCheckStart{}, database.ErrOwnerCheckTooMany
-	}
-	return database.OwnerCheckStart{CheckID: 7, Kind: "verify", ProfileID: 5, ChallengeCode: "1234-5678-9012", ExpiresAt: now.Add(database.OwnerCheckTTL)}, nil
-}
-
 func (f *fakeOwnerDB) StartRestoreCheck(ref int64, pid uint32, discordID, modID string, now time.Time) (database.OwnerCheckStart, error) {
 	f.restoreArgs = strings.Join([]string{ffcRestoreRef(ref), strconv.FormatUint(uint64(pid), 10), discordID, modID}, " ")
 	switch pid {
@@ -34,6 +24,8 @@ func (f *fakeOwnerDB) StartRestoreCheck(ref int64, pid uint32, discordID, modID 
 		return database.OwnerCheckStart{}, database.ErrRestoreReviewNotFound
 	case 409:
 		return database.OwnerCheckStart{}, database.ErrOwnerCheckNotCandidate
+	case 429:
+		return database.OwnerCheckStart{}, database.ErrOwnerCheckTooMany
 	}
 	return database.OwnerCheckStart{CheckID: 8, Kind: "restore", ProfileID: pid, ChallengeCode: "1234-5678-9012", ExpiresAt: now.Add(database.OwnerCheckTTL)}, nil
 }
@@ -42,7 +34,7 @@ func (f *fakeOwnerDB) OwnerCheckByID(id int64, now time.Time) (database.OwnerChe
 	if id == 99 {
 		return database.OwnerCheck{}, database.ErrOwnerCheckNotFound
 	}
-	return database.OwnerCheck{CheckID: id, Kind: "verify", State: "verified"}, nil
+	return database.OwnerCheck{CheckID: id, Kind: "restore", State: "verified"}, nil
 }
 
 func (f *fakeOwnerDB) OwnerChecksForReviews(refs []int64, now time.Time) ([]database.OwnerCheck, error) {
@@ -62,7 +54,7 @@ func withOwnerDB(t *testing.T) *fakeOwnerDB {
 
 func TestBotOwnerCheckAuth(t *testing.T) {
 	withOwnerDB(t)
-	body := `{"kind":"verify","discord_id":"111","friend_code":"x"}`
+	body := `{"kind":"restore","discord_id":"111","mod_id":"42","ref":"R-12","profile_id":5}`
 	if rec := botReq(t, "POST", "/api/ffc/bot/owner_check/start", body, testBotKey, "203.0.113.5:5"); rec.Code != http.StatusNotFound {
 		t.Fatal("public address:", rec.Code)
 	}
@@ -88,17 +80,12 @@ func TestBotOwnerCheckRoutes(t *testing.T) {
 		rec := botReq(t, "POST", "/api/ffc/bot/owner_check/start", body, testBotKey, "127.0.0.1:5")
 		return rec.Code, rec.Body.String()
 	}
-	if c, b := post(`{"kind":"verify","discord_id":"111","friend_code":"1234-5678-9012"}`); c != 200 || !strings.Contains(b, `"challenge_code":"1234-5678-9012"`) || !strings.Contains(b, `"check_id":7`) {
-		t.Fatal(c, b)
-	}
-	if c, b := post(`{"kind":"verify","discord_id":"111","friend_code":"notmine"}`); c != 409 || !strings.Contains(b, "not_linked") {
-		t.Fatal(c, b)
-	}
-	if c, b := post(`{"kind":"verify","discord_id":"111","friend_code":"busy"}`); c != 409 || !strings.Contains(b, "too_many_checks") {
-		t.Fatal(c, b)
-	}
-	if c, _ := post(`{"kind":"other"}`); c != 400 {
-		t.Fatal("bad kind:", c)
+	// "restore" is the only kind (a linked profile needs no check: /link already proved it).
+	for _, body := range []string{`{"kind":"other"}`, `{"kind":"verify","discord_id":"111","friend_code":"1234-5678-9012"}`,
+		`{"discord_id":"111","mod_id":"42","ref":"R-12","profile_id":5}`} {
+		if c, b := post(body); c != 400 || !strings.Contains(b, "bad_kind") {
+			t.Fatal("bad kind:", body, c, b)
+		}
 	}
 	if c, _ := post(`{"kind":"restore","discord_id":"111","mod_id":"","ref":"R-12","profile_id":5}`); c != 400 {
 		t.Fatal("restore needs a mod:", c)
@@ -113,6 +100,9 @@ func TestBotOwnerCheckRoutes(t *testing.T) {
 		t.Fatal(c, b)
 	}
 	if c, b := post(`{"kind":"restore","discord_id":"111","mod_id":"42","ref":12,"profile_id":409}`); c != 409 || !strings.Contains(b, "not_a_candidate") {
+		t.Fatal(c, b)
+	}
+	if c, b := post(`{"kind":"restore","discord_id":"111","mod_id":"42","ref":12,"profile_id":429}`); c != 409 || !strings.Contains(b, "too_many_checks") {
 		t.Fatal(c, b)
 	}
 	if rec := botReq(t, "GET", "/api/ffc/bot/owner_check/start", "", testBotKey, "127.0.0.1:5"); rec.Code != http.StatusMethodNotAllowed {
