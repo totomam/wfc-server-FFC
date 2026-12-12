@@ -171,28 +171,27 @@ func TestConfigBatch14(t *testing.T) {
 		return LoadConfig(p)
 	}
 	c, err := load(``)
-	if err != nil || c.DNSIP != "" || c.InactiveDays() != 30 || c.Decay().Enabled || c.Watchdog() != 5*time.Minute || !c.Integrity.On() ||
+	if err != nil || c.DNSIP != "" || c.InactiveDays() != 30 || c.Watchdog() != 5*time.Minute || !c.Integrity.On() ||
 		c.Integrity.Thresholds().PairSessions != 12 {
 		t.Fatal(err, c)
 	}
-	c, err = load(`,"dns_ip":"66.42.113.101","leaderboard_inactive_days":14,"rating_decay":{"enabled":true,"points_per_week":3},
+	c, err = load(`,"dns_ip":"66.42.113.101","leaderboard_inactive_days":14,
 		"watchdog_minutes":7,"integrity_summary":{"enabled":false,"focus_pct":60}`)
-	if err != nil || c.DNSIP != "66.42.113.101" || c.InactiveWindow() != 14*24*time.Hour || !c.Decay().Enabled || c.Decay().PerWeek != 3 ||
-		c.Decay().Floor != StartRating || c.Decay().After != 14*24*time.Hour || c.Watchdog() != 7*time.Minute || c.Integrity.On() ||
+	if err != nil || c.DNSIP != "66.42.113.101" || c.InactiveWindow() != 14*24*time.Hour || c.Watchdog() != 7*time.Minute || c.Integrity.On() ||
 		c.Integrity.Thresholds().FocusPct != 60 {
 		t.Fatal(err, c)
 	}
 	for _, bad := range []string{`,"dns_ip":"ffc.example"`, `,"dns_ip":"::1"`, `,"leaderboard_inactive_days":-1`, `,"watchdog_minutes":1`,
-		`,"rating_decay":{"points_per_week":-2}`, `,"integrity_summary":{"one_sided_pct":120}`, `,"unknown_key":1`} {
+		`,"rating_decay":{"enabled":false}`, `,"integrity_summary":{"one_sided_pct":120}`, `,"unknown_key":1`} {
 		if _, err := load(bad); err == nil {
 			t.Fatalf("accepted %s", bad)
 		}
 	}
 }
 
-// ---------------------------------------------------------------- inactivity, decay
+// ---------------------------------------------------------------- inactivity
 
-func TestInactiveBoardAndDecay(t *testing.T) {
+func TestInactiveBoard(t *testing.T) {
 	var in []RatedInput
 	for i := 0; i < 5; i++ {
 		in = append(in, m(int64(i+1), "x", "p"+string(rune('a'+i)), sc(1, 0, 0), t0.Add(-20*24*time.Hour+time.Duration(i)*time.Hour)))
@@ -205,34 +204,15 @@ func TestInactiveBoardAndDecay(t *testing.T) {
 	if Inactive(x, t0, 30*24*time.Hour) || !Inactive(x, t0, 14*24*time.Hour) || Inactive(&PlayerRating{}, t0, time.Hour) {
 		t.Fatal("inactive")
 	}
-	off := DecayRule{}
-	if s := InactiveText(x, t0, 14*24*time.Hour, off); !strings.Contains(s, "14 days") || strings.Contains(s, "decay") {
+	if s := InactiveText(x, t0, 14*24*time.Hour); !strings.Contains(s, "14 days") {
 		t.Fatal(s)
 	}
-	// Decay: nothing within the window or the first week after it; then PerWeek per full week, never under Floor.
-	d := DecayRule{Enabled: true, PerWeek: 5, Floor: 1000, After: 30 * 24 * time.Hour}
-	last := t0
-	for _, tc := range []struct {
-		r    float64
-		days int
-		want float64
-	}{{1100, 30, 1100}, {1100, 36, 1100}, {1100, 37, 1095}, {1100, 51, 1085}, {1100, 50, 1090}, {1100, 400, 1000}, {990, 400, 990}} {
-		if got := d.Apply(tc.r, last, last.Add(time.Duration(tc.days)*24*time.Hour)); math.Abs(got-tc.want) > 1e-9 {
-			t.Errorf("%v after %d days: %v, want %v", tc.r, tc.days, got, tc.want)
-		}
-	}
-	if got := (DecayRule{PerWeek: 5, Floor: 1000}).Apply(1100, last, last.Add(400*24*time.Hour)); got != 1100 {
-		t.Fatal("decay must be off unless enabled", got)
-	}
-	// In the replay: decay is taken just before the next rated session; off = the plain replay.
+	// Batch 16: no decay: a long gap changes nothing until the next session (a plain replay).
 	back := append(append([]RatedInput{}, in...), m(99, "x", "z", sc(0, 0, 1), t0.Add(60*24*time.Hour)))
-	plain, _ := ReplayRules(back, defaultServerDay, DecayRule{})
-	decayed, _ := ReplayRules(back, defaultServerDay, d)
-	if plain["x"].Rating <= decayed["x"].Rating || decayed["x"].Rating < 1000 {
-		t.Fatal(plain["x"].Rating, decayed["x"].Rating)
-	}
-	if s := InactiveText(players["x"], t0.Add(60*24*time.Hour), 30*24*time.Hour, d); !strings.Contains(s, "decay") {
-		t.Fatal(s)
+	a, _ := Replay(back[:5])
+	c, _ := Replay(back)
+	if math.Abs(a["x"].Rating-x.Rating) > 1e-9 || c["x"].Rating >= x.Rating || c["x"].Rating < x.Rating-KSettled {
+		t.Fatal(a["x"].Rating, c["x"].Rating, x.Rating)
 	}
 }
 

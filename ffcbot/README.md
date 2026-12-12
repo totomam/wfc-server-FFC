@@ -227,9 +227,8 @@ restore reviews yet).
   deleted. Stored in `meta` (`status_channel:<guild>`, `status_msg:<guild>`); no schema change.
 - Leaderboard inactivity: no rated session in `leaderboard_inactive_days` (default 30) = off `/leaderboard` and the
   weekly post; the rating is kept and the next rated session brings the player back. `/profile` still shows them,
-  marked inactive. Optional decay `rating_decay` (OFF by default): past the inactive window, a rating above `floor`
-  (default 1000) loses `points_per_week` (default 5) per full week, taken in the replay just before the player's next
-  rated session (so ratings stay a pure replay); `/profile` shows the decayed value.
+  marked inactive. The optional `rating_decay` was removed in batch 16 (owner;
+  it was pending and off): a rating never changes without a session.
 - Season rating: removed in batch 16 before it went live (owner). The all-time Elo is the single rating; seasons
   still drive levels and XP.
 - Weekly integrity summary in the main server's mod log, at the `weekly_post` time (Monday 13:00 New York when the
@@ -240,7 +239,7 @@ restore reviews yet).
   `burst_count` 6, `burst_minutes` 30. Sent once a week (`meta integrity_last`).
 - Watchdog: no heartbeat ACK and no gateway event for `watchdog_minutes` (default 5) = log line and exit status 3;
   `deploy/ffcbot.service` has `Restart=on-failure` (`RestartSec=10`), which covers it.
-- Config keys (all optional): `dns_ip`, `leaderboard_inactive_days`, `rating_decay`, `integrity_summary`,
+- Config keys (all optional): `dns_ip`, `leaderboard_inactive_days`, `integrity_summary`,
   `watchdog_minutes`. No bot database migration. Needs wwfc with `GET /api/ffc/bot/status` for rooms and uptime
   (install wwfc first; without it the bot falls back to the public counts).
 
@@ -317,7 +316,7 @@ server day incl. DST dates, weekly post zone, levels, permissions, rendering, co
 double elimination incl. byes/reset/forfeits, Swiss pairing and Buchholz, set decisions, deadlines; v2: late and
 expired answers, modded results and disputes, reminders, frozen caps, set recompute and rollback, bounded Swiss
 pairing, check-in, leaderboard pages, head-to-head, profile extras, CSV export; batch 14: error table and lookups,
-/error and /dns public no-ping replies, config keys, inactivity window and decay, integrity
+/error and /dns public no-ping replies, config keys, inactivity window, integrity
 flags, watchdog detection, status embed edited in place / re-posted when deleted / main server only; no-show actions
 and tick, round robin schedule/standings/drops, the bracket embed's limits, Swiss and double-elimination edge cases;
 restore reviews against a fake game

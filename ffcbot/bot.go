@@ -592,7 +592,7 @@ func (b *Bot) profileRatingText(target string, p *PlayerRating, board []*PlayerR
 	}
 	fmt.Fprintf(&sb, "Rating: %d · Rank: %s\nSessions (W–L–D): %d–%d–%d (%d rated)\n", Shown(p.Rating), rankText,
 		p.Wins, p.Losses, p.Draws, p.Rated)
-	if t := InactiveText(p, b.now(), cfg.InactiveWindow(), cfg.Decay()); t != "" {
+	if t := InactiveText(p, b.now(), cfg.InactiveWindow()); t != "" {
 		sb.WriteString(t + "\n")
 	}
 	return sb.String()
@@ -1078,7 +1078,7 @@ func (b *Bot) replay(ctx context.Context) []int64 {
 		log.Printf("replay read: %v", err)
 		return nil
 	}
-	players, deltas := ReplayRules(ratedInputs(finals), b.cfg().DayOf(), b.cfg().Decay())
+	players, deltas := ReplayWith(ratedInputs(finals), b.cfg().DayOf())
 	changed, err := b.store.SaveReplay(ctx, players, deltas, finals)
 	if err != nil {
 		// The sessions stay unfrozen; tick() retries the replay every minute (NeedsReplay).

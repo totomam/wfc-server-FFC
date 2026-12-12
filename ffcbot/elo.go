@@ -110,12 +110,6 @@ func Replay(in []RatedInput) (map[string]*PlayerRating, map[int64]MatchDelta) {
 
 // ReplayWith is Replay with the server-day function from the config.
 func ReplayWith(in []RatedInput, dayOf DayFunc) (map[string]*PlayerRating, map[int64]MatchDelta) {
-	return ReplayRules(in, dayOf, DecayRule{})
-}
-
-// ReplayRules is ReplayWith with the optional inactivity decay (batch 14, inactive.go; off by default): before a
-// player's next rated session after a long gap, their rating first loses what the decay rule takes for that gap.
-func ReplayRules(in []RatedInput, dayOf DayFunc, decay DecayRule) (map[string]*PlayerRating, map[int64]MatchDelta) {
 	ms := append([]RatedInput(nil), in...)
 	sort.Slice(ms, func(i, j int) bool {
 		if !ms[i].StartedAt.Equal(ms[j].StartedAt) {
@@ -178,10 +172,6 @@ func ReplayRules(in []RatedInput, dayOf DayFunc, decay DecayRule) (map[string]*P
 			perPairDay[pairDay]++
 			perPlayerDay[aDay]++
 			perPlayerDay[bDay]++
-		}
-		if decay.Enabled {
-			pa.Rating = decay.Apply(pa.Rating, pa.LastRatedAt, m.StartedAt)
-			pb.Rating = decay.Apply(pb.Rating, pb.LastRatedAt, m.StartedAt)
 		}
 		sa := SessionResult(sc)
 		ea := expected(pa.Rating, pb.Rating)

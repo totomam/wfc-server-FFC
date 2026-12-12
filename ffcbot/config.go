@@ -29,7 +29,7 @@ type Config struct {
 	// MainInviteURL: an invite to the main server, shown to players who /link in an offshoot (battle reports are
 	// only posted in the main server). Optional.
 	MainInviteURL string `json:"main_invite_url,omitempty"`
-	Batch14              // dns_ip, leaderboard_inactive_days, rating_decay, integrity_summary, watchdog_minutes (config_batch14.go)
+	Batch14              // dns_ip, leaderboard_inactive_days, integrity_summary, watchdog_minutes (config_batch14.go)
 
 	dayOf   DayFunc    // from RatingDay, set by Validate
 	seasons SeasonRule // from RatingDay + Seasons, set by Validate
