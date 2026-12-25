@@ -12,6 +12,7 @@ import (
 const (
 	MaxSakeRecordsPerProfile = 96
 	MaxSakeFieldsPerRecord   = 128 // (all games; upstream: 64) dental2ds/tbl_main_na stores ~85 fields
+	maxSakeFieldName         = 64  // longest name a request may ask for (batch 133)
 	MaxSakeFieldValueLength  = 4096
 )
 
