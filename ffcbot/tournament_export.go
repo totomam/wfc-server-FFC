@@ -30,6 +30,9 @@ func ProgressLine(t *Tournament, ms []*TMatch) string {
 		cur  bool
 	}
 	st := []stage{{"Sign-ups", t.State == TStateSignup}}
+	if t.SignupsOver {
+		st[0].name = "Sign-ups closed"
+	}
 	if t.CheckInMinutes > 0 || t.State == TStateCheckIn {
 		st = append(st, stage{"Check-in", t.State == TStateCheckIn})
 	}

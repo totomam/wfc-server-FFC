@@ -968,9 +968,10 @@ func (b *Bot) renderTournament(ctx context.Context, t *Tournament) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
 	defer b.afterTournamentChange(ctx, t) // batch 17c: role, threads, event (tournament17c.go)
+	t.noteSignups(b.now())
 	text := b.tournamentText(ctx, t)
 	comps := SignupButtons(t) // batch 17c: Sign up / Withdraw (tournament_signup.go)
-	if t.State == TStateSignup && !t.SignupDeadline.IsZero() && b.now().After(t.SignupDeadline) {
+	if t.SignupsOver {
 		comps = withoutSignup(comps) // batch 100
 	}
 	if t.BracketMsg != "" {
@@ -1001,6 +1002,7 @@ func (b *Bot) renderTournament(ctx context.Context, t *Tournament) {
 }
 
 func (b *Bot) tournamentText(ctx context.Context, t *Tournament) string {
+	t.noteSignups(b.now())
 	ps, _ := b.store.Players(ctx, t.ID)
 	ms, _ := b.store.TMatches(ctx, t.ID)
 	names := map[string]string{}

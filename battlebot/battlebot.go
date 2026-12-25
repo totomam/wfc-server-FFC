@@ -370,12 +370,25 @@ func (m *Match) Cookie() uint32 {
 	return m.cookie
 }
 
+// anyoneHook is told when a Battle with Anyone match against the bot starts and ends (batch 147; called under mu).
+var anyoneHook func(host, bot uint32, playing bool)
+
+// SetAnyoneHook installs it (gpcm, at start). f must not call back into this package.
+func SetAnyoneHook(f func(host, bot uint32, playing bool)) {
+	mu.Lock()
+	anyoneHook = f
+	mu.Unlock()
+}
+
 // Connected marks the console connected to the relay. The match then lives until the relay ends it.
 func (m *Match) Connected() {
 	mu.Lock()
 	defer mu.Unlock()
 	if m.state == Negotiating || m.state == Reserving {
 		m.state, m.stateAt = Playing, Now()
+		if m.Anyone && anyoneHook != nil {
+			anyoneHook(m.Host, m.Bot, true)
+		}
 		if m.cookie != 0 && byCookie[m.cookie] == m {
 			delete(byCookie, m.cookie) // the cookie has done its job
 		}
@@ -395,6 +408,9 @@ func endLocked(m *Match, why string, now time.Time) {
 	}
 	was := m.state
 	m.state, m.stateAt, m.why = Ended, now, why
+	if m.Anyone && was == Playing && anyoneHook != nil {
+		anyoneHook(m.Host, m.Bot, false)
+	}
 	if byHost[m.Host] == m {
 		delete(byHost, m.Host)
 		lastEnd[m.Host] = now

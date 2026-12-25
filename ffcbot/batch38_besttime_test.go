@@ -137,7 +137,7 @@ func TestBatch38BestTimePostgres(t *testing.T) {
 	if line := b2.bestTimeLine(); line != want || !strings.Contains(line, "<t:") || strings.Contains(line, "ET") {
 		t.Fatal(line)
 	}
-	es, _ := b2.weeklyEmbeds17b(ctx, b2.cfg().Guilds[0])
+	es, _ := b2.weeklyEmbeds17b(ctx, b2.cfg().Guilds[0], b2.now())
 	if len(es) != 1 || !strings.Contains(es[0].Description, want) {
 		t.Fatal(es)
 	}

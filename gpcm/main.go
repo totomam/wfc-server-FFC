@@ -5,6 +5,7 @@ import (
 	"encoding/gob"
 	"os"
 	"strings"
+	"wwfc/battlebot"
 	"wwfc/common"
 	"wwfc/database"
 	"wwfc/ffccollect"
@@ -93,6 +94,7 @@ func StartServer(reload bool) {
 	ffcplay.SetStats(config.FFCStats.Enabled)
 	ffcplay.Configure(config.DiscordBot.Enabled || config.FFCStats.Enabled, &db)
 	ffcplay.SetOriginLookup(battleOriginPIDs) // batch 89: Battle with Anyone rows (reserved over QR2)
+	battlebot.SetAnyoneHook(ffcplay.BotMatch) // batch 147
 	configureStats(config.FFCStats)
 
 	if reload {
@@ -343,7 +345,9 @@ func HandlePacket(index uint64, data []byte) {
 	})
 	commands = session.handleCommand("login", commands, session.login)
 	commands = session.handleCommand("wl:exlogin", commands, session.exLogin)
-	commands = session.ignoreCommand("logout", commands)
+	commands = session.handleCommand("logout", commands, func(common.GameSpyCommand) {
+		logging.Info(session.ModuleName, "Logout message") // batch 147: nothing to do, the console closes next
+	})
 
 	// Batch 37: a packet holding only "ka" reaches ffcplay too (as a keep-alive). The "ka" commands are taken out of
 	// the list above, so before this a keep-alive-only packet never got here: a console in a battle, which sends
@@ -405,18 +409,6 @@ func (g *GameSpySession) handleCommand(name string, commands []common.GameSpyCom
 
 		logging.Debug(g.ModuleName, "Command:", aurora.Yellow(command.Command))
 		handler(command)
-	}
-
-	return unhandled
-}
-
-func (g *GameSpySession) ignoreCommand(name string, commands []common.GameSpyCommand) []common.GameSpyCommand {
-	var unhandled []common.GameSpyCommand
-
-	for _, command := range commands {
-		if command.Command != name {
-			unhandled = append(unhandled, command)
-		}
 	}
 
 	return unhandled

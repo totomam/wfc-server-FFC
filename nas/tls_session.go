@@ -21,7 +21,7 @@ import (
 const (
 	dsSessionIDLen = 32
 	dsSessionMax   = 1024
-	dsSessionTTL   = 12 * time.Hour // batch 146: was 10 minutes; a console keeps its session for as long as it plays
+	dsSessionTTL   = 12 * time.Hour // batch 146: was 10 minutes. A console forgets its session about 2 minutes after its last use
 )
 
 type dsSession struct {

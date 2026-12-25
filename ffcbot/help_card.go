@@ -112,7 +112,7 @@ func (b *Bot) helpText(g *GuildConfig, topic string) string {
 // helpCard: the private help card for member: the steps (topic ""), or one topic, with its buttons and the select.
 func (b *Bot) helpCard(g *GuildConfig, member *discordgo.Member, topic string) *discordgo.InteractionResponseData {
 	mods := IsMod(g, member) || CanSetup(member)
-	text := HelpIndex(mods)
+	text := b.modesText(HelpIndex(mods))
 	if topic != "" {
 		if t := b.helpText(g, topic); t != "" && (topic != HelpMods || mods) {
 			text = t

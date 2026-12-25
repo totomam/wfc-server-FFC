@@ -1976,7 +1976,8 @@ func (b *Bot) weekly() {
 		if err != nil {
 			continue
 		}
-		embeds, err := b.weeklyEmbeds17b(ctx, g) // batch 17b: weekly highlights (highlights.go)
+		weekEnd := b.now()
+		embeds, err := b.weeklyEmbeds17b(ctx, g, weekEnd) // batch 17b: weekly highlights (highlights.go)
 		if err != nil {
 			continue // batch 51 (bot audit R1): who is hidden is unknown; retried next tick
 		}
@@ -1988,6 +1989,9 @@ func (b *Bot) weekly() {
 		if err := b.store.SetMeta(ctx, key, today); err != nil {
 			log.Printf("weekly post in %s: save: %v (stopped this round)", g.GuildID, err)
 			return
+		}
+		if err := b.store.SetMeta(ctx, weeklyAtKey+g.GuildID, strconv.FormatInt(weekEnd.Unix(), 10)); err != nil {
+			log.Printf("weekly post in %s: save: %v (next week's highlights cover 7 days)", g.GuildID, err)
 		}
 	}
 }
@@ -2327,7 +2331,7 @@ func (b *Bot) seasonRollover() {
 	// saved again once those are settled (seasonSettle), and the posts wait for that.
 	since, saved := b.now(), "final levels saved"
 	if at := ended.End.Add(seasonSettleAfter); at.After(since) {
-		since, saved = at, "final levels follow in about a day, when the last scores are in"
+		since, saved = at, "final levels follow in about two days, when the last scores are in"
 		_ = b.store.SetMeta(ctx, metaSeasonSettle, SeasonPostsPending{Season: ended.N, Since: since}.String())
 	}
 	_ = b.store.SetMeta(ctx, metaSeasonPosts, SeasonPostsPending{Season: ended.N, Since: since}.String())
@@ -2460,8 +2464,9 @@ const (
 	seasonPostGiveUp = 24 * time.Hour
 )
 
-// seasonSettleAfter: how long after a season's end its last matches can still become final by themselves, and an hour more.
-const seasonSettleAfter = ReportWindow + time.Hour
+// seasonSettleAfter: how long after a season's end its last matches can still become final by themselves, and an hour more. The
+// first report can come ReportWindow after the match, and a report nobody answers is final ReportWindow after that (batch 148).
+const seasonSettleAfter = 2*ReportWindow + time.Hour
 
 // seasonSettleGiveUp: how long saving those results is tried. Half of seasonPostGiveUp, so the posts keep time for their
 // own retries.

@@ -43,6 +43,7 @@ type tracker struct {
 	enabled  bool
 	stats    bool               // <ffcStats><enabled>: also log searches and battle end details
 	searches map[uint32]*search // profile -> open Battle with Anyone search (stats)
+	bots     map[uint32]uint32  // profile -> the bot of its running Battle with Anyone match (batch 147)
 	now      func() time.Time
 	play     map[uint32]*playState
 	pending  map[uint32]map[time.Time]*Credit // profile -> day -> unflushed credit
@@ -77,6 +78,7 @@ func newTracker() *tracker {
 		battles:  map[[2]uint32]*battle{},
 		devices:  map[uint64]deviceNote{},
 		searches: map[uint32]*search{},
+		bots:     map[uint32]uint32{},
 	}
 }
 
@@ -320,7 +322,7 @@ func (tr *tracker) status(pid uint32, status string) {
 		return
 	}
 	now := tr.now()
-	hosting := status == "3" && tr.inBattle(pid)
+	hosting := status == "3" && (tr.inBattle(pid) || tr.bots[pid] != 0)
 	if hosting {
 		status = "6"
 	}
@@ -332,6 +334,38 @@ func (tr *tracker) status(pid uint32, status string) {
 	tr.battleStatus(pid, status, now)
 	if tr.stats {
 		tr.searchStatus(pid, status, now)
+	}
+}
+
+// BotMatch (batch 147): pid's Battle with Anyone match against the battle bot started or ended. Such a match has no battle row
+// and the console stays at status 3, so it looked like one long search that failed.
+func BotMatch(pid, bot uint32, playing bool) { t.botMatch(pid, bot, playing) }
+
+func (tr *tracker) botMatch(pid, bot uint32, playing bool) {
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	if !tr.enabled || pid == 0 {
+		return
+	}
+	now := tr.now()
+	if !playing {
+		delete(tr.bots, pid)
+		if s := tr.play[pid]; s != nil && s.hosting {
+			tr.addCredit(pid, s.advance(now, true)...)
+			s.hosting = false
+			s.setStatus("1")
+		}
+		return
+	}
+	tr.bots[pid] = bot
+	if s := tr.play[pid]; s != nil && s.status == "3" {
+		tr.addCredit(pid, s.advance(now, true)...)
+		s.setStatus("6")
+		s.hosting = true
+	}
+	if s := tr.searches[pid]; s != nil {
+		mtype := database.MTypeAnyone
+		tr.finishSearch(pid, s, now, database.SearchMatched, &bot, &mtype)
 	}
 }
 
@@ -414,6 +448,7 @@ func (tr *tracker) closed(pid uint32) {
 			tr.finishBattle(k, b, now, "disconnect")
 		}
 	}
+	delete(tr.bots, pid)
 	if s := tr.searches[pid]; s != nil {
 		tr.finishSearch(pid, s, now, database.SearchDisconnect, nil, nil)
 	}

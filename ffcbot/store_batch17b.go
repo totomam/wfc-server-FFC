@@ -256,9 +256,12 @@ func (s *Store) FinalsBetween(ctx context.Context, from, to time.Time) ([]*Match
 
 // FinalizedBetween: final matches that became final in [from, to), by start. Batch 132 (DF-8): the weekly highlights use it,
 // so a match whose score is settled after the weekly post counts in the next one instead of never.
+//
+// Batch 148: a correction makes a match final again now, so an old match a mod corrects is left out: it was in its own week. A match
+// gets its result by itself within seasonSettleAfter of its start.
 func (s *Store) FinalizedBetween(ctx context.Context, from, to time.Time) ([]*Match, error) {
 	return s.queryMatches(ctx, `WHERE state = 'final' AND COALESCE(final_at, started_at) >= $1 AND COALESCE(final_at, started_at) < $2
-		ORDER BY started_at, id`, from, to)
+		AND started_at >= $3 ORDER BY started_at, id`, from, to, from.Add(-seasonSettleAfter))
 }
 
 // LinkedBetween: accounts whose first finished link request was made in [from, to), in that order.

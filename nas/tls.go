@@ -19,6 +19,8 @@ import (
 	"io"
 	"net"
 	"os"
+	"sync"
+	"sync/atomic"
 	"time"
 	"wwfc/common"
 	"wwfc/ffclimit"
@@ -246,6 +248,9 @@ type tlsConnection struct {
 	net.Conn
 	handshake bool
 	tlsConn   io.ReadWriter
+
+	written   atomic.Int64 // bytes of answers to a console (batch 147, tls_close.go)
+	closeOnce sync.Once
 }
 
 func (c *tlsConnection) Read(b []byte) (int, error) {
@@ -265,10 +270,20 @@ func (c *tlsConnection) Write(b []byte) (int, error) {
 		}
 	}
 
-	return c.tlsConn.Write(b)
+	n, err := c.tlsConn.Write(b)
+	if _, console := c.tlsConn.(*consoleTLSConn); console {
+		c.written.Add(int64(n))
+	}
+	return n, err
 }
 
 func (c *tlsConnection) Close() error {
+	if c.written.Load() > 0 {
+		if tcp := tcpOf(c.Conn); tcp != nil {
+			c.closeOnce.Do(func() { go closeAnswered("NAS-TLS:"+c.Conn.RemoteAddr().String(), c.Conn, tcp, c.written.Load()) })
+			return nil
+		}
+	}
 	if c.tlsConn != nil {
 		if tlsConn, ok := c.tlsConn.(*tls.Conn); ok {
 			return tlsConn.Close()
@@ -467,11 +482,7 @@ func (c *consoleTLSConn) Read(b []byte) (n int, err error) {
 
 	if buf[0] != 0x17 {
 		if buf[0] == 0x15 || buf[5] == 0x01 || buf[6] == 0x00 {
-			// Alert: connection closed
-			if err = c.Close(); err != nil {
-				return 0, err
-			}
-			return 0, io.EOF
+			return 0, io.EOF // Alert: the console is done. The web server closes the connection (batch 147: not here)
 		}
 		return 0, errors.New("non-application data received")
 	}

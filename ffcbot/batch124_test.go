@@ -58,7 +58,8 @@ func TestGameSide(t *testing.T) {
 	}{
 		{ServerGame{HostPID: 5, GuestPID: 6, WinnerPID: w(5), EndType: "ko", SimOK: true}, "a", true, true},
 		{ServerGame{HostPID: 6, GuestPID: 5, WinnerPID: w(6), EndType: "giveup", SimOK: true}, "b", false, true},
-		{ServerGame{HostPID: 5, GuestPID: 6, EndType: "ko", SimOK: true}, "d", true, true},
+		{ServerGame{HostPID: 5, GuestPID: 6, EndType: "ko", Flags: []string{"draw"}, SimOK: true}, "d", true, true},
+		{ServerGame{HostPID: 5, GuestPID: 6, EndType: "ko", Flags: []string{"side_unknown"}, SimOK: true}, "", true, true},
 		{ServerGame{HostPID: 5, GuestPID: 6, EndType: "incomplete", SimOK: true}, "", true, true},
 		{ServerGame{HostPID: 5, GuestPID: 6, WinnerPID: w(5), EndType: "ko"}, "", true, true}, // the replay had trouble
 		{ServerGame{HostPID: 5, GuestPID: 7, WinnerPID: w(5), EndType: "ko", SimOK: true}, "", false, false},

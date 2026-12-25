@@ -110,7 +110,7 @@ func CommandUsageName(d discordgo.ApplicationCommandInteractionData) string {
 func CustomIDKind(id string) string {
 	var out []string
 	for _, p := range strings.Split(id, ":") {
-		if len(out) == 3 || !plainWord(p) {
+		if len(out) == 3 || !plainWord(p) && !(len(out) == 0 && knownIDPrefix[p]) { // batch 148: x17, x57… have digits
 			break
 		}
 		out = append(out, p)
@@ -125,7 +125,7 @@ func CustomIDKind(id string) string {
 var knownIDPrefix = map[string]bool{
 	"rep": true, "mod": true, "trn": true, "tci": true, "forget": true, "hist": true, "xfer": true, "rrv": true,
 	"ux": true, "ccx": true, "cch": true, "x17": true, "dns": true, "tl": true, "vivo": true, "lfb": true,
-	"rematch": true, "score": true, "errmod": true, "lfbtier": true,
+	"rematch": true, "score": true, "errmod": true, "lfbtier": true, "x57": true, "x58": true, "x59": true, "x60": true,
 }
 
 func plainWord(s string) bool {

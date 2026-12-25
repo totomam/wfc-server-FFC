@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -29,6 +30,23 @@ func WeekBefore(now time.Time, loc *time.Location) time.Time {
 		return now.Add(-7 * 24 * time.Hour)
 	}
 	return now.In(loc).AddDate(0, 0, -7)
+}
+
+// weeklyAtKey + server: when the last weekly post's highlights ended (Unix time).
+const weeklyAtKey = "weekly_at:"
+
+// highlightsFrom: where this week's highlights start (batch 148): where the last post's ended, so a post that went out late leaves
+// no hole and counts nothing twice. week (7 days ago) when there is no last post, or it was not about a week ago.
+func highlightsFrom(last string, week, now time.Time) time.Time {
+	n, err := strconv.ParseInt(last, 10, 64)
+	if err != nil {
+		return week
+	}
+	at := time.Unix(n, 0)
+	if at.Before(week.AddDate(0, 0, -3)) || at.After(now.AddDate(0, 0, -3)) {
+		return week
+	}
+	return at
 }
 
 // highlightsMaxNames: names listed per line before "and N more".
@@ -183,12 +201,16 @@ func nameList(ids []string, who func(id string) string) string {
 // weeklyEmbeds17b: the highlights embed for a server's weekly post (nil = none). The badges are brought up to date
 // first, so this week's are in. Batch 51 (bot audit R1): an error when who is hidden can't be read (the weekly
 // post then waits for the next round instead of naming players who hid themselves).
-func (b *Bot) weeklyEmbeds17b(ctx context.Context, g GuildConfig) ([]*discordgo.MessageEmbed, error) {
+func (b *Bot) weeklyEmbeds17b(ctx context.Context, g GuildConfig, now time.Time) ([]*discordgo.MessageEmbed, error) {
 	if b.store == nil {
 		return nil, nil
 	}
-	now := b.now()
 	from := WeekBefore(now, b.cfg().integritySchedule().loc) // DST audit: same clock time a week ago (was now-168 h)
+	if at, err := b.store.Meta(ctx, weeklyAtKey+g.GuildID); err != nil {
+		log.Printf("weekly highlights: %v", err)
+	} else {
+		from = highlightsFrom(at, from, now)
+	}
 	if err := b.updateAchievements(ctx); err != nil {
 		log.Printf("weekly highlights: achievements: %v", err)
 	}
