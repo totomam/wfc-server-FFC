@@ -64,6 +64,7 @@ var (
 	QR2Packet    = Rule{Name: "qr2_packet", Burst: 600, PerSec: 100}   // QR2 UDP packets per IP (heartbeats, keepalives, match commands)
 	NATNEG       = Rule{Name: "natneg_packet", Burst: 400, PerSec: 60} // NATNEG UDP packets per IP
 	SAKE         = Rule{Name: "sake_request", Burst: 120, PerSec: 10}  // SAKE HTTP requests per IP
+	TLSHandshake = Rule{Name: "tls_handshake", Burst: 200, PerSec: 20} // encrypted connections per IP; a DS makes about 10 for a login (batch 145)
 	NASRequest   = Rule{Name: "nas_request", Burst: 120, PerSec: 10}   // NAS (ac / download / FFC actions) HTTP requests per IP
 
 	// Log lines for the game's internet test per IP (nas/conntest.go); the test itself is always answered. A 3DS whose own

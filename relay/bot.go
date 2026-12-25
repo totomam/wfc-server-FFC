@@ -60,6 +60,7 @@ var (
 	// so it does not think the battle is over: end the turn, as the game itself would. botOverWait: close.
 	botOverNudge   = 90 * time.Second
 	botOverWait    = 10 * time.Minute
+	botHostIdle    = 15 * time.Minute        // batch 145: the host's turn, and nothing but keepalives (also after its KO)
 	botCloseDelay  = 1500 * time.Millisecond // after the bot's quit 0x100b2, before GT2 Close
 	botCloseWait   = 3 * time.Second         // Close sent, Closed never came: drop the link
 	botSilence     = 30 * time.Second        // nothing from the host for this long: end
@@ -114,6 +115,7 @@ type botSession struct {
 	connected  bool
 	started    time.Time
 	lastFromDS time.Time
+	lastGame   time.Time // the host's last game message that is not a keepalive (batch 145)
 	kaOn       bool
 	nextKA     time.Time
 	queue      []botSend
@@ -291,6 +293,7 @@ func (b *botSession) game(out *[]outPacket, id uint32, body []byte, now time.Tim
 	if b.gaveUp && b.phase == bpPost && id != idPost && id != idEnd {
 		return // batch 98: the host sent it before the bot's give-up arrived; the 0x100b2 exchange still follows
 	}
+	b.lastGame = now
 	switch id {
 	case idReady:
 		if b.phase != bpLobby {
@@ -678,6 +681,8 @@ func (b *botSession) tick(out *[]outPacket, now time.Time) {
 	if !b.connected {
 		if now.Sub(b.p.created) > botConnectWait {
 			b.finish("the host never connected")
+		} else if b.m != nil && b.m.Ended() { // batch 145: its seat is free again, so its AI process ends too
+			b.finish("the match ended before the host connected")
 		}
 		return
 	}
@@ -699,7 +704,7 @@ func (b *botSession) tick(out *[]outPacket, now time.Time) {
 		b.finish("the host went silent")
 		return
 	}
-	if now.Sub(b.started) > botMaxSession && b.phase != bpClosing {
+	if now.Sub(b.started) > botMaxSession && b.phase != bpClosing && !b.gaveUp { // batch 145: a give-up has its own close
 		b.abort(out, "session time limit")
 	}
 	if why := b.ai.failed(); why != "" && !b.aiDown && (b.phase == bpLobby || b.phase == bpBattle) {
@@ -730,6 +735,9 @@ func (b *botSession) tick(out *[]outPacket, now time.Time) {
 		}
 		if b.simOver && now.Sub(b.overAt) > botOverWait {
 			b.closeLater(now, "nobody went on after the battle")
+		}
+		if b.actorKnown && !b.botActs && !b.simOver && now.Sub(b.lastGame) > botHostIdle {
+			b.closeLater(now, "the host did nothing for a long time")
 		}
 	}
 	kept := b.queue[:0]

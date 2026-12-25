@@ -12,6 +12,7 @@ import (
 )
 
 func (g *GameSpySession) getProfile(command common.GameSpyCommand) {
+	g.lookedUp = true
 	strProfileId := command.OtherValues["profileid"]
 	profileId, err := strconv.ParseUint(strProfileId, 10, 32)
 	if err != nil {

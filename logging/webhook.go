@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"reflect"
 	"strings"
+	"time"
 )
 
 type WebhookAuthorConfig struct {
@@ -119,7 +120,7 @@ func (w WebhookConfig) ReportEvent(eventType string, eventData map[string]any) {
 	if err != nil {
 		panic(err)
 	}
-	resp, err := http.Post(w.URL, "application/json", strings.NewReader(string(jsonData)))
+	resp, err := webhookClient.Post(w.URL, "application/json", strings.NewReader(string(jsonData)))
 	if err != nil {
 		Error("LOGGING", "Failed to send webhook request:", err)
 		return
@@ -141,3 +142,6 @@ func (w WebhookConfig) RegisterWebhook() {
 		w.ReportEvent(eventType, eventData)
 	})
 }
+
+// webhookClient (batch 145): a host that does not answer holds up one report for 10 seconds, not for good.
+var webhookClient = &http.Client{Timeout: 10 * time.Second}

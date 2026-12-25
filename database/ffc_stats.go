@@ -280,6 +280,9 @@ func (c *Connection) StatsSince(fromDay, fromTime time.Time) (StatsDaily, error)
 		out.Snapshots = append(out.Snapshots, r)
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil { // batch 145: a read that broke off is an error
+		return out, err
+	}
 	rows, err = c.pool.Query(ctx, `SELECT to_char(day, 'YYYY-MM-DD'), kind, item, count, unique_players FROM ffc_downloads
 		WHERE day >= $1::date ORDER BY day, kind, item`, d)
 	if err != nil {
@@ -294,6 +297,9 @@ func (c *Connection) StatsSince(fromDay, fromTime time.Time) (StatsDaily, error)
 		out.Downloads = append(out.Downloads, r)
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil { // batch 145: a read that broke off is an error
+		return out, err
+	}
 	rows, err = c.pool.Query(ctx, `SELECT to_char(day, 'YYYY-MM-DD'), page_views, submits, success, rejected_not_found, rejected_check_code,
 		rejected_needs_admin, rate_limited, ambiguous, ambiguous_candidates FROM ffc_restore_funnel WHERE day >= $1::date ORDER BY day`, d)
 	if err != nil {
@@ -310,6 +316,9 @@ func (c *Connection) StatsSince(fromDay, fromTime time.Time) (StatsDaily, error)
 		out.Funnel = append(out.Funnel, r)
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil { // batch 145: a read that broke off is an error
+		return out, err
+	}
 	rows, err = c.pool.Query(ctx, `SELECT to_char(day, 'YYYY-MM-DD'), country_code, logins FROM ffc_country_daily WHERE day >= $1::date ORDER BY day, logins DESC`, d)
 	if err != nil {
 		return out, err
@@ -323,6 +332,9 @@ func (c *Connection) StatsSince(fromDay, fromTime time.Time) (StatsDaily, error)
 		out.Countries = append(out.Countries, r)
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil { // batch 145: a read that broke off is an error
+		return out, err
+	}
 	rows, err = c.pool.Query(ctx, `SELECT profile_id, started_at, ended_at, outcome, wait_ms, mtype, opponent_pid FROM ffc_searches
 		WHERE started_at >= $1 ORDER BY started_at`, fromTime.UTC())
 	if err != nil {

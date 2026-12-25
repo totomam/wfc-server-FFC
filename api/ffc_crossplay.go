@@ -85,7 +85,7 @@ const ffcCrossplayHTML = `<!doctype html>
 <title>US-Japan play - Fossil Fighters: Champions / スーパーカセキホリダー</title>
 <style>` + ffcInfoCSS + `
 nav{display:flex;gap:8px;margin:0 0 12px}nav a{flex:1;text-align:center;padding:11px 8px;border:1px solid var(--line);border-radius:6px;text-decoration:none}
-nav a.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+nav a.on{background:var(--acc);color:var(--onacc,#fff);border-color:var(--acc)}
 .box{border:1px solid var(--line);border-radius:8px;padding:12px;margin:12px 0}
 .big{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums}
 .box h2{font-size:15px;margin:0 0 4px}details{border:1px solid var(--line);border-radius:6px;margin:8px 0;padding:0 12px}summary{cursor:pointer;padding:12px 0;font-weight:600;font-size:13px}ol{padding-left:20px}li{margin:4px 0}button{min-height:44px}[hidden]{display:none}

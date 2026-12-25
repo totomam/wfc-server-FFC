@@ -45,6 +45,7 @@ type GameSpySession struct {
 	UnitCode          byte
 
 	StatusSet      bool
+	lookedUp       bool // asked for a profile (batch 145, noteLoginWithoutStatus)
 	Status         string
 	StatString     string
 	LocString      string

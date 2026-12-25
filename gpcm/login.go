@@ -718,9 +718,10 @@ func (g *GameSpySession) allowedLoginProfileID(requested uint32, ffc bool) uint3
 
 // noteLoginWithoutStatus (batch 97): the console logged in and hung up without ever sending a status. That is what a DS
 // showing error 60000 looks like from here: it compares the profile id with the one in its save by itself, right after
-// the login. All 14 profiles players had to restore since 2026-12-04 look like this, and no working one does.
+// the login. All 14 profiles players had to restore since 2026-12-04 look like this. A working new save hangs up once
+// after making its profile too, but it asks for a profile first (batch 145: 3 of 3, and none of the 5 stuck ones).
 func (g *GameSpySession) noteLoginWithoutStatus() {
-	if g.StatusSet || g.GameName != ffcGameName || g.UnitCode != UnitCodeDS {
+	if g.StatusSet || g.lookedUp || g.GameName != ffcGameName || g.UnitCode != UnitCodeDS {
 		return
 	}
 	logging.Warn(g.ModuleName, "LOGIN-NO-STATUS: profile", aurora.Cyan(g.User.ProfileId), "hung up without a status (error 60000?), new profile:", g.User.Created)

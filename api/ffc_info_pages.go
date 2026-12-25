@@ -25,13 +25,13 @@ import (
 //   003-xxxx       3DS system error from the 3DS's own connection test, not the DS game
 
 const ffcInfoCSS = `:root{--bg:#fff;--fg:#1b1b1b;--mut:#666;--line:#ddd;--acc:#2a7a3b;--err:#b3261e}
-@media (prefers-color-scheme:dark){:root{--bg:#16181c;--fg:#eee;--mut:#9a9a9a;--line:#333;--acc:#5fc46f;--err:#ff6b60}}
+@media (prefers-color-scheme:dark){:root{--bg:#16181c;--fg:#eee;--mut:#9a9a9a;--line:#333;--acc:#5fc46f;--onacc:#10240f;--err:#ff6b60}}
 body{margin:0;padding:16px;background:var(--bg);color:var(--fg);font:14px/1.45 system-ui,sans-serif;max-width:560px}
 h1{font-size:17px;margin:0 0 8px}h2{font-size:14px;margin:18px 0 4px}
 p,li{font-size:13px}.mut{color:var(--mut)}
 a{color:var(--acc)}
-input{width:100%;box-sizing:border-box;padding:8px;border:1px solid var(--line);border-radius:6px;background:transparent;color:var(--fg);font:inherit}
-button{margin-top:10px;padding:8px 16px;border:0;border-radius:6px;background:var(--acc);color:#fff;font:inherit;cursor:pointer}
+input{width:100%;box-sizing:border-box;padding:8px;border:1px solid var(--line);border-radius:6px;background:transparent;color:var(--fg);font:inherit;font-size:16px}
+button{margin-top:10px;padding:8px 16px;border:0;border-radius:6px;background:var(--acc);color:var(--onacc,#fff);font:inherit;cursor:pointer}
 .row{border-bottom:1px solid var(--line);padding:8px 0}
 .code{font-weight:600;font-variant-numeric:tabular-nums}
 #out{margin-top:12px;font-size:13px;white-space:pre-wrap}
@@ -116,7 +116,7 @@ const ffcBansHTML = `<!doctype html>
 <input id="fc" inputmode="numeric" placeholder="123456 789012" autocomplete="off" required aria-label="Friend code">
 <button id="btn" type="submit">Check</button>
 </form>
-<div id="out"></div>
+<div id="out" aria-live="polite"></div>
 <p class="mut">Think a ban is wrong? Ask in our Discord: <a href="https://discord.gg/Qrtjxj4" target="_blank" rel="noopener noreferrer">https://discord.gg/Qrtjxj4</a></p>
 <script>
 (function(){
@@ -186,7 +186,7 @@ every move, and connection timings (ping, lost packets, who disconnected first).
 in its /help, under "What the bot keeps".</li>
 <li>If you use the restore page: the friend code and in-game name you entered, and your IP address.</li>
 <li>For the rating rules against second accounts: a scrambled code of the network you connect from (made from the
-first part of your IP address, which can't be turned back into it), so the server can tell when two profiles used
+first part of your IP address, which nobody outside the server can turn back into it), so the server can tell when two profiles used
 the same home connection.</li>
 <li>For each console: a scrambled check value made from its login details, how many logins had the same value, when it
 was first and last seen, and whether it is a console or an emulator.</li>

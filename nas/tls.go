@@ -21,6 +21,7 @@ import (
 	"os"
 	"time"
 	"wwfc/common"
+	"wwfc/ffclimit"
 	"wwfc/logging"
 
 	"github.com/logrusorgru/aurora/v3"
@@ -292,6 +293,8 @@ var (
 	}
 )
 
+var errTLSLimit = errors.New("too many encrypted connections from this address")
+
 // handleTLSHandshake handles the TLS request from the Wii or the DS, and creates tlsConn for further communication.
 // It may call handleRealTLS if the request is from a modern web browser.
 func (c *tlsConnection) handleTLSHandshake() (err error) {
@@ -308,6 +311,10 @@ func (c *tlsConnection) handleTLSHandshake() (err error) {
 	if rsaKeyDS == nil && rsaKeyWii == nil {
 		// Only handle real TLS connections
 		return c.handleRealTLSHandshake(c.Conn)
+	}
+
+	if !ffclimit.Allow(ffclimit.TLSHandshake, ffclimit.IPOf(c.Conn.RemoteAddr().String())) {
+		return errTLSLimit
 	}
 
 	// Read client hello
