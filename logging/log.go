@@ -2,7 +2,6 @@ package logging
 
 import (
 	"errors"
-	"fmt"
 	"io"
 	"log"
 	"os"
@@ -78,13 +77,7 @@ func Notice(module string, arguments ...any) {
 		return
 	}
 
-	var finalStr string
-	for _, argument := range arguments {
-		finalStr += fmt.Sprint(argument)
-		finalStr += " "
-	}
-
-	log.Printf(aurora.BrightGreen("N[%s]").String()+": %s", module, finalStr)
+	log.Printf(aurora.BrightGreen("N[%s]").String()+": %s", safeText(module, maxArgument), line(arguments))
 }
 
 func Error(module string, arguments ...any) {
@@ -92,13 +85,7 @@ func Error(module string, arguments ...any) {
 		return
 	}
 
-	var finalStr string
-	for _, argument := range arguments {
-		finalStr += fmt.Sprint(argument)
-		finalStr += " "
-	}
-
-	log.Printf(aurora.BrightRed("E[%s]").String()+": %s", module, finalStr)
+	log.Printf(aurora.BrightRed("E[%s]").String()+": %s", safeText(module, maxArgument), line(arguments))
 }
 
 func Warn(module string, arguments ...any) {
@@ -106,13 +93,7 @@ func Warn(module string, arguments ...any) {
 		return
 	}
 
-	var finalStr string
-	for _, argument := range arguments {
-		finalStr += fmt.Sprint(argument)
-		finalStr += " "
-	}
-
-	log.Printf(aurora.BrightYellow("W[%s]").String()+": %s", module, finalStr)
+	log.Printf(aurora.BrightYellow("W[%s]").String()+": %s", safeText(module, maxArgument), line(arguments))
 }
 
 func Info(module string, arguments ...any) {
@@ -120,13 +101,7 @@ func Info(module string, arguments ...any) {
 		return
 	}
 
-	var finalStr string
-	for _, argument := range arguments {
-		finalStr += fmt.Sprint(argument)
-		finalStr += " "
-	}
-
-	log.Printf(aurora.BrightCyan("I[%s]").String()+": %s", module, finalStr)
+	log.Printf(aurora.BrightCyan("I[%s]").String()+": %s", safeText(module, maxArgument), line(arguments))
 }
 
 func Debug(module string, arguments ...any) {
@@ -134,11 +109,5 @@ func Debug(module string, arguments ...any) {
 		return
 	}
 
-	var finalStr string
-	for _, argument := range arguments {
-		finalStr += fmt.Sprint(argument)
-		finalStr += " "
-	}
-
-	log.Printf(aurora.BrightBlack("D[%s]").String()+": %s", module, finalStr)
+	log.Printf(aurora.BrightBlack("D[%s]").String()+": %s", safeText(module, maxArgument), line(arguments))
 }

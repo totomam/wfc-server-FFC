@@ -4,7 +4,6 @@ package filter
 import (
 	"errors"
 	"fmt"
-	"regexp"
 	"strconv"
 	"strings"
 )
@@ -347,48 +346,62 @@ func (e *expression) evalLikeSingle(arg1, arg2 *TreeNode) int64 {
 
 	allowedCharacters := `abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_%\`
 
-	regexString := "^"
-
-	// Convert SQL LIKE pattern to regex
-	for i, c := range val2 {
+	pattern := make([]rune, 0, len(val2)) // likeAny and likeOne are the wildcards
+	escaped := false
+	for _, c := range val2 {
 		if !strings.ContainsRune(allowedCharacters, c) {
 			panic("invalid character in LIKE pattern: " + string(c))
 		}
-
-		if i != 0 && val2[i-1] == '\\' {
-			if c == '\\' {
-				regexString += "\\\\"
-				continue
+		switch {
+		case escaped:
+			escaped = false
+			pattern = append(pattern, c)
+		case c == '\\':
+			escaped = true
+		case c == '%':
+			if len(pattern) == 0 || pattern[len(pattern)-1] != likeAny {
+				pattern = append(pattern, likeAny)
 			}
-
-			regexString += string(c)
-			continue
-		}
-
-		switch c {
-		case '%':
-			regexString += ".*"
-
-		case '_':
-			regexString += "."
-
-		case '\\':
-			// Do nothing
-
+		case c == '_':
+			pattern = append(pattern, likeOne)
 		default:
-			regexString += string(c)
+			pattern = append(pattern, c)
 		}
 	}
-
-	regexString += "$"
-
-	if matched, err := regexp.MatchString(regexString, val1); err != nil {
-		panic(err)
-	} else if matched {
+	if likeMatch([]rune(val1), pattern) {
 		return 1
 	}
-
 	return 0
+}
+
+const (
+	likeAny rune = -1 // %
+	likeOne rune = -2 // _
+)
+
+// likeMatch compares s with a LIKE pattern. Batch 133: without a regular expression, which was built again for every
+// server in the list. After a mismatch only the last % takes one more character.
+func likeMatch(s, pattern []rune) bool {
+	i, j, star, from := 0, 0, -1, 0
+	for i < len(s) {
+		switch {
+		case j < len(pattern) && pattern[j] == likeAny:
+			star, from = j, i
+			j++
+		case j < len(pattern) && (pattern[j] == likeOne || pattern[j] == s[i]):
+			i++
+			j++
+		case star >= 0:
+			from++
+			i, j = from, star+1
+		default:
+			return false
+		}
+	}
+	for j < len(pattern) && pattern[j] == likeAny {
+		j++
+	}
+	return j == len(pattern)
 }
 
 // Get a value from the context.

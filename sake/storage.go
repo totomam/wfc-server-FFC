@@ -691,6 +691,13 @@ func fillResponseValues(moduleName string, profileId uint32, table *SakeTable, r
 		logging.Error(moduleName, "Too many requested fields:", aurora.Cyan(len(request.Fields.String)))
 		return ArrayOfArrayOfRecordValue{}, ResultFieldTypeInvalid
 	}
+	for _, field := range request.Fields.String {
+		if len(field) > maxSakeFieldName {
+			logging.Error(moduleName, "Requested field name too long:", aurora.Cyan(len(field)))
+			return ArrayOfArrayOfRecordValue{}, ResultFieldTypeInvalid
+		}
+	}
+	missing := map[string]bool{} // each missing field is logged once, not for every record
 	var response ArrayOfArrayOfRecordValue
 	for _, field := range request.Fields.String {
 		if field != "my_rating" || len(records) == 0 {
@@ -741,7 +748,10 @@ func fillResponseValues(moduleName string, profileId uint32, table *SakeTable, r
 				}
 			}
 			if fieldValue == nil {
-				logging.Warn(moduleName, "Field", aurora.Cyan(field), "not found in record", aurora.Cyan(record.RecordId))
+				if !missing[field] {
+					missing[field] = true
+					logging.Warn(moduleName, "Field", aurora.Cyan(logging.SafeValue(field)), "not found in record", aurora.Cyan(record.RecordId))
+				}
 				valueArray = ArrayOfRecordValue{}
 				break
 			}
