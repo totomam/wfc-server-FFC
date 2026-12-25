@@ -477,10 +477,24 @@ func (c *consoleTLSConn) Read(b []byte) (n int, err error) {
 	return copy(b, buf[5:5+recordLength-16]), nil
 }
 
+// consoleRecordMax: the most data in one record. SSL allows 16384 bytes; the web server's own buffer already made records of up
+// to 4096, which the consoles are known to take.
+const consoleRecordMax = 4096
+
+// Write sends b in records and returns how much of b was sent, without the record headers and MACs (batch 142: the count
+// included them, and the web server stopped in the middle of every long answer).
 func (c *consoleTLSConn) Write(b []byte) (n int, err error) {
-	var record []byte
-	record, c.Seq = encryptTLS(c.MacFn, c.Cipher, b, c.Seq, []byte{0x17, 0x03, 0x01, byte(len(b) >> 8), byte(len(b))})
-	return c.Conn.Write(record)
+	for len(b) > 0 {
+		part := b[:min(len(b), consoleRecordMax)]
+		var record []byte
+		record, c.Seq = encryptTLS(c.MacFn, c.Cipher, part, c.Seq, []byte{0x17, 0x03, 0x01, byte(len(part) >> 8), byte(len(part))})
+		if _, err = c.Conn.Write(record); err != nil {
+			return n, err
+		}
+		n += len(part)
+		b = b[len(part):]
+	}
+	return n, nil
 }
 
 func handleWiiTLSHandshake(moduleName string, conn io.ReadWriter) (macFn macFunction, cipher *rc4.Cipher, clientCipher *rc4.Cipher, err error) {
