@@ -158,8 +158,9 @@ form.addEventListener("submit",function(ev){
 //   - network history (batch 47/49): keyed hashes of the /24 or /64 only, ffc_net_history, deleted after 30 days.
 //   - battle records (batch 75/76): relay/record.go, logs/relay, deleted after 90 days (recMaxAge); relay_all relays
 //     every battle; ops copies them nightly to a private GitHub repo (owner 2026-12-19: long-term storage).
-//   - server log files: ~30 days (journald and /opt/wfc/logs retention on the host, ops 2026-12-02).
-//   - backups: 14 days (nightly dump cron, ops).
+//   - server log files: kept for good (owner 2026-12-25), one archive a day on the host; ops removes the IP addresses in
+//     them after 30 days. The journal and /opt/wfc/logs keep about 30 days.
+//   - backups: 14 days, encrypted copies at GitHub (nightly jobs, ops).
 //   - webhooks: logging/webhook.go webhookDropKeys never sends IPs, device ids, friend codes.
 //
 // Contact: the Discord invite, same link as the restore, errors and bans pages (owner 2026-12-05).
@@ -180,6 +181,9 @@ own code.</li>
 <li>Online battles pass through this server, and it keeps a full record of each one: names, nicknames, teams,
 every move, and connection timings (ping, lost packets, who disconnected first).</li>
 <li>Server logs: connections, logins, errors and names the filter refused, with IP addresses.</li>
+<li>How long you play each day, and when you search for an opponent.</li>
+<li>If you link your game in our Discord: which Discord account belongs to your profile. What our Discord bot keeps is
+in its /help, under "What the bot keeps".</li>
 <li>If you use the restore page: the friend code and in-game name you entered, and your IP address.</li>
 <li>For the rating rules against second accounts: a scrambled code of the network you connect from (made from the
 first part of your IP address, which can't be turned back into it), so the server can tell when two profiles used
@@ -199,17 +203,23 @@ team can open, where they are kept until you ask us to remove them: ask a mod on
 battle records from the server and the archive.</li>
 <li>Friend codes, names, battle reports, device IDs and ownership checks: kept.</li>
 {{COUNTRY_KEPT}}<li>Never a precise location.</li>
-<li>Server log files are kept for about 30 days.</li>
-<li>Backups are kept for 14 days.</li>
+<li>Playtime and searches: kept. Discord links: until you unlink.</li>
+<li>Server log files: kept for good, without the IP addresses, which are removed after about 30 days. If you ask us to
+delete your data, old log files can still hold your in-game name and profile number.</li>
+<li>Backups are kept for about two weeks. GitHub may take a little longer to delete the encrypted copies.</li>
 <li>Your profile and battle results stay so that friend codes, friends lists and rankings keep working.</li>
 </ul>
 <h2>Who sees it</h2>
 <ul>
 <li>Your in-game name and battle results can appear on the public leaderboard and in our Discord posts.</li>
-<li>Our Discord posts never include IP addresses, device IDs or friend codes.</li>
+<li>Our Discord posts never include IP addresses or device IDs. Your friend code is shown when you use /code or the
+looking-for-battle board, to your opponent when a challenge is accepted, and in the post for your tournament set.</li>
 <li>Battle records, with in-game names, are also used by the server team to improve its battle simulator and to predict
 tournament battles. The predictions may be shown in public; the records stay private.</li>
-<li>Only the server admins can see the rest. We don't sell or share your data with anyone.</li>
+<li>Our Discord mods can see linked games, friend codes, matches, when a linked player last played, restore requests,
+and whether two players used the same console or home Wi-Fi. Only the server admins can see the rest.</li>
+<li>Encrypted backups and the private archive of battle records are stored at GitHub, and the server team uses AI tools
+to run the server and to study battles. We don't sell your data.</li>
 </ul>
 <h2>Questions or deletion</h2>
 <p>Ask in our Discord: <a href="https://discord.gg/Qrtjxj4" target="_blank" rel="noopener noreferrer">https://discord.gg/Qrtjxj4</a></p>

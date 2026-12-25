@@ -479,13 +479,19 @@ func (g *GameSpySession) exLogin(command common.GameSpyCommand) {
 		logging.Warn(g.ModuleName, "Ignoring exlogin before login")
 		return
 	}
+	if g.UnitCode == UnitCodeDS {
+		logging.Warn(g.ModuleName, "Ignoring exlogin of a DS game") // batch 135: it is for the Wii only
+		return
+	}
 
 	defaultKey, deviceId := g.verifyExLoginInfo(command, g.AuthToken)
 	if deviceId == 0 {
 		return
 	}
 
-	if !g.performLoginWithDatabase(g.User.UserId, g.User.GsbrCode, 0, defaultKey, deviceId, true) {
+	user := g.User
+	if !g.performLoginWithDatabase(user.UserId, user.GsbrCode, 0, defaultKey, deviceId, true) {
+		g.User = user // batch 135: closing the connection takes this profile's session away
 		return
 	}
 

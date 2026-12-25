@@ -65,9 +65,10 @@ func parseAuthRequest(r *http.Request) (map[string][]byte, error) {
 	}
 
 	fields := map[string][]byte{}
+	repeated := 0
 	for key, values := range r.PostForm {
 		if len(values) != 1 {
-			logging.Warn(moduleName, "Ignoring none or multiple POST form values:", aurora.Cyan(key).String()+":", aurora.Cyan(len(values)), "values (not logged)")
+			repeated++ // one line for all of them, below (batch 135)
 			continue
 		}
 
@@ -97,6 +98,9 @@ func parseAuthRequest(r *http.Request) (map[string][]byte, error) {
 		logging.Debug(moduleName, aurora.Cyan(key).String()+":", aurora.Cyan(reported))
 	}
 
+	if repeated > 0 {
+		logging.Warn(moduleName, "Ignored form fields with no value or several:", aurora.Cyan(repeated))
+	}
 	return fields, nil
 }
 
