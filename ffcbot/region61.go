@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/bwmarrin/discordgo"
 )
@@ -56,20 +57,36 @@ func otherVersionCode(pid uint32, code string) (other, version string) {
 	return "", ""
 }
 
+// sameInBoth: which game the players have whose friend code is the same in both versions (about 1 in 128: the check part is 7
+// bits). The game server says it with each profile (noteGame).
+var sameInBoth sync.Map // "123456789012" -> "VDEJ"
+
+func noteGame(p Profile) {
+	if (p.Game == gameEnglish || p.Game == gameJapanese) && friendCodeFor(p.ProfileID, gameEnglish) == friendCodeFor(p.ProfileID, gameJapanese) {
+		sameInBoth.Store(friendCodeFor(p.ProfileID, p.Game), p.Game)
+	}
+}
+
 // codeVersion: the profile a friend code belongs to (its low 32 bits) and which version of the game shows the code like this
-// ("" = neither, or not a code).
+// ("" = neither, not a code, or a code that is the same in both when the player's game isn't known).
 func codeVersion(code string) (pid uint32, gameID string) {
 	n, err := strconv.ParseUint(strings.NewReplacer(" ", "", "-", "").Replace(code), 10, 64)
 	if err != nil {
 		return 0, ""
 	}
-	pid = uint32(n)
-	for _, g := range []string{gameEnglish, gameJapanese} {
-		if friendCodeFor(pid, g) == fmt.Sprintf("%012d", n) {
-			return pid, g
+	pid, code = uint32(n), fmt.Sprintf("%012d", n)
+	us, jp := friendCodeFor(pid, gameEnglish) == code, friendCodeFor(pid, gameJapanese) == code
+	switch {
+	case us && jp:
+		if g, ok := sameInBoth.Load(code); ok {
+			gameID = g.(string)
 		}
+	case us:
+		gameID = gameEnglish
+	case jp:
+		gameID = gameJapanese
 	}
-	return pid, ""
+	return pid, gameID
 }
 
 // codeFor (batch 152): code as a player whose own code is viewer can add it: the same one, or the other

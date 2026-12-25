@@ -338,8 +338,8 @@ func (d *aiDriver) do(op aiOp) error {
 	return nil
 }
 
-// keepClause (batch 115) replaces an attack that would break the tournament's confusion clause, or (batch 117) a boost
-// wasted on a dying vivosaur: by what a weaker level
+// keepClause (batch 115) replaces an attack that would break the tournament's confusion clause, or (batch 117, 153) a boost
+// wasted on a dying vivosaur or a cure with nothing to cure: by what a weaker level
 // of the AI would do (it answers at once), else by the legal attack that spends most FP, else the bot ends its turn.
 func (d *aiDriver) keepClause(a *aiAnswer, lines []Line) (*aiAnswer, error) {
 	if len(a.wires) == 0 {
@@ -358,6 +358,9 @@ func (d *aiDriver) keepClause(a *aiAnswer, lines []Line) (*aiAnswer, error) {
 		}
 		if why == "" {
 			why = battlebot.WastedBoost(m, own)
+		}
+		if why == "" {
+			why = battlebot.WastedCure(m, own)
 		}
 		return why
 	}
