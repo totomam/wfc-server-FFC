@@ -663,6 +663,12 @@ func getInputFields(moduleName string, request StorageRequestCommon, table *Sake
 			logging.Error(moduleName, "Attempt to set reserved field:", aurora.Cyan(field.Name))
 			return nil, ResultNoPermission
 		}
+		if table != nil && table.TextIsUTF8Bytes && fieldType == database.SakeFieldTypeUnicodeString {
+			if value, ok = joinUTF8Bytes(value); !ok {
+				logging.Error(moduleName, "Text is not UTF-8 in field", aurora.Cyan(field.Name))
+				return nil, ResultFieldTypeInvalid
+			}
+		}
 		sakeField := database.SakeField{
 			Type:  fieldType,
 			Value: value,

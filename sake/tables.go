@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"time"
 	"unicode/utf16"
+	"unicode/utf8"
 	"wwfc/database"
 )
 
@@ -90,6 +91,9 @@ type SakeTable struct {
 	CheckRecordFunc func(fields map[string]database.SakeField) string
 	// Custom handler for SearchForRecords. Returns an array of response Sake records.
 	SearchForRecordsHandler func(string, StorageRequestCommon) ([]database.SakeRecord, bool)
+	// TextIsUTF8Bytes: the client writes every byte of a unicode string as a character of its own (FFC: "&#xe3;&#x82;&#xab;"
+	// for one kana), so the bytes are joined before a value is checked and stored.
+	TextIsUTF8Bytes bool
 	// Field definitions for this table. The key is the field name.
 	Fields map[string]SakeFieldDefinition
 }
@@ -121,6 +125,60 @@ const (
 	ffcNicknameMax   = 16
 )
 
+// The Japanese game (batch 136, decomp 2026-12-25): the same fields and ranges in a table of its own, tbl_main, with shorter
+// names (a player can type 4, 8 and 8).
+const (
+	ffcPlayerNameMaxJP = 4
+	ffcTeamNameMaxJP   = 12
+	ffcNicknameMaxJP   = 8
+)
+
+func init() {
+	jp := TableDefinitions["dental2ds/tbl_main_na"]
+	fields := make(map[string]SakeFieldDefinition, len(jp.Fields))
+	for name, f := range jp.Fields {
+		switch {
+		case name == "player_name":
+			f.LengthLimit = ffcPlayerNameMaxJP
+		case name == "team_name":
+			f.LengthLimit = ffcTeamNameMaxJP
+		case f.Type == database.SakeFieldTypeUnicodeString: // rev1_name..rev5_name
+			f.LengthLimit = ffcNicknameMaxJP
+		}
+		fields[name] = f
+	}
+	jp.Fields = fields
+	TableDefinitions["dental2ds/tbl_main"] = jp
+}
+
+// isFFCName: no control characters and nothing beyond the basic plane, which the game cannot show.
+func isFFCName(value string) bool {
+	for _, r := range value {
+		if r < 0x20 || r == 0x7f || r > 0xffff || r == utf8.RuneError {
+			return false
+		}
+	}
+	return true
+}
+
+// joinUTF8Bytes undoes a text sent as one character per UTF-8 byte. A text with real characters above U+00FF is left as it
+// is. ok = false: the bytes are not UTF-8.
+func joinUTF8Bytes(s string) (joined string, ok bool) {
+	b := make([]byte, 0, len(s))
+	ascii := true
+	for _, r := range s {
+		if r > 0xff {
+			return s, true
+		}
+		ascii = ascii && r < 0x80
+		b = append(b, byte(r))
+	}
+	if ascii {
+		return s, true
+	}
+	return string(b), utf8.Valid(b)
+}
+
 var TableDefinitions = map[string]SakeTable{
 	// Fossil Fighters: Champions (dental2ds) Team Plaza: one team record per profile (EnforceLimit makes CreateRecord enforce LimitPerOwner), public search/rate (FFC decomp docs/online/TEAM_PLAZA.md).
 	"dental2ds/tbl_main_na": {
@@ -135,6 +193,7 @@ var TableDefinitions = map[string]SakeTable{
 		EnforceLimit:     true,
 		RequireAllFields: true,
 		CheckRecordFunc:  checkFFCTblMainNaRecord,
+		TextIsUTF8Bytes:  true,
 		// The 82 fields CreateRecord writes (names and types from the game's ROM tables, FFC decomp
 		// docs/online/wiimmfi/tbl_main_na.json); Hardened rejects anything else so a client cannot add
 		// fields or change a field's type. battle_* are never sent by CreateRecord but GetSpecificRecords asks for them
@@ -142,7 +201,7 @@ var TableDefinitions = map[string]SakeTable{
 		Fields: map[string]SakeFieldDefinition{
 			"player_level":  {Type: database.SakeFieldTypeInt, IsValidFunc: isFFCPlayerLevel},
 			"player_symbol": {Type: database.SakeFieldTypeInt, IsValidFunc: isFFCPlayerSymbol},
-			"team_name":     {Type: database.SakeFieldTypeUnicodeString, LengthLimit: ffcTeamNameMax},
+			"team_name":     {Type: database.SakeFieldTypeUnicodeString, LengthLimit: ffcTeamNameMax, IsValidFunc: isFFCName},
 			"formation":     {Type: database.SakeFieldTypeInt, IsValidFunc: isFFCFormation},
 			"ai_1":          {Type: database.SakeFieldTypeInt, IsValidFunc: isFFCAiPolicy},
 			"ai_2":          {Type: database.SakeFieldTypeInt, IsValidFunc: isFFCAiPolicy},
@@ -151,13 +210,13 @@ var TableDefinitions = map[string]SakeTable{
 			"team_rank":     {Type: database.SakeFieldTypeInt, IsValidFunc: isFFCTeamRank},
 			"group1":        {Type: database.SakeFieldTypeInt, IsValidFunc: isFFCGroup},
 			"group2":        {Type: database.SakeFieldTypeInt, IsValidFunc: isFFCGroup},
-			"player_name":   {Type: database.SakeFieldTypeUnicodeString, LengthLimit: ffcPlayerNameMax},
+			"player_name":   {Type: database.SakeFieldTypeUnicodeString, LengthLimit: ffcPlayerNameMax, IsValidFunc: isFFCName},
 			"rev_id_1":      {Type: database.SakeFieldTypeInt, IsValidFunc: isFFCRevID},
 			"rev_id_2":      {Type: database.SakeFieldTypeInt, IsValidFunc: isFFCRevID},
 			"rev_id_3":      {Type: database.SakeFieldTypeInt, IsValidFunc: isFFCRevID},
 			"rev_id_4":      {Type: database.SakeFieldTypeInt, IsValidFunc: isFFCRevID},
 			"rev_id_5":      {Type: database.SakeFieldTypeInt, IsValidFunc: isFFCRevID},
-			"rev1_name":     {Type: database.SakeFieldTypeUnicodeString, LengthLimit: ffcNicknameMax},
+			"rev1_name":     {Type: database.SakeFieldTypeUnicodeString, LengthLimit: ffcNicknameMax, IsValidFunc: isFFCName},
 			"rev1_rank":     {Type: database.SakeFieldTypeInt},
 			"rev1_bp":       {Type: database.SakeFieldTypeInt},
 			"rev1_head_id":  {Type: database.SakeFieldTypeInt},
@@ -170,7 +229,7 @@ var TableDefinitions = map[string]SakeTable{
 			"rev1_leg_pt":   {Type: database.SakeFieldTypeInt},
 			"rev1_after_id": {Type: database.SakeFieldTypeInt},
 			"rev1_after_pt": {Type: database.SakeFieldTypeInt},
-			"rev2_name":     {Type: database.SakeFieldTypeUnicodeString, LengthLimit: ffcNicknameMax},
+			"rev2_name":     {Type: database.SakeFieldTypeUnicodeString, LengthLimit: ffcNicknameMax, IsValidFunc: isFFCName},
 			"rev2_rank":     {Type: database.SakeFieldTypeInt},
 			"rev2_bp":       {Type: database.SakeFieldTypeInt},
 			"rev2_head_id":  {Type: database.SakeFieldTypeInt},
@@ -183,7 +242,7 @@ var TableDefinitions = map[string]SakeTable{
 			"rev2_leg_pt":   {Type: database.SakeFieldTypeInt},
 			"rev2_after_id": {Type: database.SakeFieldTypeInt},
 			"rev2_after_pt": {Type: database.SakeFieldTypeInt},
-			"rev3_name":     {Type: database.SakeFieldTypeUnicodeString, LengthLimit: ffcNicknameMax},
+			"rev3_name":     {Type: database.SakeFieldTypeUnicodeString, LengthLimit: ffcNicknameMax, IsValidFunc: isFFCName},
 			"rev3_rank":     {Type: database.SakeFieldTypeInt},
 			"rev3_bp":       {Type: database.SakeFieldTypeInt},
 			"rev3_head_id":  {Type: database.SakeFieldTypeInt},
@@ -196,7 +255,7 @@ var TableDefinitions = map[string]SakeTable{
 			"rev3_leg_pt":   {Type: database.SakeFieldTypeInt},
 			"rev3_after_id": {Type: database.SakeFieldTypeInt},
 			"rev3_after_pt": {Type: database.SakeFieldTypeInt},
-			"rev4_name":     {Type: database.SakeFieldTypeUnicodeString, LengthLimit: ffcNicknameMax},
+			"rev4_name":     {Type: database.SakeFieldTypeUnicodeString, LengthLimit: ffcNicknameMax, IsValidFunc: isFFCName},
 			"rev4_rank":     {Type: database.SakeFieldTypeInt},
 			"rev4_bp":       {Type: database.SakeFieldTypeInt},
 			"rev4_head_id":  {Type: database.SakeFieldTypeInt},
@@ -209,7 +268,7 @@ var TableDefinitions = map[string]SakeTable{
 			"rev4_leg_pt":   {Type: database.SakeFieldTypeInt},
 			"rev4_after_id": {Type: database.SakeFieldTypeInt},
 			"rev4_after_pt": {Type: database.SakeFieldTypeInt},
-			"rev5_name":     {Type: database.SakeFieldTypeUnicodeString, LengthLimit: ffcNicknameMax},
+			"rev5_name":     {Type: database.SakeFieldTypeUnicodeString, LengthLimit: ffcNicknameMax, IsValidFunc: isFFCName},
 			"rev5_rank":     {Type: database.SakeFieldTypeInt},
 			"rev5_bp":       {Type: database.SakeFieldTypeInt},
 			"rev5_head_id":  {Type: database.SakeFieldTypeInt},
