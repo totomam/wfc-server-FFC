@@ -1,6 +1,32 @@
 version: "2"
 linters:
+  settings:
+    errcheck:
+      # Nothing useful can be done with these errors. Everything else is checked: an ignored database error is a real bug.
+      exclude-functions:
+        - (*os.File).Close
+        - (io.Closer).Close
+        - (io.ReadCloser).Close
+        - (*io.PipeReader).Close
+        - (*io.PipeWriter).Close
+        - (*archive/zip.ReadCloser).Close
+        - (net.Conn).Close
+        - os.RemoveAll
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+    staticcheck:
+      # The linter's own defaults, without four rules that are only about style.
+      checks: ["all", "-ST1000", "-ST1003", "-ST1016", "-ST1020", "-ST1021", "-ST1022", "-QF1001", "-QF1003", "-QF1008", "-QF1011"]
   exclusions:
+    rules:
+      - path: _test\.go
+        linters: [errcheck]
+      - path: battlebot/fakesim/   # a test helper
+        linters: [errcheck]
+      - path: qr2/message_test\.go
+        linters: [staticcheck]
+        text: SA2001   # locks and unlocks at once on purpose: it checks that the lock is free
     paths:
       - "nhttp/ascii.go"
       - "nhttp/buffer.go"

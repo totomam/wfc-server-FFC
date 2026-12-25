@@ -112,7 +112,10 @@ func (c *Connection) voidOp(q string, id int64, args ...any) (string, error) {
 	err := c.pool.QueryRow(ctx, q, append([]any{id}, args...)...).Scan(&s)
 	if errors.Is(err, pgx.ErrNoRows) {
 		var n int
-		if c.pool.QueryRow(ctx, `SELECT count(*) FROM match_results WHERE id = $1`, id).Scan(&n); n == 0 {
+		if err := c.pool.QueryRow(ctx, `SELECT count(*) FROM match_results WHERE id = $1`, id).Scan(&n); err != nil {
+			return "", err
+		}
+		if n == 0 {
 			return "", ErrNoMatch
 		}
 		return "", ErrMatchState

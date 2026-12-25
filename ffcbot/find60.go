@@ -391,10 +391,10 @@ func gamesLine(ps []Profile) string {
 	return strings.Join(parts, " · ")
 }
 
-// FriendCodesText: both friend codes for one of the two players (the other one first).
+// FriendCodesText: both friend codes for one of the two players (the other one first), each as the player who adds it needs it.
 func FriendCodesText(otherName string, other, mine []Profile) string {
 	return fmt.Sprintf("**Friend codes.** Add theirs in the game, then battle online.\n**%s**: %s\n**You**: %s",
-		escapeName(otherName), gamesLine(other), gamesLine(mine))
+		escapeName(otherName), gamesLine(profilesFor(mine, other)), gamesLine(profilesFor(other, mine)))
 }
 
 // ChallengeRefusedText: someone who can't be challenged (the same words whatever the reason, so no setting shows).

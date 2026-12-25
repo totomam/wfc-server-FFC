@@ -362,7 +362,8 @@ func PairingText(t *Tournament, m *TMatch, codes map[string]string) string {
 			}
 			return "`" + fmtFC(c) + "`"
 		}
-		line += "\nFriend codes: " + mention(m.A) + " " + fc(ca) + " · " + mention(m.B) + " " + fc(cb)
+		// Batch 152: each code as the other player needs it.
+		line += "\nFriend codes: " + mention(m.A) + " " + fc(codeFor(cb, ca)) + " · " + mention(m.B) + " " + fc(codeFor(ca, cb))
 	}
 	switch {
 	case m.RemindHour:

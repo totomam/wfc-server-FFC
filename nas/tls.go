@@ -615,7 +615,7 @@ func handleWiiTLSHandshake(moduleName string, conn io.ReadWriter) (macFn macFunc
 
 	// Decrypt the pre master secret using our RSA key
 	var preMasterSecret []byte
-	preMasterSecret, err = rsa.DecryptPKCS1v15(rand.Reader, rsaKeyWii, encryptedPreMasterSecret)
+	preMasterSecret, err = rsa.DecryptPKCS1v15(rand.Reader, rsaKeyWii, encryptedPreMasterSecret) //nolint:staticcheck // the consoles' TLS has nothing newer
 	if err != nil {
 		logging.Error(moduleName, "Failed to decrypt pre master secret:", err)
 		return
@@ -849,7 +849,7 @@ func handleDSSSLHandshake(moduleName string, conn io.ReadWriter, prefix []byte) 
 
 	// Decrypt the pre master secret using our RSA key
 	var preMasterSecret []byte
-	preMasterSecret, err = rsa.DecryptPKCS1v15(rand.Reader, rsaKeyDS, encryptedPreMasterSecret)
+	preMasterSecret, err = rsa.DecryptPKCS1v15(rand.Reader, rsaKeyDS, encryptedPreMasterSecret) //nolint:staticcheck // the consoles' TLS has nothing newer
 	if err != nil {
 		logging.Error(moduleName, "Failed to decrypt pre master secret:", err)
 		return

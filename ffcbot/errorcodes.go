@@ -54,6 +54,9 @@ const (
 	plazaSrc = "decomp: Sake result codes (x55 = connection error) and ov000/CPSi_SslPeriodical (119.8 s); ops notes 2026-12-25"
 )
 
+// openWiFiFix: codes starting with 5, but not 52 (there the console has joined the Wi-Fi).
+const openWiFiFix = "Your Wi-Fi. Use an open or WEP network (not WPA), close to the router."
+
 // ErrorTable: the built-in table (the seed and fallback of the mods' copy, errorcodes_db.go).
 var ErrorTable = []ErrorEntry{
 	{60000, 60000, "Your save was used on another online service",
@@ -91,31 +94,31 @@ var ErrorTable = []ErrorEntry{
 			"If it comes back, tell us here with the exact code and what you were doing.",
 		true, "unverified: no DS source found; not in the DSi manual"},
 	{50000, 50099, "No access point found",
-		"Your Wi-Fi. Use an open or WEP network (not WPA), close to the router.",
+		openWiFiFix,
 		false, "owner's join instructions 2026-12-13 (codes starting with 5); DSi manual 05xxxx"},
 	{51000, 51099, "Wi-Fi network name not found",
-		"Your Wi-Fi. Use an open or WEP network (not WPA), close to the router.",
+		openWiFiFix,
 		false, "owner's join instructions 2026-12-13 (codes starting with 5); DSi manual 05xxxx"},
 	{51100, 51199, "Couldn't join the Wi-Fi",
-		"Your Wi-Fi. Use an open or WEP network (not WPA), close to the router.",
+		openWiFiFix,
 		false, "owner's join instructions 2026-12-13 (codes starting with 5); DSi manual 05xxxx"},
 	{51200, 51299, "The Wi-Fi is full",
-		"Your Wi-Fi. Use an open or WEP network (not WPA), close to the router.",
+		openWiFiFix,
 		false, "owner's join instructions 2026-12-13 (codes starting with 5); DSi manual 05xxxx"},
 	{51000, 51999, "Couldn't join the Wi-Fi",
-		"Your Wi-Fi. Use an open or WEP network (not WPA), close to the router.",
+		openWiFiFix,
 		false, "owner's join instructions 2026-12-13 (codes starting with 5); DSi manual 05xxxx"},
 	{52000, 52099, "No address from the router (DHCP)",
-		"Your Wi-Fi. Use an open or WEP network (not WPA), close to the router.",
-		false, "owner's join instructions 2026-12-13 (codes starting with 5); DSi manual 05xxxx"},
+		"Recheck the DNS, then your router.",
+		true, "owner 2026-12-25 (the console is on the Wi-Fi already); DSi manual 05xxxx"},
 	{52000, 52999, "Joined the Wi-Fi, but no internet",
-		"Your Wi-Fi. Use an open or WEP network (not WPA), close to the router.",
-		false, "owner's join instructions 2026-12-13 (codes starting with 5); DSi manual 05xxxx"},
+		"Recheck the DNS, then your router.",
+		true, "owner 2026-12-25 (the console is on the Wi-Fi already); DSi manual 05xxxx"},
 	{53000, 54299, "Wi-Fi connection dropped",
-		"Your Wi-Fi. Use an open or WEP network (not WPA), close to the router.",
+		openWiFiFix,
 		false, "owner's join instructions 2026-12-13 (codes starting with 5); DSi manual 05xxxx"},
 	{50000, 59999, "Wi-Fi/router problem",
-		"Your Wi-Fi. Use an open or WEP network (not WPA), close to the router.",
+		openWiFiFix,
 		false, "owner's join instructions 2026-12-13 (codes starting with 5)"},
 	{40455, 40455, "Team Plaza lost its connection", plazaFix, false, plazaSrc},
 	{40755, 40755, "Team Plaza lost its connection", plazaFix, false, plazaSrc},

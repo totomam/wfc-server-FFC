@@ -15,7 +15,7 @@ func TestResultNamesComeFromEachPlayer(t *testing.T) {
 	f := goldenFields(t)
 	raw := append(append([]byte{}, f["attr1"]...), f["attr2"]...)
 	// The reporter (aid 0, pid ...101) writes a forged opponent name into slot 1.
-	forged := utf16.Encode([]rune("‮SCAM.exe"))
+	forged := utf16.Encode([]rune("\u202eSCAM.exe"))
 	p := raw[resultHdrLen+resultPlayerLen : resultHdrLen+resultPlayerLen+18]
 	for i := range p {
 		p[i] = 0
@@ -29,7 +29,7 @@ func TestResultNamesComeFromEachPlayer(t *testing.T) {
 		names        map[uint32]string
 		wantA, wantB string
 	}{
-		{map[uint32]string{1000000101: "Alice‮", 1000000202: "Bob"}, "Alice", "Bob"}, // both from GP logins
+		{map[uint32]string{1000000101: "Alice\u202e", 1000000202: "Bob"}, "Alice", "Bob"}, // both from GP logins
 		{nil, "ALICE", ""}, // unknown: the reporter keeps its own name, the opponent gets none
 	} {
 		fake := &fakeResultDB{owners: map[uint32]uint64{1000000101: 4242, 1000000202: 777}, names: tc.names}

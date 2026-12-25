@@ -106,7 +106,11 @@ func LFBLine(e LFBEntry, display string) string {
 	if e.Tier != "" {
 		wants = " · wants: " + escapeName(e.Tier)
 	}
-	return fmt.Sprintf("• **%s** · `%s`%s · since %s\n", name, fmtFC(e.FriendCode), wants, ts(e.Since, "R"))
+	code := "`" + fmtFC(e.FriendCode) + "`"
+	if pid, g := codeVersion(e.FriendCode); g == gameJapanese { // batch 152: the US game refuses that code
+		code += " (Japanese game; US game: `" + fmtFC(friendCodeFor(pid, gameEnglish)) + "`)"
+	}
+	return fmt.Sprintf("• **%s** · %s%s · since %s\n", name, code, wants, ts(e.Since, "R"))
 }
 
 // LFBButtons: the board's buttons (the Battle pings toggle only where the server pings).

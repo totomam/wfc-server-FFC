@@ -138,7 +138,7 @@ func TestBatch27OwnerNotMod(t *testing.T) {
 	if s := ErrorTextFor(cfg, ErrorTable, "23502"); !strings.Contains(s, "Usually DNS too. Recheck it first.") {
 		t.Fatal(s)
 	}
-	for _, code := range []string{"50010", "51110", "52300", "53000", "59999"} {
+	for _, code := range []string{"50010", "51110", "53000", "59999"} {
 		if s := ErrorTextFor(cfg, ErrorTable, code); !strings.Contains(s, "Use an open or WEP network (not WPA)") || strings.Contains(s, "Delta") || strings.Contains(s, "hotspot") {
 			t.Fatal(code, s)
 		}

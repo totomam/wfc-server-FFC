@@ -4,6 +4,7 @@ import (
 	"crypto/md5"
 	"encoding/binary"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/bwmarrin/discordgo"
@@ -53,6 +54,51 @@ func otherVersionCode(pid uint32, code string) (other, version string) {
 		return friendCodeFor(pid, gameEnglish), "English"
 	}
 	return "", ""
+}
+
+// codeVersion: the profile a friend code belongs to (its low 32 bits) and which version of the game shows the code like this
+// ("" = neither, or not a code).
+func codeVersion(code string) (pid uint32, gameID string) {
+	n, err := strconv.ParseUint(strings.NewReplacer(" ", "", "-", "").Replace(code), 10, 64)
+	if err != nil {
+		return 0, ""
+	}
+	pid = uint32(n)
+	for _, g := range []string{gameEnglish, gameJapanese} {
+		if friendCodeFor(pid, g) == fmt.Sprintf("%012d", n) {
+			return pid, g
+		}
+	}
+	return pid, ""
+}
+
+// codeFor (batch 152): code as a player whose own code is viewer can add it: the same one, or the other
+// version's when the two play different versions, because each game refuses the other's codes.
+func codeFor(viewer, code string) string {
+	_, v := codeVersion(viewer)
+	pid, c := codeVersion(code)
+	if v == "" || c == "" || v == c {
+		return code
+	}
+	return friendCodeFor(pid, v)
+}
+
+// profilesFor: ps with the friend codes the owner of viewer's games can add. A game that viewer has in the same version keeps
+// its code.
+func profilesFor(viewer, ps []Profile) []Profile {
+	has, other := map[string]bool{}, ""
+	for _, p := range viewer {
+		if _, g := codeVersion(p.FriendCode); g != "" {
+			has[g], other = true, p.FriendCode
+		}
+	}
+	out := append([]Profile(nil), ps...)
+	for i := range out {
+		if _, g := codeVersion(out[i].FriendCode); !has[g] {
+			out[i].FriendCode = codeFor(other, out[i].FriendCode)
+		}
+	}
+	return out
 }
 
 // CrossCodeText renders /crosscode: each linked game's friend code in the OTHER version's format, labelled by
