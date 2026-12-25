@@ -56,12 +56,12 @@ func plazaFilter(expr string) (noGroups string, rank, lowest int, ok bool) {
 }
 
 // getPlazaTeams reads the teams of a table that match a filter (a test replaces it).
-var getPlazaTeams = func(gameID int, tableID string, fields []string, expr string) ([]database.SakeRecord, error) {
-	return db.GetSakeRecords(gameID, nil, tableID, nil, fields, expr)
+var getPlazaTeams = func(gameID int, table *SakeTable, tableID string, fields []string, expr string) ([]database.SakeRecord, error) {
+	return getSharedRecords(gameID, table, nil, tableID, nil, fields, expr)
 }
 
 // addPlazaTeams fills found, the sorted exact matches, up to request.Max teams (24 at most). The searching player's own team is never added.
-func addPlazaTeams(gameID int, profileID uint32, request StorageRequestCommon, found []database.SakeRecord) ([]database.SakeRecord, error) {
+func addPlazaTeams(gameID int, table *SakeTable, profileID uint32, request StorageRequestCommon, found []database.SakeRecord) ([]database.SakeRecord, error) {
 	noGroups, rank, lowest, ok := plazaFilter(request.Filter)
 	room := min(int(request.Max), plazaMax)
 	if !ok || len(request.OwnerIDs.Int) > 0 || request.Offset != 0 || len(found) >= room {
@@ -72,7 +72,7 @@ func addPlazaTeams(gameID int, profileID uint32, request StorageRequestCommon, f
 		have[r.RecordId] = true
 	}
 	for _, expr := range []string{noGroups, ""} {
-		teams, err := getPlazaTeams(gameID, request.TableID, request.Fields.String, expr)
+		teams, err := getPlazaTeams(gameID, table, request.TableID, request.Fields.String, expr)
 		if err != nil {
 			return found, err
 		}

@@ -251,7 +251,7 @@ func readableRecords(moduleName string, profileId uint32, gameInfo common.GameIn
 	if !table.AllowsPublicRead() {
 		ownerIds = []int32{int32(profileId)}
 	}
-	records, err := db.GetSakeRecords(gameInfo.GameID, ownerIds, request.TableID, recordIds, request.Fields.String, request.Filter)
+	records, err := getSharedRecords(gameInfo.GameID, table, ownerIds, request.TableID, recordIds, request.Fields.String, request.Filter)
 	if err != nil {
 		logging.Error(moduleName, "Failed to get sake records from the database:", err)
 		if errors.Is(err, database.ErrSakeFilterUnsupported) {
@@ -350,7 +350,7 @@ func rateRecord(moduleName string, profileId uint32, gameInfo common.GameInfo, r
 	if !table.AllowsPublicRead() {
 		return resp(ResultNoPermission, 0, 0)
 	}
-	num, sum, err := db.RateSakeRecord(gameInfo.GameID, request.TableID, request.RecordID, int32(profileId), request.Rating)
+	num, sum, err := rateShared(gameInfo, table, request.TableID, request.RecordID, int32(profileId), request.Rating)
 	switch err {
 	case nil:
 	case pgx.ErrNoRows:
