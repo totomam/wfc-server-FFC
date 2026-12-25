@@ -54,9 +54,8 @@ func memorySetup(t *testing.T, days int, strong bool) (clock *time.Time) {
 	saved, savedFile := Now, MemoryFile
 	Now = func() time.Time { return now }
 	t.Cleanup(func() {
-		memFileMu.Lock() // a write still under way
+		memSaves.Wait()
 		MemoryFile = savedFile
-		memFileMu.Unlock()
 		Now = saved
 		trioMu.Lock()
 		trioPath, trioModel, trioErr = "", nil, nil
@@ -146,7 +145,7 @@ func TestB155MemoryOffAndSaved(t *testing.T) {
 	if !ok || tm.Rows[0] < 2+60-rememberBest {
 		t.Fatalf("after a restart: %v %v", tm.Rows, ok)
 	}
-	saveMemories()
+	memSaves.Wait() // a late save would repair the file
 	if err := os.WriteFile(MemoryFile, []byte("{broken"), 0o600); err != nil {
 		t.Fatal(err)
 	}

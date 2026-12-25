@@ -458,8 +458,8 @@ func (d *aiDriver) keepClause(a *aiAnswer, lines []Line) (*aiAnswer, error) {
 	b := *a
 	if o, found := battlebot.OtherMove(battlebot.LegalMoves(lines, botSide), opp); found && rule != "skips a wasted move" {
 		instead("another attack instead")
-		d.played(&b, o, true)
 		b.wires = [][]byte{battlebot.AttackMessage(o)}
+		d.played(&b, o, true)
 	} else if other != nil {
 		instead("no attack: the " + otherLevel + " level's move instead")
 		return d.played(other, battlebot.Move{}, false), nil

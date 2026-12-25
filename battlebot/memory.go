@@ -44,6 +44,7 @@ var (
 	memories    = map[uint32]*memory{}
 	memRead     bool
 	memFileMu   sync.Mutex
+	memSaves    sync.WaitGroup // saves under way (tests wait for them)
 	strongMu    sync.Mutex
 	strongKey   string
 	strongTeams []Team
@@ -99,7 +100,7 @@ func saveMemories() {
 	file := MemoryFile
 	data, err := json.Marshal(memories)
 	memMu.Unlock()
-	if file == "" {
+	if file == "" || ffcmatch.GetConfig().BattleBotRememberDays <= 0 {
 		return
 	}
 	if err == nil {
@@ -115,6 +116,7 @@ func saveMemories() {
 // Remember keeps the five host showed in a friend battle and works out the rosters for the next one (about 50 ms: not under a lock).
 func Remember(host uint32, five [5]int) {
 	if ffcmatch.GetConfig().BattleBotRememberDays <= 0 {
+		forgetAll()
 		return
 	}
 	best := rostersAgainst(five)
@@ -125,14 +127,32 @@ func Remember(host uint32, five [5]int) {
 		m = &memory{}
 		memories[host] = m
 	}
-	if !sameFive(m.Five, five) {
-		m.Met = nil
+	if n := len(m.Met); n > 1 && !sameFive(m.Five, five) {
+		m.Met = slices.Clone(m.Met[n-1:]) // other rosters now, but not the last one twice in a row
 	}
 	m.Five, m.At, m.best = five, Now().Unix(), best
 	forgetOld()
 	memMu.Unlock()
 	if MemoryFile != "" {
-		go saveMemories()
+		memSaves.Add(1)
+		go func() { defer memSaves.Done(); saveMemories() }()
+	}
+}
+
+// forgetAll drops everything, the file too: the setting was switched off.
+func forgetAll() {
+	memFileMu.Lock()
+	defer memFileMu.Unlock()
+	memMu.Lock()
+	clear(memories)
+	memRead = true // what the file held is gone
+	file := MemoryFile
+	memMu.Unlock()
+	if file == "" {
+		return
+	}
+	if err := os.Remove(file); err != nil && !errors.Is(err, os.ErrNotExist) {
+		logging.Warn("BATTLEBOT", "Remembered teams not deleted:", err)
 	}
 }
 
@@ -145,6 +165,7 @@ func sameFive(a, b [5]int) bool {
 // rememberedTeam draws a roster for host by its last five; ok = false: nothing is known, or it can't be worked out.
 func rememberedTeam(host uint32, rng *rand.Rand) (t Team, ok bool) {
 	if ffcmatch.GetConfig().BattleBotRememberDays <= 0 {
+		forgetAll()
 		return t, false
 	}
 	memMu.Lock()
@@ -187,7 +208,8 @@ func rememberedTeam(host uint32, rng *rand.Rand) (t Team, ok bool) {
 	t = left[rng.Intn(len(left))]
 	m.Met = append(m.Met, t.ID)
 	if MemoryFile != "" {
-		go saveMemories()
+		memSaves.Add(1)
+		go func() { defer memSaves.Done(); saveMemories() }()
 	}
 	return t, true
 }
@@ -315,6 +337,7 @@ func PickTeamFor(host uint32, rng *rand.Rand, anyone bool) (Team, [2]Extra, erro
 
 // ResetMemoryForTest forgets everybody (tests only).
 func ResetMemoryForTest() {
+	memSaves.Wait()
 	memMu.Lock()
 	memories, memRead = map[uint32]*memory{}, false
 	memMu.Unlock()
