@@ -753,3 +753,27 @@ func TestDSCCSFinishedOneWrite(t *testing.T) {
 		}
 	}
 }
+
+// Batch 146: a session outlives a long evening, and the log line tells the cases apart without the ID.
+func TestDSSessionOfferState(t *testing.T) {
+	if dsSessionTTL < 6*time.Hour {
+		t.Fatalf("sessions are kept only %v", dsSessionTTL)
+	}
+	now := time.Now()
+	c := newDSSessionCache(4, time.Hour)
+	c.now = func() time.Time { return now }
+	id, _ := newDSSessionID()
+	check := func(id []byte, want string) {
+		t.Helper()
+		if got := c.offerState(id); got != want {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+	}
+	check(nil, "no earlier session offered")
+	check(id[:], "offered a session the server does not have")
+	c.put(id, make([]byte, 48), VersionSSL30, dsCipherRC4MD5)
+	now = now.Add(34 * time.Second)
+	check(id[:], "offered a known session, age 34s")
+	now = now.Add(time.Hour)
+	check(id[:], "offered an expired session, age 1h0m34s")
+}

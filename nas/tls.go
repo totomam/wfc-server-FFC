@@ -748,6 +748,7 @@ func handleDSSSLHandshake(moduleName string, conn io.ReadWriter, prefix []byte) 
 		return
 	}
 
+	offerState := dsSessions.offerState(offeredID)
 	if sidLen == dsSessionIDLen {
 		if masterSecret, cs, ok := dsSessions.get(offeredID, VersionSSL30, offered); ok && cs == dsCipherRC4MD5 {
 			return dsResumeHandshake(moduleName, conn, finishHash, offeredID, masterSecret[:], clientRandom, serverRandom)
@@ -785,10 +786,11 @@ func handleDSSSLHandshake(moduleName string, conn io.ReadWriter, prefix []byte) 
 		n, err = conn.Read(buf[index:])
 		if err != nil {
 			if errors.Is(err, io.EOF) {
-				// Batch 12 audit item C: a clean close right after our hello + certificate is the stock game's Team
-				// Plaza TLS client giving up (it does not trust our certificate), not a server fault - Warn, like the
-				// same case in handleWiiTLSHandshake. Any other read error (reset, timeout) stays an Error.
-				logging.Warn(moduleName, "DS TLS client left before its key exchange (typically the stock game's Team Plaza TLS client giving up):", err)
+				// Batch 12 audit item C: a clean close right after our hello + certificate is the console's choice, not
+				// a server fault - Warn, like the same case in handleWiiTLSHandshake. Any other read error (reset,
+				// timeout) stays an Error. Batch 146: the line says what the console offered (Team Plaza needs a
+				// resumed session).
+				logging.Warn(moduleName, "DS TLS client left before its key exchange ("+offerState+"):", err)
 				return
 			}
 			logging.Error(moduleName, "Failed to read client key exchange:", err)
@@ -874,6 +876,7 @@ func handleDSSSLHandshake(moduleName string, conn io.ReadWriter, prefix []byte) 
 	// Only a verified handshake becomes a resumable session (the handshake itself is accepted as before)
 	if dsCheckClientFinished(clientMAC, clientFinish, wantClientFinish) {
 		dsSessions.put(sessionID, masterSecret, VersionSSL30, dsCipherRC4MD5)
+		logging.Info(moduleName, "New SSL session ("+offerState+")")
 	} else {
 		logging.Warn(moduleName, "Client Finished did not verify: session not cached")
 	}

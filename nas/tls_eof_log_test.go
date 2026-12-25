@@ -36,7 +36,7 @@ func TestDSKeyExchangeEOFIsWarn(t *testing.T) {
 			t.Fatalf("expected the test client to quit, got %v", err)
 		}
 	})
-	if !strings.Contains(out, "W[") || !strings.Contains(out, "Team Plaza TLS client giving up") {
+	if !strings.Contains(out, "W[") || !strings.Contains(out, "left before its key exchange (no earlier session offered)") {
 		t.Fatalf("expected a Warn for the benign EOF, got: %q", out)
 	}
 	if strings.Contains(out, "Failed to read client key exchange") {
