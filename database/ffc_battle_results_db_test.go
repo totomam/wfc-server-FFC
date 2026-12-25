@@ -48,10 +48,10 @@ func TestBattleResultsPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n, err := db.SetBattleRecordFile(0xfedcba98, guest, host, file); err != nil || n != 1 {
+	if n, err := db.SetBattleRecordFile(0xfedcba98, guest, host, file, 0); err != nil || n != 1 {
 		t.Fatal(n, err)
 	}
-	if n, _ := db.SetBattleRecordFile(0xfedcba98, guest, host, "again.jsonl.gz"); n != 0 {
+	if n, _ := db.SetBattleRecordFile(0xfedcba98, guest, host, "again.jsonl.gz", 0); n != 0 {
 		t.Fatal("a second file overwrote the first")
 	}
 	var state, why, rf string

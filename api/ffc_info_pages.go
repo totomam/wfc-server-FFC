@@ -18,6 +18,8 @@ import (
 //   23502          seen here only from DNS left on auto (ops notes 2026-11-28)
 //   other 23xxx    DSi manual: 023000-025999 = servers busy or under maintenance
 //   51xxx/52xxx/54xxx  Wi-Fi: security key, connection test (DHCP/DNS/firewall), router (DSi manual, Nintendo WFC booklet)
+//   40755/40455/41155  Team Plaza: no usable answer (55 = connection error). The game forgets its connection 119.8 s after its last
+//                  use (decomp: ov000/CPSi_SslPeriodical) and Plaza can't make a new one; a login does (ops notes 2026-12-25)
 //   80430          no opponent could be reached; two consoles on one home network (FFC.md same-home NATNEG, ops notes)
 //   80431          matchmaking gave up after 60 s (decomp: ov000/DWCi_MatchProcess.c, relayed 2026-12-05)
 //   86420          connection to the opponent failed. Battle with Anyone retries itself first (5 failures in a row),
@@ -68,6 +70,10 @@ your router lets the console out.</div></div>
 <div class="row" data-c="5 50 53 54 55 56 57 58 59"><div class="code">Other codes starting with 5</div>
 <div>A Wi-Fi or router problem: signal, security type or router settings. Move closer to the router and check
 it is open or WEP.</div></div>
+<div class="row" data-c="40755 40455 41155"><div class="code">40755, 40455, 41155 (Team Plaza)</div>
+<div>Team Plaza lost its connection to the server. Your team is safe. The game drops that connection when you haven't
+used it for about 2 minutes. Leave Nintendo Wi-Fi Connection, connect again, and search or check your team within
+2 minutes.</div></div>
 <div class="row" data-c="80430"><div class="code">80430</div>
 <div>The game couldn't reach the other player. Try again. If you and the other player are on the same home Wi-Fi,
 this is common: put one console on a different network (for example a phone hotspot).</div></div>

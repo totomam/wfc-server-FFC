@@ -79,7 +79,7 @@ func TestMessageChecks(t *testing.T) {
 		battle(clean)
 		clean.checkGameMessage(0, reg, true, keepaliveMsg)
 		clean.checkGameMessage(0, reg, true, gm(0x100e4))
-		clean.checkGameMessage(1, reg, true, gm(0x100e5, 0, 1))
+		clean.checkGameMessage(1, reg, true, gm(0x100e5, 1, 1))
 		battle(clean) // a rematch: counts and the turn start over
 		if got := rulesOf(clean); len(got) != 0 {
 			t.Fatalf("region %v: a stock battle broke %v", reg, got)
@@ -99,7 +99,7 @@ func TestMessageChecks(t *testing.T) {
 			{"side_range 0x100b9", 0, gm(0x100b9, 77)},
 			{"not_own_side 0x100b9", 0, gm(0x100b9, 0)},
 			{"name_dollar 0x100ba", 0, setupBody(1, func(b []byte) { b[0x0d] = '$' })},
-			{"rank 0x100ba", 0, setupBody(1, func(b []byte) { b[0x24] = 0 })},
+			{"rank_zero 0x100ba", 0, setupBody(1, func(b []byte) { b[0x24] = 0 })},
 			{"rank 0x100ba", 0, setupBody(1, func(b []byte) { b[0x24] = 21 })},
 			{"flag_range 0x100ba", 0, setupBody(1, func(b []byte) { b[0x2e] = 9 })},
 			{"not_own_turn 0x100e4", 1, gm(0x100e4)}, // after battle() it is leg 0's turn
@@ -145,7 +145,7 @@ func TestRefusedMessageEndsMatch(t *testing.T) {
 	a, b := dialConsole(t, r.LocalAddr(), pa, 1), dialConsole(t, r.LocalAddr(), pb, 2)
 	a.handshake()
 	b.handshake()
-	odd := gm(0x100d5, 1, 9)
+	odd := setupBody(0, func(b []byte) { b[0x24] = 22 })
 	a.sendApp(odd)
 	if _, got := b.recvApp(); !slices.Equal(got, odd) {
 		t.Fatalf("a log-only message was changed: %x", got)
@@ -171,7 +171,7 @@ func TestRefusedMessageEndsMatch(t *testing.T) {
 	}
 	n := 0
 	for k := range s.CheckHits {
-		if k[5:] == "fixed_word 0x100d1" || k[5:] == "unknown_type 0x100d5" {
+		if k[5:] == "fixed_word 0x100d1" || k[5:] == "rank 0x100ba" {
 			n++
 		}
 	}

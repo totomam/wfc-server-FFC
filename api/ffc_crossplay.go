@@ -137,6 +137,8 @@ your game or your name. This is new, so tell {{OWNER}} on Discord if a battle do
 <p>The server is busy or down for maintenance. Wait a few minutes and try again. If it keeps happening, tell {{OWNER}} the code on Discord.</p></details>
 <details><summary>Codes starting with 5</summary>
 <p>A Wi-Fi or router problem. Starting with 51: check that your network is open or WEP. Starting with 52: check the DNS settings too.</p></details>
+<details><summary>40755, 40455, 41155 (Team Plaza)</summary>
+<p>Team Plaza lost its connection to the server. Your team is safe. Leave Nintendo Wi-Fi Connection, connect again, and search or check your team within about 2 minutes.</p></details>
 <details><summary>80430, 86420</summary>
 <p>The game couldn't connect to your opponent. Try again. Two consoles on the same Wi-Fi: put one on a different network.</p></details>
 <details><summary>80431</summary>
@@ -184,6 +186,8 @@ your game or your name. This is new, so tell {{OWNER}} on Discord if a battle do
 <p>サーバーが混み合っているか、メンテナンス中です。数分待ってから、もう一度お試しください。続く場合は、Discord で {{OWNER}} にコードを教えてください。</p></details>
 <details><summary>5 で始まるコード</summary>
 <p>Wi-Fi やルーターの問題です。51 で始まる場合は、ネットワークが「セキュリティなし」か「WEP」になっているかを確認してください。52 で始まる場合は、DNS の設定も確認してください。</p></details>
+<details><summary>40755・40455・41155（Team Plaza）</summary>
+<p>Team Plaza とサーバーの接続が切れました。登録したチームは消えていません。一度 Wi-Fi の接続を切ってから、もう一度接続し、約 2 分以内に検索やチームの確認をしてください。</p></details>
 <details><summary>80430・86420</summary>
 <p>対戦相手と接続できませんでした。もう一度お試しください。同じ Wi-Fi を使っている 2 台で対戦する場合は、片方を別のネットワークに接続してください。</p></details>
 <details><summary>80431</summary>

@@ -183,6 +183,7 @@ func usTeamPacket(idx uint32, w14 uint32) []byte {
 }
 
 func TestRelayEndToEnd(t *testing.T) {
+	valueRulesOff(t) // made-up message types: this is about the transport
 	r := NewRelay("")
 	if err := r.Listen("127.0.0.1:0"); err != nil {
 		t.Fatal(err)
@@ -271,6 +272,7 @@ func TestRelayReverseDirectionTranscodes(t *testing.T) {
 // TestRelayDWCReframe covers the DWC transport layer: a large passthrough message reassembled across chunks
 // and re-fragmented intact, and a DWC kind-2 message forwarded without transcoding.
 func TestRelayDWCReframe(t *testing.T) {
+	valueRulesOff(t) // made-up message types: this is about the transport
 	r := NewRelay("")
 	if err := r.Listen("127.0.0.1:0"); err != nil {
 		t.Fatal(err)

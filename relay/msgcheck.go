@@ -15,10 +15,10 @@ import (
 // ENFORCED (the match ends with invalid_message for both consoles): the framing (splitFrames), the checks of
 // xplay.TranscodeMessage. An unreliable packet that is not a match command is dropped; the match goes on.
 //
-// Batch 121: also valueRules, unless relay_value_rules_off (ffc_match.json) is set.
+// Batch 121: also valueRules, unless relay_value_rules_off (ffc_match.json) is set; since batch 150 for both versions of the game.
 //
 // The other rules only record: the first hit of each per console and match is logged and all are counted in the match
-// record (check_hits). No rule had a hit in the relay records of 2026-12-20..22 (64 matches, 57,650 messages).
+// record (check_hits). No rule had a hit in the relay records of 2026-12-20..25 (108 records, 80,855 messages, both versions).
 
 // liveGameIDs are the battle message types stock consoles send (relay records; lobby, battle and post-battle).
 var liveGameIDs = map[uint32]bool{
@@ -36,18 +36,19 @@ var fixedSizes = map[uint32]int{
 const (
 	maxSpecies  = 219 // vivosaur rows are 1..219 (the tournament model's table); stock consoles so far: 6..192
 	maxHitRules = 64  // distinct (console, rule, id) counters kept per match
-	sideTimeout = 999 // 0x100e5's side when the round limit ended the battle (decomp)
 )
 
-// valueRules: values outside what the game has (sides 0-1, vivosaurs 1-219, zones 0-5, skills 0-4, ...).
+// valueRules: values outside what the game has (sides 0-1, vivosaurs 1-219, zones 0-5, skills 0-4, ...), and since batch 150
+// message types it doesn't send, a player name it can't make, rank 0, a give-up in another form and moves in the other side's turn.
 var valueRules = map[string]bool{
 	"size": true, "side_range": true, "species": true, "zone": true, "too_many_vivosaurs": true, "flag_range": true,
 	"rotation": true, "actor": true, "target": true, "skill_slot": true,
+	"unknown_type": true, "name_dollar": true, "rank_zero": true, "give_up": true, "not_own_turn": true,
 }
 
 // endsMatch: a hit of this value rule ends the match.
-func endsMatch(reg xplay.Region, rule string, id uint32) bool {
-	return reg == xplay.US && valueRules[rule] && id != 0x100e5 && !ffcmatch.GetConfig().RelayValueRulesOff
+func endsMatch(rule string) bool {
+	return valueRules[rule] && !ffcmatch.GetConfig().RelayValueRulesOff
 }
 
 // matchChecks is what the checks remember of one match. Zero values mean "not known yet".
@@ -87,7 +88,7 @@ func (p *pair) checkGameMessage(idx int, reg xplay.Region, reliable bool, payloa
 			continue
 		}
 		for _, rule := range p.checks.message(idx, reg, f.body, p.bot != nil) {
-			ends := endsMatch(reg, rule, word(f.body, 0))
+			ends := endsMatch(rule)
 			p.noteHit(idx, rule, word(f.body, 0), ends)
 			refuse = refuse || ends
 		}
@@ -208,7 +209,8 @@ func (c *matchChecks) message(idx int, reg xplay.Region, b []byte, withBot bool)
 			name = name[:end]
 		}
 		hit("name_dollar", bytes.IndexByte(name, '$') >= 0)
-		hit("rank", b[0x24] < 1 || b[0x24] > 20)
+		hit("rank_zero", b[0x24] == 0) // the lower one of the two players' ranks; a new save has 1
+		hit("rank", b[0x24] > 20)
 		hit("flag_range", b[0x2c] > 1 || b[0x2d] > 1 || b[0x2e] > 1)
 		c.vivos[idx], c.noTS[idx], c.turn = 0, b[0x2c] == 0, 0
 	case 0x100d1:
@@ -239,9 +241,9 @@ func (c *matchChecks) message(idx int, reg xplay.Region, b []byte, withBot bool)
 		ownSide(word(b, 8))
 		if id == 0x100c9 {
 			steps := word(b, 0x14)
-			// Turning back towards the turn's start gives FP back, so a console can turn 4 or 5 steps the long way round
-			// (decomp). The cost word (+0x10) can be 0 or negative for the same reason: no rule on it.
-			hit("rotation", word(b, 0x0c) > 1 || steps < 1 || steps > 5)
+			// Turning back towards the turn's start gives FP back, so a console can turn 4 or 5 steps the long way round, and 6
+			// can't be ruled out (decomp). The cost word (+0x10) can be 0 or negative for the same reason: no rule on it.
+			hit("rotation", word(b, 0x0c) > 1 || steps < 1 || steps > 6)
 			break
 		}
 		actor, target, slot := word(b, 0x0c), word(b, 0x10), word(b, 0x14)
@@ -250,7 +252,10 @@ func (c *matchChecks) message(idx int, reg xplay.Region, b []byte, withBot bool)
 		hit("skill_slot", slot > 4)
 		hit("team_skill_locked", c.noTS[idx] && slot >= 3) // an approximation: slots 3-4 may be normal skills
 	case 0x100e5:
-		hit("side_range", word(b, 4) > 1 && word(b, 4) != sideTimeout)
+		// The side that gives up names the other one and sends 1, 0, 0; the last byte is whatever was in memory. (999, the round
+		// limit's side, can't come: Wi-Fi battles have no round limit.)
+		hit("side_range", word(b, 4) > 1)
+		hit("give_up", b[8] != 1 || b[9] != 0 || b[10] != 0 || c.side[idx] != 0 && word(b, 4) == uint32(c.side[idx]-1))
 		c.turn = 0
 	case 0x100e6:
 		hit("scene_from_guest", c.side[idx] == 2)

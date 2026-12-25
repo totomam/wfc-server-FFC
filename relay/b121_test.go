@@ -13,7 +13,7 @@ import (
 	"wwfc/relay/xplay"
 )
 
-// Batch 121: which rules end the match, with the switch on and off; for a Japanese console none do yet.
+// Batch 121: which rules end the match, with the switch on and off; the same for both versions of the game (batch 150).
 func TestValueRules(t *testing.T) {
 	for _, reg := range []xplay.Region{xplay.US, xplay.JP} {
 		for _, tc := range []struct {
@@ -36,33 +36,42 @@ func TestValueRules(t *testing.T) {
 			{"rotation 1 step", false, gm(0x100c9, 0, 1, 1, 5, 1, 1)},
 			{"rotation 4 steps, FP back", false, gm(0x100c9, 0, 1, 1, 0xfffffff6, 4, 1)},
 			{"rotation 5 steps, no cost", false, gm(0x100c9, 0, 1, 0, 0, 5, 1)},
-			{"rotation 6 steps", true, gm(0x100c9, 0, 1, 1, 5, 6, 1)},
+			{"rotation 6 steps", false, gm(0x100c9, 0, 1, 1, 5, 6, 1)},
+			{"rotation 7 steps", true, gm(0x100c9, 0, 1, 1, 5, 7, 1)},
 			{"actor", true, gm(0x100d7, 0, 1, 0x10004, 1, 0)},
 			{"target", true, gm(0x100d7, 0, 1, 0x10001, 0x10004, 0)},
 			{"skill 4", false, gm(0x100d7, 0, 1, 0x10001, 1, 4)},
 			{"skill 5", true, gm(0x100d7, 0, 1, 0x10001, 1, 5)},
+			{"unknown type", true, gm(0x100d5, 1, 2)},
+			{"rank 0", true, setupBody(1, func(b []byte) { b[0x24] = 0 })},
+			{"rank 1", false, setupBody(1, func(b []byte) { b[0x24] = 1 })},
+			{"name", true, setupBody(1, func(b []byte) { b[0x0d] = '$' })},
+			{"give-up", false, gm(0x100e5, 0, 1)},
+			{"give-up, junk in the last byte", false, gm(0x100e5, 1, 0x04000001)},
+			{"give-up side", true, gm(0x100e5, 5, 1)},
+			{"give-up round limit", true, gm(0x100e5, 999, 1)},
+			{"give-up result", true, gm(0x100e5, 0, 2)},
+			{"give-up second byte", true, gm(0x100e5, 0, 0x101)},
 			// log only
-			{"unknown type", false, gm(0x100d5, 1, 2)},
-			{"rank", false, setupBody(1, func(b []byte) { b[0x24] = 0 })},
-			{"name", false, setupBody(1, func(b []byte) { b[0x0d] = '$' })},
-			{"result side", false, gm(0x100e5, 5, 1)},
-			{"result time limit", false, gm(0x100e5, sideTimeout, 1)},
+			{"rank 22", false, setupBody(1, func(b []byte) { b[0x24] = 22 })},
 		} {
-			if got := (&pair{pidA: 1, pidB: 2}).checkGameMessage(0, reg, true, tc.msg); got != (tc.end && reg == xplay.US) {
+			if got := (&pair{pidA: 1, pidB: 2}).checkGameMessage(0, reg, true, tc.msg); got != tc.end {
 				t.Errorf("region %v, %s: ends the match %v", reg, tc.name, got)
 			}
 		}
 		p := &pair{pidA: 1, pidB: 2}
 		p.checkGameMessage(0, reg, true, setupBody(1, nil))
 		for z := uint32(0); z < 4; z++ {
-			if got := p.checkGameMessage(0, reg, true, vivoBody(reg, 1, z, 53, 0)); got != (z == 3 && reg == xplay.US) {
+			if got := p.checkGameMessage(0, reg, true, vivoBody(reg, 1, z, 53, 0)); got != (z == 3) {
 				t.Errorf("region %v, vivosaur %d: ends the match %v", reg, z+1, got)
 			}
 		}
 	}
 	valueRulesOff(t)
-	if (&pair{pidA: 1, pidB: 2}).checkGameMessage(0, xplay.US, true, gm(0x100b9, 77)) {
-		t.Error("switched off, but the match ends")
+	for _, reg := range []xplay.Region{xplay.US, xplay.JP} {
+		if (&pair{pidA: 1, pidB: 2}).checkGameMessage(0, reg, true, gm(0x100b9, 77)) {
+			t.Error("switched off, but the match ends", reg)
+		}
 	}
 }
 

@@ -16,6 +16,7 @@ import (
 
 // Batch 75: a relayed match is recorded: both legs' round trips, and every message as the sender sent it.
 func TestRelayRecordsMatch(t *testing.T) {
+	valueRulesOff(t) // made-up message types: this is about the transport
 	dir := t.TempDir()
 	old := RecordDir
 	RecordDir = dir
