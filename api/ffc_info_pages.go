@@ -24,6 +24,7 @@ import (
 //   80431          matchmaking gave up after 60 s (decomp: ov000/DWCi_MatchProcess.c, relayed 2026-12-05)
 //   86420          connection to the opponent failed. Battle with Anyone retries itself first (5 failures in a row),
 //                  a friend battle's guest sees it at once (decomp: DWCi_ProcessNNFailure / DWCi_NNCompletedCallback)
+//   91010          own friend code in the roster: the friend server connection drops at login (ops notes 2026-12-15)
 //   003-xxxx       3DS system error from the 3DS's own connection test, not the DS game
 
 const ffcInfoCSS = `:root{--bg:#fff;--fg:#1b1b1b;--mut:#666;--line:#ddd;--acc:#2a7a3b;--err:#b3261e}
@@ -83,6 +84,9 @@ this is common: put one console on a different network (for example a phone hots
 <div>The connection to your opponent failed. In Battle with Anyone the game has already tried again several times
 by itself. In a battle with a friend there is no second try: both of you go back and start the battle again. Two
 consoles on the same home Wi-Fi: put one on a different network.</div></div>
+<div class="row" data-c="91010"><div class="code">91010</div>
+<div>The connection to the friend server was lost. Check your friend roster: delete your own friend code if it is in
+there. Then restart the game or the emulator. Don't reset the DS Wi-Fi settings: that gives you a new friend code.</div></div>
 <div class="row" data-c="003 0032002 003-2002 3ds"><div class="code">003-xxxx (3DS)</div>
 <div>This comes from the 3DS's own internet settings, not from the DS game. DS games use their own settings on a
 3DS: System Settings, Internet Settings, Nintendo DS Connections, Connection 1. Put the DNS there and test it there.

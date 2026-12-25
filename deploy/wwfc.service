@@ -14,17 +14,24 @@
 # quiet server before installing it.
 [Unit]
 Description=FFC WFC server
-After=network-online.target postgresql.service
-Wants=network-online.target
+After=network-online.target postgresql.service postgresql@16-main.service
+Wants=network-online.target postgresql@16-main.service
 
 [Service]
 User=wwfc
 Group=wwfc
 WorkingDirectory=/opt/wfc
+ExecStartPre=/bin/sh -c 'for i in $(seq 60); do pg_isready -q -h 127.0.0.1 && exit 0; sleep 1; done; exit 1'
 ExecStart=/opt/wfc/wwfc
 Restart=on-failure
 RestartSec=3
 LimitNOFILE=65536
+# wwfc peaks at about 90 MB, a battle bot AI at 18 MB. A runaway may not take the whole machine (1 GB), and an AI process
+# killed for memory must not stop the server.
+MemoryHigh=450M
+MemoryMax=550M
+OOMPolicy=continue
+OOMScoreAdjust=-500
 
 # Ports below 1024 (80, 443, 53 is dnsmasq's) without root
 AmbientCapabilities=CAP_NET_BIND_SERVICE

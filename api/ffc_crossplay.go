@@ -117,9 +117,9 @@ your game or your name. This is new, so tell {{OWNER}} on Discord if a battle do
 <li>Set Auto-obtain DNS to No, and both Primary and Secondary DNS to <b>066.042.113.101</b>.</li>
 <li>Save and test the connection.</li></ol>
 <details><summary>DS, DS Lite</summary>
-<p>In the game: Nintendo Wi-Fi Connection Settings, Connection 1, Search for an Access Point. Then pick your home network.</p></details>
+<p>In the game: Multiplayer, Settings, Yes, then the blue Nintendo Wi-Fi Connection Settings. There: Connection 1, Search for an Access Point, and pick your home network.</p></details>
 <details><summary>DSi</summary>
-<p>On the console: System Settings, Internet, Connection Settings. Set up Connection 1, 2 or 3. Connections 4 to 6 don't work for DS games.</p></details>
+<p>The game has no Settings button on a DSi. On the console: System Settings, Internet, Connection Settings. Set up Connection 1, 2 or 3. Connections 4 to 6 don't work for DS games.</p></details>
 <details><summary>3DS, 2DS</summary>
 <p>On the console: System Settings, Internet Settings, Nintendo DS Connections. Set up Connection 1. Don't change the DNS of the normal connection that 3DS games use.</p></details>
 <details><summary>melonDS (emulator)</summary>
@@ -138,7 +138,7 @@ your game or your name. This is new, so tell {{OWNER}} on Discord if a battle do
 <details><summary>Codes starting with 5</summary>
 <p>A Wi-Fi or router problem. Starting with 51: check that your network is open or WEP. Starting with 52: check the DNS settings too.</p></details>
 <details><summary>40755, 40455, 41155 (Team Plaza)</summary>
-<p>Team Plaza lost its connection to the server. Your team is safe. Leave Nintendo Wi-Fi Connection, connect again, and search or check your team within about 2 minutes.</p></details>
+<p>Team Plaza lost its connection to the server. Your team is safe. Go Back until the game disconnects from Nintendo Wi-Fi Connection, connect again, and search or check your team within about 2 minutes.</p></details>
 <details><summary>80430, 86420</summary>
 <p>The game couldn't connect to your opponent. Try again. Two consoles on the same Wi-Fi: put one on a different network.</p></details>
 <details><summary>80431</summary>
@@ -152,8 +152,10 @@ your game or your name. This is new, so tell {{OWNER}} on Discord if a battle do
 <li>Start a friend battle as usual.</li></ol>
 <h2>Battle with Anyone</h2>
 <p>No code needed. Players of both versions meet when they search at the same time.</p>
+<h2>Team Plaza</h2>
+<p>Both games share one Team Plaza: you see teams from players of both versions.</p>
 <h2>Bonus Data</h2>
-<p>This server's Bonus Data is only for the US game right now. The Japanese game can't get it.</p>
+<p>Both games can get Bonus Data from this server.</p>
 </div>
 
 <div data-l="ja" id="ja" lang="ja">
@@ -166,9 +168,9 @@ your game or your name. This is new, so tell {{OWNER}} on Discord if a battle do
 <li>「DNS自動取得」を「しない」（または「いいえ」）にし、「プライマリDNS」と「セカンダリDNS」の両方に <b>066.042.113.101</b> を入力します。</li>
 <li>保存して、接続テストをしてください。</li></ol>
 <details><summary>DS・DS Lite</summary>
-<p>ゲーム内の「Wi-Fiコネクション設定」→「Wi-Fi接続先設定」→「接続先1」→「アクセスポイントを検索」の順に進み、ご自宅のネットワークを選びます。</p></details>
+<p>ゲーム内の「つうしん」→「Wi-Fi せってい」→「はい」→青い「Wi-Fi接続先設定」→「接続先1」→「アクセスポイントを検索」の順に進み、ご自宅のネットワークを選びます。</p></details>
 <details><summary>DSi</summary>
-<p>本体の「本体設定」→「インターネット」→「接続設定」の順に進み、「接続先1」～「接続先3」のどれかを設定します。「接続先4」～「接続先6」は DS ソフトでは使えません。</p></details>
+<p>DSi では、ゲーム内に「Wi-Fi せってい」は表示されません。本体の「本体設定」→「インターネット」→「接続設定」の順に進み、「接続先1」～「接続先3」のどれかを設定します。「接続先4」～「接続先6」は DS ソフトでは使えません。</p></details>
 <details><summary>3DS・2DS</summary>
 <p>本体の「本体設定」→「インターネット設定」→「DSソフト用設定」の順に進み、「接続先1」を設定します。3DS ソフト用の通常の接続先では、DNS を変更しないでください。</p></details>
 <details><summary>melonDS（エミュレーター）</summary>
@@ -186,8 +188,8 @@ your game or your name. This is new, so tell {{OWNER}} on Discord if a battle do
 <p>サーバーが混み合っているか、メンテナンス中です。数分待ってから、もう一度お試しください。続く場合は、Discord で {{OWNER}} にコードを教えてください。</p></details>
 <details><summary>5 で始まるコード</summary>
 <p>Wi-Fi やルーターの問題です。51 で始まる場合は、ネットワークが「セキュリティなし」か「WEP」になっているかを確認してください。52 で始まる場合は、DNS の設定も確認してください。</p></details>
-<details><summary>40755・40455・41155（Team Plaza）</summary>
-<p>Team Plaza とサーバーの接続が切れました。登録したチームは消えていません。一度 Wi-Fi の接続を切ってから、もう一度接続し、約 2 分以内に検索やチームの確認をしてください。</p></details>
+<details><summary>40755・40455・41155（みんなのチームひろば）</summary>
+<p>「みんなのチームひろば」とサーバーの接続が切れました。登録したチームは消えていません。「もどる」で Wi-Fiコネクションを切断してから、もう一度接続し、約 2 分以内に検索やチームの確認をしてください。</p></details>
 <details><summary>80430・86420</summary>
 <p>対戦相手と接続できませんでした。もう一度お試しください。同じ Wi-Fi を使っている 2 台で対戦する場合は、片方を別のネットワークに接続してください。</p></details>
 <details><summary>80431</summary>
@@ -201,8 +203,10 @@ your game or your name. This is new, so tell {{OWNER}} on Discord if a battle do
 <li>いつもどおり「ともだちと Wi-Fi たいせん」で対戦できます。</li></ol>
 <h2>だれとでも Wi-Fi たいせん</h2>
 <p>コードは必要ありません。同じ時間に相手を探していれば、海外のプレイヤーともつながります。</p>
-<h2>追加データのダウンロード</h2>
-<p>このサーバーでの追加データの配信は、現在は海外版のみです。日本版では受け取れません。</p>
+<h2>みんなのチームひろば</h2>
+<p>日本版と海外版で共通です。両方のバージョンのプレイヤーのチームが表示されます。</p>
+<h2>ついかデータ</h2>
+<p>日本版でも海外版でも、このサーバーから受け取れます。</p>
 </div>
 <script>
 (function(){

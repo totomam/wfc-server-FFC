@@ -314,8 +314,10 @@ func (session *Session) setProfileID(moduleName string, newPID string, gpcmIP st
 		removeSession(makeLookupAddr(loginInfo.session.Addr.String()), false)
 	}
 
-	if !claimOnly {
-		loginInfo.session = session
+	if claimOnly {
+		loginInfo.claim = session
+	} else {
+		loginInfo.session, loginInfo.claim = session, nil
 	}
 
 	if loginInfo.DeviceAuthenticated {
@@ -344,7 +346,7 @@ func (session *Session) claimProfile(moduleName string) {
 		logging.Notice(moduleName, "Removing outdated session", aurora.BrightCyan(old.Addr.String()), "with PID", aurora.Cyan(login.ProfileID))
 		removeSession(makeLookupAddr(old.Addr.String()), false)
 	}
-	login.session = session
+	login.session, login.claim = session, nil
 }
 
 func makeLookupAddr(addr string) uint64 {

@@ -149,7 +149,7 @@ func runScript(dst, src []byte, from, to Region, segs []seg) bool {
 // TranscodeMessage converts one reassembled app message from the sender's region to the receiver's. It
 // returns the (possibly rewritten) body with ok=true to forward, or ok=false to drop it: a known message
 // with the wrong size for the sender's region, a 0x100b4 whose entry index is out of range (SEC-175), or (batch 92) a
-// 0x100d1 whose fixed last word differs from what the game sends.
+// 0x100d1 whose two fixed last words differ from what the game sends.
 // Messages identical in both games, and any unknown id, pass through unchanged.
 //
 // Batch 82: the same checks now run for same-region matches too (from == to): a known message of the wrong size or
@@ -174,8 +174,8 @@ func TranscodeMessage(body []byte, from, to Region) ([]byte, bool) {
 	if sp.clampIdx && binary.LittleEndian.Uint32(body[4:8]) > 4 {
 		return nil, false // SEC-175: out-of-range entry index
 	}
-	if id == msgD1 && binary.LittleEndian.Uint32(body[len(body)-4:]) != 0 {
-		// Batch 92: the game always sends 0 here.
+	if id == msgD1 && binary.LittleEndian.Uint64(body[len(body)-8:]) != 0 {
+		// Batch 92, 151: the game always sends 0 in both.
 		return nil, false
 	}
 	if from == to {
