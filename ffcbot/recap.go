@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/bwmarrin/discordgo"
 )
@@ -166,9 +167,9 @@ func RecapMessage(season int, lines []RecapLine, names map[string]string) *disco
 	return &discordgo.MessageSend{Content: head, Embeds: embeds, AllowedMentions: noMentions()}
 }
 
-// queueSeasonRecap: called by seasonRollover once the ended season's results are saved.
-func (b *Bot) queueSeasonRecap(ctx context.Context, season int) {
-	_ = b.store.SetMeta(ctx, metaSeasonRecap, SeasonPostsPending{Season: season, Since: b.now()}.String())
+// queueSeasonRecap: called by seasonRollover once the ended season's results are saved; since = when it may be posted.
+func (b *Bot) queueSeasonRecap(ctx context.Context, season int, since time.Time) {
+	_ = b.store.SetMeta(ctx, metaSeasonRecap, SeasonPostsPending{Season: season, Since: since}.String())
 }
 
 // seasonRecapPosts posts the pending recap in every server with a leaderboard channel that doesn't have it yet
@@ -179,7 +180,7 @@ func (b *Bot) seasonRecapPosts(ctx context.Context) {
 		return
 	}
 	pend, ok := ParseSeasonPosts(v)
-	if !ok {
+	if !ok || !b.seasonSettle(ctx) {
 		return
 	}
 	if last, _ := b.store.Meta(ctx, "season_recap_try"); last != "" {

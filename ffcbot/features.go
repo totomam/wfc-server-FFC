@@ -414,7 +414,8 @@ func HelpTopic(g *GuildConfig, topic string) string {
 			"3. Add the code you get to your friend roster in the game",
 			"4. Go online from the Wi-Fi menu. Linked within a minute!",
 			"• The code works for 15 minutes. You can link more than one game.",
-			"• `/code` shares your friend code. `/settings unlink` removes a game."}, "\n")
+			"• `/code` shares your friend code. `/settings unlink` removes a game.",
+			"• Friend on the other version (US or Japanese)? Each of you runs `/crosscode` and gives the other that code."}, "\n") // batch 132
 	case HelpBattles:
 		return strings.Join([]string{"**Battles and reports**",
 			"• Only **2+ minute** battles between **linked** players count.",

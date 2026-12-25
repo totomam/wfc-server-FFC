@@ -22,7 +22,7 @@ const (
 
 // helpTopics: the select's entries, in order (the mods one last, for mods only). /help's choices are the same list.
 var helpTopics = []struct{ Value, Label, Desc string }{
-	{HelpLinking, "Linking your game", "/link, /code, /settings unlink"},
+	{HelpLinking, "Linking your game", "/link, /code, /crosscode"},
 	{HelpBattles, "Battles and reports", "Which battles count, Report score"},
 	{HelpDeadlines, "Report deadlines", "24 h, wrong scores"},
 	{HelpRating, "Rating", "Your rating, daily limits, leaderboard"},

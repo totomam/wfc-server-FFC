@@ -254,6 +254,13 @@ func (s *Store) FinalsBetween(ctx context.Context, from, to time.Time) ([]*Match
 	return s.queryMatches(ctx, `WHERE state = 'final' AND started_at >= $1 AND started_at < $2 ORDER BY started_at, id`, from, to)
 }
 
+// FinalizedBetween: final matches that became final in [from, to), by start. Batch 132 (DF-8): the weekly highlights use it,
+// so a match whose score is settled after the weekly post counts in the next one instead of never.
+func (s *Store) FinalizedBetween(ctx context.Context, from, to time.Time) ([]*Match, error) {
+	return s.queryMatches(ctx, `WHERE state = 'final' AND COALESCE(final_at, started_at) >= $1 AND COALESCE(final_at, started_at) < $2
+		ORDER BY started_at, id`, from, to)
+}
+
 // LinkedBetween: accounts whose first finished link request was made in [from, to), in that order.
 func (s *Store) LinkedBetween(ctx context.Context, from, to time.Time) ([]string, error) {
 	rows, err := s.pool.Query(ctx, `SELECT discord_id FROM link_requests WHERE state = 'linked' GROUP BY discord_id
