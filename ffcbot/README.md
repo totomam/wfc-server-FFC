@@ -303,7 +303,7 @@ friend never comes online; it can be deleted afterwards. Codes last 10 minutes. 
   game server answers 404 and the command says it needs its batch 14 update.
 
 ## Batch 16 (owner "All of it", 2026-12-12)
-Commands (bulk-overwritten in every server on start and on SIGHUP, so removed commands disappear from Discord):
+Commands (bulk-overwritten in every server on start, so removed commands disappear from Discord; a reload (SIGHUP) sends them only to newly listed servers):
 - Players: `/link`, `/code`, `/unlink`, `/profile [user]`, `/leaderboard [scope] [page]`, `/h2h user [vs]`, `/reports`,
   `/settings hide_from_leaderboard`, `/forget-me`, `/help [topic]`, `/error`, `/dns`, `/tournament join|leave|drop|bracket`.
 - Mods (hidden from regular members with DefaultMemberPermissions Manage Messages; /setup Manage Server; server
@@ -638,7 +638,7 @@ Nothing is decided or rated from it yet.
 
 ## Batch 17: integration of 17a, 17b and 17c (2026-12-12)
 The three parts were built side by side and applied in the order 17a, 17b, 17c. Where they meet:
-- **Commands** (final; bulk-overwritten on start and SIGHUP as before):
+- **Commands** (final; bulk-overwritten on start):
   - Players: `/link`, `/code`, `/unlink`, `/profile [user]`, `/leaderboard [scope] [page]`, `/h2h user [vs]`,
     `/reports`, `/settings hide_from_leaderboard|rating_tier`, `/forget-me`, `/help [topic]`, `/error`, `/dns`,
     `/tournament join|leave|drop|bracket`.

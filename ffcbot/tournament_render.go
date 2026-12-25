@@ -151,6 +151,9 @@ func tournamentHead(t *Tournament) string {
 	// Batch 52 (bot audit T5): check-in had no entry (the header showed an empty state).
 	state := map[string]string{TStateSignup: "sign-ups open", TStateCheckIn: "check-in", TStateRunning: "running", TStateFinished: "finished",
 		TStateCancelled: "cancelled"}[t.State]
+	if t.SignupsOver {
+		state = "sign-ups closed"
+	}
 	head := fmt.Sprintf("**%s** · %s · best of %d · %s · %s", escapeName(t.Name), FormatLabel(t.Format), t.BestOf, rated, state)
 	if t.Champion != "" {
 		head += "\n" + iconPrefix("ui_trophy") + "Champion: " + mention(t.Champion)

@@ -103,6 +103,13 @@ type Tournament struct {
 	CheckInChannel string
 	CheckInMsg     string
 	NoShowMinutes  int // 0 = off; else a player not Ready this long after the set opened forfeits (NoShowAction)
+
+	SignupsOver bool // not stored: the sign-up deadline has passed (noteSignups, before a post is written)
+}
+
+// noteSignups sets SignupsOver as of now (batch 148).
+func (t *Tournament) noteSignups(now time.Time) {
+	t.SignupsOver = t.State == TStateSignup && !t.SignupDeadline.IsZero() && now.After(t.SignupDeadline)
 }
 
 // TPlayer is a tournament_players row.

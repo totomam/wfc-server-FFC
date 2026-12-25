@@ -842,7 +842,11 @@ func TCard(d TCardData, note string) (string, []discordgo.MessageComponent) {
 	cancelBtn := discordgo.Button{Label: "Cancel tournament…", Style: discordgo.DangerButton, CustomID: tid59("cx", t.ID, d.Mod)}
 	switch t.State {
 	case TStateSignup, TStateCheckIn:
-		head := fmt.Sprintf("**%s** · sign-ups open · %s", name, plural(len(d.Players), "player", "players"))
+		open := "sign-ups open"
+		if t.noteSignups(d.Now); t.SignupsOver {
+			open = "sign-ups closed"
+		}
+		head := fmt.Sprintf("**%s** · %s · %s", name, open, plural(len(d.Players), "player", "players"))
 		start := "Start…"
 		if t.State == TStateCheckIn {
 			head = fmt.Sprintf("**%s** · check-in · %d of %d checked in, ends %s", name, len(CheckedIn(d.Players)), len(d.Players), ts(t.CheckInEnds, "R"))

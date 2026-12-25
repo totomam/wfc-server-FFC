@@ -223,6 +223,8 @@ func (b *Bot) setRankedRoles(ctx context.Context, user string, on bool) bool {
 
 // rankedRole: server gid's Ranked role ("" = none; made when create is set).
 func (b *Bot) rankedRole(ctx context.Context, gid string, create bool) (string, error) {
+	b.b17.roleMu.Lock() // batch 148: two first presses at once made two roles
+	defer b.b17.roleMu.Unlock()
 	key := rankedRoleKey + gid
 	id, err := b.store.Meta(ctx, key)
 	if err != nil {
@@ -249,7 +251,11 @@ func (b *Bot) rankedRole(ctx context.Context, gid string, create bool) (string, 
 		return "", err
 	}
 	if err := b.store.SetMeta(ctx, key, r.ID); err != nil {
-		log.Printf("ranked role id: %v", err)
+		// A role the bot doesn't remember would stay on its player for good, and the next press would make another one.
+		if derr := b.s.GuildRoleDelete(gid, r.ID); derr != nil {
+			log.Printf("ranked role %s in %s: not saved and not deleted: %v", r.ID, gid, derr)
+		}
+		return "", err
 	}
 	return r.ID, nil
 }
@@ -272,7 +278,7 @@ func (b *Bot) modesTick() {
 	was, err := b.store.Meta(ctx, modesShownKey)
 	on := b.cfg().RatingModes
 	want := map[bool]string{true: "1"}[on]
-	if err != nil || was == want {
+	if err != nil || was == want && (on || !b.hasRankedRole(ctx)) {
 		return
 	}
 	done := true
@@ -311,6 +317,17 @@ func (b *Bot) modesTick() {
 	log.Printf("Ranked or Casual is now %s", map[bool]string{true: "on", false: "off"}[on])
 }
 
+// hasRankedRole: the bot still has a Ranked role in a server. A player's own choice makes one before the first complete round
+// is noted in modesShownKey, so "off" can't go by that alone (batch 148).
+func (b *Bot) hasRankedRole(ctx context.Context) bool {
+	for _, g := range b.guildList() {
+		if id, err := b.store.Meta(ctx, rankedRoleKey+g.GuildID); err == nil && id != "" {
+			return true
+		}
+	}
+	return false
+}
+
 // RankedPlayers: everybody whose last choice is Ranked.
 func (s *Store) RankedPlayers(ctx context.Context) ([]string, error) {
 	rows, err := s.pool.Query(ctx, `SELECT discord_id FROM (SELECT DISTINCT ON (discord_id) discord_id, ranked FROM member_modes
@@ -334,6 +351,8 @@ var modeTexts = []string{
 	"(or `/settings`): Ranked or Casual, leaderboards, home server,",
 	"Next: find a battle or challenge someone, then report who won.",
 	casualNowText + " Then find a battle or challenge someone.",
+	"2. Battle a linked player online\n3. Select **Report score**: who won?",
+	"2. Want rated matches? Both players switch to **Ranked** in `/settings`\n3. Battle, then select **Report score**: who won?",
 	"3. Battle a linked player and report who won",
 	"3. Want rated matches? Select **My settings** and switch to **Ranked**\n4. Battle a linked player and report who won",
 }

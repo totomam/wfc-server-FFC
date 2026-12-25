@@ -160,7 +160,7 @@ func gameSide(m *Match, g ServerGame) (side string, same, ok bool) {
 	switch {
 	case !g.SimOK:
 	case g.WinnerPID == nil:
-		if g.EndType == "ko" { // both sides fell at once
+		if slices.Contains(g.Flags, "draw") { // both sides fell at once; a KO without it: the winner is unknown (batch 148)
 			side = "d"
 		}
 	case *g.WinnerPID == m.APID:
