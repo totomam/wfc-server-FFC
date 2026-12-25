@@ -40,6 +40,11 @@ func SessionAuthState(pid uint32) (hasSession, authenticated bool) {
 	if !ok || login.session == nil {
 		return false, false
 	}
+	// Batch 151: the console has opened a new session and the old one is still there (its shutdown got lost). The console doesn't
+	// recognise the old entry, so its self-lookup waits for the new one.
+	if c := login.claim; c != nil && !c.Authenticated && sessions[makeLookupAddr(c.Addr.String())] == c {
+		return true, false
+	}
 	return true, login.session.Authenticated
 }
 

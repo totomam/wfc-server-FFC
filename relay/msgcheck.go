@@ -224,7 +224,7 @@ func (c *matchChecks) message(idx int, reg xplay.Region, b []byte, withBot bool)
 		hit("zone", word(b, 0x0c) > 5)
 		sp := species(0x10)
 		hit("species", sp == 0 || sp > maxSpecies)
-		hit(ruleFixed, word(b, n-4) != 0)
+		hit(ruleFixed, word(b, n-4) != 0 || word(b, n-8) != 0)
 	case 0x100c9, 0x100d7, 0x100e4:
 		if !withBot {
 			hit("not_own_turn", c.turn != 0 && c.turn != idx+1)

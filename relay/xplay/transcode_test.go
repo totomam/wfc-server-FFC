@@ -25,6 +25,9 @@ func buildUS(id uint32, idx uint32) []byte {
 	if id == msgD1 {
 		binary.LittleEndian.PutUint32(b[n-4:], 0) // the game always sends 0
 	}
+	if id == msgD1 {
+		clear(b[len(b)-8:]) // the game sends 0 in both last words
+	}
 	return b
 }
 

@@ -43,6 +43,18 @@ jobs:
     defaults:
       run:
         working-directory: ffcbot
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: wwfc
+          POSTGRES_PASSWORD: CHANGEME   # the tests' own throwaway database
+          POSTGRES_DB: ffcbot_test
+        ports: ["55432:5432"]   # not 5432: the tests refuse the port of a real server (testdb_guard_test.go)
+        options: >-
+          --health-cmd "pg_isready -U wwfc" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      FFCBOT_TEST_PG: postgres://wwfc:CHANGEME@127.0.0.1:55432/ffcbot_test
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-go@v6

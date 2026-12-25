@@ -18,6 +18,7 @@ type LoginInfo struct {
 	DeviceAuthenticated bool
 	Restricted          bool
 	session             *Session
+	claim               *Session // batch 151: a newer session that has not answered its challenge yet (claimOnly in setProfileID)
 }
 
 var logins = map[uint32]*LoginInfo{}

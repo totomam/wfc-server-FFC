@@ -60,3 +60,18 @@ func TestVanished(t *testing.T) {
 		}
 	}
 }
+
+// Batch 151: both fixed words of a vivosaur message must be 0, in both layouts.
+func TestBothFixedWords(t *testing.T) {
+	for _, reg := range []xplay.Region{xplay.US, xplay.JP} {
+		for back, ok := range map[int]bool{0: true, 4: false, 8: false} {
+			frame := vivoBody(reg, 0, 0, 53, 0)
+			if back != 0 {
+				frame[len(frame)-back] = 1
+			}
+			if _, bad := transcodeAppPayload(frame, true, reg, reg); bad == ok {
+				t.Errorf("region %v, word %d from the end: refused %v", reg, back, bad)
+			}
+		}
+	}
+}
