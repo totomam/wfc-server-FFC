@@ -12,19 +12,25 @@ import (
 // Batch 139: the game searches the Team Plaza with a strength range, a level range and two exact group numbers, e.g.
 // "team_rank>=692 AND team_rank<833 AND player_level>=18 AND player_level<=20 AND group1=1 AND group2=1". With few teams that
 // finds nothing nearly every time. So when a search leaves room in the list, other teams follow its exact matches: first
-// those with the same strength and level in any group, then the rest, the nearest strength first.
+// those with the same strength and level in any group, then the rest, the nearest strength first. Only the "Equal" search gets
+// teams of any strength: the others, Today's Top Picks among them, get none below the strength they asked for.
 
 var plazaTerm = regexp.MustCompile(`^(team_rank|player_level|group1|group2)(>=|<=|<|>|=)([0-9]{1,5})$`)
 
-// plazaFilter reads the game's own search: the same search without the groups, and the middle of the strength range.
-// ok = false: another filter, which is left alone.
-func plazaFilter(expr string) (noGroups string, rank int, ok bool) {
+const (
+	plazaMax   = 24  // the most the game asks for
+	plazaEqual = 141 // "Equal" asks for the player's own strength - 70 up to + 70 (decomp and a real search, 2026-12-25)
+)
+
+// plazaFilter reads the game's own search: the same search without the groups, the middle of the strength range and the lowest
+// strength of a team that may be added. ok = false: another filter, which is left alone.
+func plazaFilter(expr string) (noGroups string, rank, lowest int, ok bool) {
 	var terms []string
 	lo, hi := -1, -1
 	for _, part := range strings.Split(expr, " AND ") {
 		m := plazaTerm.FindStringSubmatch(strings.TrimSpace(part))
 		if m == nil {
-			return "", 0, false
+			return "", 0, 0, false
 		}
 		if strings.HasPrefix(m[1], "group") {
 			continue
@@ -40,9 +46,13 @@ func plazaFilter(expr string) (noGroups string, rank int, ok bool) {
 		}
 	}
 	if lo < 0 || hi < lo {
-		return "", 0, false
+		return "", 0, 0, false
 	}
-	return strings.Join(terms, " AND "), (lo + hi) / 2, true
+	lowest = lo
+	if hi-lo == plazaEqual {
+		lowest = 0
+	}
+	return strings.Join(terms, " AND "), (lo + hi) / 2, lowest, true
 }
 
 // getPlazaTeams reads the teams of a table that match a filter (a test replaces it).
@@ -50,10 +60,11 @@ var getPlazaTeams = func(gameID int, tableID string, fields []string, expr strin
 	return db.GetSakeRecords(gameID, nil, tableID, nil, fields, expr)
 }
 
-// addPlazaTeams fills found, the sorted exact matches, up to request.Max teams. The searching player's own team is never added.
+// addPlazaTeams fills found, the sorted exact matches, up to request.Max teams (24 at most). The searching player's own team is never added.
 func addPlazaTeams(gameID int, profileID uint32, request StorageRequestCommon, found []database.SakeRecord) ([]database.SakeRecord, error) {
-	noGroups, rank, ok := plazaFilter(request.Filter)
-	if !ok || len(request.OwnerIDs.Int) > 0 || request.Offset != 0 || request.Max <= 0 || len(found) >= int(request.Max) {
+	noGroups, rank, lowest, ok := plazaFilter(request.Filter)
+	room := min(int(request.Max), plazaMax)
+	if !ok || len(request.OwnerIDs.Int) > 0 || request.Offset != 0 || len(found) >= room {
 		return found, nil
 	}
 	have := map[int32]bool{}
@@ -68,10 +79,10 @@ func addPlazaTeams(gameID int, profileID uint32, request StorageRequestCommon, f
 		sortRecords(teams, request.Sort)
 		sort.SliceStable(teams, func(i, j int) bool { return rankDistance(teams[i], rank) < rankDistance(teams[j], rank) })
 		for _, r := range teams {
-			if len(found) >= int(request.Max) {
+			if len(found) >= room {
 				return found, nil
 			}
-			if !have[r.RecordId] && uint32(r.OwnerId) != profileID {
+			if !have[r.RecordId] && uint32(r.OwnerId) != profileID && teamRank(r) >= lowest {
 				have[r.RecordId] = true
 				found = append(found, r)
 			}
@@ -80,10 +91,11 @@ func addPlazaTeams(gameID int, profileID uint32, request StorageRequestCommon, f
 	return found, nil
 }
 
-func rankDistance(r database.SakeRecord, rank int) int {
+func teamRank(r database.SakeRecord) int {
 	n, _ := strconv.Atoi(r.Fields["team_rank"].Value)
-	if n < rank {
-		return rank - n
-	}
-	return n - rank
+	return n
+}
+
+func rankDistance(r database.SakeRecord, rank int) int {
+	return max(teamRank(r)-rank, rank-teamRank(r))
 }
