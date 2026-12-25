@@ -81,6 +81,10 @@ consoles on the same home Wi-Fi: put one on a different network.</div></div>
 <div>This comes from the 3DS's own internet settings, not from the DS game. DS games use their own settings on a
 3DS: System Settings, Internet Settings, Nintendo DS Connections, Connection 1. Put the DNS there and test it there.
 Set your normal 3DS connection's DNS back to Auto: our DNS only answers for the game.</div></div>
+<div class="row" data-c="emulator melonds delta new friend code"><div class="code">A new friend code each time (emulators)</div>
+<div>Your friend code belongs to your save and to the emulator's Wi-Fi settings. Keep playing on the same save, and don't
+reset or replace the emulator's Wi-Fi settings or firmware. With a new friend code, your friends and your match history
+stay with the old one.</div></div>
 <div class="row" data-c="name player team vivosaur permitted notpermitted"><div class="code">No code, but a message about a name</div>
 <div>The server doesn't accept some names. If it is your player name, talk to Ty Tull, Jr. in the game to change it, then
 connect again. If the game says a team or vivosaur name is not permitted, check the names in all three of your saved

@@ -297,6 +297,8 @@ Every game message of a relayed match is checked against what a stock DS sends (
 - **Enforced since batch 121** (`relay_value_rules_off` = log only, read live): values the game doesn't have, such as a
   side, vivosaur, zone or skill number out of range (`valueRules`). The match ends in the same way. For now only for
   consoles with the US game; the Japanese one is log only until more of its matches are recorded.
+- `nn_cookie_group_only` in ffc_match.json (batch 132, default false, read live): NATNEG cookies only go to a console of the
+  sender's own match group.
 - Other checks compare the messages with what the game sends: the first difference per rule, console and match is logged
   ("message check: ...") and all are counted in the record's `check_hits`.
 - Before enforcing a rule, run it over fresh records:

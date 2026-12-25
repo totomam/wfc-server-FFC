@@ -114,6 +114,10 @@ type Config struct {
 	// ending the match (relay/msgcheck.go, valueRules; US consoles only so far). Read live.
 	RelayValueRulesOff bool `json:"relay_value_rules_off"`
 
+	// NNCookieGroupOnly (batch 132): a NATNEG cookie only goes to a console of the sender's own match group (qr2/message.go).
+	// Off = every cookie is passed on and only logged. Read live.
+	NNCookieGroupOnly bool `json:"nn_cookie_group_only"`
+
 	// Battle bot (batch 83, proof of concept, package battlebot): a player who adds a bot profile's friend code and
 	// hosts a friend battle gets the server as the opponent. The server joins as the guest through the relay; since
 	// batch 84 it fields a random pool team and plays with the ffc_replay AI (serve mode). Off unless battle_bot is true AND
