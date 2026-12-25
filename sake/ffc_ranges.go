@@ -27,13 +27,10 @@ func isFFCPlayerSymbol(value string) bool { return ffcIntIn(value, 1, 200) }
 // isFFCFormation: 0 or 1. How battle treats other values is not verified, so they are refused.
 func isFFCFormation(value string) bool { return ffcIntIn(value, 0, 1) }
 
-// isFFCTeamRank: team_rank is a team-strength sum (117 and 882 seen in real records). No upper bound is derived yet,
-// so only negatives are refused.
-// TODO(decomp s210): add the upper bound once the decomp has derived it.
-func isFFCTeamRank(value string) bool {
-	v, err := strconv.Atoi(value)
-	return err == nil && v >= 0
-}
+// isFFCTeamRank: team_rank is the strength of a team's three battle vivosaurs as the game adds it up, 0 for none (batch 132).
+// 9999 is the highest value the game's own search asks for. The stock game reaches 1279 at most (decomp: every trio of Rank
+// 20, with 255 fossil points); the balance package can go higher, and a record doesn't say which game it came from.
+func isFFCTeamRank(value string) bool { return ffcIntIn(value, 0, 9999) }
 
 // isFFCRevID: rev_id_1..5 is 0 (empty slot) or a vivosaur id 1..210, except 193..198. The team info screen uses the
 // full 32-bit value as a table index; in battle 211..255 give a garbage vivosaur.

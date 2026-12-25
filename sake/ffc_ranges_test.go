@@ -17,7 +17,7 @@ func TestFFCTblMainNaRanges(t *testing.T) {
 		{"player_level", "0", false}, {"player_level", "1", true}, {"player_level", "20", true}, {"player_level", "21", false},
 		{"player_symbol", "0", false}, {"player_symbol", "1", true}, {"player_symbol", "200", true}, {"player_symbol", "201", false},
 		{"formation", "-1", false}, {"formation", "0", true}, {"formation", "1", true}, {"formation", "2", false},
-		{"team_rank", "-1", false}, {"team_rank", "0", true}, {"team_rank", "882", true}, {"team_rank", "2147483647", true},
+		{"team_rank", "-1", false}, {"team_rank", "0", true}, {"team_rank", "882", true}, {"team_rank", "1279", true}, {"team_rank", "9999", true}, {"team_rank", "10000", false}, {"team_rank", "2147483647", false},
 		{"group2", "0", false}, {"group2", "1", true}, {"group2", "8", true}, {"group2", "9", false},
 		{"rev_id_1", "-1", false}, {"rev_id_1", "0", true}, {"rev_id_1", "1", true}, {"rev_id_2", "192", true},
 		{"rev_id_3", "193", false}, {"rev_id_4", "198", false}, {"rev_id_5", "199", true}, {"rev_id_5", "210", true},

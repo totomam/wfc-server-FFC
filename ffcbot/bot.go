@@ -2307,25 +2307,12 @@ func (b *Bot) seasonRollover() {
 		}
 		return
 	}
-	ids, err := b.linkedPlayers(ctx)
-	if err != nil {
-		return
-	}
 	// Batch 52 (bot audit B11): every season that ended while the bot was down is saved (was: only the stored one,
 	// so after a long outage the season in between was never saved). The last one is posted.
 	var ended Season
 	for n := last; n < cur.N; n++ {
 		ended = rule.ByNumber(n)
-		xps, err := b.seasonXPs(ctx, ended, ids, false)
-		if err != nil {
-			log.Printf("season %d xp: %v", ended.N, err)
-			return
-		}
-		var rs []SeasonResult
-		for _, id := range ids {
-			rs = append(rs, SeasonResult{DiscordID: id, XP: xps[id], Rank: RankFor(xps[id])})
-		}
-		if err := b.store.SaveSeasonResults(ctx, ended.N, rs); err != nil {
+		if err := b.saveSeason(ctx, ended); err != nil {
 			log.Printf("save season %d: %v", ended.N, err)
 			return
 		}
@@ -2336,11 +2323,18 @@ func (b *Bot) seasonRollover() {
 	if err := b.store.SetMeta(ctx, "season", strconv.Itoa(cur.N)); err != nil {
 		return
 	}
-	_ = b.store.SetMeta(ctx, metaSeasonPosts, SeasonPostsPending{Season: ended.N, Since: b.now()}.String())
-	b.queueSeasonRecap(ctx, ended.N) // batch 17b: recap.go (posted by tick17b, after the top 10)
+	// Batch 132 (DF-8): matches of the last day can still be waiting for a score, and they give XP too. So the results are
+	// saved again once those are settled (seasonSettle), and the posts wait for that.
+	since, saved := b.now(), "final levels saved"
+	if at := ended.End.Add(seasonSettleAfter); at.After(since) {
+		since, saved = at, "final levels follow in about a day, when the last scores are in"
+		_ = b.store.SetMeta(ctx, metaSeasonSettle, SeasonPostsPending{Season: ended.N, Since: since}.String())
+	}
+	_ = b.store.SetMeta(ctx, metaSeasonPosts, SeasonPostsPending{Season: ended.N, Since: since}.String())
+	b.queueSeasonRecap(ctx, ended.N, since) // batch 17b: recap.go (posted by tick17b, after the top 10)
 	b.seasonEndPosts(ctx)
 	log.Printf("season %d ended, season %d started", ended.N, cur.N)
-	b.modLogAll(ctx, fmt.Sprintf("Season %d ended and Season %d started: levels reset to 1, final levels saved.", ended.N, cur.N))
+	b.modLogAll(ctx, fmt.Sprintf("Season %d ended and Season %d started: levels reset to 1, %s.", ended.N, cur.N, saved))
 	b.syncRanks()
 }
 
@@ -2466,6 +2460,57 @@ const (
 	seasonPostGiveUp = 24 * time.Hour
 )
 
+// seasonSettleAfter: how long after a season's end its last matches can still become final by themselves, and an hour more.
+const seasonSettleAfter = ReportWindow + time.Hour
+
+// seasonSettleGiveUp: how long saving those results is tried. Half of seasonPostGiveUp, so the posts keep time for their
+// own retries.
+const seasonSettleGiveUp = seasonPostGiveUp / 2
+
+// metaSeasonSettle: the ended season whose results are saved again, and from when ("<season>:<unix time>"; "" = none).
+const metaSeasonSettle = "season_settle_pending"
+
+// seasonSettle saves the ended season's results again once its last matches are settled. It says whether the season's
+// posts may go out: not while that is still to come. After seasonSettleGiveUp without success the first results stay.
+func (b *Bot) seasonSettle(ctx context.Context) bool {
+	v, err := b.store.Meta(ctx, metaSeasonSettle)
+	if err != nil {
+		return false
+	}
+	pend, ok := ParseSeasonPosts(v)
+	if !ok {
+		return true
+	}
+	if b.now().Before(pend.Since) {
+		return false
+	}
+	if err := b.saveSeason(ctx, b.cfg().SeasonRule().ByNumber(pend.Season)); err != nil {
+		if b.now().Sub(pend.Since) < seasonSettleGiveUp {
+			log.Printf("season %d: final results: %v (retried)", pend.Season, err)
+			return false
+		}
+		log.Printf("season %d: final results: %v; the results from the season's end stay", pend.Season, err)
+	}
+	return b.store.SetMeta(ctx, metaSeasonSettle, "") == nil
+}
+
+// saveSeason stores every linked player's XP and rank in season s.
+func (b *Bot) saveSeason(ctx context.Context, s Season) error {
+	ids, err := b.linkedPlayers(ctx)
+	if err != nil {
+		return err
+	}
+	xps, err := b.seasonXPs(ctx, s, ids, false)
+	if err != nil {
+		return err
+	}
+	var rs []SeasonResult
+	for _, id := range ids {
+		rs = append(rs, SeasonResult{DiscordID: id, XP: xps[id], Rank: RankFor(xps[id])})
+	}
+	return b.store.SaveSeasonResults(ctx, s.N, rs)
+}
+
 // SeasonPostsPending: which season's top 10 still has to be posted, and since when.
 type SeasonPostsPending struct {
 	Season int
@@ -2496,7 +2541,7 @@ func (b *Bot) seasonEndPosts(ctx context.Context) {
 		return
 	}
 	pend, ok := ParseSeasonPosts(v)
-	if !ok {
+	if !ok || !b.seasonSettle(ctx) {
 		return
 	}
 	last, _ := b.store.Meta(ctx, "season_posts_try")

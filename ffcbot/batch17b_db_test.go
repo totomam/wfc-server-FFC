@@ -523,7 +523,7 @@ func TestSeasonRecapPostgres(t *testing.T) {
 	_ = s.SetSettings(ctx, "333", MemberSettings{HideBoard: true})
 	fail := &failDiscord{fakeDiscord: rd.fakeDiscord, fail: map[string]bool{"lbfail": true}}
 	b.s.Client = &http.Client{Transport: fail}
-	b.queueSeasonRecap(ctx, 1)
+	b.queueSeasonRecap(ctx, 1, now)
 	b.seasonRecapPosts(ctx)
 	calls := rd.take()
 	posts := callsTo(calls, "POST", "/channels/lb/messages")

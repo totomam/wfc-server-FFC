@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 	"wwfc/common"
+	"wwfc/ffcmatch"
 	"wwfc/logging"
 
 	"github.com/logrusorgru/aurora/v3"
@@ -112,7 +113,12 @@ func SendClientMessage(senderIP string, destSearchID uint64, message []byte) {
 		natnegID := binary.LittleEndian.Uint32(message[0x6:0xA])
 		moduleName = "QR2/MSG:s" + strconv.FormatUint(uint64(natnegID), 10)
 		if senderIP != "" { // "" = the server's own
-			logging.Info(moduleName, "NN cookie link:", cookieLink(senderIP, receiver))
+			link := cookieLink(senderIP, receiver)
+			logging.Info(moduleName, "NN cookie link:", link)
+			if link != "group" && ffcmatch.GetConfig().NNCookieGroupOnly {
+				logging.Notice(moduleName, "NN cookie not passed on")
+				return
+			}
 		}
 	} else if len(message) >= 4 && (bytes.Equal(message[:4], []byte{0xbb, 0x49, 0xcc, 0x4d}) || bytes.Equal(message[:4], []byte("SBCM"))) {
 		// DWC match command
@@ -288,7 +294,7 @@ func SendClientMessage(senderIP string, destSearchID uint64, message []byte) {
 	sendClientMessageTo(moduleName, receiver, destSessionID, packetCount, destAddr, message, true)
 }
 
-// cookieLink says how the sender of a NATNEG cookie and its receiver are connected, for the log (statistics only):
+// cookieLink says how the sender of a NATNEG cookie and its receiver are connected, for the log and nn_cookie_group_only:
 // "group" (also when there is a reservation too), "reservation", "session" (a console at the sender's address, neither of
 // the two) or "none".
 func cookieLink(senderAddr string, receiver *Session) string {

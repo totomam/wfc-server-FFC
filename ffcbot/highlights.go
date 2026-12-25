@@ -192,7 +192,7 @@ func (b *Bot) weeklyEmbeds17b(ctx context.Context, g GuildConfig) ([]*discordgo.
 	if err := b.updateAchievements(ctx); err != nil {
 		log.Printf("weekly highlights: achievements: %v", err)
 	}
-	ms, err := b.store.FinalsBetween(ctx, from, now)
+	ms, err := b.store.FinalizedBetween(ctx, from, now)
 	if err != nil {
 		log.Printf("weekly highlights: %v", err)
 		return nil, nil
