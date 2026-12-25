@@ -517,7 +517,7 @@ func SettingsCard(v settingsView) (string, []discordgo.MessageComponent) {
 	}
 	board := "Leaderboards: shown"
 	if v.Hidden {
-		board = "Leaderboards: hidden (your rating stays; others can't see your playtime)"
+		board = "Leaderboards: hidden (your rating stays; others can't see your playtime or XP)"
 	}
 	if v.RankUsed || v.RankOn {
 		if v.RankOn {

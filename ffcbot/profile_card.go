@@ -49,6 +49,7 @@ type ProfileCard struct {
 	Level      int
 	XP         int
 	PlaytimeOK bool // false: the game server didn't answer, XP counts matches only
+	HideXP     bool // batch 149: the player is hidden, and XP (or how full the bar is) tells their playtime
 	Rating     int
 	Rated      int // matches that counted for rating
 	Place      int // leaderboard place, 0 = not on it
@@ -71,7 +72,10 @@ func (c ProfileCard) Headline() string {
 	var level, rating strings.Builder
 	fmt.Fprintf(&level, "**Level %d**\n", c.Level)
 	bar, _, toNext := LevelProgress(c.XP)
-	if c.Level >= MaxRank {
+	if c.HideXP {
+		level.Reset()
+		fmt.Fprintf(&level, "**Level %d** · XP private", c.Level)
+	} else if c.Level >= MaxRank {
 		fmt.Fprintf(&level, "%s · top level", bar)
 	} else {
 		fmt.Fprintf(&level, "%s · %d XP to Level %d", bar, toNext, c.Level+1)
@@ -79,7 +83,7 @@ func (c ProfileCard) Headline() string {
 	if l := SeasonEndsLine(c.Season); l != "" {
 		level.WriteString("\n-# " + l)
 	}
-	if !c.PlaytimeOK {
+	if !c.PlaytimeOK && !c.HideXP {
 		level.WriteString("\n-# Playtime unavailable right now: XP counts matches only.")
 	}
 	switch { // batch 20: how to get on the leaderboard is explained in /help Rating only
@@ -215,6 +219,7 @@ func (b *Bot) cmdProfile(i *discordgo.InteractionCreate, g *GuildConfig, opts []
 		return
 	}
 	c := b.card(g.GuildID, target, d)
+	c.HideXP = b.playtimeHidden(ctx, target) // also on their own card: it is posted for everybody
 	c.AvatarURL = b.avatarURL(g.GuildID, target, i.Member)
 	c.Lines = append(c.Lines, b.shortLines(ctx, target)...)                       // shortnote.go
 	if l := strings.TrimSuffix(b.profileBadgesLine(ctx, target), "\n"); l != "" { // batch 17b: achievements.go
@@ -304,13 +309,14 @@ func (b *Bot) onMoreStats(i *discordgo.InteractionCreate, g *GuildConfig, target
 		b.editReply(i, escapeName(b.displayName(g.GuildID, target))+" hasn't linked a game yet.")
 		return
 	}
-	hidePlaytime := false
-	if target != i.Member.User.ID {
-		if st, err := b.store.Settings(ctx, target); err != nil || st.HideBoard {
-			hidePlaytime = true
-		}
-	}
+	hidePlaytime := target != i.Member.User.ID && b.playtimeHidden(ctx, target)
 	b.editReply(i, truncRunes(b.moreStatsText(ctx, g.GuildID, target, d, hidePlaytime), 1990))
+}
+
+// playtimeHidden: target chose to be hidden, so nobody else sees their playtime or XP. Hidden too when that can't be read.
+func (b *Bot) playtimeHidden(ctx context.Context, target string) bool {
+	st, err := b.store.Settings(ctx, target)
+	return err != nil || st.HideBoard
 }
 
 // moreStatsText: everything /profile's card leaves out.
@@ -335,7 +341,9 @@ func (b *Bot) moreStatsText(ctx context.Context, guildID, target string, d profi
 	default:
 		sb.WriteString("• Playtime: unavailable right now (XP counts matches only)\n")
 	}
-	if d.rank < MaxRank {
+	if hidePlaytime {
+		fmt.Fprintf(&sb, "• Season %d: Level %d · XP private\n", d.season.N, d.rank)
+	} else if d.rank < MaxRank {
 		fmt.Fprintf(&sb, "• Season %d: Level %d · %d XP (%d XP to Level %d)\n", d.season.N, d.rank, d.xp, XPToNext(d.xp), d.rank+1)
 	} else {
 		fmt.Fprintf(&sb, "• Season %d: Level %d · %d XP (top level)\n", d.season.N, d.rank, d.xp)
