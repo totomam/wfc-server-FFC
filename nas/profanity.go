@@ -12,6 +12,8 @@ import (
 	"time"
 	"wwfc/common"
 	"wwfc/logging"
+
+	"github.com/logrusorgru/aurora/v3"
 )
 
 var profanityFilePath = "./profanity.txt"
@@ -25,6 +27,7 @@ var lastModTime time.Time
 const (
 	maxProfanityWordsBytes = 4096
 	maxProfanityWordsCount = 64
+	maxRefusedLogged       = 7 // names in one log line; a team is at most 7 names
 )
 
 var symbolEquivalences = map[rune]rune{
@@ -196,8 +199,12 @@ func handleAuthProfanityEndpoint(w http.ResponseWriter, r *http.Request) {
 
 	badWords, _ := loadProfanityWords()
 	var prwordsBuilder strings.Builder
+	var refused []string // for the log, the first few
 	for _, word := range strings.Split(words, "\t") {
 		if isBadWordIn(badWords, word) {
+			if len(refused) < maxRefusedLogged {
+				refused = append(refused, logging.OneLine(word))
+			}
 			prwordsBuilder.WriteByte('1')
 		} else {
 			prwordsBuilder.WriteByte('0')
@@ -207,6 +214,9 @@ func handleAuthProfanityEndpoint(w http.ResponseWriter, r *http.Request) {
 
 	returncd := ""
 	if strings.Contains(prwords, "1") {
+		// Batch 131: the game only says that a team or vivosaur name is not permitted, not which one.
+		logging.Info(getModuleName(r), "Name filter refused", aurora.Red(strings.Join(refused, ", ")).String(),
+			"for", aurora.Cyan(logging.OneLine(string(form["userid"]))))
 		returncd = "040"
 	} else {
 		returncd = "000"
