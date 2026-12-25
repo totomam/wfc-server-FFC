@@ -21,7 +21,7 @@ import (
 const (
 	dsSessionIDLen = 32
 	dsSessionMax   = 1024
-	dsSessionTTL   = 10 * time.Minute
+	dsSessionTTL   = 12 * time.Hour // batch 146: was 10 minutes; a console keeps its session for as long as it plays
 )
 
 type dsSession struct {
@@ -140,6 +140,27 @@ func (c *dsSessionCache) drop(id []byte) {
 		e.wipe()
 		delete(c.entries, k)
 	}
+}
+
+// offerState says in a few words what a ClientHello offered, for the log (never the ID itself). Call it before get,
+// which forgets an expired entry.
+func (c *dsSessionCache) offerState(id []byte) string {
+	if len(id) != dsSessionIDLen {
+		return "no earlier session offered"
+	}
+	var k [dsSessionIDLen]byte
+	copy(k[:], id)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	e, ok := c.entries[k]
+	if !ok {
+		return "offered a session the server does not have"
+	}
+	age := c.now().Sub(e.created).Round(time.Second)
+	if age >= c.ttl {
+		return "offered an expired session, age " + age.String()
+	}
+	return "offered a known session, age " + age.String()
 }
 
 func (c *dsSessionCache) len() int {
