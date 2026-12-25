@@ -5,7 +5,7 @@ Fork of [WiiLink24/wfc-server](https://github.com/WiiLink24/wfc-server) (AGPL-3.
 
 Branch `ffc` = upstream `main` + two FFC patches:
 1. `nas`: fix the `/pr` name check for DS games (any DS game).
-2. `sake`: Team Plaza support (Sake ops, tables `dental2ds/tbl_main_na` (US) and `dental2ds/tbl_main` (Japan), game ID 3026).
+2. `sake`: Team Plaza support (Sake ops, tables `dental2ds/tbl_main_na` (US) and `dental2ds/tbl_main` (Japan), one shared Plaza: `sake/ffc_plaza_shared.go`, off with `plaza_separate` in ffc_match.json; game ID 3026).
 
 Admin API (`/api/ffc/admin/*`, `/api/ban` ...): GET sends the apiSecret in header `X-API-Secret` (no `?secret=`),
 POST in that header or the JSON `"secret"`; 10 failed auths/min per IP -> 429. Keep it behind an SSH tunnel.

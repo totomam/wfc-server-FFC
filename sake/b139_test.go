@@ -44,7 +44,7 @@ func TestAddPlazaTeams(t *testing.T) {
 	defer func() { getPlazaTeams = old }()
 	near := []database.SakeRecord{plazaTeam(1, 11, 789, ""), plazaTeam(2, 12, 799, "")}
 	all := append([]database.SakeRecord{plazaTeam(3, 13, 117, ""), plazaTeam(4, 14, 879, ""), plazaTeam(5, 99, 882, ""), plazaTeam(6, 16, 362, ""), plazaTeam(7, 17, 1100, "")}, near...)
-	getPlazaTeams = func(_ int, _ string, _ []string, expr string) ([]database.SakeRecord, error) {
+	getPlazaTeams = func(_ int, _ *SakeTable, _ string, _ []string, expr string) ([]database.SakeRecord, error) {
 		if strings.Contains(expr, "883") {
 			return nil, nil
 		}
@@ -56,7 +56,7 @@ func TestAddPlazaTeams(t *testing.T) {
 	ids := func(max, offset int32, filter string, owners []int32, found ...database.SakeRecord) []int32 {
 		req := StorageRequestCommon{TableID: "tbl_main_na", Filter: filter, Max: max, Offset: offset, Sort: "update_time desc"}
 		req.OwnerIDs.Int = owners
-		got, err := addPlazaTeams(3026, 99, req, found)
+		got, err := addPlazaTeams(3026, nil, 99, req, found)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -81,11 +81,11 @@ func TestAddPlazaTeams(t *testing.T) {
 			t.Errorf("%s: teams %v, want %v", name, c.got, c.want)
 		}
 	}
-	getPlazaTeams = func(int, string, []string, string) ([]database.SakeRecord, error) {
+	getPlazaTeams = func(int, *SakeTable, string, []string, string) ([]database.SakeRecord, error) {
 		return nil, errors.New("no database")
 	}
 	req := StorageRequestCommon{Filter: plazaSearch, Max: 24}
-	if got, err := addPlazaTeams(3026, 99, req, all[:1]); err == nil || len(got) != 1 {
+	if got, err := addPlazaTeams(3026, nil, 99, req, all[:1]); err == nil || len(got) != 1 {
 		t.Errorf("after an error: %d teams, %v", len(got), err)
 	}
 	if !GetTable("dental2ds", "tbl_main_na").TeamPlaza || !GetTable("dental2ds", "tbl_main").TeamPlaza {

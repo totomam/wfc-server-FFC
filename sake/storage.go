@@ -606,7 +606,7 @@ func searchForRecords(moduleName string, profileId uint32, gameInfo common.GameI
 		}
 
 		var err error
-		records, err = db.GetSakeRecords(gameInfo.GameID, ownerIds, request.TableID, nil, request.Fields.String, request.Filter)
+		records, err = getSharedRecords(gameInfo.GameID, table, ownerIds, request.TableID, nil, request.Fields.String, request.Filter)
 		if err != nil {
 			logging.Error(moduleName, "Failed to get sake records from the database:", err)
 			if errors.Is(err, database.ErrSakeFilterUnsupported) {
@@ -623,7 +623,7 @@ func searchForRecords(moduleName string, profileId uint32, gameInfo common.GameI
 	sortRecords(records, request.Sort)
 	if exact := len(records); table != nil && table.TeamPlaza {
 		var err error
-		if records, err = addPlazaTeams(gameInfo.GameID, profileId, request, records); err != nil {
+		if records, err = addPlazaTeams(gameInfo.GameID, table, profileId, request, records); err != nil {
 			logging.Error(moduleName, "Failed to add other Team Plaza teams:", err) // the exact matches are still shown
 		}
 		if len(records) > exact {
@@ -722,13 +722,21 @@ func fillResponseValues(moduleName string, profileId uint32, table *SakeTable, r
 		for _, record := range records {
 			recordIds = append(recordIds, record.RecordId)
 		}
-		myRatings, err := db.GetSakeMyRatings(records[0].GameId, records[0].TableId, int32(profileId), recordIds)
-		if err != nil {
-			logging.Error(moduleName, "Failed to get ratings from the database:", err)
-			return ArrayOfArrayOfRecordValue{}, ResultDatabaseUnavailable
+		tables := map[string]bool{}
+		for _, record := range records {
+			tables[record.TableId] = true
 		}
-		for i := range records {
-			records[i].MyRating = myRatings[records[i].RecordId]
+		for tableID := range tables {
+			myRatings, err := db.GetSakeMyRatings(records[0].GameId, tableID, int32(profileId), recordIds)
+			if err != nil {
+				logging.Error(moduleName, "Failed to get ratings from the database:", err)
+				return ArrayOfArrayOfRecordValue{}, ResultDatabaseUnavailable
+			}
+			for i := range records {
+				if records[i].TableId == tableID {
+					records[i].MyRating = myRatings[records[i].RecordId]
+				}
+			}
 		}
 		break
 	}
@@ -778,6 +786,15 @@ func fillResponseValues(moduleName string, profileId uint32, table *SakeTable, r
 				return ArrayOfArrayOfRecordValue{}, result
 			}
 			fieldValue.Value = ffcBadgeName(record.TableId, field, record.OwnerId, profileId, fieldValue.Value) // #78
+			if limit, ok := fieldLimit(table, field); ok {
+				if record.TableId == table.Partner { // batch 143: a team of the other game
+					fieldValue.Value = textForOtherGame(fieldValue.Value, record.TableId == ffcBadgeTable)
+					if field == "player_name" && fieldValue.Value == "" {
+						fieldValue.Value = "?" // the list would show an empty row
+					}
+				}
+				fieldValue.Value = fitText(fieldValue.Value, limit)
+			}
 			value := fillValue(fieldValue.Type, fieldValue.Value)
 			valueArray.RecordValues = append(valueArray.RecordValues, RecordValue{Value: value})
 		}
