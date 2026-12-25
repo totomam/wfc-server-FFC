@@ -168,6 +168,7 @@ form.addEventListener("submit",function(ev){
 //   - network history (batch 47/49): keyed hashes of the /24 or /64 only, ffc_net_history, deleted after 30 days.
 //   - battle records (batch 75/76): relay/record.go, logs/relay, deleted after 90 days (recMaxAge); relay_all relays
 //     every battle; ops copies them nightly to a private GitHub repo (owner 2026-12-19: long-term storage).
+//   - battle bot memory (batch 155): battlebot/memory.go, state/bot_last_fives.json; battle_bot_remember_days (30) in ffc_match.json.
 //   - server log files: kept for good (owner 2026-12-25), one archive a day on the host; ops removes the IP addresses in
 //     them after 30 days. The journal and /opt/wfc/logs keep about 30 days.
 //   - backups: 14 days, encrypted copies at GitHub (nightly jobs, ops).
@@ -190,6 +191,8 @@ own code.</li>
 <li>Team Plaza teams and game records you upload.</li>
 <li>Online battles pass through this server, and it keeps a full record of each one: names, nicknames, teams,
 every move, and connection timings (ping, lost packets, who disconnected first).</li>
+<li>If you play a friend battle against our battle bot: the five vivosaurs you showed. The bot uses them to choose its team for
+your next battle.</li>
 <li>Server logs: connections, logins, errors and names the filter refused, with IP addresses.</li>
 <li>How long you play each day, and when you search for an opponent.</li>
 <li>If you link your game in our Discord: which Discord account belongs to your profile. What our Discord bot keeps is
@@ -211,6 +214,8 @@ its last login.</li>
 <li>Full battle records: kept on the server for 90 days, and copied to a private archive that only the server
 team can open, where they are kept until you ask us to remove them: ask a mod on our Discord and we delete your
 battle records from the server and the archive.</li>
+<li>The five vivosaurs the battle bot remembers: only those of your last friend battle against it, for up to 30 days. A mod
+can have them deleted sooner.</li>
 <li>Friend codes, names, battle reports, device IDs and ownership checks: kept.</li>
 {{COUNTRY_KEPT}}<li>Never a precise location.</li>
 <li>Playtime and searches: kept. Discord links: until you unlink.</li>
