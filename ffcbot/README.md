@@ -378,7 +378,7 @@ every answer below is ephemeral, a channel post or an edit, and nothing new ping
   avatar, parts split by a separator line: **Level N** with a text bar (`▰▰▰▰▰▰▱▱▱▱ 62% · 85 XP to Level 4`),
   **Rating** with its place, "🆕 Provisional (n/10 matches)" under 10 rated matches, "12 matches won · 31 battles
   won", and on your own profile "🎯 Rated matches left today: N (none left vs …)". **More stats** (private): full
-  records, playtime (private for hidden players, as before), season XP, past seasons, streak, best rating, rival,
+  records, playtime and season XP (both private for hidden players; the public card shows them only the level), past seasons, streak, best rating, rival,
   in-game names.
 - **Daily-limit warning**: an open battle post starts with "⚠️ Won't count for rating: …" when the pair's (3) or a
   player's (20) cap for that server day is already full (counted from that day's rated final matches; the replay
