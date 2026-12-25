@@ -36,6 +36,7 @@ type battle struct {
 	natnegOK bool
 	started  time.Time // NATNEG success
 	inMatch  [2]bool   // host, guest seen in 2/6 after start
+	vanished uint32    // the profile whose console vanished, from the relay (batch 150)
 }
 
 type tracker struct {
@@ -636,7 +637,7 @@ func (tr *tracker) natnegRelay(a, b, cookie uint32, state, why string) {
 		return
 	}
 	if cookie != bt.b.NatnegCookie {
-		bt.b.RecordFile = "" // a record names its own session's cookie (RecordWritten)
+		bt.b.RecordFile, bt.vanished = "", 0 // a record names its own session's cookie (RecordWritten)
 	}
 	bt.b.NatnegCookie, bt.b.RelayState = cookie, state
 	bt.b.FallbackWhy = ""
@@ -648,21 +649,25 @@ func (tr *tracker) natnegRelay(a, b, cookie uint32, state, why string) {
 // RecordWritten (batch 89): the relay wrote file, the record of the session with NATNEG cookie between profiles a and b.
 // The battle is usually still open (the record is written when the relayed link closes); if its row was already
 // queued, the row is updated through the same write queue, so after its INSERT.
-func RecordWritten(cookie, a, b uint32, file string) { t.recordWritten(cookie, a, b, file) }
+// vanished (batch 150): the profile whose console went silent well before the other one, 0 = none. Then that side left, whichever
+// GameSpy connection ended first: the one who stayed often leaves before the server notices the other is gone.
+func RecordWritten(cookie, a, b uint32, file string, vanished uint32) {
+	t.recordWritten(cookie, a, b, file, vanished)
+}
 
 // RecordFileStore: the optional Store side of RecordWritten (database.Connection has it).
 type RecordFileStore interface {
-	SetBattleRecordFile(cookie, a, b uint32, file string) (int64, error)
+	SetBattleRecordFile(cookie, a, b uint32, file string, vanished uint32) (int64, error)
 }
 
-func (tr *tracker) recordWritten(cookie, a, b uint32, file string) {
+func (tr *tracker) recordWritten(cookie, a, b uint32, file string, vanished uint32) {
 	tr.mu.Lock()
 	defer tr.mu.Unlock()
 	if !tr.enabled || cookie == 0 || file == "" {
 		return
 	}
 	if _, bt := tr.findBattle(a, b); bt != nil && bt.b.NatnegCookie == cookie {
-		bt.b.RecordFile = file
+		bt.b.RecordFile, bt.vanished = file, vanished
 		return
 	}
 	tr.enqueue(func(st Store) {
@@ -670,7 +675,7 @@ func (tr *tracker) recordWritten(cookie, a, b uint32, file string) {
 		if !ok {
 			return
 		}
-		if _, err := rs.SetBattleRecordFile(cookie, a, b, file); err != nil {
+		if _, err := rs.SetBattleRecordFile(cookie, a, b, file, vanished); err != nil {
 			logging.Error("FFCPLAY", "Battle record file write failed:", err)
 		}
 	})
@@ -754,6 +759,9 @@ func (tr *tracker) finishBattle(k [2]uint32, b *battle, now time.Time, reason st
 	end := now
 	b.b.EndedAt = &end
 	b.b.EndReason = reason
+	if b.vanished != 0 {
+		b.b.WhoLeft = side(k, b.vanished)
+	}
 	if !tr.stats {
 		b.b.WhoLeft = ""
 	} else if b.b.WhoLeft == "" {

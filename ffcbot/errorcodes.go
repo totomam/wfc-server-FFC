@@ -45,6 +45,15 @@ func numberedStep(l string) bool {
 // restore_url there (config_batch16.go; default DefaultRestoreURL, the page so far).
 const restorePage = "{restore_url}"
 
+// Team Plaza's connection errors (batch 150): 40455 a search, 40755 your own team, 41155 opening a team or a random one.
+const (
+	plazaFix = "Your team is safe. The game drops this connection when you haven't used it for about 2 minutes.\n" +
+		"1. Leave Nintendo Wi-Fi Connection\n" +
+		"2. Connect again\n" +
+		"3. Search or check your team within 2 minutes"
+	plazaSrc = "decomp: Sake result codes (x55 = connection error) and ov000/CPSi_SslPeriodical (119.8 s); ops notes 2026-12-25"
+)
+
 // ErrorTable: the built-in table (the seed and fallback of the mods' copy, errorcodes_db.go).
 var ErrorTable = []ErrorEntry{
 	{60000, 60000, "Your save was used on another online service",
@@ -108,6 +117,9 @@ var ErrorTable = []ErrorEntry{
 	{50000, 59999, "Wi-Fi/router problem",
 		"Your Wi-Fi. Use an open or WEP network (not WPA), close to the router.",
 		false, "owner's join instructions 2026-12-13 (codes starting with 5)"},
+	{40455, 40455, "Team Plaza lost its connection", plazaFix, false, plazaSrc},
+	{40755, 40755, "Team Plaza lost its connection", plazaFix, false, plazaSrc},
+	{41155, 41155, "Team Plaza lost its connection", plazaFix, false, plazaSrc},
 	{80430, 80430, "Couldn't reach the other player",
 		"The game couldn't connect to your opponent. Try again. If you and the other player are on the same home Wi-Fi this is common: " +
 			"put one console on a different network (for example a phone hotspot).",

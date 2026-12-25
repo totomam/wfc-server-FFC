@@ -436,12 +436,31 @@ func (rc *recorder) finish(end time.Time) {
 	// Batch 89: the battle record (ffc_battles.record_file) names the file, found by the session's NATNEG cookie. A
 	// battle bot match has no battle record.
 	if rc.bot == 0 {
-		recordWritten(rc.cookie, rc.pids[0], rc.pids[1], recordName(s))
+		recordWritten(rc.cookie, rc.pids[0], rc.pids[1], recordName(s), s.vanished())
 	}
 }
 
 // recordWritten is ffcplay.RecordWritten (a test replaces it).
 var recordWritten = ffcplay.RecordWritten
+
+// vanishedAfter: a console that was last heard this long before the other one vanished. In a normal end both are heard until about
+// the same moment (0.6 s apart at most in the records); a console that was switched off or lost its Wi-Fi was silent for 7 to 20 s.
+const vanishedAfter = 5 * time.Second
+
+// vanished is the profile whose console vanished, 0 = none or not known (batch 150).
+func (s *Summary) vanished() uint32 {
+	a, b := s.Legs[0], s.Legs[1]
+	if a.LastHeardMs <= 0 || b.LastHeardMs <= 0 {
+		return 0
+	}
+	switch d := time.Duration((b.LastHeardMs - a.LastHeardMs) * float64(time.Millisecond)); {
+	case d >= vanishedAfter:
+		return a.PID
+	case d <= -vanishedAfter:
+		return b.PID
+	}
+	return 0
+}
 
 // recordName is the file name of a match record: the UTC start time and the two profile ids (no addresses).
 func recordName(s Summary) string {

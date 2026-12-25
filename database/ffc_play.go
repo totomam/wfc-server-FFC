@@ -219,15 +219,17 @@ func cookieOrNil(c uint32) *int64 {
 // SetBattleRecordFile (batch 89): the relay wrote the record of the session with NATNEG cookie between profiles a and b
 // after its ffc_battles row was written; the newest such row without a file gets it. 0 rows = no such session (a bot
 // match, or recording off when it was reserved).
-func (c *Connection) SetBattleRecordFile(cookie, a, b uint32, file string) (int64, error) {
+func (c *Connection) SetBattleRecordFile(cookie, a, b uint32, file string, vanished uint32) (int64, error) {
 	if cookie == 0 || file == "" {
 		return 0, nil
 	}
 	ctx, cancel := c.callCtx()
 	defer cancel()
-	tag, err := c.pool.Exec(ctx, `UPDATE ffc_battles SET record_file = $1 WHERE id = (SELECT id FROM ffc_battles
+	tag, err := c.pool.Exec(ctx, `UPDATE ffc_battles SET record_file = $1,
+		who_left = CASE WHEN who_left = '' THEN '' WHEN $5 = host_pid THEN 'host' WHEN $5 = guest_pid THEN 'guest' ELSE who_left END
+		WHERE id = (SELECT id FROM ffc_battles
 		WHERE natneg_cookie = $2 AND record_file IS NULL AND ((host_pid = $3 AND guest_pid = $4) OR (host_pid = $4 AND guest_pid = $3))
-		ORDER BY id DESC LIMIT 1)`, truncate(file, 128), int64(cookie), int64(a), int64(b))
+		ORDER BY id DESC LIMIT 1)`, truncate(file, 128), int64(cookie), int64(a), int64(b), int64(vanished))
 	return tag.RowsAffected(), err
 }
 

@@ -46,6 +46,19 @@ func CallMatchCommandHookForTest(pid string, cmd byte) {
 	}
 }
 
+// senderApart: the server browser connection a match command came in on is not in the sender's network, by the rule of the QR2 IP
+// check. false for the server's own messages. Under mutex.
+func senderApart(senderIP string, sender *Session) bool {
+	if senderIP == "" {
+		return false
+	}
+	ip := senderIP
+	if host, _, err := net.SplitHostPort(senderIP); err == nil {
+		ip = host
+	}
+	return !sameNetwork(ip, sender.Addr.IP.String())
+}
+
 func SendClientMessage(senderIP string, destSearchID uint64, message []byte) {
 	moduleName := "QR2/MSG"
 
@@ -161,7 +174,11 @@ func SendClientMessage(senderIP string, destSearchID uint64, message []byte) {
 		}
 
 		login := sender.login
+		apart := senderApart(senderIP, sender)
 		mutex.Unlock()
+		if apart {
+			logging.Notice(moduleName, "Match command: server browser and QR2 addresses differ") // batch 150
+		}
 		if login == nil || !login.DeviceAuthenticated {
 			logging.Error(moduleName, "Sender is not device authenticated")
 			return

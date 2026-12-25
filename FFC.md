@@ -298,6 +298,8 @@ Every game message of a relayed match is checked against what a stock DS sends (
   dropped and the match goes on. Batch 93: DWC messages of kinds 1-4 only, within the DS's own sizes.
 - **Enforced since batch 121** (`relay_value_rules_off` = log only, read live): values the game doesn't have, such as a
   side, vivosaur, zone or skill number out of range (`valueRules`). The match ends in the same way.
+  Batch 150: for both versions of the game, and also a message type, name, rank 0 or give-up the game doesn't send, and a
+  move in the other side's turn.
 - `nn_cookie_group_only` in ffc_match.json (batch 132, read live): how NATNEG cookies are matched to a match group.
 - Other checks compare the messages with what the game sends: the first difference per rule, console and match is logged
   ("message check: ...") and all are counted in the record's `check_hits`.
@@ -538,7 +540,7 @@ in database/ffc_stats.go; writes go through bounded queues off the game paths. N
 - `ffc_searches`: one row per Battle with Anyone search (GPCM status 3): started/ended, outcome `matched` (status 2/6
   or the RESV_OK, with opponent and match type when known), `cancelled` (back to the menu), `disconnect`, `timeout`
   (15 min), wait in ms. The ffcmatch hold is not separated out ("held" is not an outcome).
-- `ffc_battles.who_left`: `host`, `guest`, `both` (the other side had already left its match status) or `unknown`
+- `ffc_battles.who_left` (batch 150: a console the relay last heard 5 s or more before the other one left): `host`, `guest`, `both` (the other side had already left its match status) or `unknown`
   (NATNEG failure, timeout, restart). Empty with stats off. The players' TCP round-trip time is measured in the
   frontend process only (main.go logGPCMLoginRTT); since batch 37 only its bucket is stored (`logged_in` event).
 - `ffc_downloads`: per day, kind (`bonus` ids 1-64, `news` 65-99, `mail` 165-180, `boot` manifest + answer, `package`

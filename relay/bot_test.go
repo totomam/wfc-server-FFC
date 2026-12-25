@@ -541,6 +541,9 @@ func TestBattleBotHostQuits(t *testing.T) {
 func TestBattleBotUnexpectedGivesUp(t *testing.T) {
 	setBotTimingForTest(t)
 	botConfigForTest(t, 3)
+	c := ffcmatch.GetConfig()
+	c.RelayValueRulesOff = true // with the rules on, the relay itself ends this match (TestValueRuleEndsMatch)
+	ffcmatch.SetConfigForTest(c)
 	r, m, ds := startBotMatch(t, 600000102)
 	defer r.Close()
 	defer ds.conn.Close()

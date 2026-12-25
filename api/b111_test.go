@@ -78,7 +78,7 @@ func TestCrossplayPage(t *testing.T) {
 	if w.Code != 200 || strings.Contains(b, "{{") || !strings.Contains(w.Header().Get("Content-Security-Policy"), "default-src 'none'") {
 		t.Errorf("%d %v", w.Code, w.Header())
 	}
-	if strings.Count(b, "<details>") != strings.Count(b, "</details>") || strings.Count(b, "<details>") != 18 {
+	if strings.Count(b, "<details>") != strings.Count(b, "</details>") || strings.Count(b, "<details>") != 20 {
 		t.Errorf("%d foldouts", strings.Count(b, "<details>"))
 	}
 	en, ja, ok := strings.Cut(b[strings.Index(b, `id="en" lang`):strings.LastIndex(b, "<script>")], `id="ja" lang`)

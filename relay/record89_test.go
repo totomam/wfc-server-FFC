@@ -20,7 +20,7 @@ func TestRecordWrittenHook(t *testing.T) {
 	}
 	var calls []call
 	RecordDir = dir
-	recordWritten = func(cookie, a, b uint32, file string) { calls = append(calls, call{cookie, a, b, file}) }
+	recordWritten = func(cookie, a, b uint32, file string, _ uint32) { calls = append(calls, call{cookie, a, b, file}) }
 	t.Cleanup(func() { RecordDir, recordWritten = oldDir, oldHook })
 
 	start := time.Date(2026, 12, 20, 4, 1, 23, 0, time.UTC)

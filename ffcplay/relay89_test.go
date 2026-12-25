@@ -14,7 +14,7 @@ type recordFileStore struct {
 	updates []string
 }
 
-func (f *recordFileStore) SetBattleRecordFile(cookie, a, b uint32, file string) (int64, error) {
+func (f *recordFileStore) SetBattleRecordFile(cookie, a, b uint32, file string, vanished uint32) (int64, error) {
 	f.rmu.Lock()
 	defer f.rmu.Unlock()
 	f.updates = append(f.updates, file)
@@ -36,8 +36,8 @@ func TestBattleRelayColumns(t *testing.T) {
 	tr.reservedWith(host, guest, 3, database.BattleOrigin{})
 	tr.natnegRelay(guest, host, 0xabc, database.RelayStateFallback, "relay connection not up in time")
 	tr.natnegResult(0, host, guest, 1)
-	tr.recordWritten(0xdef, host, guest, "other.jsonl.gz") // not this session's cookie: queued as an update
-	tr.recordWritten(0xabc, guest, host, "20261220-040123_600000206_600000203.jsonl.gz")
+	tr.recordWritten(0xdef, host, guest, "other.jsonl.gz", 0) // not this session's cookie: queued as an update
+	tr.recordWritten(0xabc, guest, host, "20261220-040123_600000206_600000203.jsonl.gz", 0)
 	*now = now.Add(20 * time.Second)
 	tr.status(host, "1")
 	drain(tr)
@@ -57,7 +57,7 @@ func TestBattleRelayColumns(t *testing.T) {
 	tr.reservedWith(5, 6, 3, database.BattleOrigin{})
 	tr.natnegRelay(5, 6, 77, database.RelayStateRelayed, "ignored for relayed")
 	tr.closed(6)
-	tr.recordWritten(77, 5, 6, "late.jsonl.gz")
+	tr.recordWritten(77, 5, 6, "late.jsonl.gz", 0)
 	drain(tr)
 	if b := st.battles[1]; b.RelayState != database.RelayStateRelayed || b.FallbackWhy != "" || b.RecordFile != "" || b.NatnegCookie != 77 {
 		t.Fatalf("%+v", b)
@@ -69,7 +69,7 @@ func TestBattleRelayColumns(t *testing.T) {
 	// A new NATNEG attempt for the same reservation replaces the decision (and drops a file of the old cookie).
 	tr.reservedWith(7, 8, 3, database.BattleOrigin{})
 	tr.natnegRelay(7, 8, 1, database.RelayStateRelayed, "")
-	tr.recordWritten(1, 7, 8, "first.jsonl.gz")
+	tr.recordWritten(1, 7, 8, "first.jsonl.gz", 0)
 	tr.natnegRelay(7, 8, 2, database.RelayStateNotSelected, "")
 	tr.closed(7)
 	// No battle open: nothing (bot matches, recording off).
