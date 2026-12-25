@@ -92,10 +92,10 @@ func SendClientMessage(senderIP string, destSearchID uint64, message []byte) {
 		logging.Error(moduleName, "Destination", aurora.Cyan(destSearchID), "has no profile ID")
 		return
 	}
+	deviceAuthenticated := receiver.login != nil && receiver.login.DeviceAuthenticated
 	mutex.Unlock()
 
-	login := receiver.login
-	if login == nil || !login.DeviceAuthenticated {
+	if !deviceAuthenticated {
 		logging.Error(moduleName, "Destination", aurora.Cyan(destSearchID), "is not device authenticated")
 		return
 	}
@@ -385,9 +385,12 @@ func sendClientMessageTo(moduleName string, receiver *Session, destSessionID, pa
 				return
 			}
 			// Kick the player
-			if login := receiver.login; login != nil {
+			mutex.Lock()
+			login := receiver.login
+			receiver.login = nil
+			mutex.Unlock()
+			if login != nil {
 				gpErrorCallback(login.ProfileID, "network_error")
-				receiver.login = nil
 			}
 			return
 

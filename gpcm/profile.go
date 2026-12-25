@@ -106,11 +106,20 @@ func (g *GameSpySession) updateProfile(command common.GameSpyCommand) {
 		}
 	}
 
-	if err := db.UpdateProfile(&g.User, command.OtherValues); err != nil {
+	// Batch 138: the change is stored from a copy and taken over under the lock, like every other use of a session's User.
+	user := g.User
+	if err := saveProfile(&user, command.OtherValues); err != nil {
 		logging.Error(g.ModuleName, "Saving the profile change failed:", err)
 		g.replyError(ErrDatabase)
+		return
 	}
+	mutex.Lock()
+	g.User.FirstName, g.User.LastName, g.User.OpenHost = user.FirstName, user.LastName, user.OpenHost
+	mutex.Unlock()
 }
+
+// saveProfile is db.UpdateProfile (a test replaces it).
+var saveProfile = func(user *database.User, data map[string]string) error { return db.UpdateProfile(user, data) }
 
 func VerifyPlayerSearch(profileId uint32, sessionKey int32, gameName string) (string, bool) {
 	mutex.Lock()
