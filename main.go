@@ -326,6 +326,10 @@ func backendMain(noSignal, noReload bool) {
 	common.ShouldNotError(err)
 
 	wg := &sync.WaitGroup{}
+	if err := common.LoadLoginTicketKey("state/login_ticket.key"); err != nil {
+		logging.Error("BACKEND", "Login tickets will not outlive this run:", err)
+	}
+
 	actions := []func(bool){nas.StartServer, gpcm.StartServer, qr2.StartServer, gpsp.StartServer, serverbrowser.StartServer, race.StartServer, sake.StartServer, natneg.StartServer, api.StartServer, gamestats.StartServer, editor.StartServer}
 	wg.Add(len(actions))
 	for _, action := range actions {
