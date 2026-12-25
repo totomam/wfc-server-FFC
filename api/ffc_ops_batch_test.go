@@ -72,6 +72,13 @@ func TestFFCInfoPages(t *testing.T) {
 		if path == "/ffc/privacy" && (!strings.Contains(body, "Scrambled network codes: deleted after 30 days.") || !strings.Contains(body, "Full battle records: kept on the server for 90 days") || !strings.Contains(body, "ask us to remove them") || !strings.Contains(body, "same home connection")) {
 			t.Fatal("privacy page: no network history (batch 49)")
 		}
+		if path == "/ffc/privacy" {
+			for _, want := range []string{"in the post for your tournament set", "Discord links: until you unlink", "Server log files: kept for good", "same console or home Wi-Fi"} {
+				if !strings.Contains(body, want) {
+					t.Errorf("privacy page: %q is missing (batch 135)", want)
+				}
+			}
+		}
 		if !strings.Contains(body, "Source code (AGPL-3.0)") || !strings.Contains(body, `href="/ffc/privacy"`) {
 			t.Fatal(path, "missing footer")
 		}

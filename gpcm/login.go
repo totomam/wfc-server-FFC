@@ -380,22 +380,24 @@ func (g *GameSpySession) login(command common.GameSpyCommand) {
 			}
 		}
 	}
-	sessions[g.User.ProfileId] = g
-	mutex.Unlock()
-
+	// Batch 136: other players' connections read this session once it is in the map, so it is complete before that.
 	g.AuthToken = authToken
 	g.LoginTicket = common.GPCMLoginTicket{ProfileID: g.User.ProfileId}.Marshal()
 	g.SessionKey = rand.Int31n(290000000) + 10000000
-
 	g.DeviceAuthenticated = deviceAuth
 	g.LoggedIn = true
-
 	g.ModuleName = "GPCM:" + strconv.FormatInt(int64(g.User.ProfileId), 10)
+	sessions[g.User.ProfileId] = g
+	mutex.Unlock()
+
 	// Full friend codes are not put in every log tag any more (ops audit 2026-12-02); log it once here.
 	logging.Info(g.ModuleName, "Friend code:", common.CalcFriendCodeString(g.User.ProfileId, g.User.GsbrCode[:4]))
 
 	// Batch 47: record this login's network (a keyed hash only) and load the profile's 30-day network history.
-	g.NetHistory = recordNetHistory(g.User.ProfileId, g.RemoteAddr)
+	history := recordNetHistory(g.User.ProfileId, g.RemoteAddr)
+	mutex.Lock()
+	g.NetHistory = history
+	mutex.Unlock()
 
 	// Notify QR2 of the login
 	qr2.Login(g.User.ProfileId, g.GameCode, g.InGameName, g.ConsoleFriendCode, g.User.GsbrCode[:4], g.RemoteAddr, g.NeedsExploit, g.DeviceAuthenticated, g.User.Restricted)
@@ -479,13 +481,19 @@ func (g *GameSpySession) exLogin(command common.GameSpyCommand) {
 		logging.Warn(g.ModuleName, "Ignoring exlogin before login")
 		return
 	}
+	if g.UnitCode == UnitCodeDS {
+		logging.Warn(g.ModuleName, "Ignoring exlogin of a DS game") // batch 135: it is for the Wii only
+		return
+	}
 
 	defaultKey, deviceId := g.verifyExLoginInfo(command, g.AuthToken)
 	if deviceId == 0 {
 		return
 	}
 
-	if !g.performLoginWithDatabase(g.User.UserId, g.User.GsbrCode, 0, defaultKey, deviceId, true) {
+	user := g.User
+	if !g.performLoginWithDatabase(user.UserId, user.GsbrCode, 0, defaultKey, deviceId, true) {
+		g.User = user // batch 135: closing the connection takes this profile's session away
 		return
 	}
 

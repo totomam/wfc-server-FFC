@@ -15,7 +15,9 @@ func TestNameLimitCountsUTF16(t *testing.T) {
 		}
 	}
 	table := GetTable("dental2ds", "tbl_main_na")
-	for v, ok := range map[string]bool{strings.Repeat("a", 8): true, strings.Repeat("a", 9): false, strings.Repeat("😀", 4): true, strings.Repeat("😀", 5): false} {
+	// Batch 136: the game has no characters beyond the basic plane, so they are refused.
+	for v, ok := range map[string]bool{strings.Repeat("a", 8): true, strings.Repeat("a", 9): false, strings.Repeat("カ", 8): true, strings.Repeat("カ", 9): false,
+		"😀": false} {
 		got := table.CheckValidField("player_name", database.SakeField{Type: database.SakeFieldTypeUnicodeString, Value: v}) == ResultSuccess
 		if got != ok {
 			t.Errorf("player_name %q: accepted %v", v, got)
