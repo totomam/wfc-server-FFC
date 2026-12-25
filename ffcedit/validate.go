@@ -154,13 +154,6 @@ func (v *checker) fail(i int, f string, a ...any) bool {
 	return false
 }
 
-func (v *checker) name(file, field int) string {
-	if fd := v.c.FieldInfo(file, field); fd != nil && fd.Name != "" {
-		return fd.Name
-	}
-	return fmt.Sprintf("field 0x%02x", field)
-}
-
 // last is pn_ovl.c ovl_last: the value (file 0, field, id) will hold, the overlay's LAST row for it, else cur.
 func (v *checker) last(id, field int, cur uint32) uint32 {
 	for i := len(v.rows) - 1; i >= 0; i-- {
@@ -195,8 +188,7 @@ func (v *checker) creature(id int) *Record {
 }
 
 func baseU32(r *Record, field int) uint32 {
-	x, _ := r.base[field]
-	return uint32(x)
+	return uint32(r.base[field])
 }
 
 // form: ovl_form's per-row part (file, field known, value range).

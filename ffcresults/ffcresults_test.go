@@ -20,7 +20,6 @@ var now = time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
 type fakeStore struct {
 	links map[string]database.BattleLink
 	rows  map[string]database.BattleResult
-	fail  bool
 }
 
 func key(r database.BattleResult) string { return r.RecordFile + "#" + string(rune('0'+r.Idx)) }

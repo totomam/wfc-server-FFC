@@ -1576,7 +1576,8 @@ func (b *Bot) nextSetFor(i *discordgo.InteractionCreate, g *GuildConfig, tid int
 	if m.MsgID != "" && m.MsgChannel != "" && m.State == TMPlayable {
 		comps = linkRow("Open set post", "https://discord.com/channels/"+t.GuildID+"/"+m.MsgChannel+"/"+m.MsgID)
 	}
-	b.editReplyComps(i, NextSetText(t, m, user, name, b.cachedCodeMap()[other]), comps)
+	codes := b.cachedCodeMap()
+	b.editReplyComps(i, NextSetText(t, m, user, name, codeFor(codes[user], codes[other])), comps)
 }
 
 // ---------------------------------------------------------------- Tournament news (P2)

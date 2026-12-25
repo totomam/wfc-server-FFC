@@ -169,7 +169,7 @@ func (c *dsTestClient) handshake(conn net.Conn) (*dsTestResult, error) {
 	pms := make([]byte, 48)
 	rand.Read(pms)
 	pms[0], pms[1] = 3, 0
-	enc, err := rsa.EncryptPKCS1v15(rand.Reader, c.pub, pms)
+	enc, err := rsa.EncryptPKCS1v15(rand.Reader, c.pub, pms) //nolint:staticcheck // the consoles' TLS has nothing newer
 	if err != nil {
 		return nil, err
 	}

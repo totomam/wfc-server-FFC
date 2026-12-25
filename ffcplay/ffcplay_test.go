@@ -232,12 +232,11 @@ func sum(cs []Credit) Credit {
 }
 
 type fakeStore struct {
-	mu       sync.Mutex
-	battles  []database.Battle
-	play     map[uint32]int
-	links    [][2]uint32
-	devices  []string
-	linkFunc func(pid, ch uint32) bool
+	mu      sync.Mutex
+	battles []database.Battle
+	play    map[uint32]int
+	links   [][2]uint32
+	devices []string
 }
 
 func (f *fakeStore) InsertBattle(b database.Battle) (int64, error) {

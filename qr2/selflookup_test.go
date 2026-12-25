@@ -125,7 +125,6 @@ func TestWaitEndsWhenHostLosesSession(t *testing.T) {
 		logins[pid].session = nil
 		mutex.Unlock()
 	})
-	start = time.Now()
 	done, waited := WaitHostSelfLookup(pid, 2*time.Second)
 	if done || waited < 30*time.Millisecond || waited > 500*time.Millisecond {
 		t.Fatalf("done=%v waited=%v, want the wait to end right after the session went (~40ms)", done, waited)
