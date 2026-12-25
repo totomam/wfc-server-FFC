@@ -503,6 +503,7 @@ type DiscordProfile struct {
 	IGN        string    `json:"ign"`     // the save's in-game name (users.last_ingamesn)
 	LBName     string    `json:"lb_name"` // the modded ROM's leaderboard name (ffc_lb_names), "" when none
 	FriendCode string    `json:"friend_code"`
+	Game       string    `json:"game"` // the save's game code: VDEE (US) or VDEJ (Japan) (batch 153)
 	Device     string    `json:"device"`
 	LinkedAt   time.Time `json:"linked_at"`
 	Banned     bool      `json:"banned"` // an active game-server ban (/api/ban) on this profile
@@ -535,7 +536,7 @@ func (c *Connection) DiscordProfiles(discordID string) ([]DiscordProfile, error)
 		p.ProfileID = uint32(pid)
 		p.Banned = banned != nil && *banned
 		if len(gsbrcd) >= 4 {
-			p.FriendCode = common.CalcFriendCodeString(p.ProfileID, gsbrcd[:4])
+			p.FriendCode, p.Game = common.CalcFriendCodeString(p.ProfileID, gsbrcd[:4]), gsbrcd[:4]
 		}
 		out = append(out, p)
 	}

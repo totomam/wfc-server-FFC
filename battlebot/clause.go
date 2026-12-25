@@ -195,6 +195,36 @@ func OwnTeam(lines []Line, side int) map[int]Fighter {
 	return nil
 }
 
+// Batch 153 (player 2026-12-25: "the bot used Rallying Cry on itself to clear itself of nothing"): the attacks that only take
+// harmful effects away, from one vivosaur of the own team or from all of it. (691 and 692 heal LP as well: not here.)
+var (
+	cures     = idSet(464, 697)
+	teamCures = idSet(199, 394)
+)
+
+// statusHarmful: poisoned, asleep, scared, enraged, confused, excited (bits 2-7). A cure takes only these away; it leaves boosts
+// and the counter stance (bits 8-12) alone, whatever its text says (decomp, tested).
+const statusHarmful = 0xfc
+
+// WastedCure says why m is a cure with nothing to cure ("" = it is not).
+func WastedCure(m Move, own map[int]Fighter) string {
+	switch {
+	case m.Target[0] != m.Actor[0]:
+	case cures[m.Attack]:
+		if f, ok := own[m.Target[1]]; ok && f.Status&statusHarmful == 0 {
+			return "a cure for a vivosaur without a harmful effect"
+		}
+	case teamCures[m.Attack] && len(own) > 0:
+		for _, f := range own {
+			if f.Status&statusHarmful != 0 {
+				return ""
+			}
+		}
+		return "a cure for a team without a harmful effect"
+	}
+	return ""
+}
+
 // WastedBoost says why m is a boost for a vivosaur of the own team that may not live to use it ("" = it is not).
 func WastedBoost(m Move, own map[int]Fighter) string {
 	if !boosts[m.Attack] || m.Target[0] != m.Actor[0] {

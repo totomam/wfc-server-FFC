@@ -124,3 +124,36 @@ func TestWastedBoost(t *testing.T) {
 		t.Error("no state: the move stays")
 	}
 }
+
+func TestWastedCure(t *testing.T) {
+	own := map[int]Fighter{1: {500, 500, 0}, 2: {300, 400, 4}, 3: {200, 400, 1024}, 5: {100, 400, 1024 | 64}}
+	at := func(attack, side, slot int) Move {
+		return Move{Actor: [2]int{1, 1}, Target: [2]int{side, slot}, Attack: attack}
+	}
+	for _, c := range []struct {
+		name string
+		m    Move
+		ok   bool
+	}{
+		{"Rallying Cry on itself without any effect (recorded battle)", at(697, 1, 1), false},
+		{"Mother's Care for one without any effect", at(464, 1, 1), false},
+		{"Rallying Cry for a poisoned one", at(697, 1, 2), true},
+		{"Rallying Cry for a hardened one: it keeps that", at(697, 1, 3), false},
+		{"Rallying Cry for a confused and hardened one", at(697, 1, 5), true},
+		{"a cure for the whole team, one is poisoned", at(199, 1, 1), true},
+		{"a cure that heals too", at(691, 1, 1), true},
+		{"Rallying Cry for one the state doesn't have", at(697, 1, 4), true},
+		{"Harden for one without any effect", at(10, 1, 1), true},
+		{"an attack", at(184, 0, 1), true},
+	} {
+		if why := WastedCure(c.m, own); (why == "") != c.ok {
+			t.Errorf("%s: %q", c.name, why)
+		}
+	}
+	if WastedCure(at(697, 1, 1), nil) != "" || WastedCure(at(394, 1, 1), nil) != "" {
+		t.Error("no state: the move stays")
+	}
+	if healthy := (map[int]Fighter{1: {500, 500, 0}, 3: {200, 400, 0x1f00}}); WastedCure(at(394, 1, 1), healthy) == "" {
+		t.Error("a cure for a whole team with only helpful effects")
+	}
+}

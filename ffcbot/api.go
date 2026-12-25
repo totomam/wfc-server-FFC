@@ -119,6 +119,7 @@ type Profile struct {
 	IGN        string    `json:"ign"`     // the save's in-game name
 	LBName     string    `json:"lb_name"` // the modded ROM's leaderboard name
 	FriendCode string    `json:"friend_code"`
+	Game       string    `json:"game"` // VDEE or VDEJ; "" from a server older than batch 153
 	Device     string    `json:"device"`
 	LinkedAt   time.Time `json:"linked_at"`
 	Banned     bool      `json:"banned"` // an active game-server ban
@@ -134,6 +135,9 @@ func (a *ServerAPI) Profiles(ctx context.Context, discordID string) ([]Profile, 
 		q = "discord_id=" + url.QueryEscape(discordID)
 	}
 	err := a.do(ctx, "GET", "/api/ffc/bot/profiles?"+q, nil, &out)
+	for _, p := range out.Profiles {
+		noteGame(p)
+	}
 	return out.Profiles, err
 }
 
