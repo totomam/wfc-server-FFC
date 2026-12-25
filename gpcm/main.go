@@ -97,6 +97,7 @@ func StartServer(reload bool) {
 	battlebot.SetAnyoneHook(ffcplay.BotMatch) // batch 147
 	battlebot.UsedTeamsFile = "state/bot_used_teams.json"
 	battlebot.MemoryFile = "state/bot_last_fives.json"
+	battlebot.StartForgetting()
 	configureStats(config.FFCStats)
 
 	if reload {
