@@ -96,6 +96,7 @@ func StartServer(reload bool) {
 	ffcplay.SetOriginLookup(battleOriginPIDs) // batch 89: Battle with Anyone rows (reserved over QR2)
 	battlebot.SetAnyoneHook(ffcplay.BotMatch) // batch 147
 	battlebot.UsedTeamsFile = "state/bot_used_teams.json"
+	battlebot.MemoryFile = "state/bot_last_fives.json"
 	configureStats(config.FFCStats)
 
 	if reload {

@@ -8,6 +8,7 @@ import (
 	"math/rand"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf16"
 
@@ -47,6 +48,7 @@ type aiOp struct {
 	hex  string
 	seq  uint64
 	opp  [5]int // aiPick: the host's five preview rows
+	host uint32 // aiPick: whose they are
 	// aiTeam
 	team   battlebot.Team
 	extras [2]battlebot.Extra
@@ -85,6 +87,9 @@ type aiDriver struct {
 	closed   bool
 	lastMs   int
 	decision int
+	// batch 155, a trial: this battle keeps the two attack rules (keepClause, attackFirst); a coin decides at its start.
+	attackRules atomic.Bool
+	attacked    bool // the bot's turn has had a damaging attack or a Charge (only the driver's goroutine uses it)
 	// batch 87 counter-pick: picking holds the setup back until the pick for the current lobby is made; picked is the
 	// fielded three of the last pick and pickNote how it was made (for the record and log).
 	picking  bool
@@ -288,11 +293,13 @@ func (d *aiDriver) do(op aiOp) error {
 			return errors.New("the AI did not take a message")
 		}
 	case aiReset:
+		d.attacked = false
 		if _, err := d.sim.Do(map[string]any{"op": "reset"}, d.timeout); err != nil {
 			return err
 		}
 	case aiPick:
 		d.counterPick(op.opp)
+		battlebot.Remember(op.host, op.opp) // batch 155: for the next battle
 	case aiTeam:
 		d.mu.Lock()
 		d.team, d.extras = op.team, op.extras
@@ -338,6 +345,43 @@ func (d *aiDriver) do(op aiOp) error {
 	return nil
 }
 
+// endsTurn reports whether a's last message ends the bot's turn.
+func (a *aiAnswer) endsTurn() bool {
+	return len(a.wires) > 0 && binary.LittleEndian.Uint32(a.wires[len(a.wires)-1]) == idEndTurn
+}
+
+// played notes what the bot does now: m (when attack is set) or a's end of the turn.
+func (d *aiDriver) played(a *aiAnswer, m battlebot.Move, attack bool) *aiAnswer {
+	switch {
+	case a.endsTurn():
+		d.attacked = false
+	case attack && (battlebot.Damaging(m) || battlebot.Charges(m)):
+		d.attacked = true
+	}
+	return a
+}
+
+// attackFirst (batch 155): the AI wants to end a turn in which the bot has not attacked, although it could. The normal level's
+// damaging attack is played instead, when it has one.
+func (d *aiDriver) attackFirst(a *aiAnswer, lines []Line, opp map[int]bool, check func(battlebot.Move) string) (*aiAnswer, error) {
+	conf := ffcmatch.GetConfig()
+	if !d.attackRules.Load() || d.attacked || d.level == "normal" || !battlebot.CanDamage(battlebot.LegalMoves(lines, botSide), opp, conf.BattleBotClauseOff) {
+		return d.played(a, battlebot.Move{}, false), nil
+	}
+	ls, err := d.sim.Do(map[string]any{"op": "choose", "side": botSide, "level": "normal", "time_ms": clauseThinkTime.Milliseconds()}, d.timeout)
+	if err != nil {
+		return nil, err
+	}
+	if b, err := parseChoose(ls, botSide); err == nil && len(b.wires) > 0 {
+		if m, attack := battlebot.ChosenMove(ls); attack && battlebot.Damaging(m) && check(m) == "" {
+			logging.Info("RELAY", "battle bot attacks before it ends its turn: attack", aurora.Cyan(m.Attack))
+			b.stalled = a.stalled
+			return d.played(b, m, true), nil
+		}
+	}
+	return d.played(a, battlebot.Move{}, false), nil
+}
+
 // keepClause (batch 115) replaces an attack that would break the tournament's confusion clause, or (batch 117, 153) a boost
 // wasted on a dying vivosaur or a cure with nothing to cure: by what a weaker level
 // of the AI would do (it answers at once), else by the legal attack that spends most FP, else the bot ends its turn.
@@ -347,11 +391,11 @@ func (d *aiDriver) keepClause(a *aiAnswer, lines []Line) (*aiAnswer, error) {
 	}
 	m, isAttack := battlebot.ChosenMove(lines)
 	opp, ok := battlebot.Opponents(lines, botSide)
-	if !isAttack || !ok {
-		return a, nil
+	if !ok || !isAttack && !a.endsTurn() {
+		return d.played(a, m, isAttack), nil
 	}
 	own, clauseOff := battlebot.OwnTeam(lines, botSide), ffcmatch.GetConfig().BattleBotClauseOff
-	rule := "keeps the confusion clause"
+	rule, statusRule := "keeps the confusion clause", false
 	check := func(m battlebot.Move) (why string) {
 		if !clauseOff {
 			why = battlebot.ClauseBreach(m, opp)
@@ -362,14 +406,25 @@ func (d *aiDriver) keepClause(a *aiAnswer, lines []Line) (*aiAnswer, error) {
 		if why == "" {
 			why = battlebot.WastedCure(m, own)
 		}
+		if why == "" && statusRule {
+			why = battlebot.StatusOnly(m, opp)
+		}
 		return why
+	}
+	statusRule = d.attackRules.Load() && battlebot.CanDamage(battlebot.LegalMoves(lines, botSide), opp, clauseOff)
+	if !isAttack {
+		return d.attackFirst(a, lines, opp, check)
 	}
 	why := check(m)
 	if why == "" {
-		return a, nil
+		return d.played(a, m, true), nil
 	}
+	needDamage := false
 	if clauseOff || battlebot.ClauseBreach(m, opp) == "" {
 		rule = "skips a wasted move"
+		if needDamage = statusRule && battlebot.StatusOnly(m, opp) != ""; needDamage {
+			rule = "attacks instead of a status move"
+		}
 	}
 	instead := func(what string) {
 		logging.Info("RELAY", "battle bot "+rule+": not attack", aurora.Cyan(m.Attack), "("+why+"),", what)
@@ -392,9 +447,9 @@ func (d *aiDriver) keepClause(a *aiAnswer, lines []Line) (*aiAnswer, error) {
 		}
 		b.stalled = a.stalled
 		o, attack := battlebot.ChosenMove(ls)
-		if attack && check(o) == "" {
+		if attack && check(o) == "" && (!needDamage || battlebot.Damaging(o)) {
 			instead("the " + level + " level's move instead")
-			return b, nil
+			return d.played(b, o, true), nil
 		}
 		if !attack && other == nil {
 			other, otherLevel = b, level
@@ -403,13 +458,15 @@ func (d *aiDriver) keepClause(a *aiAnswer, lines []Line) (*aiAnswer, error) {
 	b := *a
 	if o, found := battlebot.OtherMove(battlebot.LegalMoves(lines, botSide), opp); found && rule != "skips a wasted move" {
 		instead("another attack instead")
+		d.played(&b, o, true)
 		b.wires = [][]byte{battlebot.AttackMessage(o)}
 	} else if other != nil {
 		instead("no attack: the " + otherLevel + " level's move instead")
-		return other, nil
+		return d.played(other, battlebot.Move{}, false), nil
 	} else {
 		instead("it ends its turn")
 		b.wires = [][]byte{binary.LittleEndian.AppendUint32(nil, idEndTurn)}
+		d.attacked = false
 	}
 	return &b, nil
 }
@@ -613,11 +670,11 @@ func (d *aiDriver) teamReady() (lobby []byte, setup [][]byte, ok, setupOK bool) 
 }
 
 // pick queues a counter-pick against the host's lobby preview rows. The setup is held until it is made.
-func (d *aiDriver) pick(opp [5]int) {
+func (d *aiDriver) pick(host uint32, opp [5]int) {
 	d.mu.Lock()
 	d.picking = true
 	d.mu.Unlock()
-	d.queue(aiOp{kind: aiPick, opp: opp})
+	d.queue(aiOp{kind: aiPick, opp: opp, host: host})
 }
 
 // counterPick picks the bot's three of its five against the host's five (battlebot.CounterPick: the trio model's

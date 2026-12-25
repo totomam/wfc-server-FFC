@@ -160,7 +160,7 @@ type botSession struct {
 // It picks the match's team and starts its AI process; an error (no team, the process cap) registers nothing.
 func (r *Relay) ExpectBot(cookie uint32, hostPid uint32, hostIP net.IP, reg xplay.Region, botPid uint32, m *battlebot.Match) error {
 	rng := rand.New(rand.NewSource(time.Now().UnixNano()))
-	team, extras, err := battlebot.PickTeam(rng, m.Anyone)
+	team, extras, err := battlebot.PickTeamFor(hostPid, rng, m.Anyone)
 	if err != nil {
 		return err
 	}
@@ -318,7 +318,7 @@ func (b *botSession) game(out *[]outPacket, id uint32, body []byte, now time.Tim
 			// host's real setup). Battle with Anyone has no pick screen: the pool's strongest three, as listed.
 			if !b.m.Anyone {
 				if opp, ok := battlebot.LobbyRows(body); ok {
-					b.ai.pick(opp)
+					b.ai.pick(b.p.pidA, opp)
 				} else {
 					b.ai.setPickNote("no counter-pick: the host's preview was not readable")
 				}
@@ -460,6 +460,11 @@ func (b *botSession) startBattle(out *[]outPacket, setup []byte) {
 	}
 	if b.battles > 1 {
 		b.ai.reset()
+	}
+	attack := rand.Intn(100) < ffcmatch.GetConfig().BattleBotAttackRules
+	b.ai.attackRules.Store(attack)
+	if rc := b.p.rec; rc != nil && len(rc.botAttack) < 64 {
+		rc.botAttack = append(rc.botAttack, attack)
 	}
 	b.ai.msg(0, setup)
 	logging.Info("RELAY", "battle bot", aurora.Cyan(b.p.pidB), "battle", aurora.Cyan(b.battles), "with host", aurora.Cyan(b.p.pidA))
@@ -629,7 +634,7 @@ func (b *botSession) post(out *[]outPacket, body []byte, now time.Time) {
 // nextTeam brings another team for the rematch (batch 105, owner: the bot rotates its teams). If none can be read it
 // keeps the one it has.
 func (b *botSession) nextTeam() {
-	team, extras, err := battlebot.PickTeam(b.rng, b.m.Anyone)
+	team, extras, err := battlebot.PickTeamFor(b.p.pidA, b.rng, b.m.Anyone)
 	if err != nil {
 		logging.Warn("RELAY", "battle bot", aurora.Cyan(b.p.pidB), "keeps its team:", err.Error())
 		return

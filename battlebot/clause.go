@@ -129,11 +129,11 @@ func ClauseBreach(m Move, opp map[int]bool) string {
 	return ""
 }
 
-// OtherMove picks the replacement the clause allows from the legal ones: without a rotation, at an opponent, the one that
+// OtherMove picks the replacement the clause allows from the legal ones: without a rotation, at an opponent and with damage, the one that
 // spends most FP (the first of equals).
 func OtherMove(legal []Move, opp map[int]bool) (best Move, ok bool) {
 	for _, m := range legal {
-		if m.Shift != 0 || m.Target[0] == m.Actor[0] || ClauseBreach(m, opp) != "" {
+		if m.Shift != 0 || !Damaging(m) || ClauseBreach(m, opp) != "" {
 			continue
 		}
 		if _, alive := opp[m.Target[1]]; !alive {
@@ -238,4 +238,41 @@ func WastedBoost(m Move, own map[int]Fighter) string {
 		return "a boost for a vivosaur that is dying of poison"
 	}
 	return ""
+}
+
+// Batch 155 (all recorded bot battles, 2026-12-25): attacks that only cause a status and do no damage. While two or more opponents
+// were left, the bot was clearly worse off after them than after an attack from a like position. Poison and the last opponent
+// showed no loss, so poison moves are not in the list.
+var statusOnly = idSet(41, 114, 132, 161, 170, 204, 211, 226, 238, 243, 260, 266, 270, 274, 282, 374, 379, 390, 403, 426, 438,
+	528, 690, 702, 703, 706, 707, 709, 718, 732, 760, 761, 765, 775)
+
+// noDamage are the other attacks on an opponent without damage: poison moves and Power Scale.
+var noDamage = idSet(20, 52, 54, 71, 263, 278, 382, 383, 679, 701, 704, 705, 745)
+
+const chargeAttack = 687 // Charge: the next attack does more, so a turn without an attack makes sense after it
+
+// Charges reports whether m is Charge.
+func Charges(m Move) bool { return m.Attack == chargeAttack }
+
+// Damaging reports whether m is an attack on an opponent that does damage.
+func Damaging(m Move) bool {
+	return m.Target[0] != m.Actor[0] && !statusOnly[m.Attack] && !noDamage[m.Attack] && !infection[m.Attack]
+}
+
+// CanDamage reports whether legal has a damaging attack that the confusion clause allows.
+func CanDamage(legal []Move, opp map[int]bool, clauseOff bool) bool {
+	for _, m := range legal {
+		if _, alive := opp[m.Target[1]]; alive && Damaging(m) && (clauseOff || ClauseBreach(m, opp) == "") {
+			return true
+		}
+	}
+	return false
+}
+
+// StatusOnly says why m is given up for a damaging attack ("" = it is not).
+func StatusOnly(m Move, opp map[int]bool) string {
+	if m.Target[0] == m.Actor[0] || !statusOnly[m.Attack] || len(opp) < 2 {
+		return ""
+	}
+	return "a status without damage while several opponents are left"
 }

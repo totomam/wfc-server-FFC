@@ -1,0 +1,324 @@
+package battlebot
+
+import (
+	"encoding/json"
+	"errors"
+	"math/rand"
+	"os"
+	"slices"
+	"sort"
+	"strconv"
+	"sync"
+
+	"wwfc/ffcmatch"
+	"wwfc/logging"
+)
+
+// Batch 155 (owner: "remember your last team", "stronger teams against S-tier players"): in friend battles the bot chooses its five
+// by the five this player showed in their last friend battle against it, as a returning rival would. It never uses the preview of
+// the battle it is about to play for that. The first battle with a player, and Battle with Anyone, go through all teams as before.
+
+const (
+	rememberBest   = 20   // the bot draws one of this many best rosters
+	rememberStrong = 10   // ... of the stronger sets
+	rememberMax    = 5000 // players; the longest unseen go first
+	strongTier     = 2    // this many S or A tier vivosaurs in the player's five bring the stronger sets
+)
+
+// topTier are the species of the S+, S and A tiers (row numbers).
+var topTier = idSet(1, 8, 16, 22, 23, 25, 36, 47, 48, 56, 57, 58, 60, 63, 64, 65, 66, 72, 73, 77, 79, 90, 92, 93, 94, 98, 99, 101, 102, 104,
+	111, 113, 115, 116, 117, 119, 120, 121, 123, 128, 129, 132, 133, 135, 136, 137, 141, 142, 143, 145, 150, 152, 153, 154,
+	155, 156, 157, 158, 160, 161, 162, 163, 164, 165, 166, 167, 172, 173, 174, 175, 176, 177, 178, 179, 180, 190, 201, 210)
+
+// memory is what the bot knows about one player.
+type memory struct {
+	Five [5]int   `json:"five"`          // the last preview of a friend battle
+	At   int64    `json:"at"`            // when (unix time)
+	Met  []string `json:"met,omitempty"` // Team.ID of the rosters brought since all good ones were used
+	best []Team   // the rosters that do best against Five; not saved
+}
+
+var (
+	MemoryFile  string // "" = memory only (tests)
+	memMu       sync.Mutex
+	memories    = map[uint32]*memory{}
+	memRead     bool
+	memFileMu   sync.Mutex
+	strongMu    sync.Mutex
+	strongKey   string
+	strongTeams []Team
+)
+
+func readMemories() { // under memMu
+	if memRead || MemoryFile == "" {
+		return
+	}
+	memRead = true
+	data, err := os.ReadFile(MemoryFile)
+	if errors.Is(err, os.ErrNotExist) {
+		return
+	}
+	got := map[uint32]*memory{}
+	if err == nil {
+		err = json.Unmarshal(data, &got)
+	}
+	if err != nil {
+		logging.Warn("BATTLEBOT", "Remembered teams not read, starting over:", err)
+		return
+	}
+	for host, m := range got {
+		if m != nil && memories[host] == nil {
+			memories[host] = m
+		}
+	}
+}
+
+// forgetOld drops what is older than the setting allows and keeps the list short. Under memMu.
+func forgetOld() {
+	oldest := Now().AddDate(0, 0, -ffcmatch.GetConfig().BattleBotRememberDays).Unix()
+	var hosts []uint32
+	for host, m := range memories {
+		if m.At < oldest {
+			delete(memories, host)
+		} else {
+			hosts = append(hosts, host)
+		}
+	}
+	if len(hosts) > rememberMax {
+		sort.Slice(hosts, func(i, j int) bool { return memories[hosts[i]].At < memories[hosts[j]].At })
+		for _, host := range hosts[:len(hosts)-rememberMax] {
+			delete(memories, host)
+		}
+	}
+}
+
+func saveMemories() {
+	memFileMu.Lock()
+	defer memFileMu.Unlock()
+	memMu.Lock()
+	file := MemoryFile
+	data, err := json.Marshal(memories)
+	memMu.Unlock()
+	if file == "" {
+		return
+	}
+	if err == nil {
+		if err = os.WriteFile(file+".tmp", data, 0o600); err == nil {
+			err = os.Rename(file+".tmp", file)
+		}
+	}
+	if err != nil {
+		logging.Warn("BATTLEBOT", "Remembered teams not saved:", err)
+	}
+}
+
+// Remember keeps the five host showed in a friend battle and works out the rosters for the next one (about 50 ms: not under a lock).
+func Remember(host uint32, five [5]int) {
+	if ffcmatch.GetConfig().BattleBotRememberDays <= 0 {
+		return
+	}
+	best := rostersAgainst(five)
+	memMu.Lock()
+	readMemories()
+	m := memories[host]
+	if m == nil {
+		m = &memory{}
+		memories[host] = m
+	}
+	if !sameFive(m.Five, five) {
+		m.Met = nil
+	}
+	m.Five, m.At, m.best = five, Now().Unix(), best
+	forgetOld()
+	memMu.Unlock()
+	if MemoryFile != "" {
+		go saveMemories()
+	}
+}
+
+func sameFive(a, b [5]int) bool {
+	sort.Ints(a[:])
+	sort.Ints(b[:])
+	return a == b
+}
+
+// rememberedTeam draws a roster for host by its last five; ok = false: nothing is known, or it can't be worked out.
+func rememberedTeam(host uint32, rng *rand.Rand) (t Team, ok bool) {
+	if ffcmatch.GetConfig().BattleBotRememberDays <= 0 {
+		return t, false
+	}
+	memMu.Lock()
+	readMemories()
+	forgetOld()
+	m := memories[host]
+	if m == nil {
+		memMu.Unlock()
+		return t, false
+	}
+	five, best := m.Five, m.best
+	memMu.Unlock()
+	if best == nil { // after a restart
+		best = rostersAgainst(five)
+	}
+	if len(best) == 0 {
+		return t, false
+	}
+	memMu.Lock()
+	defer memMu.Unlock()
+	if m = memories[host]; m == nil {
+		return t, false
+	}
+	if sameFive(m.Five, five) {
+		m.best = best
+	}
+	var left []Team
+	for _, b := range best {
+		if !slices.Contains(m.Met, b.ID) {
+			left = append(left, b)
+		}
+	}
+	if len(left) == 0 {
+		left = best
+		if last := m.Met[len(m.Met)-1]; len(best) > 1 {
+			left = slices.DeleteFunc(slices.Clone(best), func(b Team) bool { return b.ID == last })
+		}
+		m.Met = nil
+	}
+	t = left[rng.Intn(len(left))]
+	m.Met = append(m.Met, t.ID)
+	if MemoryFile != "" {
+		go saveMemories()
+	}
+	return t, true
+}
+
+// rostersAgainst are the rosters of five whose best three have the highest worst case against five, best first: of the pool, or of the
+// stronger sets when five has several top tier vivosaurs. nil = no model, no pool or an unreadable preview.
+func rostersAgainst(five [5]int) []Team {
+	m, err := LoadTrioModel(ffcmatch.GetConfig().BattleBotCounterPickPath())
+	if err != nil || len(trios(five)) == 0 {
+		return nil
+	}
+	teams, err := Pool()
+	if err != nil {
+		return nil
+	}
+	n, top := rememberBest, 0
+	for _, r := range five {
+		if topTier[r] {
+			top++
+		}
+	}
+	if top >= strongTier {
+		if s := strongPool(); len(s) > 0 {
+			teams, n = s, rememberStrong
+		}
+	}
+	type scored struct {
+		t Team
+		v float64
+	}
+	var s []scored
+	for _, t := range teams {
+		if len(t.Bench) == 2 {
+			_, v := m.Best([5]int{t.Rows[0], t.Rows[1], t.Rows[2], t.Bench[0].Row, t.Bench[1].Row}, five)
+			s = append(s, scored{t, v})
+		}
+	}
+	sort.SliceStable(s, func(i, j int) bool { return s[i].v > s[j].v })
+	out := make([]Team, 0, n)
+	for i := 0; i < len(s) && i < n; i++ {
+		out = append(out, s[i].t)
+	}
+	return out
+}
+
+// strongPool reads battle_bot_strong_teams (ffc-assets replay/bot_sets5.json, lists "boss" and "daily": "rows" are five, "base_trio"
+// the three to field when nothing is picked). nil = switched off or not readable.
+func strongPool() []Team {
+	path := ffcmatch.GetConfig().BattleBotStrongTeams
+	if path == "" {
+		return nil
+	}
+	st, err := os.Stat(path)
+	if err != nil {
+		logging.Warn("BATTLEBOT", "Stronger teams:", err)
+		return nil
+	}
+	key := path + st.ModTime().String()
+	strongMu.Lock()
+	defer strongMu.Unlock()
+	if key == strongKey {
+		return strongTeams
+	}
+	strongKey, strongTeams = key, nil
+	data, err := os.ReadFile(path)
+	var lists map[string]json.RawMessage
+	if err == nil {
+		err = json.Unmarshal(data, &lists)
+	}
+	if err != nil {
+		logging.Warn("BATTLEBOT", "Stronger teams:", err)
+		return nil
+	}
+	for _, name := range []string{"boss", "daily"} {
+		var sets []struct {
+			Rows, Kaseki []int
+			Trio         []int `json:"base_trio"`
+		}
+		if json.Unmarshal(lists[name], &sets) != nil {
+			continue
+		}
+		for i, s := range sets {
+			if t, ok := strongTeam(s.Rows, s.Kaseki, s.Trio); ok {
+				t.ID = "strong/" + name + "/" + strconv.Itoa(i+1)
+				strongTeams = append(strongTeams, t)
+			}
+		}
+	}
+	logging.Notice("BATTLEBOT", "Stronger teams:", len(strongTeams))
+	return strongTeams
+}
+
+func strongTeam(rows, kaseki, trio []int) (t Team, ok bool) {
+	if len(rows) != 5 || len(kaseki) != 5 || len(trio) != 3 {
+		return t, false
+	}
+	seen := map[int]bool{}
+	n := 0
+	for i, r := range rows {
+		if r < 1 || r > maxRow || seen[r] {
+			return t, false
+		}
+		seen[r] = true
+		if p := slices.Index(trio, r); p >= 0 {
+			t.Rows[p], t.Kaseki[p] = r, kaseki[i]
+			n++
+		} else {
+			t.Bench = append(t.Bench, Extra{Row: r, Kaseki: kaseki[i]})
+		}
+	}
+	return t, n == 3
+}
+
+// PickTeamFor is PickTeam for a friend battle with host: by the five it showed last time, when the bot knows it.
+func PickTeamFor(host uint32, rng *rand.Rand, anyone bool) (Team, [2]Extra, error) {
+	if !anyone {
+		if t, ok := rememberedTeam(host, rng); ok {
+			extras := [2]Extra{t.Bench[0], t.Bench[1]}
+			t.Lobby = [5]int{t.Rows[0], t.Rows[1], t.Rows[2], extras[0].Row, extras[1].Row}
+			return t, extras, nil
+		}
+	}
+	return PickTeam(rng, anyone)
+}
+
+// ResetMemoryForTest forgets everybody (tests only).
+func ResetMemoryForTest() {
+	memMu.Lock()
+	memories, memRead = map[uint32]*memory{}, false
+	memMu.Unlock()
+	strongMu.Lock()
+	strongKey, strongTeams = "", nil
+	strongMu.Unlock()
+}

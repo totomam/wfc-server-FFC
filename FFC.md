@@ -273,6 +273,16 @@ relay), `relay/bot.go` + `relay/bot_ai.go` (the bot itself, side 1). Everything 
   battle or outside one, or whose setup stays incomplete for 20 s, is disconnected.
 - A move the confusion clause or the wasted-move check rules out is replaced by the first allowed one of: a weaker
   level's attack, another attack from the list (not for a wasted move), a weaker level's rotation or end turn, end turn.
+- Friend battles, which team (batch 155): with `battle_bot_remember_days` (0 = off) the bot draws from the 20 pool rosters that do best
+  against the five this player showed in their last friend battle, if that was at most so many days ago; none twice before all 20
+  were used. `battle_bot_strong_teams` (""; ffc-assets `replay/bot_sets5.json`, lists "boss" and "daily") = when that five had two or
+  more S or A tier vivosaurs, from the 10 best of these sets instead. The first battle with a player and Battle with Anyone go
+  through all teams as before; the preview of the coming battle is never used for this. The fives are in
+  `state/bot_last_fives.json` (profile id, row numbers, date; private). To forget a player, stop the server and remove the entry.
+- Attack rules (batch 155, a trial): in `battle_bot_attack_rules_pct` percent of its battles (0 = none, the default; read live
+  at the start of a battle) a status move without damage (poison moves excepted) gives way to a damaging attack while two or more
+  opponents are left, and when the AI ends a turn in which the bot has not attacked, the normal level's attack is played instead,
+  if it has one. The relay record says which battles had them (`battle_bot_attack_rules`, one per battle).
 - Rank: the bot's 0x100ba has the rank from the host's (the lower of both players', at most 20), so both get the same FP.
 - Team: every battle, a rematch too, brings another pool entry; none comes twice before all have been used (kept
   over restarts in `state/bot_used_teams.json`; delete it to start over). `team` builds the bot's 0x100ba + 3x 0x100d1 (fielded `rows`/`kaseki`, the bot's name, a fresh seed per battle); the
