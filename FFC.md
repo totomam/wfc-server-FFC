@@ -3,7 +3,7 @@
 Fork of [WiiLink24/wfc-server](https://github.com/WiiLink24/wfc-server) (AGPL-3.0, see LICENSE) to host
 **Fossil Fighters: Champions** (VDEE, GameSpy `dental2ds`) online: regular PvP and Team Plaza.
 
-Branch `ffc` = upstream `main` + two FFC patches:
+The branch `release` is what runs. It began as upstream `main` + two FFC patches and has grown far past them (this file is the guide):
 1. `nas`: fix the `/pr` name check for DS games (any DS game).
 2. `sake`: Team Plaza support (Sake ops, tables `dental2ds/tbl_main_na` (US) and `dental2ds/tbl_main` (Japan), one shared Plaza: `sake/ffc_plaza_shared.go`, off with `plaza_separate` in ffc_match.json; game ID 3026).
 
@@ -16,6 +16,8 @@ deploy/vultr_setup.sh) clears IP addresses (profiles' last IP, IPs in the event 
 raw battle reports, device IDs and ownership checks are kept for good; country counts stay daily totals only, never a
 precise location;
 webhooks never carry IPs, device IDs or friend codes (logging/webhook.go).
+The same command also clears old rows of `ffc_net_history` (30 days) and `ffc_console_checks`. For a deletion request,
+`wwfc delete-console-check <profile id>` removes one console's row from the latter.
 Restore page contact (batch 28, owner: "Instead of a mod it has to be specifically me"; "My username is @totomam"):
 /ffc/restore_fc tells players to "message @totomam in our Discord" (config.xml `ownerContactName`, default
 `@totomam`; plain text, put in with textContent) plus the invite link, instead of asking a mod or posting the R-code.
@@ -316,6 +318,7 @@ Every game message of a relayed match is checked against what a stock DS sends (
 ## Abuse limits (ffc-decomp ROADMAP #69, API part)
 - Public `/api/ffc/*` reads: per client IP 20 requests burst, 60/min refill (HTTP 429 + Retry-After); loaded match
   rows cached 15 s per time window. Admin endpoints (secret) unlimited.
+- Open connections (batch 103, package `connlimit`): 1024 per port and 64 per client address; over it a connection is closed at once.
 - Game protocols (package `ffclimit`, per client IP token buckets; burst, refill/s): GPCM new connections 20, 1/3 s
   and login commands 20, 1/3 s (over: connection closed / login error); GPCM packets 200, 20/s; server browser 120,
   10/s (over: connection closed); QR2 UDP 600, 100/s and NATNEG UDP 400, 60/s (over: dropped); NAS HTTP 120, 10/s and

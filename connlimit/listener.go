@@ -123,6 +123,9 @@ type conn struct {
 	once sync.Once
 }
 
+// NetConn is the accepted connection itself; close it only through Close, which gives the slot back.
+func (c *conn) NetConn() net.Conn { return c.Conn }
+
 func (c *conn) Close() error {
 	err := c.Conn.Close()
 	c.once.Do(func() { c.l.release(c.key) })

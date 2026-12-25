@@ -241,7 +241,11 @@ func handleStorageRequest(w http.ResponseWriter, r *http.Request) {
 			logging.Info(moduleName, "Profile", aurora.Cyan(profileId), aurora.Yellow(soap.Body.Data.XMLName.Local), "game", aurora.Cyan(gameInfo.Name),
 				"table", aurora.Cyan(logging.SafeValue(soap.Body.Data.TableID)), "request bytes", len(body))
 			countPlaza(gameInfo, soap.Body.Data.XMLName.Local, profileId)
-			response.Body = handler(moduleName, profileId, gameInfo, soap.Body.Data)
+			if writeRefused(moduleName, soap.Body.Data.XMLName.Local, profileId) {
+				response.Body.setResultTag(xmlName, ResultNoPermission)
+			} else {
+				response.Body = handler(moduleName, profileId, gameInfo, soap.Body.Data)
+			}
 		}
 	} else {
 		logging.Error(moduleName, "Invalid SOAPAction or XML request:", aurora.Cyan(logging.SafeValue(headerAction)))
@@ -265,6 +269,27 @@ func handleStorageRequest(w http.ResponseWriter, r *http.Request) {
 	if _, err := w.Write(payload); err != nil {
 		logging.Error(moduleName, "Failed to write response:", err)
 	}
+}
+
+// profileBanned is db.ProfileBanned (a test replaces it).
+var profileBanned = func(profileId uint32) (bool, error) { return db.ProfileBanned(profileId) }
+
+// writeRefused (batch 147): a banned player changes nothing here; reading stays possible.
+func writeRefused(moduleName, action string, profileId uint32) bool {
+	switch action {
+	case "CreateRecord", "UpdateRecord", "DeleteRecord", "RateRecord":
+	default:
+		return false
+	}
+	banned, err := profileBanned(profileId)
+	if err != nil {
+		logging.Error(moduleName, "Failed to look up a ban:", err) // the request itself will report a database that is down
+		return false
+	}
+	if banned {
+		logging.Notice(moduleName, "Refused", action, "of banned profile", aurora.Cyan(profileId))
+	}
+	return banned
 }
 
 // writeSoapFault replies with a SOAP 1.1 fault instead of an empty body.

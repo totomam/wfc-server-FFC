@@ -210,6 +210,15 @@ func (c *Connection) SearchUserBan(profileId uint32, ngDeviceId uint32, ipAddres
 	return tos, issued, expires, reason, bannedProfileId, gsbrCode, inGameName, err
 }
 
+// ProfileBanned reports whether the profile, or another save of the same console, has an active ban (the login rule).
+func (c *Connection) ProfileBanned(profileId uint32) (banned bool, err error) {
+	ctx, cancel := c.callCtx()
+	defer cancel()
+	err = c.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM users u WHERE `+activeBanSQL+` AND (u.profile_id = $1
+		OR (u.user_id <> 0 AND u.user_id = (SELECT user_id FROM users WHERE profile_id = $1))))`, int64(profileId)).Scan(&banned)
+	return banned, err
+}
+
 // DeleteUsersForTest removes the rows of the given user ids (live-database tests of other packages only).
 func (c *Connection) DeleteUsersForTest(userIDs ...uint64) error {
 	ctx, cancel := c.callCtx()

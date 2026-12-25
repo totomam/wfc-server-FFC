@@ -857,6 +857,23 @@ func frontendListen(server serverInfo) {
 	}
 }
 
+// closeReason says in words how a read on a game connection ended (batch 147).
+func closeReason(err error) string {
+	switch {
+	case errors.Is(err, io.EOF):
+		return "closed by the console"
+	case errors.Is(err, syscall.ECONNRESET):
+		return "reset"
+	case errors.Is(err, os.ErrDeadlineExceeded):
+		return "silent for too long"
+	case errors.Is(err, syscall.ETIMEDOUT):
+		return "lost (no answer to TCP)"
+	case errors.Is(err, net.ErrClosed):
+		return "closed by the server"
+	}
+	return "ended: " + err.Error()
+}
+
 // logGPCMLoginRTT logs the kernel's smoothed TCP round-trip time once per GPCM login (the client's \login\
 // packet), so connect-time reports can be split into network time and server time. It reports whether it
 // logged. The address matches the backend's "GPCM:<addr>" login lines. bucket (batch 37) is the RTT as rttBucket
@@ -936,6 +953,7 @@ func handleConnection(server serverInfo, conn net.Conn, index uint64) {
 	// refreshed to the longer steady-state timeout on every read after that.
 	firstRead := true
 	rttLogged := false
+	lastData := time.Now()
 
 	for {
 		if firstRead {
@@ -947,9 +965,14 @@ func handleConnection(server serverInfo, conn net.Conn, index uint64) {
 		buffer := make([]byte, 1024)
 		n, err := conn.Read(buffer)
 		if err != nil {
+			if server.rpcName == "gpcm" && !firstRead {
+				logging.Info("FRONTEND", "GPCM connection", conn.RemoteAddr().String(), closeReason(err)+",",
+					time.Since(lastData).Round(100*time.Millisecond).String(), "after its last data")
+			}
 			break
 		}
 		firstRead = false
+		lastData = time.Now()
 
 		if n == 0 {
 			continue
