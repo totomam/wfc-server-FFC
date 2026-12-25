@@ -16,6 +16,10 @@ import (
 // release them again).
 type Listener struct {
 	net.Listener
+	// SkipLoopback: connections from this machine itself (health checks) are never refused and take no slot. Set it before
+	// the first Accept.
+	SkipLoopback bool
+
 	max     int
 	perKey  int
 	mu      sync.Mutex
@@ -68,6 +72,9 @@ func (l *Listener) Accept() (net.Conn, error) {
 		c, err := l.Listener.Accept()
 		if err != nil {
 			return nil, err
+		}
+		if a, ok := c.RemoteAddr().(*net.TCPAddr); ok && l.SkipLoopback && a.IP.IsLoopback() {
+			return c, nil
 		}
 		key := Key(c.RemoteAddr())
 		l.mu.Lock()

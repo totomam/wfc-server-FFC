@@ -38,7 +38,7 @@ import (
 // needs_admin, see HandleFFCSelfRestoreFC for why that grouping keeps the anti-enumeration property) and, for the
 // last two, a reference code R-<n>. Each category gets its own short message with the one next step that fits it,
 // so a player whose case needs an admin (e.g. two fresh profiles under one name) is told so at once instead of
-// retrying for hours. A response without a known category (rate limiting, older server, 500) still gets the
+// retrying for hours. A response without a known category (older server, 500) still gets the
 // generic checklist above. The reference code is only shown if it matches R-<digits>; everything goes in with
 // textContent / createTextNode, never innerHTML.
 //
@@ -125,6 +125,7 @@ var JA={btn:"ともだちコードを復旧する",busy:"処理中…",done:"完
  check_code:"「ともだちコード」が正しくないようです。以前のコードを 12 けたすべて確認してください。",
  needs_admin:"この復旧は "+OWNER+" が確認します。もう一度送信しても変わりません。Discord でご連絡ください。「ともだちコード」は書き込まないでください。",
  go_online:"復旧したいセーブデータで接続し、接続したままで、もう一度送信してください。",
+ rate_limited:"短い時間に何度も送信されたため、今は受け付けできません。入力内容が間違っているとは限りません。20分ほど待ってから、もう一度お試しください。1日に5回を超えると、5時間ほどお待ちいただきます。お急ぎの方は Discord で "+OWNER+" までご連絡ください。",
  already_restored_save:"このセーブデータは復旧済みです。まだエラー 60000 が出る場合は、Discord で "+OWNER+" までご連絡ください。",ref:"受付番号："};
 function show(){
  var h=location.hash;
@@ -204,6 +205,9 @@ function showCategory(cat,ref){
  }else if(cat==="already_restored_save"){
   t="This save already has its old friend code. If the game still shows error 60000, message "+OWNER+" in our Discord with your R-code"+
    (r?": "+r+"\n":". ");
+ }else if(cat==="rate_limited"){
+  t="Too many tries for now. That doesn't mean your details are wrong. Wait 20 minutes, then try once more. After 5 tries "+
+   "in a day the wait is about 5 hours. Can't wait? Message "+OWNER+" in our Discord: ";
  }else{
   return false;
  }

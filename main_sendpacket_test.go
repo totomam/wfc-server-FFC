@@ -4,6 +4,8 @@ import (
 	"net"
 	"testing"
 	"time"
+
+	"wwfc/sendqueue"
 )
 
 // TestShutdownWithInFlightSend: a backend reload (ShutdownBackend locks rpcMutex, then waits on rpcBusyCount)
@@ -12,7 +14,8 @@ import (
 // in-flight packet. SendPacket must not need rpcMutex, or the two wait on each other forever.
 func TestShutdownWithInFlightSend(t *testing.T) {
 	for i := 0; i < 20; i++ {
-		srv, cli := net.Pipe()
+		pipe, cli := net.Pipe()
+		var srv net.Conn = sendqueue.New(pipe, time.Second, nil)
 		go func() {
 			b := make([]byte, 64)
 			for {

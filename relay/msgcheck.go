@@ -39,16 +39,13 @@ const (
 	sideTimeout = 999 // 0x100e5's side when the round limit ended the battle (decomp)
 )
 
-// valueRules: values outside what the game has (sides 0-1, vivosaurs 1-219, zones 0-5, skills 0-4, ...). The rest stays
-// log only: a type or a rank not recorded yet, whose turn it is, and team skills, where the check is an approximation.
+// valueRules: values outside what the game has (sides 0-1, vivosaurs 1-219, zones 0-5, skills 0-4, ...).
 var valueRules = map[string]bool{
 	"size": true, "side_range": true, "species": true, "zone": true, "too_many_vivosaurs": true, "flag_range": true,
 	"rotation": true, "actor": true, "target": true, "skill_slot": true,
 }
 
-// endsMatch: a hit of this value rule ends the match. Only for the US version until more matches of Japanese consoles are
-// recorded (105 messages so far). 0x100e5 (the result) stays log only: its side field has special
-// values, and not all may have been recorded.
+// endsMatch: a hit of this value rule ends the match.
 func endsMatch(reg xplay.Region, rule string, id uint32) bool {
 	return reg == xplay.US && valueRules[rule] && id != 0x100e5 && !ffcmatch.GetConfig().RelayValueRulesOff
 }
