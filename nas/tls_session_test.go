@@ -12,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"wwfc/ffclimit"
 )
 
 // dsTestClient follows the DS SSL client (FFC-DECOMP src/ov000: send_client_hello, rcv_server_hello,
@@ -223,6 +225,8 @@ var dsTestKey *rsa.PrivateKey
 
 func setupDSTest(t *testing.T) *dsTestClient {
 	t.Helper()
+	ffclimit.Disabled.Store(true) // many connections from one address
+	t.Cleanup(func() { ffclimit.Disabled.Store(false) })
 	dsTestKeyOnce.Do(func() {
 		k, err := rsa.GenerateKey(rand.Reader, 1024)
 		if err != nil {

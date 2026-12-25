@@ -59,13 +59,13 @@ const ffcRestoreFCHTML = `<!doctype html>
 <title>Fix error 60000 - restore your friend code</title>
 <style>
 :root{--bg:#fff;--fg:#1b1b1b;--mut:#666;--line:#ddd;--acc:#2a7a3b;--err:#b3261e}
-@media (prefers-color-scheme:dark){:root{--bg:#16181c;--fg:#eee;--mut:#9a9a9a;--line:#333;--acc:#5fc46f;--err:#ff6b60}}
+@media (prefers-color-scheme:dark){:root{--bg:#16181c;--fg:#eee;--mut:#9a9a9a;--line:#333;--acc:#5fc46f;--onacc:#10240f;--err:#ff6b60}}
 body{margin:0;padding:16px;background:var(--bg);color:var(--fg);font:14px/1.4 system-ui,sans-serif;max-width:420px}
 h1{font-size:16px;margin:0 0 8px}
 p{color:var(--mut);font-size:12px}
 label{display:block;margin:12px 0 4px;font-size:12px;color:var(--mut)}
 input{width:100%;box-sizing:border-box;padding:8px;border:1px solid var(--line);border-radius:6px;background:transparent;color:var(--fg);font:inherit}
-button{margin-top:14px;padding:8px 16px;border:0;border-radius:6px;background:var(--acc);color:#fff;font:inherit;cursor:pointer}
+button{margin-top:14px;padding:8px 16px;border:0;border-radius:6px;background:var(--acc);color:var(--onacc,#fff);font:inherit;cursor:pointer}
 button:disabled{opacity:.6;cursor:default}
 #out{margin-top:14px;font-size:13px;white-space:pre-wrap}
 #out.err{color:var(--err)}
@@ -73,7 +73,7 @@ button:disabled{opacity:.6;cursor:default}
 #out a{color:inherit}
 p a{color:var(--acc)}
 nav{display:flex;gap:8px;margin:0 0 14px}nav a{flex:1;text-align:center;padding:11px 8px;border:1px solid var(--line);border-radius:6px;text-decoration:none;color:var(--acc)}
-nav a.on{background:var(--acc);color:#fff;border-color:var(--acc)}button{min-height:44px}input{font-size:16px}[hidden]{display:none}
+nav a.on{background:var(--acc);color:var(--onacc,#fff);border-color:var(--acc)}button{min-height:44px}input{font-size:16px}[hidden]{display:none}
 .box{border:1px solid var(--line);border-radius:8px;padding:12px;margin:0 0 18px}h2{font-size:15px;margin:0 0 4px}
 #cout{margin-top:12px;font-size:13px}#cout.err{color:var(--err)}#cout.ok{color:var(--acc)}.big{font-size:20px;font-weight:600}
 </style></head><body>
@@ -92,7 +92,7 @@ friend code and in-game name.</p>
 <p>以前、別のサーバーで使ったセーブデータではこのエラーが出ます。このサーバーでは新しいプロフィールが作られますが、セーブデータには以前のものが残っているためです。下に以前の「ともだちコード」を入力すると、同じコードと友だちリストのまま遊べます。</p>
 <p>先にゲームから一度接続し、24 時間以内、対戦する前に行ってください。復旧はセーブデータごとに 1 回です。複数ある場合は、それぞれ接続して、そのデータの「ともだちコード」と名前で復旧してください。セーブデータは消さないでください。</p>
 </div>
-<form id="f" class="box">
+<form id="f" class="box" method="post">
 <h2><span data-l="en">1. Get your old friend code back</span><span data-l="ja" lang="ja">1. 以前の「ともだちコード」を復旧する</span></h2>
 <p data-l="en">Only for error 60000. This is your normal code, the one your game shows. Give it to friends who have the <b>same game</b> as you.</p>
 <p data-l="ja" lang="ja">エラー 60000 が発生した場合のみご利用ください。ゲームに表示される通常のコードです。<b>同じバージョンのソフト</b>を持つ友だちには、このコードを教えてください。</p>
@@ -101,7 +101,8 @@ friend code and in-game name.</p>
 <label for="sn"><span data-l="en">Your in-game name, just as the game shows it. Leave out symbols you can't type.</span><span data-l="ja" lang="ja"> ゲーム内の名前（ゲームに表示されているとおり。入力できない記号は省いてかまいません）</span></label>
 <input id="sn" name="sn" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" required>
 <button id="btn" type="submit">Restore my friend code</button>
-<div id="out"></div>
+<div id="out" aria-live="polite"></div>
+<noscript><p class="err">This page needs JavaScript. このページには JavaScript が必要です。</p></noscript>
 </form>
 <div class="box">
 <h2><span data-l="en">2. Get a code for friends with the other game</span><span data-l="ja" lang="ja">2. 別バージョンの友だち用コードを作成</span></h2>

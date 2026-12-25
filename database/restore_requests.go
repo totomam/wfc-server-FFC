@@ -165,16 +165,17 @@ WHERE new_user_id = $1 AND status = 'success' AND review_ref = 0 AND created_at 
 	// been used since" signal undoing one needs (UndoRestore) - no per-table timestamp comparison needed, mere
 	// existence is enough once that guarantee holds.
 	queryProfileHasOtherTableData = queryRestoredProfileUsed + ` OR
+	EXISTS(SELECT 1 FROM sake_records WHERE owner_id = $1) OR
+	EXISTS(SELECT 1 FROM sake_ratings WHERE rater_profile_id = $1) OR
 	EXISTS(SELECT 1 FROM ffc_lb_names WHERE profile_id = $1) OR
 	EXISTS(SELECT 1 FROM ffc_playtime_daily WHERE profile_id = $1)`
 
-	// What an undo refuses for (without force): rows that stay with the id. The leaderboard name and the playtime follow
-	// the profile both ways (moveProfileRows), and may be from before the restore.
+	// What an undo refuses for (without force): rows that stay with the id, and a Discord link: the player uses the
+	// restored profile as their own by then. The leaderboard name, the playtime and (batch 145) the Team Plaza team and ratings
+	// follow the profile both ways (moveProfileRows), and may be from before the restore.
 	queryRestoredProfileUsed = `SELECT
 	EXISTS(SELECT 1 FROM match_results WHERE pid_a = $1 OR pid_b = $1) OR
 	EXISTS(SELECT 1 FROM ffc_player_links WHERE alias_pid = $1 OR canonical_pid = $1) OR
-	EXISTS(SELECT 1 FROM sake_records WHERE owner_id = $1) OR
-	EXISTS(SELECT 1 FROM sake_ratings WHERE rater_profile_id = $1) OR
 	EXISTS(SELECT 1 FROM gamestats_public_data WHERE profile_id = $1) OR
 	EXISTS(SELECT 1 FROM mario_kart_wii_sake WHERE pid = $1) OR
 	EXISTS(SELECT 1 FROM ffc_discord_links WHERE profile_id = $1) OR
@@ -600,8 +601,8 @@ func moveRestoredProfile(ctx context.Context, tx pgx.Tx, candidate User, pid uin
 	return "", moveProfileRows(ctx, tx, candidate.ProfileId, pid)
 }
 
-// moveProfileRows takes a profile's Discord link, playtime, leaderboard name, searches and network history along to its
-// new id. A row the new id already has stays, and so does the old one next to it. Battles keep the id they were played
+// moveProfileRows takes a profile's Discord link, playtime, leaderboard name, searches, network history and Team Plaza team
+// along to its new id. A row the new id already has stays, and so does the old one next to it. Battles keep the id they were played
 // with: their relay records are named after it.
 func moveProfileRows(ctx context.Context, tx pgx.Tx, from, to uint32) error {
 	for _, q := range []string{
@@ -614,6 +615,11 @@ func moveProfileRows(ctx context.Context, tx pgx.Tx, from, to uint32) error {
 			(SELECT 1 FROM ffc_net_history n WHERE n.profile_id = $1 AND n.net = o.net)`,
 		`UPDATE ffc_searches SET profile_id = $1 WHERE profile_id = $2`,
 		`UPDATE ffc_searches SET opponent_pid = $1 WHERE opponent_pid = $2`,
+		// Batch 145: the Team Plaza team and the ratings given. A team the new id has already stays the only one.
+		`UPDATE sake_records o SET owner_id = $1::bigint WHERE owner_id = $2::bigint AND NOT EXISTS
+			(SELECT 1 FROM sake_records n WHERE n.owner_id = $1::bigint AND n.game_id = o.game_id AND n.table_id = o.table_id)`,
+		`UPDATE sake_ratings o SET rater_profile_id = $1::bigint WHERE rater_profile_id = $2::bigint AND NOT EXISTS
+			(SELECT 1 FROM sake_ratings n WHERE n.rater_profile_id = $1::bigint AND n.game_id = o.game_id AND n.table_id = o.table_id AND n.record_id = o.record_id)`,
 	} {
 		if _, err := tx.Exec(ctx, q, int64(to), int64(from)); err != nil {
 			return err

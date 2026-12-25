@@ -184,11 +184,10 @@ func (l *link) enqueueReliable(out *[]outPacket, t byte, payload []byte) {
 	data := gt2.BuildReliable(l.prefixLen, t, seq, l.ackField(), payload)
 	if len(l.pending) >= maxPending {
 		// The console has stopped acking. Dropping a message would leave a permanent gap it can never get past,
-		// so the link is marked dead instead (evicted at the next tick) and the oldest is dropped meanwhile.
+		// so the match ends instead (batch 145: the other console is told too) and the oldest is dropped meanwhile.
 		l.pending = l.pending[1:]
 		if !l.dead {
-			l.endReason("stopped_acking")
-			l.dead = true
+			l.closedWhy(out, "stopped_acking")
 			logging.Warn("RELAY", "a console stopped acking; dropping its link")
 		}
 	}
@@ -685,10 +684,17 @@ func (l *link) sendMessage(out *[]outPacket, m queuedMsg) {
 			// Batch 82: a malformed known message (wrong size, out-of-range index) is never passed on. Dropping it
 			// alone would leave the two consoles out of step, so the match is ended cleanly for both.
 			logging.Warn("RELAY", "malformed game message from a console; ending the match")
-			if !l.dead {
-				l.sendUnreliable(out, gt2.TypeClosed, nil) // this console (the receiver) learns the match is over
+			from := l
+			if pe := l.peer(); pe != nil && !pe.dead {
+				from = pe // batch 145: the record names the console that sent it, not this one
 			}
-			l.closedWhy(out, "invalid_message") // and so does the sender
+			if from.pr != nil && from.idx >= 0 && from.idx <= 1 && from != l {
+				from.pr.checkHit(from.idx, ruleTransport, uint32(m.kind))
+			}
+			if !from.dead {
+				from.sendUnreliable(out, gt2.TypeClosed, nil)
+			}
+			from.closedWhy(out, "invalid_message") // tells the other console
 			return
 		}
 	}

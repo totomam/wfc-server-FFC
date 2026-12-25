@@ -102,12 +102,12 @@ const ffcAdminUIHTML = `<!doctype html>
 <title>FFC admin</title>
 <style>
 :root{--bg:#fff;--fg:#1b1b1b;--mut:#666;--line:#ddd;--acc:#2a7a3b;--err:#b3261e}
-@media (prefers-color-scheme:dark){:root{--bg:#16181c;--fg:#eee;--mut:#9a9a9a;--line:#333;--acc:#5fc46f;--err:#ff6b60}}
+@media (prefers-color-scheme:dark){:root{--bg:#16181c;--fg:#eee;--mut:#9a9a9a;--line:#333;--acc:#5fc46f;--onacc:#10240f;--err:#ff6b60}}
 body{margin:0;padding:16px;background:var(--bg);color:var(--fg);font:14px/1.4 system-ui,sans-serif}
 h1{font-size:17px;margin:0 0 8px}h2{font-size:14px;margin:20px 0 6px}
 .mut{color:var(--mut);font-size:12px}
 input{padding:7px;border:1px solid var(--line);border-radius:6px;background:transparent;color:var(--fg);font:inherit}
-button{padding:7px 14px;border:0;border-radius:6px;background:var(--acc);color:#fff;font:inherit;cursor:pointer}
+button{padding:7px 14px;border:0;border-radius:6px;background:var(--acc);color:var(--onacc,#fff);font:inherit;cursor:pointer}
 .wrap{overflow-x:auto}
 table{border-collapse:collapse;font-size:12px;min-width:100%}
 th,td{border-bottom:1px solid var(--line);padding:4px 8px;text-align:left;white-space:nowrap}

@@ -27,7 +27,7 @@
   "battle_bot_max": 3,
   "battle_bot_join_delay_ms": 2000,
   "battle_bot_battles": 3,
-  "battle_bot_sim": "/opt/ffc-replay/ffc_replay112",
+  "battle_bot_sim": "/opt/ffc-replay/ffc_replay115",
   "battle_bot_pack": "/opt/ffc-replay/ffc_replay_usa.pack2",
   "battle_bot_teams": ["/opt/ffc-replay/repo/replay/tournament_teams_150.json"],
   "battle_bot_team_lists": [],

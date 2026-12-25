@@ -2,6 +2,7 @@ package nas
 
 import (
 	"context"
+	"net"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -229,7 +230,20 @@ func replyHTTPError(w http.ResponseWriter, errorCode int, errorString string) {
 	_, _ = w.Write([]byte(response))
 }
 
+// isStartPage: a browser asks for the bare address of the server (batch 145). The consoles always ask for a host by name.
+func isStartPage(r *http.Request) bool {
+	host := r.Host
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	return (r.Method == http.MethodGet || r.Method == http.MethodHead) && (r.URL.Path == "/" || r.URL.Path == "/ffc" || r.URL.Path == "/ffc/") && net.ParseIP(host) != nil
+}
+
 func handleUnknown(w http.ResponseWriter, r *http.Request) {
+	if isStartPage(r) {
+		http.Redirect(w, r, "/ffc/crossplay", http.StatusFound)
+		return
+	}
 	logging.Debug(getModuleName(r), "Unknown request:", aurora.Yellow(r.Method), aurora.Cyan(r.Host+r.URL.Path))
 	replyHTTPError(w, http.StatusNotFound, "404 Not Found")
 }

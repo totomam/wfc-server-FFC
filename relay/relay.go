@@ -492,8 +492,8 @@ func (r *Relay) tickLocked(now time.Time) (out []outPacket) {
 		if !l.dead && now.Sub(l.lastSeen) > idleTimeout {
 			l.closedWhy(&out, "idle") // batch 78: went silent; tell the other console the connection is gone
 		}
-		if !l.accepted && !l.outbound && now.Sub(l.created) > handshakeLimit {
-			l.dead = true // batch 95: never finished its handshake
+		if !l.accepted && now.Sub(l.created) > handshakeLimit {
+			l.dead = true // batch 95: never finished its handshake; batch 145: nor answered the relay's own call
 		}
 		if l.dead {
 			_ = key

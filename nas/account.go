@@ -112,6 +112,14 @@ func login(moduleName string, fields map[string][]byte) map[string]string {
 		return param
 	}
 
+	for _, c := range gsbrcd { // batch 145: a save code is letters and digits
+		if !(c >= '0' && c <= '9' || c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z') {
+			logging.Error(moduleName, "Invalid character in gsbrcd")
+			param["returncd"] = "103"
+			return param
+		}
+	}
+
 	// Some games like Fortune Street make login requests without a gsbr code, so we temporarily fake one
 	if len(gsbrcd) == 0 {
 		if len(gamecd) < 4 {
