@@ -43,7 +43,7 @@ const ffcErrorsHTML = `<!doctype html>
 <style>` + ffcInfoCSS + `</style></head><body>
 <h1>Error codes</h1>
 <p class="mut">Type the number the game showed you. Codes are 5 digits (for example 60000). On a 3DS a code like
-003-2002 is different: see the last entry. <a href="/ffc/crossplay#ja" lang="ja">日本語の接続方法とエラーコード</a></p>
+003-2002 is different: see the 003-xxxx entry. A message about a name but no code? See the last entry. <a href="/ffc/crossplay#ja" lang="ja">日本語の接続方法とエラーコード</a></p>
 <input id="q" inputmode="numeric" placeholder="Error code, e.g. 60000" autocomplete="off" aria-label="Error code">
 <div id="list">
 <div class="row" data-c="60000"><div class="code">60000</div>
@@ -81,6 +81,10 @@ consoles on the same home Wi-Fi: put one on a different network.</div></div>
 <div>This comes from the 3DS's own internet settings, not from the DS game. DS games use their own settings on a
 3DS: System Settings, Internet Settings, Nintendo DS Connections, Connection 1. Put the DNS there and test it there.
 Set your normal 3DS connection's DNS back to Auto: our DNS only answers for the game.</div></div>
+<div class="row" data-c="name player team vivosaur permitted notpermitted"><div class="code">No code, but a message about a name</div>
+<div>The server doesn't accept some names. If it is your player name, talk to Ty Tull, Jr. in the game to change it, then
+connect again. If the game says a team or vivosaur name is not permitted, check the names in all three of your saved
+teams: one is enough to stop every battle. Is the name harmless? Tell us on Discord.</div></div>
 </div>
 <p id="none" class="mut" hidden>No entry for that code. Message us on Discord with the code and what you were doing.</p>
 <p class="mut">Still stuck? Ask in our Discord: <a href="https://discord.gg/Qrtjxj4" target="_blank" rel="noopener noreferrer">https://discord.gg/Qrtjxj4</a></p>
@@ -171,7 +175,7 @@ own code.</li>
 <li>Team Plaza teams and game records you upload.</li>
 <li>Online battles pass through this server, and it keeps a full record of each one: names, nicknames, teams,
 every move, and connection timings (ping, lost packets, who disconnected first).</li>
-<li>Server logs: connections, logins and errors, with IP addresses.</li>
+<li>Server logs: connections, logins, errors and names the filter refused, with IP addresses.</li>
 <li>If you use the restore page: the friend code and in-game name you entered, and your IP address.</li>
 <li>For the rating rules against second accounts: a scrambled code of the network you connect from (made from the
 first part of your IP address, which can't be turned back into it), so the server can tell when two profiles used

@@ -35,6 +35,10 @@ type Rule struct {
 	// key is a player's IP where that line would otherwise be the one place this feature's "no player IPs in
 	// logs" promise didn't hold.
 	HideIPInLog bool
+
+	// Quiet (batch 131): count the refusals but log nothing. For a rule that only thins out log lines, where going over
+	// it is normal.
+	Quiet bool
 }
 
 func (r Rule) idleExpiry() time.Duration {
@@ -56,8 +60,9 @@ var (
 	SAKE         = Rule{Name: "sake_request", Burst: 120, PerSec: 10}     // SAKE HTTP requests per IP
 	NASRequest   = Rule{Name: "nas_request", Burst: 120, PerSec: 10}      // NAS (ac / download / FFC actions) HTTP requests per IP
 
-	// Log lines for the game's internet test per IP (nas/conntest.go); the test itself is always answered.
-	ConnTestLog = Rule{Name: "conntest_log", Burst: 10, PerSec: 1.0 / 30}
+	// Log lines for the game's internet test per IP (nas/conntest.go); the test itself is always answered. A 3DS whose own
+	// connection uses our DNS repeats the test by itself, so going over this is normal.
+	ConnTestLog = Rule{Name: "conntest_log", Burst: 10, PerSec: 1.0 / 30, Quiet: true}
 
 	// Self-service friend-code restore (api/ffc_restore_fc.go): a sensitive, abuse-prone action, so its own
 	// deliberately tight limits - a few tries per IP, then one every 20 minutes; a separate, longer-horizon daily
@@ -199,7 +204,7 @@ func Allow(r Rule, ip string) bool {
 		sh.mu.Unlock()
 		return true
 	}
-	logIt := now.Sub(b.logged) > time.Minute
+	logIt := !r.Quiet && now.Sub(b.logged) > time.Minute
 	if logIt {
 		b.logged = now
 	}
