@@ -557,9 +557,8 @@ func handleWiiTLSHandshake(moduleName string, conn io.ReadWriter) (macFn macFunc
 		var n int
 		n, err = conn.Read(buf[index:])
 		if err != nil {
-			// Usually the stock game's Team Plaza TLS client giving up after the handshake start (it does not
-			// trust our certificate); not a server fault.
-			logging.Warn(moduleName, "DS TLS client left before its key exchange (typically the stock game's Team Plaza TLS client giving up):", err)
+			// The console's choice, not a server fault. Batch 146: worded apart from the DS case, which has its own line.
+			logging.Warn(moduleName, "Wii-style TLS client left before its key exchange:", err)
 			return
 		}
 
