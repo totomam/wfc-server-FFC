@@ -50,7 +50,7 @@ func TestFFCRestoreFCFieldNaming(t *testing.T) {
 	})
 	apiSecret = "s3cret"
 
-	const throwawayPID, restoredPID = 1000000777, 123456789
+	const throwawayPID, restoredPID = 1900000777, 123456789
 	ffcRestoreGetProfile = func(pid uint32) (database.User, bool) {
 		return database.User{ProfileId: throwawayPID, GsbrCode: "VDEE"}, true
 	}
@@ -59,14 +59,14 @@ func TestFFCRestoreFCFieldNaming(t *testing.T) {
 	fc := common.CalcFriendCodeString(restoredPID, "VDEE")
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest("POST", "/api/ffc/admin/restore_fc", strings.NewReader(
-		`{"secret":"s3cret","profile_id":`+"1000000777"+`,"friend_code":"`+fc+`"}`))
+		`{"secret":"s3cret","profile_id":`+"1900000777"+`,"friend_code":"`+fc+`"}`))
 	HandleFFCRestoreFC(rec, req)
 
 	body := rec.Body.String()
 	if rec.Code != 200 {
 		t.Fatalf("code=%d body=%s", rec.Code, body)
 	}
-	if !strings.Contains(body, `"throwaway_profile_id":1000000777`) || !strings.Contains(body, `"restored_profile_id":123456789`) {
+	if !strings.Contains(body, `"throwaway_profile_id":1900000777`) || !strings.Contains(body, `"restored_profile_id":123456789`) {
 		t.Fatalf("expected throwaway_profile_id/restored_profile_id keys, got %s", body)
 	}
 	if strings.Contains(body, `"old_profile_id"`) || strings.Contains(body, `"profile_id":`) {

@@ -24,7 +24,7 @@ func TestLoginTicketOutlivesARestart(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "login_ticket.key")
 	restart()
 	load(path)
-	ticket := GPCMLoginTicket{ProfileID: 1000000001}.Marshal()
+	ticket := GPCMLoginTicket{ProfileID: 1900000001}.Marshal()
 	if st, err := os.Stat(path); err != nil || st.Mode().Perm() != 0o600 || st.Size() != 36 {
 		t.Fatalf("key file: %v, %v", st, err)
 	}
@@ -34,7 +34,7 @@ func TestLoginTicketOutlivesARestart(t *testing.T) {
 		t.Errorf("a ticket of another key: %v", err)
 	}
 	load(path)
-	if err := got.Unmarshal(ticket); err != nil || got.ProfileID != 1000000001 {
+	if err := got.Unmarshal(ticket); err != nil || got.ProfileID != 1900000001 {
 		t.Errorf("after the restart: %+v, %v", got, err)
 	}
 

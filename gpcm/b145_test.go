@@ -23,7 +23,7 @@ func TestNoStatusWarning(t *testing.T) {
 		logged := captureLog(t, func() {
 			logging.SetLevel(3) // warnings too
 			if lookup {
-				HandlePacket(g.ConnIndex, []byte(`\getprofile\\sesskey\1\profileid\1000000001\id\2\final\`))
+				HandlePacket(g.ConnIndex, []byte(`\getprofile\\sesskey\1\profileid\1900000001\id\2\final\`))
 			}
 			g.noteLoginWithoutStatus()
 		})

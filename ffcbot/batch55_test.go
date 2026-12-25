@@ -269,8 +269,8 @@ func TestBatch55UnlinkPlayerConfirm(t *testing.T) {
 			t.Fatalf("%+v", fc)
 		}
 	}
-	api := &b31API{profiles: `{"profiles":[` + b31Profile("1000000004", "Toto", "123456789012") + `,` +
-		b31Profile("1000000007", "Second", "210987654321") + `]}`}
+	api := &b31API{profiles: `{"profiles":[` + b31Profile("1900000004", "Toto", "123456789012") + `,` +
+		b31Profile("1900000007", "Second", "210987654321") + `]}`}
 	b, fd := b31Bot(t, api)
 	b.onInteraction(b.s, b31Slash(t, testMod, b31Owner, ""))
 	if out := b55Calls(fd.take()); !strings.Contains(out, "Pick the game from the list") || len(api.got()) != 0 {
@@ -298,7 +298,7 @@ func TestBatch55UnlinkPlayerConfirm(t *testing.T) {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, button(testMain, member(testMod, testModRole), b55YesID(calls)))
-	if r, u := b31Reply(t, fd.take()), api.got(); r != "Unlinked 1 game from <@"+b31Owner+">." || len(u) != 1 || u[0]["profile_id"] != float64(1000000007) {
+	if r, u := b31Reply(t, fd.take()), api.got(); r != "Unlinked 1 game from <@"+b31Owner+">." || len(u) != 1 || u[0]["profile_id"] != float64(1900000007) {
 		t.Fatal(r, u)
 	}
 	// The list: the player's games, then "All their games (2)".

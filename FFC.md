@@ -227,6 +227,7 @@ Read-only JSON on the NAS HTTP port, no auth, CORS `*`; computed on read from `m
   `rematch_memory_sec` (600) = how long a match counts as "last"; `default_rank` (10) = a host without a Rank key.
   `widen_hoststate`, `hold_empty_ms` and the friend-match keys are switched only by their own keys, independent of `enabled`: a missing key
   (or no ffc_match.json at all) = off, so deploying a new build never turns them on by itself.
+  Deleting the file while the server runs does not bring the defaults back: the settings read last stay until a restart.
 
 ## Cross-region relay
 The server can stand between the two consoles of a match (`relay/`): each console connects to the relay instead of the
@@ -256,6 +257,7 @@ relay), `relay/bot.go` + `relay/bot_ai.go` (the bot itself, side 1). Everything 
   `battle_bot_anyone` (false), `battle_bot_anyone_wait_ms` (0), `battle_bot_hosts` ([] = everyone; else only these host
   profile ids), `battle_bot_anyone_top` (0 = Battle with Anyone uses every pool team; N = the N strongest), `battle_bot_counterpick`
   (the trio model for friend battles; "off" = the pool team's own three), `battle_bot_counterpick_mix` (false),
+  `battle_bot_counterpick_worst` (false; true = only the worst case counts, not that people often field their first three),
   `battle_bot_max_rounds` (50; -1 = no limit). Needs the relay running (`relay_listen_addr`,
   `relay_public_endpoint`). It plays both versions of the game (the relay converts its messages for a Japanese console);
   `battle_bot_us_only` = only the US one. It keeps the tournament's confusion clause (one confused opponent at a time, no
@@ -267,15 +269,20 @@ relay), `relay/bot.go` + `relay/bot_ai.go` (the bot itself, side 1). Everything 
   setups and on each of its turns and sends exactly the returned bytes (0x100c9 + 0x100d7 = two commands, one per
   0x100b9). The keepalive runs on its own while the AI thinks. AI start failure, death, an answer slower than
   battle_bot_decision_ms, an unexpected answer, a turn disagreement with the console, or a bot turn stalled 45 s ->
-  0x100e5 give-up (or a GT2 Close in the lobby) and the session ends.
-- Team: every battle, a rematch too, brings another pool entry; none comes twice before all have been used (since the
-  last restart). `team` builds the bot's 0x100ba + 3x 0x100d1 (fielded `rows`/`kaseki`, the bot's name, a fresh seed per battle); the
+  0x100e5 give-up (or a GT2 Close in the lobby) and the session ends. A host that does nothing for 15 minutes, in a
+  battle or outside one, or whose setup stays incomplete for 20 s, is disconnected.
+- A move the confusion clause or the wasted-move check rules out is replaced by the first allowed one of: a weaker
+  level's attack, another attack from the list (not for a wasted move), a weaker level's rotation or end turn, end turn.
+- Rank: the bot's 0x100ba has the rank from the host's (the lower of both players', at most 20), so both get the same FP.
+- Team: every battle, a rematch too, brings another pool entry; none comes twice before all have been used (kept
+  over restarts in `state/bot_used_teams.json`; delete it to start over). `team` builds the bot's 0x100ba + 3x 0x100d1 (fielded `rows`/`kaseki`, the bot's name, a fresh seed per battle); the
   lobby 0x100b4 is the template header with the bot's name, (1,row) x5 at +0xd4 and the five 0x100d1 records at +0xf8:
   the fielded three first, then the roster's other two (`roster_rows`), or two borrowed from other pool teams. The
   vivosaurs carry the team owner's bracket name (`credit_name`, else `player`) as their nickname.
 - Friend battles: GP status 6 (hosting) with a bot friend -> after the delay, the bot joins; a (human) mutual
   friend who is online gets 30 s to join first ("waiting to join: mutual friend N is online ..."). It never joins a room
-  that has somebody in it. The bot sends RESERVATION v90 (type 3,
+  that has somebody in it. It looks every second for up to 10 minutes while the host keeps hosting (an old match with
+  that host still open, 5 s after the last one, every seat taken) and tries again after a round without a connection (refused, silent or failed; at most 5). The bot sends RESERVATION v90 (type 3,
   friend) every 3 s -> RESV_OK -> NATNEG cookie -> CONNECT to the relay -> GT2 -> the game.
 - Battle with Anyone (`battle_bot_anyone`): when a US searcher's own server-browser query finds no host at all, no
   other searcher session exists, and it has searched `battle_bot_anyone_wait_ms`, the server sends it a RESERVATION

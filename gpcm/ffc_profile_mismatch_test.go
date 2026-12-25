@@ -45,10 +45,10 @@ func TestFFCProfileReturnedMismatchEvent(t *testing.T) {
 		got = append(got, d)
 		mu.Unlock()
 	})
-	if !logProfileReturnedMismatch(4242, "VDEEJ", 600000123, 1000000456) {
+	if !logProfileReturnedMismatch(4242, "VDEEJ", 600000123, 1900000456) {
 		t.Fatal("mismatch not reported")
 	}
-	if logProfileReturnedMismatch(4242, "VDEEJ", 600000123, 600000123) || logProfileReturnedMismatch(4242, "VDEEJ", 0, 1000000456) {
+	if logProfileReturnedMismatch(4242, "VDEEJ", 600000123, 600000123) || logProfileReturnedMismatch(4242, "VDEEJ", 0, 1900000456) {
 		t.Fatal("a normal login reported")
 	}
 	deadline := time.Now().Add(2 * time.Second)
@@ -65,7 +65,7 @@ func TestFFCProfileReturnedMismatchEvent(t *testing.T) {
 	mu.Lock()
 	defer mu.Unlock()
 	if len(got) != 1 || got[0]["reason"] != "returned_other" || got[0]["requested_profile_id"] != uint32(600000123) ||
-		got[0]["returned_profile_id"] != uint32(1000000456) {
+		got[0]["returned_profile_id"] != uint32(1900000456) {
 		t.Fatalf("events %+v", got)
 	}
 	if _, ok := got[0]["ip_address"]; ok {

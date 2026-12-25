@@ -35,7 +35,7 @@ func TestBatch43DashboardBusy(t *testing.T) {
 	d := DashData{Now: now, Names: map[string]string{"111": "Nate", "222": "Tyra"},
 		Disputes: []*Match{{ID: 4711, A: "111", B: "222", Report: Report{State: StateDisputed, DisputedAt: now.Add(-2 * time.Hour)}}},
 		Reviews: []RestoreReview{{Ref: "R-12", ID: 12, InGameName: "Desmond", FriendCode: "123456789012", CreatedAt: now.Add(-time.Hour),
-			Candidates: []RestoreCandidate{{ThrowawayProfileID: 1000000044}}}},
+			Candidates: []RestoreCandidate{{ThrowawayProfileID: 1900000044}}}},
 		Integrity: &IntegrityReport{Sessions: 40, SameOrigin: 3}}
 	text := DashboardText(d)
 	want := "**Mod dashboard · 3 things need you**\n\n" +
@@ -45,7 +45,7 @@ func TestBatch43DashboardBusy(t *testing.T) {
 	if text != want {
 		t.Fatalf("got\n%s\nwant\n%s", text, want)
 	}
-	for _, bad := range []string{"Tournament", "Neither player", "#4711", "4711", "R-", "1000000044", "123456789012", "Desmond", "Updated", "privately", "Regulars"} {
+	for _, bad := range []string{"Tournament", "Neither player", "#4711", "4711", "R-", "1900000044", "123456789012", "Desmond", "Updated", "privately", "Regulars"} {
 		if strings.Contains(text, bad) {
 			t.Fatalf("%q in\n%s", bad, text)
 		}
@@ -113,20 +113,20 @@ func TestBatch43DecisionTexts(t *testing.T) {
 		t.Fatal(s)
 	}
 	r := RestoreReview{Ref: "R-12", ID: 12, InGameName: "Nate", FriendCode: "123456789012", CreatedAt: t0,
-		Candidates: []RestoreCandidate{{ThrowawayProfileID: 1000000001, ProfileCreatedAt: &t0, BattleSessions: 2}, {ThrowawayProfileID: 1000000002, ProfileCreatedAt: &t0, HasPlayed: true}}}
-	text, comps := RestoreDecide(r, []OwnerCheck{{Ref: "R-12", ProfileID: 1000000001, State: "verified"}})
-	if strings.Contains(text, "1000000001") || strings.Contains(text, "R-12") || strings.Count(text, "\n") > 5 ||
+		Candidates: []RestoreCandidate{{ThrowawayProfileID: 1900000001, ProfileCreatedAt: &t0, BattleSessions: 2}, {ThrowawayProfileID: 1900000002, ProfileCreatedAt: &t0, HasPlayed: true}}}
+	text, comps := RestoreDecide(r, []OwnerCheck{{Ref: "R-12", ProfileID: 1900000001, State: "verified"}})
+	if strings.Contains(text, "1900000001") || strings.Contains(text, "R-12") || strings.Count(text, "\n") > 5 ||
 		!strings.Contains(text, "**Nate wants their old friend code back**") || !strings.Contains(text, "• Save 1: started") ||
 		!strings.Contains(text, "proved: their console added the check code") || !strings.Contains(text, "• Save 2: has played matches") ||
 		!strings.Contains(text, "Giving it moves the old friend code onto that save") {
 		t.Fatal(text)
 	}
 	row := comps[0].(discordgo.ActionsRow).Components
-	if len(row) != 2 || row[0].(discordgo.Button).Label != "Give code to this save" || row[0].(discordgo.Button).CustomID != b17Prefix+"rr:12:1000000001" ||
+	if len(row) != 2 || row[0].(discordgo.Button).Label != "Give code to this save" || row[0].(discordgo.Button).CustomID != b17Prefix+"rr:12:1900000001" ||
 		row[1].(discordgo.Button).Label != "Not theirs: close" || row[1].(discordgo.Button).CustomID != b17Prefix+"rd:12" {
 		t.Fatal(row)
 	}
-	r.Candidates[1] = RestoreCandidate{ThrowawayProfileID: 1000000003, ProfileCreatedAt: &t0}
+	r.Candidates[1] = RestoreCandidate{ThrowawayProfileID: 1900000003, ProfileCreatedAt: &t0}
 	_, comps = RestoreDecide(r, nil)
 	if row := comps[0].(discordgo.ActionsRow).Components; len(row) != 3 || row[1].(discordgo.Button).Label != "Give code to save 2" {
 		t.Fatal(row)
@@ -145,7 +145,7 @@ func TestBatch43ReviewButtons(t *testing.T) {
 	calls := fd.take()
 	checkPrivate(t, calls)
 	out := sentText(calls)
-	if !strings.Contains(out, "wants their old friend code back") || strings.Contains(out, "1000000001 ") || !strings.Contains(out, "Not theirs: close") {
+	if !strings.Contains(out, "wants their old friend code back") || strings.Contains(out, "1900000001 ") || !strings.Contains(out, "Not theirs: close") {
 		t.Fatal(out)
 	}
 	fs.take()

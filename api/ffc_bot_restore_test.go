@@ -51,7 +51,7 @@ func TestBotRestoreReviewAuth(t *testing.T) {
 	ffcRestoreReviews = func(limit int) ([]database.RestoreReview, error) { called++; return nil, nil }
 	ffcRestoreDismiss = func(ref int64) (int64, error) { called++; return 1, nil }
 	ffcRestoreReviewRequestID = func(ref int64) (int64, error) { called++; return 1, nil }
-	ffcRestoreUndo = func(id int64, force bool) (uint32, uint32, error) { return 123456789, 1000000002, nil }
+	ffcRestoreUndo = func(id int64, force bool) (uint32, uint32, error) { return 123456789, 1900000002, nil }
 
 	routes := []struct{ method, path, body string }{
 		{"GET", "/api/ffc/bot/restore_reviews", ""},
@@ -124,9 +124,9 @@ func TestBotRestoreReviewsListMatchesAdmin(t *testing.T) {
 		gotLimit = append(gotLimit, limit)
 		return []database.RestoreReview{{Ref: 12, InGameName: "Nate", FriendCode: "1234-5678-9012", CreatedAt: created,
 			Candidates: []database.RestoreReviewCandidate{
-				{RequestID: 12, ThrowawayProfileID: 1000000001, ProfileCreatedAt: &created, InGameName: &name, FirstSeenDay: &day1, LastSeenDay: &day2,
+				{RequestID: 12, ThrowawayProfileID: 1900000001, ProfileCreatedAt: &created, InGameName: &name, FirstSeenDay: &day1, LastSeenDay: &day2,
 					HasPlayed: true, BattleSessions: 3},
-				{RequestID: 13, ThrowawayProfileID: 1000000002},
+				{RequestID: 13, ThrowawayProfileID: 1900000002},
 			}}}, nil
 	}
 	bot := botReq(t, "GET", "/api/ffc/bot/restore_reviews?limit=500", "", testBotKey, "127.0.0.1:5")
@@ -138,7 +138,7 @@ func TestBotRestoreReviewsListMatchesAdmin(t *testing.T) {
 		t.Fatal("limit cap:", gotLimit)
 	}
 	b := bot.Body.String()
-	for _, want := range []string{`"ref":"R-12"`, `"throwaway_profile_id":1000000001`, `"ingame_name":"Nate"`, `"first_seen_day":"2026-12-09"`,
+	for _, want := range []string{`"ref":"R-12"`, `"throwaway_profile_id":1900000001`, `"ingame_name":"Nate"`, `"first_seen_day":"2026-12-09"`,
 		`"last_seen_day":"2026-12-10"`, `"has_played":true`, `"battle_sessions":3`, `"first_seen_day":null`} {
 		if !strings.Contains(b, want) {
 			t.Fatalf("missing %s in %s", want, b)
@@ -195,7 +195,7 @@ func TestBotRestoreReviewSameAnswersAsAdmin(t *testing.T) {
 		res database.SelfServiceRestoreResult
 		err error
 	}{
-		{database.SelfServiceRestoreResult{Success: true, OldProfileID: 123456789, NewProfileID: 1000000002, GsbrCode: "VDEE", RequestID: 13}, nil},
+		{database.SelfServiceRestoreResult{Success: true, OldProfileID: 123456789, NewProfileID: 1900000002, GsbrCode: "VDEE", RequestID: 13}, nil},
 		{database.SelfServiceRestoreResult{Reason: "candidate_has_played"}, nil},
 		{database.SelfServiceRestoreResult{Reason: "candidate_already_restored"}, nil},
 		{database.SelfServiceRestoreResult{Reason: "friend_code_in_use"}, nil},
@@ -207,8 +207,8 @@ func TestBotRestoreReviewSameAnswersAsAdmin(t *testing.T) {
 	for _, c := range cases {
 		next, nextErr = c.res, c.err
 		gotRef, gotPID = 0, 0
-		bc, bb, ac, ab := both(`"ref":"r-12","profile_id":1000000002`)
-		if bc != ac || bb != ab || gotRef != 12 || gotPID != 1000000002 {
+		bc, bb, ac, ab := both(`"ref":"r-12","profile_id":1900000002`)
+		if bc != ac || bb != ab || gotRef != 12 || gotPID != 1900000002 {
 			t.Fatalf("%+v %v: bot %d %s, admin %d %s", c.res, c.err, bc, bb, ac, ab)
 		}
 	}
@@ -275,7 +275,7 @@ func TestBotRestoreReviewRecordsWhoAndUndo(t *testing.T) {
 	var undoForce bool
 	ffcRestoreUndo = func(id int64, force bool) (uint32, uint32, error) {
 		undoID, undoForce = id, force
-		return 123456789, 1000000002, nil
+		return 123456789, 1900000002, nil
 	}
 	lookup := map[int64]error{12: nil, 404: database.ErrRestoreReviewNotFound, 409: database.ErrRestoreReviewNotResolved, 500: errors.New("boom")}
 	ffcRestoreReviewRequestID = func(ref int64) (int64, error) {
@@ -286,7 +286,7 @@ func TestBotRestoreReviewRecordsWhoAndUndo(t *testing.T) {
 	}
 
 	lo := "127.0.0.1:5"
-	if rec := botReq(t, "POST", "/api/ffc/bot/restore_review", `{"mod_id":"901","ref":"R-12","profile_id":1000000002}`, testBotKey, lo); rec.Code != 200 ||
+	if rec := botReq(t, "POST", "/api/ffc/bot/restore_review", `{"mod_id":"901","ref":"R-12","profile_id":1900000002}`, testBotKey, lo); rec.Code != 200 ||
 		!strings.Contains(rec.Body.String(), `"request_id":13`) {
 		t.Fatal(rec.Code, rec.Body.String())
 	}

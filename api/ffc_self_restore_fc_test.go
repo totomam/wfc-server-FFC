@@ -47,7 +47,7 @@ func TestFFCSelfRestoreFC(t *testing.T) {
 	ffclimit.Disabled.Store(true) // this test isn't about the rate limit
 	defer ffclimit.Disabled.Store(false)
 
-	const newPID, oldPID = 1000000777, 123456789
+	const newPID, oldPID = 1900000777, 123456789
 
 	var nextResult database.SelfServiceRestoreResult
 	var nextErr error
@@ -79,7 +79,7 @@ func TestFFCSelfRestoreFC(t *testing.T) {
 	if c != 200 || !strings.Contains(b, "123456789") {
 		t.Fatalf("success case: code=%d body=%s", c, b)
 	}
-	if !strings.Contains(b, `"restored_profile_id":123456789`) || !strings.Contains(b, `"throwaway_profile_id":1000000777`) {
+	if !strings.Contains(b, `"restored_profile_id":123456789`) || !strings.Contains(b, `"throwaway_profile_id":1900000777`) {
 		t.Fatalf("expected restored_profile_id=%d and throwaway_profile_id=%d, got %s", oldPID, newPID, b)
 	}
 	if gotFriendCode != "2243-3829-9392" {
@@ -154,7 +154,7 @@ func TestFFCSelfRestoreFCRejectionCategories(t *testing.T) {
 			ffclimit.Disabled.Store(true)
 			defer ffclimit.Disabled.Store(false)
 			ffcSelfServiceRestore = func(name string, since time.Time, friendCode, ip string) (database.SelfServiceRestoreResult, error) {
-				return database.SelfServiceRestoreResult{NewProfileID: 1000000777, Reason: tc.reason, RequestID: 7}, nil
+				return database.SelfServiceRestoreResult{NewProfileID: 1900000777, Reason: tc.reason, RequestID: 7}, nil
 			}
 			c, b := postSelfRestore(`{"friend_code":"1234-5678-9012","ingame_name":"Nate"}`)
 			wantRef := "R-7"
@@ -167,7 +167,7 @@ func TestFFCSelfRestoreFCRejectionCategories(t *testing.T) {
 			if tc.reason != "" && tc.reason != tc.category && strings.Contains(b, tc.reason) {
 				t.Fatalf("reason %q leaked to the client: %s", tc.reason, b)
 			}
-			if strings.Contains(b, "1000000777") {
+			if strings.Contains(b, "1900000777") {
 				t.Fatalf("profile id leaked to the client: %s", b)
 			}
 			if !strings.Contains(b, `"error":"restore_failed"`) {
@@ -301,7 +301,7 @@ func TestFFCSelfRestoreFCRejectedEmitsEvent(t *testing.T) {
 	defer ffclimit.Disabled.Store(false)
 
 	ffcSelfServiceRestore = func(name string, since time.Time, friendCode, ip string) (database.SelfServiceRestoreResult, error) {
-		return database.SelfServiceRestoreResult{NewProfileID: 1000000777, Reason: "invalid_friend_code"}, nil
+		return database.SelfServiceRestoreResult{NewProfileID: 1900000777, Reason: "invalid_friend_code"}, nil
 	}
 
 	// logging.Event dispatches callbacks via "go callback.Function(...)" (logging/event.go), so the callback
@@ -325,8 +325,8 @@ func TestFFCSelfRestoreFCRejectedEmitsEvent(t *testing.T) {
 	if ev["reason"] != "invalid_friend_code" {
 		t.Fatalf("expected reason=invalid_friend_code, got %v", ev["reason"])
 	}
-	if ev["throwaway_profile_id"] != uint32(1000000777) {
-		t.Fatalf("expected throwaway_profile_id=1000000777, got %v", ev["throwaway_profile_id"])
+	if ev["throwaway_profile_id"] != uint32(1900000777) {
+		t.Fatalf("expected throwaway_profile_id=1900000777, got %v", ev["throwaway_profile_id"])
 	}
 }
 
@@ -349,16 +349,16 @@ func TestFFCRestoreFCUndo(t *testing.T) {
 		t.Fatalf("not found: code=%d body=%s", c, b)
 	}
 
-	ffcRestoreUndo = func(id int64, force bool) (uint32, uint32, error) { return 123456789, 1000000777, nil }
-	if c, b := post(`{"secret":"s3cret","id":1}`); c != 200 || !strings.Contains(b, "1000000777") {
+	ffcRestoreUndo = func(id int64, force bool) (uint32, uint32, error) { return 123456789, 1900000777, nil }
+	if c, b := post(`{"secret":"s3cret","id":1}`); c != 200 || !strings.Contains(b, "1900000777") {
 		t.Fatalf("undo success: code=%d body=%s", c, b)
 	}
 	// Second review of 88fdb96: this reply used to have old_profile_id/profile_id swapped relative to the
 	// self-service success reply's own old_profile_id/profile_id. restored_profile_id/throwaway_profile_id must
 	// now mean the same thing here as there: restored_profile_id is the ID UndoRestore's oldPID return holds.
 	if c, b := post(`{"secret":"s3cret","id":1}`); c != 200 ||
-		!strings.Contains(b, `"restored_profile_id":123456789`) || !strings.Contains(b, `"throwaway_profile_id":1000000777`) {
-		t.Fatalf("expected restored_profile_id=123456789 and throwaway_profile_id=1000000777, got code=%d body=%s", c, b)
+		!strings.Contains(b, `"restored_profile_id":123456789`) || !strings.Contains(b, `"throwaway_profile_id":1900000777`) {
+		t.Fatalf("expected restored_profile_id=123456789 and throwaway_profile_id=1900000777, got code=%d body=%s", c, b)
 	}
 
 	// Second review of 88fdb96: ErrRestoreHasActivity (database/restore_requests.go) must surface as its own
@@ -368,7 +368,7 @@ func TestFFCRestoreFCUndo(t *testing.T) {
 		if force {
 			t.Fatal("force must not reach the DB layer unless the admin actually asked for it")
 		}
-		return 123456789, 1000000777, database.ErrRestoreHasActivity
+		return 123456789, 1900000777, database.ErrRestoreHasActivity
 	}
 	if c, b := post(`{"secret":"s3cret","id":1}`); c != 409 || !strings.Contains(b, "restore_has_activity") {
 		t.Fatalf("expected a refused 409 restore_has_activity, got code=%d body=%s", c, b)
@@ -380,9 +380,9 @@ func TestFFCRestoreFCUndo(t *testing.T) {
 	ffcRestoreUndo = func(id int64, force bool) (uint32, uint32, error) {
 		gotForce = force
 		if !force {
-			return 123456789, 1000000777, database.ErrRestoreHasActivity
+			return 123456789, 1900000777, database.ErrRestoreHasActivity
 		}
-		return 123456789, 1000000777, nil
+		return 123456789, 1900000777, nil
 	}
 	if c, b := post(`{"secret":"s3cret","id":1,"force":true}`); c != 200 {
 		t.Fatalf("forced undo: code=%d body=%s", c, b)
@@ -407,9 +407,9 @@ func TestFFCRestoreFCRequestsList(t *testing.T) {
 			t.Fatalf("expected the default limit 50, got %d", limit)
 		}
 		return []database.RestoreRequest{
-			{ID: 1, OldProfileID: 123456789, NewProfileID: 1000000777, Status: "success", CreatedAt: time.Unix(1700000000, 0),
+			{ID: 1, OldProfileID: 123456789, NewProfileID: 1900000777, Status: "success", CreatedAt: time.Unix(1700000000, 0),
 				InGameName: "Nate", FriendCode: "2243-3829-9392", Undone: true, Forced: true},
-			{ID: 2, NewProfileID: 1000000778, Status: "rejected", Reason: "invalid_friend_code", CreatedAt: time.Unix(1700000001, 0),
+			{ID: 2, NewProfileID: 1900000778, Status: "rejected", Reason: "invalid_friend_code", CreatedAt: time.Unix(1700000001, 0),
 				InGameName: "Someone Else", FriendCode: "0000-0000-0001"},
 		}, nil
 	}
@@ -426,7 +426,7 @@ func TestFFCRestoreFCRequestsList(t *testing.T) {
 	// must mean the same thing as the self-service/undo replies' own restored_profile_id/throwaway_profile_id -
 	// not the old_profile_id/new_profile_id pair this endpoint used to use, which had restored_profile_id's old
 	// meaning but the opposite key spelling.
-	if !strings.Contains(body, `"restored_profile_id":123456789`) || !strings.Contains(body, `"throwaway_profile_id":1000000777`) {
+	if !strings.Contains(body, `"restored_profile_id":123456789`) || !strings.Contains(body, `"throwaway_profile_id":1900000777`) {
 		t.Fatalf("expected restored_profile_id/throwaway_profile_id keys, got %s", body)
 	}
 	if strings.Contains(body, `"old_profile_id"`) || strings.Contains(body, `"new_profile_id"`) {

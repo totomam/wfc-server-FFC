@@ -61,6 +61,7 @@ var (
 	botOverNudge   = 90 * time.Second
 	botOverWait    = 10 * time.Minute
 	botHostIdle    = 15 * time.Minute        // batch 145: the host's turn, and nothing but keepalives (also after its KO)
+	botSetupWait   = 20 * time.Second        // the host's 0x100ba came, but not three 0x100d1
 	botCloseDelay  = 1500 * time.Millisecond // after the bot's quit 0x100b2, before GT2 Close
 	botCloseWait   = 3 * time.Second         // Close sent, Closed never came: drop the link
 	botSilence     = 30 * time.Second        // nothing from the host for this long: end
@@ -135,6 +136,8 @@ type botSession struct {
 	actorKnown bool      // whose command it is, once known
 	botActs    bool      // ... and it is the bot's
 	hostSetup  int       // host 0x100d1 seen in this battle
+	setupAt    time.Time // the host's 0x100ba of this battle
+	rank       byte      // the rank in it: the lower of both players' (decomp); it sets the FP per turn
 	plan       [][]byte  // AI-chosen messages still to send, one per bot command
 	cmdOpen    bool      // the host's 0x100b9 opened a command that is (or may be) the bot's
 	cmdAt      time.Time // ... when
@@ -451,6 +454,10 @@ func (b *botSession) startBattle(out *[]outPacket, setup []byte) {
 	b.plan, b.cmdOpen, b.hostSetup = nil, false, 0
 	b.endTurns = 0
 	b.sentSideReady = false
+	b.setupAt, b.rank = time.Now(), botRank
+	if len(setup) > 0x24 && setup[0x24] >= 1 {
+		b.rank = min(setup[0x24], botRank)
+	}
 	if b.battles > 1 {
 		b.ai.reset()
 	}
@@ -491,6 +498,7 @@ func (b *botSession) sendWanted(out *[]outPacket) {
 			body = append([]byte(nil), body...)
 			if i == 0 {
 				binary.LittleEndian.PutUint32(body[8:], seed) // a fresh battle seed every battle
+				body[0x24] = b.rank
 			}
 			b.ai.msg(botSide, body)
 			msg = append(msg, frameBody(body)...)
@@ -739,6 +747,12 @@ func (b *botSession) tick(out *[]outPacket, now time.Time) {
 		if b.actorKnown && !b.botActs && !b.simOver && now.Sub(b.lastGame) > botHostIdle {
 			b.closeLater(now, "the host did nothing for a long time")
 		}
+	}
+	if idle := now.Sub(b.lastGame); (b.phase == bpLobby || b.phase == bpPost && !b.gaveUp) && !b.lastGame.IsZero() && idle > botHostIdle {
+		b.closeLater(now, "the host did nothing for a long time outside a battle")
+	}
+	if b.phase == bpBattle && b.hostSetup < 3 && now.Sub(b.setupAt) > botSetupWait {
+		b.closeLater(now, "the host's setup never got complete")
 	}
 	kept := b.queue[:0]
 	var due []botSend

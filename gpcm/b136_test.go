@@ -29,7 +29,7 @@ func TestLoginComesFirstAndOnce(t *testing.T) {
 	if !strings.Contains(logged, "Attempt to login twice") {
 		t.Errorf("a second login was not refused as one: %q", logged)
 	}
-	if sent := strings.Join(takeSent(801362), ""); !strings.Contains(sent, `\error\`) || !strings.Contains(sent, ErrLogin.ErrorString) || g.User.ProfileId != 1000000936 {
+	if sent := strings.Join(takeSent(801362), ""); !strings.Contains(sent, `\error\`) || !strings.Contains(sent, ErrLogin.ErrorString) || g.User.ProfileId != 1900000936 {
 		t.Errorf("a second login: %q, profile %d", sent, g.User.ProfileId)
 	}
 }
@@ -37,7 +37,7 @@ func TestLoginComesFirstAndOnce(t *testing.T) {
 // loginAsSession registers a logged-in session.
 func loginAsSession(index uint64) *GameSpySession {
 	g := &GameSpySession{ModuleName: "test", ConnIndex: index, LoggedIn: true, GameName: ffcGameName, RemoteAddr: "192.0.2.136:2",
-		User: database.User{ProfileId: 1000000936, UserId: 4242, GsbrCode: "VDEEJ"}}
+		User: database.User{ProfileId: 1900000936, UserId: 4242, GsbrCode: "VDEEJ"}}
 	mutex.Lock()
 	sessionsByConnIndex[index] = g
 	mutex.Unlock()

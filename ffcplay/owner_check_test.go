@@ -39,25 +39,25 @@ func TestOwnerCheckHooks(t *testing.T) {
 	tr.store = st
 	tr.queue = make(chan func(Store), queueSize)
 
-	tr.friend(1000000001, 77, 603000000) // ordinary friend: no check, no link
-	tr.friend(1000000001, 77, database.ChallengePIDMin+9)
-	tr.login(1000000002, 600000258)
+	tr.friend(1900000001, 77, 603000000) // ordinary friend: no check, no link
+	tr.friend(1900000001, 77, database.ChallengePIDMin+9)
+	tr.login(1900000002, 600000258)
 	drain(tr)
-	if len(st.friends) != 1 || st.friends[0] != [2]uint32{1000000001, database.ChallengePIDMin + 9} {
+	if len(st.friends) != 1 || st.friends[0] != [2]uint32{1900000001, database.ChallengePIDMin + 9} {
 		t.Fatal("friend-bot add:", st.friends)
 	}
 	if len(st.links) != 1 {
 		t.Fatal("the link challenge must still be tried:", st.links)
 	}
-	if len(st.logins) != 1 || st.logins[0] != [2]uint32{1000000002, 600000258} {
+	if len(st.logins) != 1 || st.logins[0] != [2]uint32{1900000002, 600000258} {
 		t.Fatal("login:", st.logins)
 	}
 
 	// A store without the owner-check calls: the link path still works, the login is a no-op.
 	plain := &fakeStore{}
 	tr.store = plain
-	tr.friend(1000000001, 77, database.ChallengePIDMax)
-	tr.login(1000000001, 0)
+	tr.friend(1900000001, 77, database.ChallengePIDMax)
+	tr.login(1900000001, 0)
 	drain(tr)
 	if len(plain.links) != 1 {
 		t.Fatal(plain.links)
@@ -66,8 +66,8 @@ func TestOwnerCheckHooks(t *testing.T) {
 	// Off: nothing queued.
 	tr.store = st
 	tr.enabled = false
-	tr.login(1000000003, 0)
-	tr.friend(1000000003, 1, database.ChallengePIDMin)
+	tr.login(1900000003, 0)
+	tr.friend(1900000003, 1, database.ChallengePIDMin)
 	if len(tr.queue) != 0 {
 		t.Fatal("queued while off")
 	}

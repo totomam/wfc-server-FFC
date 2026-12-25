@@ -18,7 +18,7 @@ func TestSakeFiltersKeepNoStatementsPostgres(t *testing.T) {
 	}
 	db := startRestoreTestDB(t)
 	defer db.Close()
-	const game, table, owner = 3026, "b134_test", 1000000934
+	const game, table, owner = 3026, "b134_test", 1900000934
 	ctx := context.Background()
 	clean := func() {
 		_, _ = db.pool.Exec(ctx, `DELETE FROM sake_records WHERE game_id = $1 AND table_id = $2`, game, table)

@@ -17,8 +17,8 @@ func TestAddSelfAsFriendIsIgnored(t *testing.T) {
 
 	const idx = 9101
 	g := &GameSpySession{ModuleName: "test", ConnIndex: idx, LoggedIn: true, GameName: "dental2ds",
-		User: database.User{ProfileId: 1000000095, UserId: 4242, GsbrCode: "VDEEJ"}}
-	g.addFriend(common.GameSpyCommand{Command: "addbuddy", OtherValues: map[string]string{"newprofileid": "1000000095", "reason": ""}})
+		User: database.User{ProfileId: 1900000095, UserId: 4242, GsbrCode: "VDEEJ"}}
+	g.addFriend(common.GameSpyCommand{Command: "addbuddy", OtherValues: map[string]string{"newprofileid": "1900000095", "reason": ""}})
 
 	if sent := takeSent(idx); len(sent) != 0 {
 		t.Fatal("no reply expected for a self-add, sent:", sent)

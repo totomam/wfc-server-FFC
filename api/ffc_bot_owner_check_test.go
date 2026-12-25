@@ -93,7 +93,7 @@ func TestBotOwnerCheckRoutes(t *testing.T) {
 	if c, _ := post(`{"kind":"restore","discord_id":"111","mod_id":"42","ref":"nope","profile_id":5}`); c != 400 {
 		t.Fatal("bad ref:", c)
 	}
-	if c, b := post(`{"kind":"restore","discord_id":"111","mod_id":"42","ref":"R-12","profile_id":1000000044}`); c != 200 || f.restoreArgs != "R-12 1000000044 111 42" || !strings.Contains(b, `"kind":"restore"`) {
+	if c, b := post(`{"kind":"restore","discord_id":"111","mod_id":"42","ref":"R-12","profile_id":1900000044}`); c != 200 || f.restoreArgs != "R-12 1900000044 111 42" || !strings.Contains(b, `"kind":"restore"`) {
 		t.Fatal(c, b, f.restoreArgs)
 	}
 	if c, b := post(`{"kind":"restore","discord_id":"111","mod_id":"42","ref":12,"profile_id":404}`); c != 404 || !strings.Contains(b, "review_not_found") {

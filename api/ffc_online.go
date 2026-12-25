@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strconv"
 	"time"
+	"wwfc/battlebot"
 	"wwfc/database"
 	"wwfc/ffclimit"
 	"wwfc/ffcstats"
@@ -52,7 +53,9 @@ func countFFCOnline(players []gpcm.OnlinePlayer, servers []map[string]string, gr
 
 func ffcOnlineNow() (FFCOnline, []gpcm.OnlinePlayer) {
 	players := gpcm.OnlinePlayers(ffcGameName)
-	return countFFCOnline(players, qr2.GetSessionServers(), qr2.GetGroups([]string{ffcGameName}, []string{}, false)), players
+	c := countFFCOnline(players, qr2.GetSessionServers(), qr2.GetGroups([]string{ffcGameName}, []string{}, false))
+	c.InBattle += battlebot.PlayingHosts() // batch 154: a battle against the bot has no group of two
+	return c, players
 }
 
 func HandleFFCOnline(w http.ResponseWriter, r *http.Request) {

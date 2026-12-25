@@ -175,6 +175,8 @@ type Config struct {
 	// BattleBotCounterPickMix: sample the model's Nash mix instead of always fielding the single best counter
 	// (owner default: the best counter every time).
 	BattleBotCounterPickMix bool `json:"battle_bot_counterpick_mix"`
+	// BattleBotCounterPickWorst (batch 154): look only at the worst case, as before, and not at which three people usually field.
+	BattleBotCounterPickWorst bool `json:"battle_bot_counterpick_worst"`
 	// BattleBotMaxRounds: the bot gives up after this many full rounds of one battle (both sides ended a turn).
 	// 0 = DefaultBattleBotMaxRounds, -1 = no limit.
 	BattleBotMaxRounds int `json:"battle_bot_max_rounds"`
@@ -371,6 +373,7 @@ var (
 	cfgMtime  time.Time
 	cfgCheck  time.Time
 	cfgBad    time.Time // modification time of the last file that could not be read
+	cfgGone   bool      // the file was there and is missing now (logged once)
 	Now       = time.Now
 )
 
@@ -432,9 +435,17 @@ func loadConfigLocked() Config {
 	cfgCheck = now
 	st, err := os.Stat(ConfigPath)
 	if err != nil {
-		cfg, cfgMtime = Default, time.Time{}
+		if !cfgMtime.IsZero() { // batch 154: gone after it was read (an editor replacing it): the settings that work stay
+			if !cfgGone {
+				cfgGone = true
+				logConfigError(err)
+			}
+			return cfg
+		}
+		cfg = Default
 		return cfg
 	}
+	cfgGone = false
 	if st.ModTime().Equal(cfgMtime) {
 		return cfg
 	}

@@ -22,7 +22,7 @@ func TestFFCTblMainNaRangesPostgres(t *testing.T) {
 	defer func() { db.Close(); db = saved }()
 
 	game := common.GameInfo{Name: "dental2ds", GameID: 3026}
-	const owner = 1000000900
+	const owner = 1900000900
 	fieldsOf := func(rec map[string]string) []RecordField {
 		var out []RecordField
 		for k, v := range rec {

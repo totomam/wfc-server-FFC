@@ -72,7 +72,7 @@ func TestFriendListIsCapped(t *testing.T) {
 	defer func() { ffcFriendSeen = saved }()
 
 	g := &GameSpySession{ModuleName: "test", ConnIndex: 800103, LoggedIn: true, GameName: "dental2ds",
-		User: database.User{ProfileId: 1000000095, UserId: 4242, GsbrCode: "VDEEJ"}}
+		User: database.User{ProfileId: 1900000095, UserId: 4242, GsbrCode: "VDEEJ"}}
 	for i := 0; i < maxFriendsPerSession+10; i++ {
 		g.addFriend(common.GameSpyCommand{Command: "addbuddy",
 			OtherValues: map[string]string{"newprofileid": strconv.Itoa(1100000000 + i), "reason": ""}})

@@ -186,7 +186,7 @@ func TestSharedPlazaPostgres(t *testing.T) {
 	db = database.Start(common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: testPGAddr(t), DatabaseName: "wwfc"})
 	t.Cleanup(func() { db.Close(); db = saved }) // after the teams are deleted
 	game := common.GameInfo{Name: "dental2ds", GameID: 3026}
-	const us, jp = 1000000943, 1000000944
+	const us, jp = 1900000943, 1900000944
 	for tableID, owner := range map[string]int32{"tbl_main_na": us, "tbl_main": jp} { // left by a run that was cut off
 		old, err := db.GetSakeRecords(3026, []int32{owner}, tableID, nil, nil, "")
 		if err != nil {

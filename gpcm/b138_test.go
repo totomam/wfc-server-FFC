@@ -22,7 +22,7 @@ func TestProfileChangeWhileLookedUp(t *testing.T) {
 	}
 	a, b := loginAsSession(801381), loginAsSession(801382)
 	a.User.GsbrCode, b.User.GsbrCode = "VDEEAAAAAAA", "VDEEBBBBBBB"
-	b.User.ProfileId = 1000000938
+	b.User.ProfileId = 1900000938
 	mutex.Lock()
 	sessions[a.User.ProfileId] = a
 	mutex.Unlock()
@@ -48,7 +48,7 @@ func TestProfileChangeWhileLookedUp(t *testing.T) {
 	}()
 	replies := 0
 	for i := 0; i < 600; i++ {
-		HandlePacket(801382, []byte(`\getprofile\\sesskey\1\profileid\1000000936\id\2\final\`))
+		HandlePacket(801382, []byte(`\getprofile\\sesskey\1\profileid\1900000936\id\2\final\`))
 		for _, p := range takeSent(801382) {
 			_, rest, ok := strings.Cut(p, `\firstname\`)
 			if !ok {

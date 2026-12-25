@@ -151,10 +151,10 @@ func b31Unlink(t *testing.T, b *Bot, fd *fakeDiscord, api *b31API, mod, target, 
 }
 
 func TestBatch31ModUnlinkPlayerSelf(t *testing.T) {
-	api := &b31API{profiles: `{"profiles":[` + b31Profile("1000000004", "Toto", "123456789012") + `]}`}
+	api := &b31API{profiles: `{"profiles":[` + b31Profile("1900000004", "Toto", "123456789012") + `]}`}
 	b, fd := b31Bot(t, api)
 	calls := b31Unlink(t, b, fd, api, b31Owner, b31Owner, "")
-	if u := api.got(); len(u) != 1 || u[0]["profile_id"] != float64(1000000004) || u[0]["mod"] != true || u[0]["discord_id"] != b31Owner {
+	if u := api.got(); len(u) != 1 || u[0]["profile_id"] != float64(1900000004) || u[0]["mod"] != true || u[0]["discord_id"] != b31Owner {
 		t.Fatalf("%+v", u)
 	}
 	if r := b31Reply(t, calls); r != "Unlinked 1 game from <@"+b31Owner+">." {
@@ -168,9 +168,9 @@ func TestBatch31ModUnlinkPlayerFailuresNamed(t *testing.T) {
 		answer(200, `{"unlinked":false}`),
 		answer(429, `{"error":"failed_authentication"}`),
 	} {
-		api := &b31API{profiles: `{"profiles":[` + b31Profile("1000000004", "Toto", "123456789012") + `,` +
-			b31Profile("1000000007", "Second", "210987654321") + `]}`,
-			fail: map[uint32]func(http.ResponseWriter){1000000004: fail}}
+		api := &b31API{profiles: `{"profiles":[` + b31Profile("1900000004", "Toto", "123456789012") + `,` +
+			b31Profile("1900000007", "Second", "210987654321") + `]}`,
+			fail: map[uint32]func(http.ResponseWriter){1900000004: fail}}
 		b, fd := b31Bot(t, api)
 		calls := b31Unlink(t, b, fd, api, testMod, b31Owner, "")
 		if u := api.got(); len(u) != 2 {
@@ -186,8 +186,8 @@ func TestBatch31ModUnlinkPlayerFailuresNamed(t *testing.T) {
 		}
 	}
 	// Every unlink fails: 0 unlinked and every profile named, never a bare "Unlinked 0 profile(s)".
-	api := &b31API{profiles: `{"profiles":[` + b31Profile("1000000004", "Toto", "123456789012") + `]}`,
-		fail: map[uint32]func(http.ResponseWriter){1000000004: answer(500, `{"error":"database_error"}`)}}
+	api := &b31API{profiles: `{"profiles":[` + b31Profile("1900000004", "Toto", "123456789012") + `]}`,
+		fail: map[uint32]func(http.ResponseWriter){1900000004: answer(500, `{"error":"database_error"}`)}}
 	b, fd := b31Bot(t, api)
 	if r := b31Reply(t, b31Unlink(t, b, fd, api, b31Owner, b31Owner, "")); !strings.Contains(r, "Couldn't unlink: **Toto**") {
 		t.Fatal(r)
@@ -201,24 +201,24 @@ func TestBatch31ModUnlinkPlayerNothingLinkedAndFriendCode(t *testing.T) {
 		t.Fatal(r, u)
 	}
 	// friend_code picks one profile of two.
-	api = &b31API{profiles: `{"profiles":[` + b31Profile("1000000004", "Toto", "123456789012") + `,` +
-		b31Profile("1000000007", "Second", "210987654321") + `]}`}
+	api = &b31API{profiles: `{"profiles":[` + b31Profile("1900000004", "Toto", "123456789012") + `,` +
+		b31Profile("1900000007", "Second", "210987654321") + `]}`}
 	b, fd = b31Bot(t, api)
 	if r, u := b31Reply(t, b31Unlink(t, b, fd, api, testMod, b31Owner, "2109 8765 4321")), api.got(); r != "Unlinked 1 game from <@"+b31Owner+">." || len(u) != 1 ||
-		u[0]["profile_id"] != float64(1000000007) {
+		u[0]["profile_id"] != float64(1900000007) {
 		t.Fatal(r, u)
 	}
 }
 
 // /settings unlink (the player's own unlink) already reported a failure; it stays that way through the router.
 func TestBatch31SettingsUnlink(t *testing.T) {
-	api := &b31API{profiles: `{"profiles":[` + b31Profile("1000000004", "Toto", "123456789012") + `]}`}
+	api := &b31API{profiles: `{"profiles":[` + b31Profile("1900000004", "Toto", "123456789012") + `]}`}
 	b, fd := b31Bot(t, api)
 	b.onInteraction(b.s, slash(testMain, member(b31Owner), "settings", strOpt("unlink", "1234 5678 9012")))
 	if r, u := b31Reply(t, fd.take()), api.got(); !strings.HasPrefix(r, "Unlinked **Toto**") || len(u) != 1 || u[0]["mod"] != false {
 		t.Fatal(r, u)
 	}
-	api.setFail(map[uint32]func(http.ResponseWriter){1000000004: answer(500, `{"error":"database_error"}`)})
+	api.setFail(map[uint32]func(http.ResponseWriter){1900000004: answer(500, `{"error":"database_error"}`)})
 	b.onInteraction(b.s, slash(testMain, member(b31Owner), "settings", strOpt("unlink", "1234 5678 9012")))
 	if r := b31Reply(t, fd.take()); r != "Couldn't unlink that game. Try again in a minute." {
 		t.Fatal(r)
@@ -241,7 +241,7 @@ func TestBatch31ModUnlinkPlayerNothingLinkedChangesNothing(t *testing.T) {
 		}
 	}
 	// With a profile, the last one going takes the linked role (as before).
-	api = &b31API{profiles: `{"profiles":[` + b31Profile("1000000004", "Toto", "123456789012") + `]}`}
+	api = &b31API{profiles: `{"profiles":[` + b31Profile("1900000004", "Toto", "123456789012") + `]}`}
 	b, fd = b31Bot(t, api)
 	b.ux.meta = kv
 	if out := sentText(b31Unlink(t, b, fd, api, testMod, b31Owner, "")); !strings.Contains(out, "DELETE /api/v9/guilds/main/members/"+b31Owner+"/roles/r1") ||
@@ -321,14 +321,14 @@ func TestBatch31DroppedErrorsLogged(t *testing.T) {
 		t.Fatal(sentText(c))
 	}
 	// /settings unlink: the user is told, and the log has the error.
-	api := &b31API{profiles: `{"profiles":[` + b31Profile("1000000004", "Toto", "123456789012") + `]}`,
-		fail: map[uint32]func(http.ResponseWriter){1000000004: answer(500, `{"error":"database_error"}`)}}
+	api := &b31API{profiles: `{"profiles":[` + b31Profile("1900000004", "Toto", "123456789012") + `]}`,
+		fail: map[uint32]func(http.ResponseWriter){1900000004: answer(500, `{"error":"database_error"}`)}}
 	b, fd = b31Bot(t, api)
 	b.onInteraction(b.s, slash(testMain, member(b31Owner), "settings", strOpt("unlink", "1234 5678 9012")))
 	if r := b31Reply(t, fd.take()); r != "Couldn't unlink that game. Try again in a minute." {
 		t.Fatal(r)
 	}
-	if out := lg.String(); !strings.Contains(out, "unlink "+b31Owner+": profile 1000000004: ok=false err=server API 500 database_error") {
+	if out := lg.String(); !strings.Contains(out, "unlink "+b31Owner+": profile 1900000004: ok=false err=server API 500 database_error") {
 		t.Fatal(out)
 	}
 }
@@ -365,12 +365,12 @@ func checkUpdatedInPlace(t *testing.T, calls []discordCall, outcome string, butt
 // forget_me confirm: the button goes at once; a failure that can be retried puts it back.
 func TestBatch31ForgetConfirmUpdatesPrompt(t *testing.T) {
 	lg := captureLog(t)
-	api := &b31API{profiles: `{"profiles":[` + b31Profile("1000000004", "Toto", "123456789012") + `]}`,
-		fail: map[uint32]func(http.ResponseWriter){1000000004: answer(500, `{"error":"database_error"}`)}}
+	api := &b31API{profiles: `{"profiles":[` + b31Profile("1900000004", "Toto", "123456789012") + `]}`,
+		fail: map[uint32]func(http.ResponseWriter){1900000004: answer(500, `{"error":"database_error"}`)}}
 	b, fd := b31Bot(t, api)
 	b.onInteraction(b.s, b31Prompt(testMain, member(b31Owner), "forget:"+b31Owner+":yes"))
 	checkUpdatedInPlace(t, fd.take(), "Couldn't unlink all your games. Nothing else was deleted", true)
-	if !strings.Contains(lg.String(), "forget-me "+b31Owner+": unlink 1000000004: ok=false err=server API 500 database_error") {
+	if !strings.Contains(lg.String(), "forget-me "+b31Owner+": unlink 1900000004: ok=false err=server API 500 database_error") {
 		t.Fatal(lg.String())
 	}
 }
@@ -429,7 +429,7 @@ func TestBatch31ModVisibility(t *testing.T) {
 // /settings unlink:X forget_me:False unlinks (False is the same as not giving forget_me); with forget_me:True it is
 // still refused (each on its own).
 func TestBatch31SettingsUnlinkForgetFalse(t *testing.T) {
-	api := &b31API{profiles: `{"profiles":[` + b31Profile("1000000004", "Toto", "123456789012") + `]}`}
+	api := &b31API{profiles: `{"profiles":[` + b31Profile("1900000004", "Toto", "123456789012") + `]}`}
 	b, fd := b31Bot(t, api)
 	for _, v := range []bool{false, true} {
 		raw := fmt.Sprintf(`{"id":"i31","application_id":"app","type":2,"token":"tok","guild_id":"main","channel_id":"public",
@@ -474,7 +474,7 @@ func b31Autocomplete(t *testing.T, command, option, typed string) *discordgo.Int
 // Autocomplete gives the game server pickerTimeout (2 s), within Discord's 3 s: a slow server gets the last list
 // the player's autocomplete saw, else no suggestions; never a late answer.
 func TestBatch31AutocompleteSlowServer(t *testing.T) {
-	api := &b31API{profiles: `{"profiles":[` + b31Profile("1000000004", "Toto", "123456789012") + `]}`}
+	api := &b31API{profiles: `{"profiles":[` + b31Profile("1900000004", "Toto", "123456789012") + `]}`}
 	b, fd := b31Bot(t, api)
 	answerOf := func(i *discordgo.InteractionCreate) (string, time.Duration) {
 		start := time.Now()

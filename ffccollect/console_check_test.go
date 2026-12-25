@@ -34,7 +34,7 @@ func TestConsoleCheck(t *testing.T) {
 	}
 	login := func(challenge string, user uint64, field, dev string) {
 		cl.noteForm(challenge, user, []byte(field), dev, "key")
-		cl.loginDone(challenge, user, 1000000001)
+		cl.loginDone(challenge, user, 1900000001)
 		drain()
 	}
 	login("a", 11, "one", "melonDS")

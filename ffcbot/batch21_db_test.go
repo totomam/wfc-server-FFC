@@ -338,8 +338,8 @@ func TestBatch21RestoreFirstWinsPostgres(t *testing.T) {
 	g.mu.Lock()
 	g.roles[testMain+":"+testMod] = []string{testModRole}
 	g.mu.Unlock()
-	fs.answers["/api/ffc/bot/restore_review"] = answer(200, `{"ref":"R-12","request_id":13,"throwaway_profile_id":1000000001,"restored_profile_id":123456789,"friend_code":"1234-5678-9012"}`)
-	b.onInteraction(b.s, button(testOff, member(testMod, testModRole), rrvNow("rrv:resolve:12:1000000001:"+testMod)))
+	fs.answers["/api/ffc/bot/restore_review"] = answer(200, `{"ref":"R-12","request_id":13,"throwaway_profile_id":1900000001,"restored_profile_id":123456789,"friend_code":"1234-5678-9012"}`)
+	b.onInteraction(b.s, button(testOff, member(testMod, testModRole), rrvNow("rrv:resolve:12:1900000001:"+testMod)))
 	if reqs := rtServerCalls(fs, "/api/ffc/bot/restore_review"); len(reqs) != 1 { // batch 36: after the own-restore check
 		t.Fatal(reqs)
 	}
@@ -356,7 +356,7 @@ func TestBatch21RestoreFirstWinsPostgres(t *testing.T) {
 	}
 	// A refused call releases the claim: the next mod can try.
 	fs.answers["/api/ffc/bot/restore_review"] = answer(409, `{"error":"candidate_has_played"}`)
-	b.onInteraction(b.s, button(testMain, member("777", testModRole), rrvNow("rrv:resolve:13:1000000001:777")))
+	b.onInteraction(b.s, button(testMain, member("777", testModRole), rrvNow("rrv:resolve:13:1900000001:777")))
 	fs.take()
 	g.take()
 	if _, ok, _ := s.ClaimRestoreDecision(ctx, 13, RestoreKindClose, "dismiss", "888", testOff); !ok {

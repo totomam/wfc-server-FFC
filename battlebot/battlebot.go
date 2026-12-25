@@ -185,6 +185,7 @@ type Match struct {
 	hostIP    net.IP
 	resvCheck uint32
 	why       string
+	played    bool // the console connected
 }
 
 var (
@@ -199,7 +200,7 @@ var (
 var (
 	ReserveTTL   = 45 * time.Second // RESV_OK never came (the bot resends RESERVATION every 3 s meanwhile)
 	NegotiateTTL = 90 * time.Second // the console never connected to the relay after RESV_OK
-	Cooldown     = 20 * time.Second // after a match with a host ends, before the bot joins that host again
+	Cooldown     = 5 * time.Second  // after a match with a host ends (its console says "hosting" once more for up to 3 s)
 	Now          = time.Now
 )
 
@@ -303,6 +304,18 @@ func ByCookie(cookie uint32) *Match {
 	return m
 }
 
+// PlayingHosts is how many players are connected to the bot now.
+func PlayingHosts() (n int) {
+	mu.Lock()
+	defer mu.Unlock()
+	for _, m := range byHost {
+		if m.state == Playing {
+			n++
+		}
+	}
+	return n
+}
+
 // Active is the number of bot matches not yet ended.
 func Active() int {
 	mu.Lock()
@@ -320,6 +333,13 @@ func (m *Match) State() State {
 
 // Ended reports whether the match is over.
 func (m *Match) Ended() bool { return m.State() == Ended }
+
+// Played reports whether the console ever connected.
+func (m *Match) Played() bool {
+	mu.Lock()
+	defer mu.Unlock()
+	return m.played
+}
 
 // Why is the reason the match ended ("" while live).
 func (m *Match) Why() string {
@@ -385,7 +405,7 @@ func (m *Match) Connected() {
 	mu.Lock()
 	defer mu.Unlock()
 	if m.state == Negotiating || m.state == Reserving {
-		m.state, m.stateAt = Playing, Now()
+		m.state, m.stateAt, m.played = Playing, Now(), true
 		if m.Anyone && anyoneHook != nil {
 			anyoneHook(m.Host, m.Bot, true)
 		}
