@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"sync"
+	"time"
 
 	"wwfc/ffcmatch"
 	"wwfc/logging"
@@ -74,8 +75,9 @@ func readMemories() { // under memMu
 	}
 }
 
-// forgetOld drops what is older than the setting allows and keeps the list short. Under memMu.
-func forgetOld() {
+// forgetOld drops what is older than the setting allows and keeps the list short; true = something went. Under memMu.
+func forgetOld() bool {
+	before := len(memories)
 	oldest := Now().AddDate(0, 0, -ffcmatch.GetConfig().BattleBotRememberDays).Unix()
 	var hosts []uint32
 	for host, m := range memories {
@@ -90,6 +92,34 @@ func forgetOld() {
 		for _, host := range hosts[:len(hosts)-rememberMax] {
 			delete(memories, host)
 		}
+	}
+	return len(memories) != before
+}
+
+// forgetEvery: how often old entries are looked for when nobody plays (the privacy page promises at most 30 days).
+const forgetEvery = time.Hour
+
+// StartForgetting drops old entries now and every hour, from the file too.
+func StartForgetting() {
+	go func() {
+		for {
+			forgetNow()
+			time.Sleep(forgetEvery)
+		}
+	}()
+}
+
+func forgetNow() {
+	if ffcmatch.GetConfig().BattleBotRememberDays <= 0 {
+		forgetAll()
+		return
+	}
+	memMu.Lock()
+	readMemories()
+	dropped := forgetOld()
+	memMu.Unlock()
+	if dropped {
+		saveMemories()
 	}
 }
 
@@ -139,8 +169,11 @@ func Remember(host uint32, five [5]int) {
 	}
 }
 
-// forgetAll drops everything, the file too: the setting was switched off.
+// forgetAll drops everything, the file too: the setting was switched off. Settings that could not be read are no reason for it.
 func forgetAll() {
+	if !ffcmatch.ConfigKnown() {
+		return
+	}
 	memFileMu.Lock()
 	defer memFileMu.Unlock()
 	memMu.Lock()

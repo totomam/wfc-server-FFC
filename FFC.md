@@ -279,7 +279,8 @@ relay), `relay/bot.go` + `relay/bot_ai.go` (the bot itself, side 1). Everything 
   more S or A tier vivosaurs, from the 10 best of these sets instead. The first battle with a player and Battle with Anyone go
   through all teams as before; the preview of the coming battle is never used for this. The fives are in
   `state/bot_last_fives.json` (profile id, row numbers, date; private). To forget a player (a deletion request), stop the server
-  and remove the entry; with `battle_bot_remember_days` at 0 the file is deleted at the next friend battle against the bot. Another
+  and remove the entry; with `battle_bot_remember_days` at 0 the file is deleted within an
+  hour (not when the settings file could not be read). Entries older than the setting go every hour. Another
   `battle_bot_strong_teams` counts for a player from their next preview on. The privacy page says 30 days: change both together.
 - Attack rules (batch 155, a trial): in `battle_bot_attack_rules_pct` percent of its battles (0 = none, the default; read live
   at the start of a battle) a status move without damage (poison moves excepted) gives way to a damaging attack while two or more

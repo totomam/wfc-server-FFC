@@ -383,6 +383,7 @@ var (
 	cfgCheck  time.Time
 	cfgBad    time.Time // modification time of the last file that could not be read
 	cfgGone   bool      // the file was there and is missing now (logged once)
+	cfgKnown  bool      // cfg came from the file, not from the defaults
 	Now       = time.Now
 )
 
@@ -436,6 +437,15 @@ var logConfigError = func(err error) {
 	logging.Error("FFCMATCH", ConfigPath, "has a mistake, so the previous settings stay (the defaults after a restart):", err)
 }
 
+// ConfigKnown reports whether the settings came from the file. false = the defaults, because it is missing or was never readable:
+// a switch that is off then does not mean that somebody switched it off.
+func ConfigKnown() bool {
+	mu.Lock()
+	defer mu.Unlock()
+	loadConfigLocked()
+	return cfgKnown
+}
+
 func loadConfigLocked() Config {
 	now := Now()
 	if now.Sub(cfgCheck) < 5*time.Second {
@@ -470,14 +480,14 @@ func loadConfigLocked() Config {
 		}
 		return cfg // keep the previous settings on a bad file
 	}
-	cfg, cfgMtime = c, st.ModTime()
+	cfg, cfgMtime, cfgKnown = c, st.ModTime(), true
 	return cfg
 }
 
 // SetConfigForTest replaces the settings (tests only).
 func SetConfigForTest(c Config) {
 	mu.Lock()
-	cfg, cfgCheck = c, Now().Add(time.Hour)
+	cfg, cfgCheck, cfgKnown = c, Now().Add(time.Hour), true
 	mu.Unlock()
 }
 
@@ -597,4 +607,11 @@ func filterHosts(c Config, elapsed time.Duration, me string, hosts []map[string]
 		out = append(out, h)
 	}
 	return out
+}
+
+// SetUnreadableForTest uses the defaults as if the settings file could not be read.
+func SetUnreadableForTest() {
+	mu.Lock()
+	cfg, cfgCheck, cfgKnown = Default, Now().Add(time.Hour), false
+	mu.Unlock()
 }
