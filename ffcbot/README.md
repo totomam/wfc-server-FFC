@@ -180,7 +180,8 @@ New commands
   session's two profiles in its time, the bot finalises the session with that score at once (no player answer
   needed). Either player can **Dispute** it for 24 h (then it goes to the mod queue, the modded score shown as one
   side: "Keep the modded result" or Void). The score form is prefilled from it when it exists.
-- SIGHUP reloads the config file (guilds, invite URL, announce_links, weekly post); new guilds' commands are
+- SIGHUP reloads the config file (guilds, invite URL, announce_links, weekly post, tier_labels, vivosaur_names, rating_modes;
+  any other changed setting needs a restart, and the log names it); new guilds' commands are
   registered, servers no longer listed are left. Discord rate limits are logged.
 
 Database (idempotent, on start): `matches` + posted (existing rows true), skip_reason, frozen, reminder,

@@ -2,9 +2,10 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
-	"strconv"
+	"slices"
 	"strings"
 	"time"
 
@@ -342,10 +343,9 @@ func (b *Bot) sendTo(channel, text string, comps []discordgo.MessageComponent, u
 }
 
 // reloadConfig (SIGHUP): re-reads the config file without a restart. The server list (allowlist, legacy main flag,
-// channels, mod and head-mod roles, log channels), main_invite_url, announce_links, weekly_post, tier_labels and
-// vivosaur_names take effect at once; servers no longer listed are left, newly listed ones get the commands.
-// Settings that need a restart (token, API, database, rating day, seasons, level table) keep their running values;
-// a log line says when they changed.
+// channels, mod and head-mod roles, log channels), main_invite_url, announce_links, weekly_post, tier_labels,
+// vivosaur_names and rating_modes take effect at once; servers no longer listed are left, newly listed ones get the commands.
+// Every other setting needs a restart and keeps its running value; a log line names those that changed.
 func (b *Bot) reloadConfig() {
 	cur := b.cfg()
 	nc, err := LoadConfig(b.cfgPath)
@@ -353,14 +353,9 @@ func (b *Bot) reloadConfig() {
 		log.Printf("config reload refused (the running config stays): %v", err) // batch 43: the journal only
 		return
 	}
-	merged := *cur
-	merged.Guilds, merged.MainInviteURL, merged.AnnounceLinks, merged.WeeklyPost = nc.Guilds, nc.MainInviteURL, nc.AnnounceLinks, nc.WeeklyPost
-	merged.Batch22 = nc.Batch22 // batch 22: tier_labels, vivosaur_names
-	// Batch 52 (bot audit M19): the reset hour's value is compared (was only whether it was set).
-	if fmt.Sprint(cur.AppID, cur.TokenFile, cur.APIBase, cur.APIKeyFile, cur.DatabaseURL, cur.RatingDay.Zone, resetHourText(cur.RatingDay.ResetHour),
-		cur.Seasons, cur.RankXPTable) != fmt.Sprint(nc.AppID, nc.TokenFile, nc.APIBase, nc.APIKeyFile, nc.DatabaseURL, nc.RatingDay.Zone,
-		resetHourText(nc.RatingDay.ResetHour), nc.Seasons, nc.RankXPTable) {
-		log.Printf("config reload: token/API/database/rating day/seasons/level table changes need a restart; kept the running values")
+	merged := reloaded(cur, nc)
+	if keys := restartKeys(merged, nc); len(keys) > 0 {
+		log.Printf("config reload: changed but needs a restart, the running value stays: %s", strings.Join(keys, ", "))
 	}
 	// Batch 52 (bot audit B18): the command list only changes with a restart, so only servers that weren't listed
 	// before get the commands (each reload overwrote them in every server, which counts against Discord's quota).
@@ -368,8 +363,8 @@ func (b *Bot) reloadConfig() {
 	for _, g := range cur.Guilds {
 		listed[g.GuildID] = true
 	}
-	b.cfgp.Store(&merged)
-	helpDayCfg.Store(&merged) // batch 55: the help's reset time
+	b.cfgp.Store(merged)
+	helpDayCfg.Store(merged) // batch 55: the help's reset time
 	ctx, cancel := b.ctx()
 	defer cancel()
 	b.reloadGuilds(ctx)
@@ -395,10 +390,36 @@ func (b *Bot) reloadConfig() {
 	log.Printf("config reloaded: %d server(s)", len(merged.Guilds)) // batch 43: the journal only
 }
 
-// resetHourText: the configured reset hour for a change check ("" when not set). Batch 52 (bot audit M19).
-func resetHourText(h *int) string {
-	if h == nil {
-		return ""
+// reloaded: the running config with the settings that a reload takes from the file.
+func reloaded(cur, nc *Config) *Config {
+	c := *cur
+	c.Guilds, c.MainInviteURL, c.AnnounceLinks, c.WeeklyPost = nc.Guilds, nc.MainInviteURL, nc.AnnounceLinks, nc.WeeklyPost
+	c.Batch22 = nc.Batch22   // batch 22: tier_labels, vivosaur_names
+	c.Batch125 = nc.Batch125 // batch 130: rating_modes; modesTick brings the panels and roles in line
+	return &c
+}
+
+// restartKeys: the settings whose value in the file (nc) is not the running one after a reload. Batch 130: every setting is
+// compared (was a fixed list, so a newer one could be ignored without a word). Names only: a value can be private.
+func restartKeys(run, nc *Config) []string {
+	vals := func(c *Config) (m map[string]json.RawMessage) {
+		if b, err := json.Marshal(c); err != nil || json.Unmarshal(b, &m) != nil {
+			return nil
+		}
+		return m
 	}
-	return strconv.Itoa(*h)
+	a, b := vals(run), vals(nc)
+	var out []string
+	for k := range b {
+		if string(a[k]) != string(b[k]) {
+			out = append(out, k)
+		}
+	}
+	for k := range a {
+		if _, ok := b[k]; !ok {
+			out = append(out, k)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
