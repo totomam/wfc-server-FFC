@@ -128,7 +128,7 @@ type ffcSelfRestoreRequest struct {
 // which says nothing about which one it was. Only not_found vs. the rest reveals anything - whether a fresh,
 // unused profile exists under that name, i.e. one created in the last 24 hours - and check_code additionally
 // implies one did. That is far less than the reason vocabulary, and only about profiles a day old at most.
-// Rate limiting still returns the bare generic rejection with no category, and a database error is still a 500
+// Rate limiting has a category of its own (rate_limited, batch 137) and no reference, and a database error is still a 500
 // with no detail; the reason itself stays server-side (log line, ffc_self_restore_rejected event, and the
 // ffc_restore_requests row) exactly as before.
 //
@@ -159,6 +159,10 @@ const (
 	// which none was online. Kept for review as before, but the page tells the player the one step that lets the
 	// server pick their save itself: go online with the new save, stay connected, submit again.
 	ffcRestoreCategoryGoOnline = "go_online"
+
+	// ffcRestoreCategoryRateLimited (batch 137): too many tries from this address (or in all). The attempt was not looked at,
+	// so the answer says nothing about any profile; before, the page told these players to check their details.
+	ffcRestoreCategoryRateLimited = "rate_limited"
 )
 
 // ffcRestoreResultCategory is ffcRestoreCategory for a whole result (batch 37: go_online).
@@ -232,7 +236,7 @@ func HandleFFCSelfRestoreFC(w http.ResponseWriter, r *http.Request) {
 	if !ffclimit.Allow(ffclimit.FFCRestoreFC, ipKey) || !ffclimit.Allow(ffclimit.FFCRestoreFCDaily, ipKey) || !ffclimit.Allow(ffclimit.FFCRestoreFCGlobal, "global") {
 		logging.Warn("API", "Self-service restore rate limited")
 		ffccollect.RestoreRateLimited()
-		replyError(w, ffcRestoreGenericErrorStatus, ffcRestoreGenericError)
+		replyRestoreRejected(w, ffcRestoreCategoryRateLimited, "")
 		return
 	}
 

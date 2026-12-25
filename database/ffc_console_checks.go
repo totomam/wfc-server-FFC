@@ -3,8 +3,7 @@ package database
 import "time"
 
 // Batch 118: how steady a console's login form is. One row per console (NAS user id): a keyed check value of the form's
-// fixed part, when it was first and last seen, and how many logins had the same or another value. For statistics only:
-// nothing is refused because of it. The rows are internal: they go into no export, page or bot reply.
+// fixed part, when it was first and last seen, and how many logins had the same or another value. The rows are internal: they go into no export, page or bot reply.
 const ffcConsoleChecksTable = `CREATE TABLE IF NOT EXISTS public.ffc_console_checks (
 	user_id bigint PRIMARY KEY,
 	check_value bytea NOT NULL,

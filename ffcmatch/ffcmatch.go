@@ -111,11 +111,10 @@ type Config struct {
 	RelayFallback string `json:"relay_fallback"`
 
 	// RelayValueRulesOff (batch 121): the relay only logs game messages with values the game doesn't have, instead of
-	// ending the match (relay/msgcheck.go, valueRules; US consoles only so far). Read live.
+	// ending the match (relay/msgcheck.go, valueRules). Read live.
 	RelayValueRulesOff bool `json:"relay_value_rules_off"`
 
-	// NNCookieGroupOnly (batch 132): a NATNEG cookie only goes to a console of the sender's own match group (qr2/message.go).
-	// Off = every cookie is passed on and only logged. Read live.
+	// NNCookieGroupOnly (batch 132): how NATNEG cookies are matched to a match group (qr2/message.go). Read live.
 	NNCookieGroupOnly bool `json:"nn_cookie_group_only"`
 
 	// Battle bot (batch 83, proof of concept, package battlebot): a player who adds a bot profile's friend code and

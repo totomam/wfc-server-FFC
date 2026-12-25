@@ -4,12 +4,15 @@ import (
 	"net"
 	"testing"
 	"time"
+
+	"wwfc/sendqueue"
 )
 
 // Batch 97: a client that does not read holds up its own packets only.
 func TestSendPacketStuckClient(t *testing.T) {
-	stuck, stuckPeer := net.Pipe()
-	ok, okPeer := net.Pipe()
+	stuckPipe, stuckPeer := net.Pipe()
+	okPipe, okPeer := net.Pipe()
+	var stuck, ok net.Conn = sendqueue.New(stuckPipe, time.Minute, nil), sendqueue.New(okPipe, time.Minute, nil)
 	defer stuckPeer.Close()
 	defer okPeer.Close()
 	got := make(chan string, 4)
@@ -27,12 +30,15 @@ func TestSendPacketStuckClient(t *testing.T) {
 	old := connections
 	connections = map[string]map[uint64]*net.Conn{"serverbrowser": {1: &stuck}, "gpcm": {2: &ok}}
 	connMutex.Unlock()
-	done := make(chan error, 1)
-	go func() {
-		done <- (&RPCFrontendPacket{}).SendPacket(RPCFrontendPacket{Server: "serverbrowser", Index: 1, Data: []byte("x")}, nil)
-	}()
-	time.Sleep(50 * time.Millisecond)
 	start := time.Now()
+	send := func() error {
+		return (&RPCFrontendPacket{}).SendPacket(RPCFrontendPacket{Server: "serverbrowser", Index: 1, Data: []byte("x")}, nil)
+	}
+	for i := 0; i < 3; i++ { // batch 137: the sender does not wait for its own client either
+		if err := send(); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, m := range []string{"one", "two"} {
 		if err := (&RPCFrontendPacket{}).SendPacket(RPCFrontendPacket{Server: "gpcm", Index: 2, Data: []byte(m)}, nil); err != nil {
 			t.Fatal(err)
@@ -45,8 +51,11 @@ func TestSendPacketStuckClient(t *testing.T) {
 		t.Fatalf("another player's packets took %v", d)
 	}
 	_ = stuckPeer.Close()
-	if err := <-done; err == nil {
-		t.Fatal("the stuck write reported no error")
+	for i := 0; send() == nil; i++ {
+		if i == 200 {
+			t.Fatal("packets for a closed connection are still taken")
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
 	connMutex.Lock()
 	connections = old

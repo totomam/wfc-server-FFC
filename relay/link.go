@@ -31,6 +31,7 @@ type outMsg struct {
 	data      []byte
 	lastSent  time.Time
 	firstSent time.Time // for round-trip samples (batch 75)
+	nackSent  time.Time // when a Nack last had it resent (batch 137)
 	resent    bool      // a resent message's ack is ambiguous, so it gives no sample (Karn)
 	typ       byte      // GT2 type: handshake messages resend sooner (batch 81)
 }
@@ -61,6 +62,9 @@ type link struct {
 
 	dwc    dwcReasm    // reassembles DWC reliable messages arriving from this link's console
 	queued []queuedMsg // messages held for this link's console before it finished its handshake
+
+	nackFrom  time.Time // batch 137: messages resent for Nacks since then (resendRange)
+	nackCount int
 
 	lastSeen time.Time // for idle eviction (the relay port is public)
 	dead     bool      // batch 78: closed by the console or stopped acking; removed at the next tick
@@ -458,11 +462,26 @@ func (l *link) closedWhy(out *[]outPacket, why string) {
 	}
 }
 
+const (
+	nackAgain = 100 * time.Millisecond
+	nackMax   = 64
+)
+
 // resendRange resends the pending messages with seq in [lo, hi] (a Nack).
+// Batch 137: the first request for a message is always answered; the same one again only after nackAgain, and at most
+// nackMax messages go out per nackAgain. Whatever is left out is covered by the resend timer.
 func (l *link) resendRange(out *[]outPacket, lo, hi uint16) {
+	now := time.Now()
+	if now.Sub(l.nackFrom) >= nackAgain {
+		l.nackFrom, l.nackCount = now, 0
+	}
 	for _, m := range l.pending {
-		if gt2.SNDiff(m.seq, lo) >= 0 && gt2.SNDiff(hi, m.seq) >= 0 {
-			m.lastSent, m.resent = time.Now(), true
+		if l.nackCount >= nackMax {
+			return
+		}
+		if gt2.SNDiff(m.seq, lo) >= 0 && gt2.SNDiff(hi, m.seq) >= 0 && now.Sub(m.nackSent) >= nackAgain {
+			l.nackCount++
+			m.nackSent, m.lastSent, m.resent = now, now, true
 			l.rec().resent(l.idx, m.lastSent) // batch 81: Nack-triggered resends count too
 			l.refreshAck(m)
 			*out = append(*out, outPacket{data: m.data, addr: l.addr})

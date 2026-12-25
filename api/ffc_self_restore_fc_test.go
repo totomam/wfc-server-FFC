@@ -115,14 +115,6 @@ func TestFFCSelfRestoreFCAlreadyRestoredSave(t *testing.T) {
 	}
 }
 
-// genericRestoreErrorBody is the exact body replyError produces for ffcRestoreGenericError - the rate limiter's
-// answer, which has no category - computed once so tests can assert it byte-for-byte.
-var genericRestoreErrorBody = func() string {
-	rec := httptest.NewRecorder()
-	replyError(rec, ffcRestoreGenericErrorStatus, ffcRestoreGenericError)
-	return rec.Body.String()
-}()
-
 // restoreRejectBody is the exact body replyRestoreRejected produces for a category and reference code.
 func restoreRejectBody(category, ref string) string {
 	rec := httptest.NewRecorder()
@@ -196,8 +188,8 @@ func TestFFCSelfRestoreFCRejectionCategories(t *testing.T) {
 		}
 	})
 
-	// The rate limiter's rejection must look the same too - a distinguishable Retry-After header or body would
-	// tell an attacker this one was specifically rate-limited rather than content-rejected.
+	// Batch 137: the rate limiter's rejection says so (before, it looked like wrong details to the player). The attempt was
+	// not looked at, so it says nothing about the details; no reference and no Retry-After header.
 	t.Run("rate_limited", func(t *testing.T) {
 		ffclimit.Disabled.Store(false)
 		ffclimit.Reset()
@@ -221,11 +213,11 @@ func TestFFCSelfRestoreFCRejectionCategories(t *testing.T) {
 			return database.SelfServiceRestoreResult{}, nil
 		}
 		HandleFFCSelfRestoreFC(rec, req)
-		if rec.Code != ffcRestoreGenericErrorStatus || rec.Body.String() != genericRestoreErrorBody {
-			t.Fatalf("rate limit leaked through: code=%d body=%s", rec.Code, rec.Body.String())
+		if rec.Code != ffcRestoreGenericErrorStatus || strings.TrimSpace(rec.Body.String()) != `{"category":"rate_limited","error":"restore_failed"}` {
+			t.Fatalf("rate limit answer: code=%d body=%s", rec.Code, rec.Body.String())
 		}
 		if rec.Header().Get("Retry-After") != "" {
-			t.Fatalf("Retry-After header distinguishes rate-limited from other rejections: %q", rec.Header().Get("Retry-After"))
+			t.Fatalf("Retry-After header: %q", rec.Header().Get("Retry-After"))
 		}
 	})
 }
@@ -261,10 +253,9 @@ func TestFFCSelfRestoreFCRateLimited(t *testing.T) {
 	for i := 0; i < int(ffclimit.FFCRestoreFC.Burst)+1; i++ {
 		last, lastBody = postSelfRestore(body)
 	}
-	// The generic rejection response (R5), not a distinguishable 429 - see
-	// TestFFCSelfRestoreFCRejectionsAreIndistinguishable for why.
-	if last != ffcRestoreGenericErrorStatus || lastBody != genericRestoreErrorBody {
-		t.Fatalf("expected the generic rejection once the per-IP burst is exhausted, got %d %s", last, lastBody)
+	// Batch 137: "rate_limited", which says nothing about the details typed in.
+	if last != ffcRestoreGenericErrorStatus || strings.TrimSpace(lastBody) != `{"category":"rate_limited","error":"restore_failed"}` {
+		t.Fatalf("expected rate_limited once the per-IP burst is exhausted, got %d %s", last, lastBody)
 	}
 }
 

@@ -493,7 +493,9 @@ func (g *GameSpySession) exLogin(command common.GameSpyCommand) {
 
 	user := g.User
 	if !g.performLoginWithDatabase(user.UserId, user.GsbrCode, 0, defaultKey, deviceId, true) {
+		mutex.Lock()
 		g.User = user // batch 135: closing the connection takes this profile's session away
+		mutex.Unlock()
 		return
 	}
 
@@ -604,7 +606,9 @@ func (g *GameSpySession) performLoginWithDatabase(userId uint64, gsbrCode string
 	}
 
 	user, err := db.LoginUserToGPCM(userId, gsbrCode, profileId, defaultKey, deviceId, ipAddress, g.InGameName, deviceAuth)
+	mutex.Lock()
 	g.User = user
+	mutex.Unlock()
 
 	if err != nil {
 		logging.Error(g.ModuleName, "DB error:", err)

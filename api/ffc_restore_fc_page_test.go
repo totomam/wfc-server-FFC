@@ -73,6 +73,7 @@ func TestFFCRestoreFCPage(t *testing.T) {
 		`/^R-[0-9]+$/.test(ref)`,
 		// Batch 24 (owner's text).
 		`cat==="already_restored_save"`,
+		`cat==="rate_limited"`, "Wait 20 minutes, then try once more.", " rate_limited:\"", // batch 137
 		"This save already has its old friend code. If the game still shows error 60000, message \"+OWNER+\" in our Discord with your R-code",
 		"Each save is restored once. Have more than one old save?",
 		"showCategory(res.d.category,res.d.ref))){showFailure()}",

@@ -44,6 +44,12 @@ func (g *GameStatsSession) authp(command common.GameSpyCommand) {
 		},
 	}
 
+	if g.gameInfo == nil {
+		logging.Error(g.ModuleName, "authp before auth")
+		g.Write(errorCmd)
+		return
+	}
+
 	if lid != "" {
 		var err error
 		g.LoginID, err = strconv.Atoi(lid)

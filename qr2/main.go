@@ -262,10 +262,7 @@ func handleConnection(conn net.PacketConn, addr net.UDPAddr, buffer []byte, n in
 
 		// In case ClientExploitReply is lost, this can be checked as well
 		// This would be sent either after the payload is downloaded, or the client is already patched
-		session.ExploitReceived = true
-		if login := session.login; login != nil {
-			login.NeedsExploit = false
-		}
+		session.noteExploitReceived()
 
 		// Wake the resend loop only for the message it is waiting on. The DS ack is 07 | instance key (4) | the 4
 		// message-key bytes of the client message (ov001 qr2_parse_queryA). A late duplicate ack of an earlier
@@ -280,7 +277,9 @@ func handleConnection(conn net.PacketConn, addr net.UDPAddr, buffer []byte, n in
 		// logging.Info(moduleName, "Command:", aurora.Yellow("KEEPALIVE"))
 		_, _ = conn.WriteTo(createResponseHeader(KeepAliveRequest, 0), &addr)
 
+		mutex.Lock()
 		session.LastKeepAlive = time.Now().UTC().Unix()
+		mutex.Unlock()
 		return
 
 	case AvailableRequest:
@@ -313,10 +312,7 @@ func handleConnection(conn net.PacketConn, addr net.UDPAddr, buffer []byte, n in
 	case ClientExploitReply:
 		logging.Info(moduleName, "Command:", aurora.Yellow("CLIENT_EXPLOIT_ACK"))
 
-		session.ExploitReceived = true
-		if login := session.login; login != nil {
-			login.NeedsExploit = false
-		}
+		session.noteExploitReceived()
 
 	default:
 		logging.Error(moduleName, "Unknown command:", aurora.Yellow(buffer[0]))

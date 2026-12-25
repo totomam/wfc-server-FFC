@@ -81,7 +81,7 @@ func listenAndServe() {
 
 	l, err := net.Listen("tcp", server.Addr)
 	common.ShouldNotError(err)
-	listener := &httpListener{Listener: connlimit.NewListener(l, nasMaxConns, nasMaxConnsPerIP)}
+	listener := &httpListener{Listener: limitConns(l)}
 
 	// No deferred Close: Serve closes the listener itself on return, and a second Close errors
 	// (use of closed network connection), which ShouldNotError turned into a panic on shutdown (upstream 487c926).
@@ -134,7 +134,7 @@ func listenAndServeTLS() {
 
 	l, err := net.Listen("tcp", tlsServer.Addr)
 	common.ShouldNotError(err)
-	listener := &tlsListener{Listener: connlimit.NewListener(l, nasMaxConns, nasMaxConnsPerIP)}
+	listener := &tlsListener{Listener: limitConns(l)}
 
 	// No deferred Close: Serve closes the listener itself on return, and a second Close errors
 	// (use of closed network connection), which ShouldNotError turned into a panic on shutdown (upstream 487c926).
@@ -185,4 +185,11 @@ func filterDuplicateHost(w *io.PipeWriter, r *bufio.Reader) error {
 		_, errPipe = w.Write([]byte(line))
 	}
 	return errPipe
+}
+
+// limitConns puts the connection limits on l. The health checks of this machine are let past them (batch 137).
+func limitConns(l net.Listener) *connlimit.Listener {
+	c := connlimit.NewListener(l, nasMaxConns, nasMaxConnsPerIP)
+	c.SkipLoopback = true
+	return c
 }

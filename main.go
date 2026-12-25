@@ -38,6 +38,7 @@ import (
 	"wwfc/race"
 	"wwfc/relay"
 	"wwfc/sake"
+	"wwfc/sendqueue"
 	"wwfc/serverbrowser"
 
 	"github.com/logrusorgru/aurora/v3"
@@ -898,7 +899,9 @@ func handleConnection(server serverInfo, conn net.Conn, index uint64) {
 	defer connlimit.Release(server.rpcName, ip)
 
 	raw := conn
-	conn = &gameConn{Conn: raw}
+	conn = sendqueue.New(raw, sendPacketWriteTimeout, func(err error) {
+		logging.Warn("FRONTEND", "Closing", server.rpcName, "connection", index, "after a failed write:", err)
+	})
 
 	rpcMutex.Lock()
 	rpcBusyCount.Add(1)
@@ -1007,40 +1010,17 @@ const sendPacketWriteTimeout = 5 * time.Second
 func (r *RPCFrontendPacket) SendPacket(args RPCFrontendPacket, _ *struct{}) error {
 	defer recoverRPCMethod("RPCFrontendPacket.SendPacket")
 
-	// connMutex, not rpcMutex: see connMutex. Batch 97: only for the lookup; the write waits under the connection's own
-	// lock, so one client that does not read holds up nobody else.
+	// connMutex, not rpcMutex: see connMutex. Batch 137: the packet goes into the connection's own queue, so the backend
+	// never waits for a client (it often holds a lock while it sends). A failed write closes the connection: a partial or
+	// skipped packet would leave the client's GameSpy stream out of sync. handleConnection's Read then fails and runs its
+	// normal disconnect path (backend CloseConnection).
 	connMutex.Lock()
 	conn := connections[args.Server][args.Index]
 	connMutex.Unlock()
 	if conn == nil {
 		return ErrBadIndex
 	}
-	if c, ok := (*conn).(*gameConn); ok {
-		c.writeMutex.Lock()
-		defer c.writeMutex.Unlock()
-	}
-
-	// Review of 975a919: on any write error (deadline hit, partial write) close the connection. A partial or
-	// skipped packet leaves the client's GameSpy stream out of sync, so carrying on would only feed it garbage;
-	// closing makes handleConnection's Read fail and run its normal disconnect path (backend CloseConnection).
-	if err := (*conn).SetWriteDeadline(time.Now().Add(sendPacketWriteTimeout)); err != nil {
-		_ = (*conn).Close()
-		return err
-	}
-
-	if _, err := (*conn).Write(args.Data); err != nil {
-		logging.Warn("FRONTEND", "Closing", args.Server, "connection", args.Index, "after a failed write:", err)
-		_ = (*conn).Close()
-		return err
-	}
-
-	return nil
-}
-
-// gameConn is a client connection with the lock that has its packets written one at a time, in order.
-type gameConn struct {
-	net.Conn
-	writeMutex sync.Mutex
+	return (*conn).(*sendqueue.Conn).Send(args.Data)
 }
 
 // RPCFrontendPacket.CloseConnection is called by the backend to close a connection

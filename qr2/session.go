@@ -68,6 +68,15 @@ var (
 // one IP (carrier-grade NAT, a hotspot) to each have their own session at once.
 const maxSessionsPerIP = 20
 
+func (session *Session) noteExploitReceived() {
+	mutex.Lock()
+	defer mutex.Unlock()
+	session.ExploitReceived = true
+	if session.login != nil {
+		session.login.NeedsExploit = false
+	}
+}
+
 // Remove a session. Expects the global mutex to already be locked. abandonEligible is passed through to
 // removeFromGroup - see noteFirstLeave for what it means.
 func removeSession(addr uint64, abandonEligible bool) {
