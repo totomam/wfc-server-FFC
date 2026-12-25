@@ -40,8 +40,8 @@ func TestFFCSelfRestoreEventsReachCallback(t *testing.T) {
 		mu.Unlock()
 	})
 
-	logging.EventSynced("ffc_self_restore", map[string]any{"old_profile_id": uint32(123456789), "profile_id": uint32(1000000777)})
-	logging.EventSynced("ffc_self_restore_undo", map[string]any{"old_profile_id": uint32(123456789), "profile_id": uint32(1000000777)})
+	logging.EventSynced("ffc_self_restore", map[string]any{"old_profile_id": uint32(123456789), "profile_id": uint32(1900000777)})
+	logging.EventSynced("ffc_self_restore_undo", map[string]any{"old_profile_id": uint32(123456789), "profile_id": uint32(1900000777)})
 	logging.EventSynced("some_unrelated_event_type", map[string]any{"x": 1})
 
 	mu.Lock()

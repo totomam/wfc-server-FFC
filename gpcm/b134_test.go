@@ -26,7 +26,7 @@ func TestCommandLimits(t *testing.T) {
 	defer ffclimit.Reset()
 	open := func(index uint64) *GameSpySession {
 		g := &GameSpySession{ModuleName: "test", ConnIndex: index, LoggedIn: true, GameName: ffcGameName, RemoteAddr: "192.0.2.134:4000",
-			User: database.User{ProfileId: 1000000934, UserId: 4242, GsbrCode: "VDEEJ"}}
+			User: database.User{ProfileId: 1900000934, UserId: 4242, GsbrCode: "VDEEJ"}}
 		mutex.Lock()
 		sessionsByConnIndex[index] = g
 		mutex.Unlock()

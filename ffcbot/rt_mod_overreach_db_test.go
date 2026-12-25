@@ -198,29 +198,29 @@ func TestRedteamPartnerModErrorEditPostgres(t *testing.T) {
 func TestRedteamModResolvesOwnRestorePostgres(t *testing.T) {
 	b, fd, fs, _ := rtBot(t)
 	rogue := member(rtRogueMod, "partnermods")
-	fs.answers["/api/ffc/bot/restore_review"] = answer(200, `{"ref":"R-12","request_id":13,"throwaway_profile_id":1000000009,"restored_profile_id":123456789,"friend_code":"1234-5678-9012"}`)
+	fs.answers["/api/ffc/bot/restore_review"] = answer(200, `{"ref":"R-12","request_id":13,"throwaway_profile_id":1900000009,"restored_profile_id":123456789,"friend_code":"1234-5678-9012"}`)
 	fs.answers["/api/ffc/bot/owner_checks"] = answer(200, `{"checks":[]}`)
 	// The target profile is linked to the mod.
-	fs.answers["/api/ffc/bot/profiles"] = answer(200, `{"profiles":[{"profile_id":1000000009,"discord_id":"`+rtRogueMod+`","name":"Rog","friend_code":"123456789013"}]}`)
-	b.onInteraction(b.s, slash(testOff, rogue, "restore", subOpt("resolve", strOpt("ref", "R-12"), intOpt("profile", 1000000009))))
+	fs.answers["/api/ffc/bot/profiles"] = answer(200, `{"profiles":[{"profile_id":1900000009,"discord_id":"`+rtRogueMod+`","name":"Rog","friend_code":"123456789013"}]}`)
+	b.onInteraction(b.s, slash(testOff, rogue, "restore", subOpt("resolve", strOpt("ref", "R-12"), intOpt("profile", 1900000009))))
 	if out := sentText(fd.take()); strings.Contains(out, "rrv:resolve") || !strings.Contains(out, OwnRestoreText) {
 		t.Errorf("FINDING: a plain mod got the confirm for their own restore: %s", out)
 	}
-	b.onInteraction(b.s, button(testOff, rogue, rrvNow("rrv:resolve:12:1000000009:"+rtRogueMod)))
+	b.onInteraction(b.s, button(testOff, rogue, rrvNow("rrv:resolve:12:1900000009:"+rtRogueMod)))
 	if got := rtServerCalls(fs, "/api/ffc/bot/restore_review"); len(got) > 0 {
 		t.Errorf("FINDING: a plain mod resolved their own restore: %v", got)
 	}
 	// A check of the R-code names the mod as the player.
 	fs.answers["/api/ffc/bot/profiles"] = answer(200, `{"profiles":[]}`)
-	fs.answers["/api/ffc/bot/owner_checks"] = answer(200, `{"checks":[{"check_id":1,"kind":"restore","discord_id":"`+rtRogueMod+`","profile_id":1000000009,"ref":"R-12","started_by":"`+rtRogueMod+`","state":"open"}]}`)
-	b.onInteraction(b.s, button(testOff, rogue, rrvNow("rrv:resolve:12:1000000009:"+rtRogueMod)))
+	fs.answers["/api/ffc/bot/owner_checks"] = answer(200, `{"checks":[{"check_id":1,"kind":"restore","discord_id":"`+rtRogueMod+`","profile_id":1900000009,"ref":"R-12","started_by":"`+rtRogueMod+`","state":"open"}]}`)
+	b.onInteraction(b.s, button(testOff, rogue, rrvNow("rrv:resolve:12:1900000009:"+rtRogueMod)))
 	if got := rtServerCalls(fs, "/api/ffc/bot/restore_review"); len(got) > 0 {
 		t.Errorf("FINDING: a plain mod resolved the restore their own check names: %v", got)
 	}
 	// Someone else's restore: batch 54: every mod can.
 	fd.take()
-	fs.answers["/api/ffc/bot/owner_checks"] = answer(200, `{"checks":[{"check_id":1,"kind":"restore","discord_id":"`+rtVictim+`","profile_id":1000000009,"ref":"R-12","started_by":"`+rtRogueMod+`","state":"open"}]}`)
-	b.onInteraction(b.s, button(testOff, rogue, rrvNow("rrv:resolve:12:1000000009:"+rtRogueMod)))
+	fs.answers["/api/ffc/bot/owner_checks"] = answer(200, `{"checks":[{"check_id":1,"kind":"restore","discord_id":"`+rtVictim+`","profile_id":1900000009,"ref":"R-12","started_by":"`+rtRogueMod+`","state":"open"}]}`)
+	b.onInteraction(b.s, button(testOff, rogue, rrvNow("rrv:resolve:12:1900000009:"+rtRogueMod)))
 	if got := rtServerCalls(fs, "/api/ffc/bot/restore_review"); len(got) != 1 {
 		t.Errorf("batch 54: a plain mod resolves another player's restore: %v", got)
 	}

@@ -18,7 +18,7 @@ func TestTokensNeedTheirMagic(t *testing.T) {
 		t.Fatalf("own token: %+v, %v", a, err)
 	}
 	var l GPCMLoginTicket
-	if err := l.Unmarshal(GPCMLoginTicket{ProfileID: 1000000001}.Marshal()); err != nil || l.ProfileID != 1000000001 {
+	if err := l.Unmarshal(GPCMLoginTicket{ProfileID: 1900000001}.Marshal()); err != nil || l.ProfileID != 1900000001 {
 		t.Fatalf("own ticket: %+v, %v", l, err)
 	}
 	seal := func(v any, size int, key, iv []byte) []byte {
@@ -39,7 +39,7 @@ func TestTokensNeedTheirMagic(t *testing.T) {
 	if err := a.Unmarshal("NDS" + Base64DwcEncoding.EncodeToString(seal(bad, nasAuthTokenSize, authTokenKey, authTokenIV))); !errors.Is(err, ErrTokenMagic) {
 		t.Errorf("login token with a wrong magic: %v", err)
 	}
-	badTicket := GPCMLoginTicket{IssueTime: now, ProfileID: 1000000001, Magic: [4]byte{'x'}}
+	badTicket := GPCMLoginTicket{IssueTime: now, ProfileID: 1900000001, Magic: [4]byte{'x'}}
 	if err := l.Unmarshal(base64.StdEncoding.EncodeToString(seal(badTicket, gpcmLoginTicketSize, loginTicketKey, loginTicketIV))); !errors.Is(err, ErrTokenMagic) {
 		t.Errorf("ticket with a wrong magic: %v", err)
 	}

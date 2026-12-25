@@ -23,12 +23,12 @@ func TestKeepAliveOnlyPacketReachesPlaytime(t *testing.T) {
 	mutex.Lock()
 	g := sessionsByConnIndex[idx]
 	g.LoggedIn = true
-	g.User.ProfileId = 1000000370
+	g.User.ProfileId = 1900000370
 	mutex.Unlock()
 	defer func() { mutex.Lock(); g.LoggedIn = false; mutex.Unlock() }()
 
 	HandlePacket(idx, []byte(`\ka\\final\`))
-	if len(calls) != 1 || calls[0] != (call{1000000370, true}) {
+	if len(calls) != 1 || calls[0] != (call{1900000370, true}) {
 		t.Fatalf("keep-alive-only packet: ffcplay calls %+v, want one keep-alive for the profile", calls)
 	}
 	if sent := takeSent(idx); len(sent) != 1 || sent[0] != `\ka\\final\` {

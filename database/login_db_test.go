@@ -297,9 +297,9 @@ func TestLoginUserToGPCMExistingPlayerSendsProfileID(t *testing.T) {
 			t.Fatalf("unique=%v first login: created=%v err=%v", unique, first.Created, err)
 		}
 		ownPID := first.ProfileId
-		if ownPID < 1000000000 {
+		if ownPID < 1900000000 {
 			// Force the (a) case regardless of where this scratch sequence starts.
-			ownPID = 1000000000 + uint32(userID%1000000)
+			ownPID = 1900000000 + uint32(userID%1000000)
 			if _, err := db.pool.Exec(db.ctx, `UPDATE users SET profile_id = $1 WHERE user_id = $2 AND gsbrcd = $3`, ownPID, userID, gsbrcd); err != nil {
 				t.Fatal(err)
 			}

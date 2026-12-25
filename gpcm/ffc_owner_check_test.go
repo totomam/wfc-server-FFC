@@ -22,14 +22,14 @@ func TestFFCAddFriendBotReachesOwnerCheck(t *testing.T) {
 	defer func() { ffcFriendSeen = saved }()
 
 	g := &GameSpySession{ModuleName: "test", LoggedIn: true, GameName: "dental2ds",
-		User: database.User{ProfileId: 1000000044, UserId: 4242, GsbrCode: "VDEEJ"}}
+		User: database.User{ProfileId: 1900000044, UserId: 4242, GsbrCode: "VDEEJ"}}
 	bot := uint32(database.ChallengePIDMin + 123)
 	add := func(pid uint32) {
 		g.addFriend(common.GameSpyCommand{Command: "addbuddy", OtherValues: map[string]string{"newprofileid": itoa(pid), "reason": ""}})
 	}
 	add(bot)
 	add(bot) // the next login's friend sync sends it again
-	if len(got) != 2 || got[0] != (seen{1000000044, 4242, bot}) {
+	if len(got) != 2 || got[0] != (seen{1900000044, 4242, bot}) {
 		t.Fatal("friend-bot add not passed on with the sender's profile:", got)
 	}
 	if g.isFriendAuthorized(bot) {
@@ -42,9 +42,9 @@ func TestFFCAddFriendBotReachesOwnerCheck(t *testing.T) {
 	// Wrong profile: another console adding the same code is passed on with ITS profile id (the database then finds
 	// no check for that profile, database TestFFCOwnerChecksPostgres).
 	other := &GameSpySession{ModuleName: "test", LoggedIn: true, GameName: "dental2ds",
-		User: database.User{ProfileId: 1000000045, UserId: 4343, GsbrCode: "VDEEJ"}}
+		User: database.User{ProfileId: 1900000045, UserId: 4343, GsbrCode: "VDEEJ"}}
 	other.addFriend(common.GameSpyCommand{Command: "addbuddy", OtherValues: map[string]string{"newprofileid": itoa(bot)}})
-	if len(got) != 3 || got[2].pid != 1000000045 {
+	if len(got) != 3 || got[2].pid != 1900000045 {
 		t.Fatal(got)
 	}
 }

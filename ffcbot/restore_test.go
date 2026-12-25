@@ -196,9 +196,9 @@ func modLogPosts(calls []discordCall) []string {
 }
 
 const reviewsJSON = `{"reviews":[{"ref":"R-12","id":12,"ingame_name":"Nate","friend_code":"1234-5678-9012","created_at":"2026-12-10T08:00:00Z",
-"candidates":[{"request_id":12,"throwaway_profile_id":1000000001,"profile_created_at":"2026-12-10T07:00:00Z","ingame_name":"Nate",
+"candidates":[{"request_id":12,"throwaway_profile_id":1900000001,"profile_created_at":"2026-12-10T07:00:00Z","ingame_name":"Nate",
 "first_seen_day":"2026-12-09","last_seen_day":"2026-12-10","has_played":false,"battle_sessions":2},
-{"request_id":13,"throwaway_profile_id":1000000002,"profile_created_at":null,"ingame_name":null,"first_seen_day":null,"last_seen_day":null,
+{"request_id":13,"throwaway_profile_id":1900000002,"profile_created_at":null,"ingame_name":null,"first_seen_day":null,"last_seen_day":null,
 "has_played":true,"battle_sessions":0}]}]}`
 
 func TestRestoreReviewsPermissions(t *testing.T) {
@@ -215,8 +215,8 @@ func TestRestoreReviewsPermissions(t *testing.T) {
 		for _, i := range []*discordgo.InteractionCreate{
 			slash(tc.guild, tc.m, "restore", subOpt("list")),
 			slash(tc.guild, tc.m, "restore", subOpt("dismiss", strOpt("ref", "R-12"))),
-			slash(tc.guild, tc.m, "restore", subOpt("resolve", strOpt("ref", "R-12"), intOpt("profile", 1000000001))),
-			button(tc.guild, tc.m, rrvNow("rrv:resolve:12:1000000001:"+tc.m.User.ID)),
+			slash(tc.guild, tc.m, "restore", subOpt("resolve", strOpt("ref", "R-12"), intOpt("profile", 1900000001))),
+			button(tc.guild, tc.m, rrvNow("rrv:resolve:12:1900000001:"+tc.m.User.ID)),
 			button(tc.guild, tc.m, rrvNow("rrv:undo:12:0:"+tc.m.User.ID)),
 		} {
 			b.onInteraction(b.s, i)
@@ -242,8 +242,8 @@ func TestRestoreReviewsList(t *testing.T) {
 	calls := fd.take()
 	checkPrivate(t, calls)
 	out := sentText(calls)
-	for _, want := range []string{"R-12", "Nate", "123456 789012", "1000000001", "2026-12-09 to 2026-12-10", "2 battles",
-		"1000000002", "gone", "can't be picked"} {
+	for _, want := range []string{"R-12", "Nate", "123456 789012", "1900000001", "2026-12-09 to 2026-12-10", "2 battles",
+		"1900000002", "gone", "can't be picked"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("list lacks %q: %s", want, out)
 		}
@@ -264,11 +264,11 @@ func TestRestoreReviewsList(t *testing.T) {
 func TestRestoreReviewResolveNeedsConfirm(t *testing.T) {
 	b, fd, fs := restoreTestBot(t)
 	fs.answers["/api/ffc/bot/profiles"] = answer(200, `{"profiles":[]}`) // batch 54: the own-restore check
-	fs.answers["/api/ffc/bot/restore_review"] = answer(200, `{"ref":"R-12","request_id":13,"throwaway_profile_id":1000000001,"restored_profile_id":123456789,"friend_code":"1234-5678-9012"}`)
+	fs.answers["/api/ffc/bot/restore_review"] = answer(200, `{"ref":"R-12","request_id":13,"throwaway_profile_id":1900000001,"restored_profile_id":123456789,"friend_code":"1234-5678-9012"}`)
 	mod := member(testMod, testModRole)
 
 	// The command only asks: nothing reaches the game server until the button.
-	b.onInteraction(b.s, slash(testMain, mod, "restore", subOpt("resolve", strOpt("ref", "r-12"), intOpt("profile", 1000000001))))
+	b.onInteraction(b.s, slash(testMain, mod, "restore", subOpt("resolve", strOpt("ref", "r-12"), intOpt("profile", 1900000001))))
 	if reqs := withoutCheckReads(fs.take()); len(reqs) != 0 {
 		t.Fatal("resolved without a confirm:", reqs)
 	}
@@ -276,29 +276,29 @@ func TestRestoreReviewResolveNeedsConfirm(t *testing.T) {
 	checkPrivate(t, calls)
 	prompt := sentText(calls)
 	confirmText, _ := json.Marshal(RestoreConfirmText)
-	if !strings.Contains(prompt, strings.Trim(string(confirmText), `"`)) || !strings.Contains(prompt, "rrv:resolve:12:1000000001:"+testMod) {
+	if !strings.Contains(prompt, strings.Trim(string(confirmText), `"`)) || !strings.Contains(prompt, "rrv:resolve:12:1900000001:"+testMod) {
 		t.Fatalf("prompt: %s", prompt)
 	}
 
 	// Another mod can't press this mod's button.
-	b.onInteraction(b.s, button(testMain, member("777", testModRole), rrvNow("rrv:resolve:12:1000000001:"+testMod)))
+	b.onInteraction(b.s, button(testMain, member("777", testModRole), rrvNow("rrv:resolve:12:1900000001:"+testMod)))
 	if reqs := fs.take(); len(reqs) != 0 {
 		t.Fatal("someone else's button acted:", reqs)
 	}
 	fd.take()
 
-	b.onInteraction(b.s, button(testMain, mod, rrvNow("rrv:resolve:12:1000000001:"+testMod)))
+	b.onInteraction(b.s, button(testMain, mod, rrvNow("rrv:resolve:12:1900000001:"+testMod)))
 	reqs := withoutCheckReads(fs.take())
 	if len(reqs) != 1 || !strings.HasPrefix(reqs[0], "POST /api/ffc/bot/restore_review ") {
 		t.Fatal(reqs)
 	}
 	var sent map[string]any
 	if err := json.Unmarshal([]byte(strings.SplitN(reqs[0], " ", 3)[2]), &sent); err != nil || sent["mod_id"] != testMod || sent["ref"] != float64(12) ||
-		sent["profile_id"] != float64(1000000001) || sent["dismiss"] != nil {
+		sent["profile_id"] != float64(1900000001) || sent["dismiss"] != nil {
 		t.Fatal(reqs[0], err)
 	}
 	calls = fd.take()
-	checkPrivate(t, calls, "123456", "789012", "1234-5678", "1000000001", "Nate")
+	checkPrivate(t, calls, "123456", "789012", "1234-5678", "1900000001", "Nate")
 	logs := modLogPosts(calls)
 	if len(logs) != 1 || !strings.Contains(logs[0], "R-12") || !strings.Contains(logs[0], "resolved") || !strings.Contains(logs[0], `"parse":[]`) {
 		t.Fatalf("mod log: %v", logs)
@@ -309,7 +309,7 @@ func TestRestoreReviewResolveNeedsConfirm(t *testing.T) {
 
 	// A refusal: shown to the mod, nothing in the mod log.
 	fs.answers["/api/ffc/bot/restore_review"] = answer(409, `{"error":"candidate_has_played"}`)
-	b.onInteraction(b.s, button(testMain, mod, rrvNow("rrv:resolve:12:1000000001:"+testMod)))
+	b.onInteraction(b.s, button(testMain, mod, rrvNow("rrv:resolve:12:1900000001:"+testMod)))
 	fs.take()
 	calls = fd.take()
 	if len(modLogPosts(calls)) != 0 || !strings.Contains(sentText(calls), "has played matches") {
@@ -334,7 +334,7 @@ func TestRestoreReviewResolveNeedsConfirm(t *testing.T) {
 func TestRestoreReviewDismissAndUndo(t *testing.T) {
 	b, fd, fs := restoreTestBot(t)
 	fs.answers["/api/ffc/bot/restore_review"] = answer(200, `{"ref":"R-14","dismissed":true}`)
-	fs.answers["/api/ffc/bot/restore_review/undo"] = answer(200, `{"restored_profile_id":123456789,"throwaway_profile_id":1000000001}`)
+	fs.answers["/api/ffc/bot/restore_review/undo"] = answer(200, `{"restored_profile_id":123456789,"throwaway_profile_id":1900000001}`)
 	mod := member(testMod, testModRole)
 
 	// Batch 21: a mod of the other approved server acts too; the decision goes to every server's mod log.
@@ -364,7 +364,7 @@ func TestRestoreReviewDismissAndUndo(t *testing.T) {
 		t.Fatal(reqs)
 	}
 	calls = fd.take()
-	checkPrivate(t, calls, "1000000001", "123456789")
+	checkPrivate(t, calls, "1900000001", "123456789")
 	if logs := modLogPosts(calls); len(logs) != 1 || !strings.Contains(logs[0], "undid") {
 		t.Fatal(logs)
 	}
@@ -387,7 +387,7 @@ func TestRestoreReviewTexts(t *testing.T) {
 			t.Fatal("accepted", bad)
 		}
 	}
-	if a, r, p, m, at, ok := parseRestoreConfirm("rrv:resolve:12:1000000001:42:1800000000"); !ok || a != "resolve" || r != 12 || p != 1000000001 || m != "42" ||
+	if a, r, p, m, at, ok := parseRestoreConfirm("rrv:resolve:12:1900000001:42:1800000000"); !ok || a != "resolve" || r != 12 || p != 1900000001 || m != "42" ||
 		at.Unix() != 1800000000 {
 		t.Fatal(a, r, p, m, ok)
 	}

@@ -240,6 +240,38 @@ func (m *TrioModel) Best(mine, theirs [5]int) ([3]int, float64) {
 	return best, bw
 }
 
+// habitFirstThree is how often people field the first three of their five (313 picks of 43 players, each player counted once; blind
+// it would be one in ten). The other nine trios share the rest.
+const habitFirstThree = 0.39
+
+// BestByHabit is the pick rule of ffc_replay 1.16: the trio with the highest average of its win probability against that habit and its
+// worst case. A preview of three or four has the plain Best. worst is the chosen trio's worst case. theirs is in the preview's order.
+func (m *TrioModel) BestByHabit(mine, theirs [5]int) (best [3]int, worst float64) {
+	first := [3]int{theirs[0], theirs[1], theirs[2]}
+	sortTrio(&first)
+	tb := trios(theirs)
+	if len(tb) != 10 {
+		return m.Best(mine, theirs)
+	}
+	top := -1.0
+	for _, a := range trios(mine) {
+		w, habit := 2.0, 0.0
+		for _, b := range tb {
+			p := m.Predict(a, b)
+			w = math.Min(w, p)
+			if b == first {
+				habit += habitFirstThree * p
+			} else {
+				habit += (1 - habitFirstThree) / 9 * p
+			}
+		}
+		if s := (habit + w) / 2; s > top+1e-12 {
+			best, worst, top = a, w, s
+		}
+	}
+	return best, worst
+}
+
 // Sample draws a trio from a mix (weights renormalised).
 func Sample(mix []TrioChoice, rng *rand.Rand) [3]int {
 	tot := 0.0
@@ -343,8 +375,13 @@ func CounterPick(mine, opp [5]int, rng *rand.Rand) ([3]int, string, error) {
 	// Owner (2026-12-21): "pick the best counters every time". The default is the single best trio: the one whose
 	// worst result against any three the host can field is highest (ties: the higher average). battle_bot_counterpick_mix
 	// samples the Nash mix instead (less predictable).
-	t, worst := m.Best(mine, opp)
-	how := "best"
+	// Batch 154: people field their first three far more often than the others, and the default counts on that.
+	t, worst := m.BestByHabit(mine, opp)
+	how := "habit"
+	if ffcmatch.GetConfig().BattleBotCounterPickWorst {
+		t, worst = m.Best(mine, opp)
+		how = "best"
+	}
 	if ffcmatch.GetConfig().BattleBotCounterPickMix {
 		t, how = Sample(mix, rng), "mix"
 	}

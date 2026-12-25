@@ -14,7 +14,7 @@ import (
 )
 
 func fields(over map[string]string) common.GameSpyCommand {
-	v := map[string]string{"profileid": "1000000001", "sesskey": "1", "numopids": "1", "opids": "1000000002", "gamename": "dental2ds"}
+	v := map[string]string{"profileid": "1900000001", "sesskey": "1", "numopids": "1", "opids": "1900000002", "gamename": "dental2ds"}
 	for k, x := range over {
 		if x == "-" {
 			delete(v, k)

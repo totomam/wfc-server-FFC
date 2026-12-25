@@ -98,16 +98,21 @@ type botLoopHooks struct {
 	reserveSearch func() uint64
 }
 
+// botFriendOnline is why a match ends for a friend of the host who logged in just now.
+const botFriendOnline = "a mutual friend of the host is online"
+
 // Batch 96: hosts the bot is waiting to join (one loop each). The DS reports that it is hosting only at the start, so a
 // bot turned away then (just played this host, every seat taken, AI not tested yet, a friend online) looks again.
 var (
-	botWaitEvery = 5 * time.Second
-	botWaitTries = 120 // 10 minutes
+	botWaitEvery = time.Second
+	botWaitTries = 600 // 10 minutes
 	// Batch 101 (owner): a friend who is online gets this long to join first (tries of botWaitEvery: 30 s), then the bot
 	// joins, unless somebody is in the room.
-	botFriendTries = 6
-	botWaiting     = map[uint32]bool{}
-	botWaitMu      sync.Mutex
+	botFriendTries = 30
+	// Rounds that may end without a connection (refused, silent or failed) before the bot gives this room up.
+	botConnectTries = 5
+	botWaiting      = map[uint32]bool{}
+	botWaitMu       sync.Mutex
 )
 
 func botWaitClaim(host uint32) bool {
@@ -129,12 +134,16 @@ func botWaitRelease(host uint32) {
 // startBattleBot claims a bot seat for host, as soon as nothing temporary is in the way and while it keeps hosting, and
 // runs the reservation (in its own goroutine).
 func startBattleBot(host, bot uint32, h botLoopHooks) {
-	for {
+	for failed := 0; failed < botConnectTries; {
 		m, friendsHadTime := waitBotSeat(host, bot, h)
 		if m == nil || !botReserve(m, h, friendsHadTime) {
 			return
 		}
+		if m.Why() != botFriendOnline { // refused, silent or failed: all count
+			failed++
+		}
 	}
+	logging.Notice("GPCM:"+uintStr(host), "Battle bot", aurora.Cyan(bot), "stops trying:", botConnectTries, "rounds without a connection")
 }
 
 // friendsHadTime: a friend online no longer keeps the bot out.
@@ -160,9 +169,9 @@ func waitBotSeat(host, bot uint32, h botLoopHooks) (m *battlebot.Match, friendsH
 			switch err {
 			case nil:
 				return m, friendsHadTime
-			case battlebot.ErrBusy, battlebot.ErrNotHost:
+			case battlebot.ErrNotHost:
 				return nil, false
-			case battlebot.ErrCooldown, battlebot.ErrFull, battlebot.ErrAINotReady, battlebot.ErrSimFull:
+			case battlebot.ErrBusy, battlebot.ErrCooldown, battlebot.ErrFull, battlebot.ErrAINotReady, battlebot.ErrSimFull:
 				why = err.Error()
 			default:
 				logging.Notice("GPCM:"+uintStr(host), "Battle bot", aurora.Cyan(bot), "not joining:", err.Error())
@@ -204,7 +213,7 @@ func botReserve(m *battlebot.Match, h botLoopHooks, friendsHadTime bool) (again 
 		// botFriendTries; botHostReady below ends it when somebody has joined).
 		logging.Notice("GPCM:"+uintStr(m.Host), "Battle bot", aurora.Cyan(m.Bot), "not joining: mutual friend",
 			aurora.Cyan(friend), "is online")
-		m.End("a mutual friend of the host is online")
+		m.End(botFriendOnline)
 		return true // batch 100: they logged in just now; they get their 30 s too
 	}
 	check := rand.Uint32() | 1
@@ -212,7 +221,7 @@ func botReserve(m *battlebot.Match, h botLoopHooks, friendsHadTime bool) (again 
 	searchID := h.reserveSearch()
 	for try := 0; ; try++ {
 		if m.State() != battlebot.Reserving {
-			return false
+			return botConnectFailed(m, h)
 		}
 		if try >= botResvTries {
 			m.End("no RESV_OK")
@@ -228,6 +237,16 @@ func botReserve(m *battlebot.Match, h botLoopHooks, friendsHadTime bool) (again 
 		}
 		h.sleep(botResvResend)
 	}
+}
+
+// botConnectFailed waits until the console is connected or its connection failed after RESV_OK; true = it failed: look again (the
+// host is asked first whether it still hosts).
+func botConnectFailed(m *battlebot.Match, h botLoopHooks) bool {
+	for m.State() == battlebot.Negotiating {
+		h.sleep(time.Second)
+		battlebot.ByHost(m.Host) // ends a match whose console went silent (NegotiateTTL); State alone does not
+	}
+	return m.State() == battlebot.Ended && !m.Played() && botHostGone(m.Host, m.Bot) == ""
 }
 
 // botHostReady checks the host is still hosting a friend battle for the bot. stop != "" ends the match; ready=false

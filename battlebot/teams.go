@@ -335,10 +335,71 @@ var (
 	usedTeams = map[string]bool{} // Team.ID
 )
 
+// Batch 154: the used teams outlive a restart, which comes with every update. UsedTeamsFile "" = memory only (tests).
+var (
+	UsedTeamsFile string
+	usedRead      bool       // under usedMu
+	usedFileMu    sync.Mutex // one write at a time
+)
+
+type usedTeamsState struct {
+	Last string   `json:"last"`
+	Used []string `json:"used"`
+}
+
+func readUsedTeams() { // under usedMu
+	if usedRead || UsedTeamsFile == "" {
+		return
+	}
+	usedRead = true
+	data, err := os.ReadFile(UsedTeamsFile)
+	if errors.Is(err, os.ErrNotExist) {
+		return
+	}
+	var st usedTeamsState
+	if err == nil {
+		err = json.Unmarshal(data, &st)
+	}
+	if err != nil {
+		logging.Warn("BATTLEBOT", "Used teams not read, the round starts over:", err)
+		return
+	}
+	lastTeam = st.Last
+	for _, id := range st.Used {
+		usedTeams[id] = true
+	}
+}
+
+// saveUsedTeams writes the list off the caller's locks; the newest state wins.
+func saveUsedTeams() {
+	usedFileMu.Lock()
+	defer usedFileMu.Unlock()
+	usedMu.Lock()
+	file, st := UsedTeamsFile, usedTeamsState{Last: lastTeam}
+	for id := range usedTeams {
+		st.Used = append(st.Used, id)
+	}
+	usedMu.Unlock()
+	if file == "" {
+		return
+	}
+	sort.Strings(st.Used)
+	data, err := json.Marshal(st)
+	if err == nil {
+		if err = os.WriteFile(file+".tmp", data, 0o600); err == nil {
+			err = os.Rename(file+".tmp", file)
+		}
+	}
+	if err != nil {
+		logging.Warn("BATTLEBOT", "Used teams not saved:", err)
+	}
+}
+
 // nextTeam draws a random one of teams that has not been used since the last time they all were.
 func nextTeam(teams []Team, rng *rand.Rand) Team {
 	usedMu.Lock()
 	defer usedMu.Unlock()
+	readUsedTeams()
 	fresh := func() (out []Team) {
 		for _, t := range teams {
 			if !usedTeams[t.ID] {
@@ -363,6 +424,9 @@ func nextTeam(teams []Team, rng *rand.Rand) Team {
 	}
 	t := left[rng.Intn(len(left))]
 	usedTeams[t.ID], lastTeam = true, t.ID
+	if UsedTeamsFile != "" {
+		go saveUsedTeams()
+	}
 	return t
 }
 
@@ -395,6 +459,6 @@ func ResetPoolForTest() {
 	poolKey, poolBase, poolTeams, poolErr = "", "", nil, nil
 	poolMu.Unlock()
 	usedMu.Lock()
-	usedTeams, lastTeam = map[string]bool{}, ""
+	usedTeams, lastTeam, usedRead = map[string]bool{}, "", false
 	usedMu.Unlock()
 }

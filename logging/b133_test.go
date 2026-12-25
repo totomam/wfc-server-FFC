@@ -56,8 +56,8 @@ func TestOneLimitedLine(t *testing.T) {
 	}
 	// Control characters grow when they are escaped: still limited, and what comes after them is kept.
 	for _, a := range []any{strings.Repeat("\x01", 1<<16), aurora.Red(strings.Repeat("\n", 1000)), strings.Repeat("\xff", 5000)} {
-		if s := get(Info, a, a, a, "profile", aurora.Cyan(1000000015)); !strings.Contains(s, "1000000015") || len(s) > 3*maxArgument+500 {
-			t.Errorf("%d bytes, id kept: %v", len(s), strings.Contains(s, "1000000015"))
+		if s := get(Info, a, a, a, "profile", aurora.Cyan(1900000015)); !strings.Contains(s, "1900000015") || len(s) > 3*maxArgument+500 {
+			t.Errorf("%d bytes, id kept: %v", len(s), strings.Contains(s, "1900000015"))
 		}
 	}
 	big := strings.Repeat("y", 1000)

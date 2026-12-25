@@ -374,27 +374,39 @@ func (d *aiDriver) keepClause(a *aiAnswer, lines []Line) (*aiAnswer, error) {
 	instead := func(what string) {
 		logging.Info("RELAY", "battle bot "+rule+": not attack", aurora.Cyan(m.Attack), "("+why+"),", what)
 	}
-	// One question to a weaker level (batch 116: it was two; with other matches busy each waits for the AI slot). Any answer
-	// that can't be used falls through; only a dead AI process is an error.
-	level := "normal"
-	if d.level == level {
-		level = "easy"
-	}
-	ls, err := d.sim.Do(map[string]any{"op": "choose", "side": botSide, "level": level, "time_ms": clauseThinkTime.Milliseconds()}, d.timeout)
-	if err != nil {
-		return nil, err
-	}
-	if b, err := parseChoose(ls, botSide); err == nil && len(b.wires) > 0 {
-		if o, attack := battlebot.ChosenMove(ls); !attack || check(o) == "" {
+	// Weaker levels answer at once. An attack of theirs that is allowed comes first, then an attack from the list, and only then a
+	// rotation or an end turn of theirs: the AI wanted to spend FP here, so an empty turn is the last choice.
+	var other *aiAnswer
+	otherLevel := ""
+	for _, level := range []string{"normal", "easy"} {
+		if level == d.level {
+			continue
+		}
+		ls, err := d.sim.Do(map[string]any{"op": "choose", "side": botSide, "level": level, "time_ms": clauseThinkTime.Milliseconds()}, d.timeout)
+		if err != nil {
+			return nil, err
+		}
+		b, err := parseChoose(ls, botSide)
+		if err != nil || len(b.wires) == 0 {
+			continue
+		}
+		b.stalled = a.stalled
+		o, attack := battlebot.ChosenMove(ls)
+		if attack && check(o) == "" {
 			instead("the " + level + " level's move instead")
-			b.stalled = a.stalled
 			return b, nil
+		}
+		if !attack && other == nil {
+			other, otherLevel = b, level
 		}
 	}
 	b := *a
-	if o, found := battlebot.OtherMove(battlebot.LegalMoves(lines, botSide), opp); found {
+	if o, found := battlebot.OtherMove(battlebot.LegalMoves(lines, botSide), opp); found && rule != "skips a wasted move" {
 		instead("another attack instead")
 		b.wires = [][]byte{battlebot.AttackMessage(o)}
+	} else if other != nil {
+		instead("no attack: the " + otherLevel + " level's move instead")
+		return other, nil
 	} else {
 		instead("it ends its turn")
 		b.wires = [][]byte{binary.LittleEndian.AppendUint32(nil, idEndTurn)}

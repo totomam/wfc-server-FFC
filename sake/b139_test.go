@@ -102,7 +102,7 @@ func TestPlazaSearchPostgres(t *testing.T) {
 	db = database.Start(common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: testPGAddr(t), DatabaseName: "wwfc"})
 	defer func() { db.Close(); db = saved }()
 	game := common.GameInfo{Name: "dental2ds", GameID: 3026}
-	const owner, other = 1000000939, 1000000940
+	const owner, other = 1900000939, 1900000940
 	req := StorageRequestCommon{TableID: "tbl_main_na"}
 	for k, v := range map[string]string{"player_level": "20", "player_symbol": "200", "formation": "0", "ai_1": "0", "ai_2": "0", "ai_3": "0",
 		"ai_4": "0", "team_rank": "789", "group1": "4", "group2": "5"} {

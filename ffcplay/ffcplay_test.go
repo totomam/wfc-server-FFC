@@ -76,7 +76,7 @@ func TestPlaytimeSilentBattle50Min(t *testing.T) {
 	for _, end := range []string{"menu", "close"} {
 		st := &fakeStore{}
 		tr, now := newTestTracker(st)
-		const pid = 1000000437
+		const pid = 1900000437
 		tr.command(pid, false)
 		tr.status(pid, "2")
 		for i := 0; i < 50; i++ { // the server's minute ticks during the silent battle
@@ -287,7 +287,7 @@ func drain(tr *tracker) {
 func TestBattleLifecycle(t *testing.T) {
 	st := &fakeStore{}
 	tr, now := newTestTracker(st)
-	const host, guest = 600000559, 1000000059
+	const host, guest = 600000559, 1900000059
 	tr.status(guest, "5")
 	tr.reserved(host, guest, 3)
 	tr.status(guest, "2")
@@ -389,9 +389,9 @@ func TestFriendChallengeAndDevice(t *testing.T) {
 	tr, _ := newTestTracker(st)
 	tr.noteDevice(77, "melonDS")
 	tr.noteDevice(78, "Bill Nye")
-	tr.friend(1000000001, 77, 603000000) // ordinary friend: ignored
-	tr.friend(1000000001, 77, database.ChallengePIDMin+5)
-	tr.friend(1000000002, 78, database.ChallengePIDMax)
+	tr.friend(1900000001, 77, 603000000) // ordinary friend: ignored
+	tr.friend(1900000001, 77, database.ChallengePIDMin+5)
+	tr.friend(1900000002, 78, database.ChallengePIDMax)
 	drain(tr)
 	if len(st.links) != 2 || st.devices[0] != "melonDS" || st.devices[1] != "DS" {
 		t.Fatal(st.links, st.devices)

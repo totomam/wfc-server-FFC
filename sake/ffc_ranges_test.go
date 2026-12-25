@@ -111,7 +111,7 @@ func TestFFCTblMainNaUpdateUsesStoredSlot(t *testing.T) {
 	}
 	req := StorageRequestCommon{TableID: "tbl_main_na", RecordID: 7}
 	req.Values.RecordFields = []RecordField{ffcField("rev1_head_pt", "intValue", "0")} // rev_id_1 not sent; stored 102
-	resp := updateRecord("test", 1000000004, common.GameInfo{Name: "dental2ds"}, req)
+	resp := updateRecord("test", 1900000004, common.GameInfo{Name: "dental2ds"}, req)
 	if resp.UpdateRecordResponse == nil || resp.UpdateRecordResponse.UpdateRecordResult != ResultFieldTypeInvalid {
 		t.Fatalf("partial update with head_pt 0 on a filled stored slot: got %+v, want FieldTypeInvalid", resp.UpdateRecordResponse)
 	}

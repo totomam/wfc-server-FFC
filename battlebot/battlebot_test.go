@@ -116,11 +116,11 @@ func TestStagesAndTimeouts(t *testing.T) {
 // Batch 84 v2: battle_bot_hosts limits the bot to the listed hosts (a scoped live test).
 func TestHostAllowList(t *testing.T) {
 	const bot = 999000001
-	setConfig(t, ffcmatch.Config{BattleBot: true, BattleBotProfiles: []uint32{bot}, BattleBotHosts: []uint32{1000000001}})
-	if _, err := Begin(1000000002, bot); err != ErrNotHost {
+	setConfig(t, ffcmatch.Config{BattleBot: true, BattleBotProfiles: []uint32{bot}, BattleBotHosts: []uint32{1900000001}})
+	if _, err := Begin(1900000002, bot); err != ErrNotHost {
 		t.Fatalf("unlisted host: %v", err)
 	}
-	m, err := Begin(1000000001, bot)
+	m, err := Begin(1900000001, bot)
 	if err != nil {
 		t.Fatalf("listed host refused: %v", err)
 	}

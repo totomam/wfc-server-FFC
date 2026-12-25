@@ -82,8 +82,8 @@ func TestFFCRestoreFCReviewsList(t *testing.T) {
 		gotLimit = limit
 		return []database.RestoreReview{{Ref: 12, InGameName: "Nate", FriendCode: "1234-5678-9012", CreatedAt: created,
 			Candidates: []database.RestoreReviewCandidate{
-				{RequestID: 12, ThrowawayProfileID: 1000000001, ProfileCreatedAt: &created},
-				{RequestID: 13, ThrowawayProfileID: 1000000002},
+				{RequestID: 12, ThrowawayProfileID: 1900000001, ProfileCreatedAt: &created},
+				{RequestID: 13, ThrowawayProfileID: 1900000002},
 			}}}, nil
 	}
 
@@ -105,7 +105,7 @@ func TestFFCRestoreFCReviewsList(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(out.Reviews) != 1 || out.Reviews[0].Ref != "R-12" || out.Reviews[0].ID != 12 || len(out.Reviews[0].Candidates) != 2 ||
-		out.Reviews[0].Candidates[1].ThrowawayProfileID != 1000000002 || out.Reviews[0].Candidates[1].ProfileCreatedAt != nil {
+		out.Reviews[0].Candidates[1].ThrowawayProfileID != 1900000002 || out.Reviews[0].Candidates[1].ProfileCreatedAt != nil {
 		t.Fatalf("unexpected list: %s", rec.Body.String())
 	}
 
@@ -141,10 +141,10 @@ func TestFFCRestoreFCReviewResolveAndDismiss(t *testing.T) {
 	}
 
 	// The ref as the player posts it, in either case, or as a number.
-	nextResult = database.SelfServiceRestoreResult{Success: true, OldProfileID: 123456789, NewProfileID: 1000000002, GsbrCode: "VDEE", RequestID: 13}
+	nextResult = database.SelfServiceRestoreResult{Success: true, OldProfileID: 123456789, NewProfileID: 1900000002, GsbrCode: "VDEE", RequestID: 13}
 	for _, ref := range []string{`"R-12"`, `" r-12 "`, `12`, `"12"`} {
-		rec := adminReq("POST", "/api/ffc/admin/restore_fc/review", `{"secret":"s3cret","ref":`+ref+`,"profile_id":1000000002}`)
-		if rec.Code != 200 || gotRef != 12 || gotPID != 1000000002 {
+		rec := adminReq("POST", "/api/ffc/admin/restore_fc/review", `{"secret":"s3cret","ref":`+ref+`,"profile_id":1900000002}`)
+		if rec.Code != 200 || gotRef != 12 || gotPID != 1900000002 {
 			t.Fatalf("ref %s: code=%d ref=%d pid=%d body=%s", ref, rec.Code, gotRef, gotPID, rec.Body.String())
 		}
 		b := rec.Body.String()

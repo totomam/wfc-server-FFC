@@ -135,8 +135,8 @@ func TestBatch36ResultCard(t *testing.T) {
 // mod's any-owner unlink.
 func TestBatch36ForgetMeOwnUnlink(t *testing.T) {
 	_ = captureLog(t)
-	api := &b31API{profiles: `{"profiles":[` + b31Profile("1000000004", "Toto", "123456789012") + `]}`,
-		fail: map[uint32]func(http.ResponseWriter){1000000004: answer(500, `{"error":"database_error"}`)}}
+	api := &b31API{profiles: `{"profiles":[` + b31Profile("1900000004", "Toto", "123456789012") + `]}`,
+		fail: map[uint32]func(http.ResponseWriter){1900000004: answer(500, `{"error":"database_error"}`)}}
 	b, fd := b31Bot(t, api)
 	b.onInteraction(b.s, b31Prompt(testMain, member(b31Owner), "forget:"+b31Owner+":yes"))
 	fd.take()
@@ -153,10 +153,10 @@ func rrvNow(id string) string { return id + ":" + strconv.FormatInt(time.Now().U
 // the time was part of it counts as expired. Nothing reaches the game server.
 func TestBatch36RestoreConfirmExpires(t *testing.T) {
 	b, fd, fs := restoreTestBot(t)
-	fs.answers["/api/ffc/bot/restore_review"] = answer(200, `{"ref":"R-12","request_id":13,"throwaway_profile_id":1000000001,"restored_profile_id":123456789,"friend_code":"1234-5678-9012"}`)
+	fs.answers["/api/ffc/bot/restore_review"] = answer(200, `{"ref":"R-12","request_id":13,"throwaway_profile_id":1900000001,"restored_profile_id":123456789,"friend_code":"1234-5678-9012"}`)
 	mod := member(testMod, testModRole)
-	old := restoreConfirmID("resolve", 12, 1000000001, testMod, time.Now().Add(-restoreConfirmTTL-time.Minute))
-	for _, id := range []string{old, "rrv:resolve:12:1000000001:" + testMod} {
+	old := restoreConfirmID("resolve", 12, 1900000001, testMod, time.Now().Add(-restoreConfirmTTL-time.Minute))
+	for _, id := range []string{old, "rrv:resolve:12:1900000001:" + testMod} {
 		b.onInteraction(b.s, button(testMain, mod, id))
 		if out := sentText(fd.take()); !strings.Contains(out, "This confirm has expired: nothing changed.") {
 			t.Fatal(id, out)

@@ -300,7 +300,7 @@ func TestSelfServiceRestorePostgres(t *testing.T) {
 }
 
 // Live Postgres check of UndoRestore against a real successful restore (f43b8b4's UndoRestore called
-// UpdateProfileID(user, newPID) where newPID is always >= 1000000000 - this server's own reserved auto-assign
+// UpdateProfileID(user, newPID) where newPID is always >= 1900000000 - this server's own reserved auto-assign
 // range - which UpdateProfileID always refuses, so undo could never actually work). Drives the real
 // SelfServiceRestore to create a genuine restore first, then undoes it and checks the profile actually moves back.
 func TestUndoRestorePostgres(t *testing.T) {

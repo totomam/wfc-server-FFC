@@ -13,7 +13,7 @@ import (
 
 func TestBatch38CommandUsageName(t *testing.T) {
 	grp := &discordgo.ApplicationCommandInteractionDataOption{Name: "restore", Type: discordgo.ApplicationCommandOptionSubCommandGroup,
-		Options: []*discordgo.ApplicationCommandInteractionDataOption{subOpt("resolve", strOpt("ref", "R-12"), intOpt("profile", 1000000001))}}
+		Options: []*discordgo.ApplicationCommandInteractionDataOption{subOpt("resolve", strOpt("ref", "R-12"), intOpt("profile", 1900000001))}}
 	for _, c := range []struct {
 		d    discordgo.ApplicationCommandInteractionData
 		want string
@@ -36,7 +36,7 @@ func TestBatch38CustomIDKind(t *testing.T) {
 		"lfb:on":                            "lfb:on",
 		"lfb:tier:5":                        "lfb:tier",
 		"forget:731900000000000111:yes":     "forget",
-		"rrv:resolve:12:1000000001:4242:17": "rrv:resolve",
+		"rrv:resolve:12:1900000001:4242:17": "rrv:resolve",
 		"123":                               "other",
 		"":                                  "other",
 		"a:b:c:d:e":                         "other", // batch 52 (bot audit R10): not a prefix the bot routes
