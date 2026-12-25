@@ -424,6 +424,11 @@ func TestBattleBotFullSessionJapan(t *testing.T) { testBotFullSession(t, xplay.J
 func testBotFullSession(t *testing.T, reg xplay.Region) {
 	setBotTimingForTest(t)
 	botConfigForTest(t, 2) // fake AI: the host moves first in battle 1, the bot in battle 2
+	if reg == xplay.JP {   // batch 155: every battle has the attack rules; none has them without the setting
+		c := ffcmatch.GetConfig()
+		c.BattleBotAttackRules = 100
+		ffcmatch.SetConfigForTest(c)
+	}
 	dir := t.TempDir()
 	savedDir := RecordDir
 	RecordDir = dir
@@ -514,6 +519,9 @@ func testBotFullSession(t *testing.T, reg xplay.Region) {
 	// Batch 105: the rematch had another team, on the console and in the record.
 	if len(ds.shown) != 2 || slices.Equal(ds.shown[0], ds.shown[1]) || len(s.BotTeams) != 2 || s.BotTeams[0] != s.BotTeam || s.BotTeams[1] == s.BotTeam {
 		t.Fatalf("teams shown %v, in the record %v", ds.shown, s.BotTeams)
+	}
+	if on := reg == xplay.JP; !slices.Equal(s.BotAttack, []bool{on, on}) {
+		t.Fatalf("attack rules in the record %v, want %v twice", s.BotAttack, on)
 	}
 	if s.BotLevel != "hard" || s.BotMode != "friend" || !strings.HasPrefix(s.BotTeam, "teams/") {
 		t.Fatalf("record summary: level %q mode %q team %q", s.BotLevel, s.BotMode, s.BotTeam)
@@ -874,8 +882,10 @@ func TestBattleBotCounterPicks(t *testing.T) {
 	}
 	model := writeTrioModelForTest(t, map[int]float32{33: 5, 140: 5, 128: 1, 93: -5})
 	c := ffcmatch.GetConfig()
-	c.BattleBotTeams, c.BattleBotCounterPick = []string{pool}, model
+	c.BattleBotTeams, c.BattleBotCounterPick, c.BattleBotRememberDays = []string{pool}, model, 30
 	ffcmatch.SetConfigForTest(c)
+	battlebot.MemoryFile = filepath.Join(t.TempDir(), "fives.json")
+	defer func() { battlebot.MemoryFile = ""; battlebot.ResetMemoryForTest() }()
 	battlebot.ResetPoolForTest()
 	r, m, ds := startBotMatch(t, 600000103)
 	defer r.Close()
@@ -897,6 +907,10 @@ func TestBattleBotCounterPicks(t *testing.T) {
 	if trio != [3]int{140, 33, 128} { // batch 114: the best starter first, as the pool says
 		t.Fatalf("picked %v (%s), want [140 33 128]", trio, note)
 	}
+	waitFor(t, func() bool { // batch 155: the five is kept for the next battle with this player
+		data, _ := os.ReadFile(battlebot.MemoryFile)
+		return bytes.Contains(data, []byte(`"600000103":{"five":[`))
+	})
 	ds.sendReliable(gt2.TypeClose, nil)
 	waitFor(t, func() bool { return m.Ended() && battlebot.Active() == 0 })
 }
