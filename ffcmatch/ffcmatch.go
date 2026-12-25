@@ -161,6 +161,10 @@ type Config struct {
 	BattleBotMemMB int `json:"battle_bot_mem_mb"`
 	// BattleBotAnyone: the bot also joins a lone Battle with Anyone searcher (as the guest). Off unless true.
 	BattleBotAnyone bool `json:"battle_bot_anyone"`
+
+	// PlazaSeparate (batch 143): the US and the Japanese game each see only their own Team Plaza teams, as before the shared
+	// one (sake/ffc_plaza_shared.go). Read live.
+	PlazaSeparate bool `json:"plaza_separate"`
 	// BattleBotAnyoneTop (batch 87): in Battle with Anyone the bot fields one of the pool's this-many strongest teams
 	// (win_pct_vs_field). 0 = all of them, in turn (owner 2026-12-22; it was the strongest one only).
 	BattleBotAnyoneTop int `json:"battle_bot_anyone_top"`

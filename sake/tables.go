@@ -93,6 +93,8 @@ type SakeTable struct {
 	SearchForRecordsHandler func(string, StorageRequestCommon) ([]database.SakeRecord, bool)
 	// TeamPlaza: a search that finds few teams is filled with others (FFC, ffc_plaza_search.go).
 	TeamPlaza bool
+	// Partner: the table with the other game's teams, shown and rated along with this one (FFC, ffc_plaza_shared.go).
+	Partner string
 	// TextIsUTF8Bytes: the client writes every byte of a unicode string as a character of its own (FFC: "&#xe3;&#x82;&#xab;"
 	// for one kana), so the bytes are joined before a value is checked and stored.
 	TextIsUTF8Bytes bool
@@ -150,6 +152,7 @@ func init() {
 		fields[name] = f
 	}
 	jp.Fields = fields
+	jp.Partner = "tbl_main_na"
 	TableDefinitions["dental2ds/tbl_main"] = jp
 }
 
@@ -197,6 +200,7 @@ var TableDefinitions = map[string]SakeTable{
 		CheckRecordFunc:  checkFFCTblMainNaRecord,
 		TextIsUTF8Bytes:  true,
 		TeamPlaza:        true,
+		Partner:          "tbl_main",
 		// The 82 fields CreateRecord writes (names and types from the game's ROM tables, FFC decomp
 		// docs/online/wiimmfi/tbl_main_na.json); Hardened rejects anything else so a client cannot add
 		// fields or change a field's type. battle_* are never sent by CreateRecord but GetSpecificRecords asks for them
