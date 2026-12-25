@@ -1160,8 +1160,14 @@ func (b *Bot) tSetResult(i *discordgo.InteractionCreate, g *GuildConfig, opts []
 	defer b.mu.Unlock()
 	ctx, cancel := b.ctx() // Batch 51 (bot audit T1): after b.mu, so the wait for the lock doesn't use it up
 	defer cancel()
-	t, ms, ok := b.activeRunning(ctx, i, g)
-	if !ok {
+	t := b.correctable(ctx, g.GuildID)
+	if t == nil || t.State != TStateRunning && !b.reopenFinished(ctx, t) {
+		b.editReply(i, "There's no running tournament here. Results can also be set for 24 hours after the end.")
+		return
+	}
+	ms, err := b.store.TMatches(ctx, t.ID)
+	if err != nil {
+		b.editReply(i, "Couldn't read the bracket.")
 		return
 	}
 	b.editReply(i, b.applySetResult(ctx, g, i.Member.User.ID, t, ms, n, aw, bw))
@@ -1192,7 +1198,11 @@ func (b *Bot) applySetResult(ctx context.Context, g *GuildConfig, mod string, t 
 		b.markChanged(Rollback(ms, m.Key))
 	}
 	SetResult(m, aw, bw, "mod:"+mod)
-	_ = b.store.SaveTMatches(ctx, t.ID, ms)
+	// Batch 144: with the tournament, which may be running again for this correction (as in onTournamentSession).
+	if err := b.store.SaveTournamentAndTMatches(ctx, t, ms); err != nil {
+		log.Printf("tournament %d: save set %d: %v", t.ID, n, err)
+		return "Couldn't save that. Try again."
+	}
 	log.Printf("tournament %d: mod %s set match %d to %d-%d", t.ID, mod, n, aw, bw)
 	b.advance(ctx, t)
 	b.modAct(ctx, false, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActTournament}, fmt.Sprintf("%s set **%s** set %d to %s %d–%d %s.", mention(mod), escapeName(t.Name), n, mention(m.A), aw, bw, mention(m.B)))
@@ -1328,6 +1338,7 @@ func (b *Bot) tCancelDo(i *discordgo.InteractionCreate, g *GuildConfig, tid int6
 		return
 	}
 	b.closeCancelled(ctx, t) // batch 52 (bot audit T13)
+	b.dropCancelledChampion(ctx, t)
 	log.Printf("tournament %d cancelled by %s", t.ID, i.Member.User.ID)
 	b.modAct(ctx, false, ModAction{Mod: i.Member.User.ID, Guild: g.GuildID, Kind: ActTournament}, fmt.Sprintf("%s cancelled **%s**.", mention(i.Member.User.ID), escapeName(t.Name)))
 	b.renderTournament(ctx, t)
@@ -1374,13 +1385,35 @@ func (b *Bot) saveFinish(ctx context.Context, t *Tournament) error {
 // corrected or cancelled match. After that they stay.
 const ChampionLock = 24 * time.Hour
 
+// canReopen: t finished less than ChampionLock ago and the server has no other tournament now.
+func (b *Bot) canReopen(ctx context.Context, t *Tournament) bool {
+	if t == nil || t.State != TStateFinished || t.FinishedAt.IsZero() || b.now().Sub(t.FinishedAt) >= ChampionLock {
+		return false
+	}
+	other, err := b.store.ActiveTournament(ctx, t.GuildID)
+	return err == nil && other == nil
+}
+
+// correctable: the tournament of guildID whose set results a mod can set now: the running one, or (batch 144) one that finished
+// less than ChampionLock ago, still as finished. nil: there is none.
+func (b *Bot) correctable(ctx context.Context, guildID string) *Tournament {
+	t, err := b.store.ActiveTournament(ctx, guildID)
+	if err != nil || t != nil && t.State != TStateRunning {
+		return nil
+	}
+	if t != nil {
+		return t
+	}
+	if t, err = b.store.LatestTournament(ctx, guildID); err != nil || !b.canReopen(ctx, t) {
+		return nil
+	}
+	return t
+}
+
 // reopenFinished makes a tournament that finished less than ChampionLock ago take a correction like a running one.
 // false: it stays as it is (too old, or the server already has another tournament).
 func (b *Bot) reopenFinished(ctx context.Context, t *Tournament) bool {
-	if t.State != TStateFinished || t.FinishedAt.IsZero() || b.now().Sub(t.FinishedAt) >= ChampionLock {
-		return false
-	}
-	if other, err := b.store.ActiveTournament(ctx, t.GuildID); err != nil || other != nil {
+	if !b.canReopen(ctx, t) {
 		return false
 	}
 	if b.firstFinish(ctx, t.ID) == nil { // it ended before its end was saved: a set opened now may be decided hours later
@@ -1393,6 +1426,40 @@ func (b *Bot) reopenFinished(ctx context.Context, t *Tournament) bool {
 	return true
 }
 
+// dropChampionBadge takes the "Tournament champion" badge from id unless a finished tournament still has them as its champion
+// (batch 144: badges are only ever added otherwise).
+func (b *Bot) dropChampionBadge(ctx context.Context, id string) {
+	if id == "" {
+		return
+	}
+	if _, err := b.store.pool.Exec(ctx, `DELETE FROM achievements WHERE discord_id = $1 AND badge = $2
+		AND NOT EXISTS (SELECT 1 FROM tournaments WHERE champion = $1 AND state = $3)`, id, BadgeChampion, TStateFinished); err != nil {
+		log.Printf("champion badge of a corrected tournament: %v", err)
+	}
+}
+
+// dropCancelledChampion: t was reopened by a correction and then cancelled: its champion has the role and the badge no more.
+func (b *Bot) dropCancelledChampion(ctx context.Context, t *Tournament) {
+	fin := b.firstFinish(ctx, t.ID)
+	if fin == nil || fin.champion == "" {
+		return
+	}
+	b.dropChampionBadge(ctx, fin.champion)
+	gs := b.guildSettings(t.GuildID)
+	if gs.ChampionHolder != fin.champion || gs.ChampionRole == "" {
+		return
+	}
+	newer, err := b.store.tournamentsWhere(ctx, `WHERE guild_id = $1 AND state = $2 AND id <> $3 AND champion = $4 AND finished_at > $5`, t.GuildID, TStateFinished, t.ID, fin.champion, fin.at)
+	if err != nil || len(newer) > 0 {
+		return // the role is from a newer tournament
+	}
+	if err := b.s.GuildMemberRoleRemove(t.GuildID, fin.champion, gs.ChampionRole); err != nil {
+		log.Printf("remove champion role: %v", err)
+	}
+	_ = b.store.SetChampion(ctx, t.GuildID, gs.ChampionRole, "")
+	b.reloadGuilds(ctx)
+}
+
 // correctChampion: a corrected match gave t another champion: the role moves and the channel is told.
 func (b *Bot) correctChampion(ctx context.Context, t *Tournament, before string) {
 	log.Printf("tournament %d corrected: champion %s, was %s", t.ID, t.Champion, before)
@@ -1403,6 +1470,7 @@ func (b *Bot) correctChampion(ctx context.Context, t *Tournament, before string)
 	} else if len(newer) == 0 {
 		b.giveChampionRole(ctx, t.GuildID, t.Champion)
 	}
+	b.dropChampionBadge(ctx, before)
 	_, _ = b.sendTo(b.tChannel(t), iconPrefix("ui_trophy")+fmt.Sprintf("Correction: a match of **%s** was fixed, so %s is the champion.", escapeName(t.Name), mention(t.Champion)), nil, []string{t.Champion})
 	b.modLog(ctx, t.GuildID, fmt.Sprintf("**%s**: the champion changed from %s to %s after a match was corrected.", escapeName(t.Name), mention(before), mention(t.Champion)))
 }

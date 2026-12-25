@@ -395,6 +395,13 @@ func EnterPrompt(key int64, nameA, nameB string, at time.Time, claim, mod string
 // startEnterCard: /mod match enter without numbers: the add card (players, time and own match checked already).
 func (b *Bot) startEnterCard(i *discordgo.InteractionCreate, g *GuildConfig, a, bID string, at time.Time, tier string) {
 	mod := i.Member.User.ID
+	ctx, cancel := b.ctx()
+	no := b.enterCasual(ctx, a, bID, at)
+	cancel()
+	if no != "" {
+		b.replyEphemeral(i, no)
+		return
+	}
 	key := b.b58.add(&enterReq{A: a, B: bID, Mod: mod, Guild: g.GuildID, At: at, Made: b.now()}, b.now())
 	text, comps := EnterCard(key, escapeName(b.quickName(i.GuildID, a)), escapeName(b.quickName(i.GuildID, bID)), at, tier, mod)
 	b.respondComps(i, text, comps)

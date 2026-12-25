@@ -1728,6 +1728,9 @@ func (b *Bot) dropNewsRoles(ctx context.Context, user string) {
 
 // ---------------------------------------------------------------- Undo (M40, M41, M43, M46)
 
+// undoTimeWarning (batch 144): the tick after the undo goes by the old times.
+const undoTimeWarning = " If its time is up, a player who didn't select **Ready** can lose the set within a minute."
+
 // UndoTournamentLine: what an undo of a batch 59 action changes back ("" for other kinds).
 func UndoTournamentLine(a ModAction) string {
 	if a.Before == nil {
@@ -1748,9 +1751,9 @@ func UndoTournamentLine(a ModAction) string {
 	case ActTMoreTime:
 		if s := a.Before.TSet; s != nil {
 			if s.Deadline.IsZero() {
-				return fmt.Sprintf("Set %d goes back to no time limit.", s.Key+1)
+				return fmt.Sprintf("Set %d goes back to no time limit."+undoTimeWarning, s.Key+1)
 			}
-			return fmt.Sprintf("Set %d's deadline goes back to %s.", s.Key+1, ts(s.Deadline, "f"))
+			return fmt.Sprintf("Set %d's deadline goes back to %s."+undoTimeWarning, s.Key+1, ts(s.Deadline, "f"))
 		}
 	}
 	return ""

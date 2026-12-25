@@ -31,7 +31,7 @@ var howToModTopics = []struct{ Value, Label, Answer string }{
 		// Batch 58 (U12, M20, M24): the who-won card, from the post itself.
 		"Battle post → **Apps → " + FixMatchMenu + "**, or `/mod match fix-score`.\nWrong tier: pick the tier, then the same winner."},
 	{"missing", "A match is missing",
-		"Both players linked and it lasted 2+ minutes? Add it with `/mod match enter`.\nNot linked? It can't be posted. A post pings a player only in their home server."},
+		"Both players linked, both **Ranked**, 2+ minutes? `/mod match enter`.\nNot linked? It can't be posted. A post pings a player only in their home server."},
 	{"cancel", "A match shouldn't count",
 		"`/mod match cancel` and pick it (type a player's name). Results up to 7 days old."},
 	{"tournament", "Tournament no-show or time ran out",

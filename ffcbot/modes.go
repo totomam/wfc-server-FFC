@@ -88,6 +88,22 @@ func (b *Bot) isCasual(ctx context.Context, m *Match) (bool, error) {
 	return false, nil
 }
 
+// EnterCasualText: why a mod can't add a match (batch 144): added by hand it would be rated, against both players' choice.
+const EnterCasualText = "That match was casual, so it can't be added: at that time they weren't both **Ranked** (`/settings`), and they had no open tournament set."
+
+// enterCasual: why a match of a and bID at t can't be added by hand, "" when it can.
+func (b *Bot) enterCasual(ctx context.Context, a, bID string, at time.Time) string {
+	casual, err := b.isCasual(ctx, &Match{A: a, B: bID, StartedAt: at})
+	switch {
+	case err != nil:
+		log.Printf("enter match: ranked or casual: %v", err)
+		return "Couldn't check whether they were Ranked. Try again."
+	case casual:
+		return EnterCasualText
+	}
+	return ""
+}
+
 // inTournamentSet: m's players have an open set in a running tournament (looks only; postMatch attaches it).
 func (b *Bot) inTournamentSet(ctx context.Context, m *Match) (bool, error) {
 	ts, err := b.store.RunningTournaments(ctx)

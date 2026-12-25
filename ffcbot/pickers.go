@@ -410,8 +410,8 @@ func pickableSets(ms []*TMatch) []*TMatch {
 }
 
 func (b *Bot) setChoices(ctx context.Context, g *GuildConfig, typed string) []*discordgo.ApplicationCommandOptionChoice {
-	t, err := b.store.ActiveTournament(ctx, g.GuildID)
-	if err != nil || t == nil || t.State != TStateRunning {
+	t := b.correctable(ctx, g.GuildID)
+	if t == nil {
 		return nil
 	}
 	ms, err := b.store.TMatches(ctx, t.ID)
