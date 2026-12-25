@@ -621,6 +621,15 @@ func searchForRecords(moduleName string, profileId uint32, gameInfo common.GameI
 	}
 
 	sortRecords(records, request.Sort)
+	if exact := len(records); table != nil && table.TeamPlaza {
+		var err error
+		if records, err = addPlazaTeams(gameInfo.GameID, profileId, request, records); err != nil {
+			logging.Error(moduleName, "Failed to add other Team Plaza teams:", err) // the exact matches are still shown
+		}
+		if len(records) > exact {
+			logging.Info(moduleName, "Team Plaza:", aurora.Cyan(exact), "matches,", aurora.Cyan(len(records)-exact), "other teams added")
+		}
+	}
 
 	// Enforce the offset and maximum number of records after sorting
 	records = applyOffsetMax(records, request.Offset, request.Max)
