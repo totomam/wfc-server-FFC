@@ -262,7 +262,10 @@ func (c *Connection) GetSakeRecords(gameId int, ownerIds []int32, tableId string
 	}
 
 	query := getSakeRecordsQuery
+	args := []any{gameId, tableId, ownerIds, recordIds}
 	if filterExpr != "" {
+		// Batch 134: a query with a filter in its text is not kept as a prepared statement; the next one will differ.
+		args = append([]any{pgx.QueryExecModeDescribeExec}, args...)
 		tree, err := filter.Parse(filterExpr)
 		if err != nil {
 			return nil, fmt.Errorf("%w: %v", ErrSakeFilterUnsupported, err)
@@ -282,7 +285,7 @@ func (c *Connection) GetSakeRecords(gameId int, ownerIds []int32, tableId string
 		query += " AND (" + filterQuery + ")"
 	}
 
-	rows, err := c.pool.Query(ctx, query, gameId, tableId, ownerIds, recordIds)
+	rows, err := c.pool.Query(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}

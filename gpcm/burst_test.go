@@ -6,6 +6,7 @@ import (
 	"testing"
 	"wwfc/common"
 	"wwfc/database"
+	"wwfc/ffclimit"
 )
 
 // FFC decomp SEC-174: a read that ends in the middle of the next message used to be held back whole until some later
@@ -50,6 +51,7 @@ func TestHandlePacketLongBurstDoesNotOverflow(t *testing.T) {
 	burst := strings.Repeat(`\ka\\final\`, 0x8000/len(`\ka\\final\`))
 	const chunk = 1500
 	for len(burst) > chunk {
+		ffclimit.Reset() // this is about the buffer, not about the command limit of batch 134
 		HandlePacket(idx, []byte(burst[:chunk]))
 		burst = burst[chunk:]
 	}

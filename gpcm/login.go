@@ -243,13 +243,22 @@ func (g *GameSpySession) login(command common.GameSpyCommand) {
 		"received_login_info",
 		map[string]any{
 			"user_id":      authTokenObj.UserID,
-			"game_name":    g.GameName,
+			"game_name":    logging.OneLine(g.GameName),
 			"wii_number":   g.ConsoleFriendCode,
 			"in_game_name": g.InGameName,
 			"unit_code":    g.UnitCode,
 			"ip_address":   g.RemoteAddr,
 		},
 	)
+
+	// Batch 134: the token has the game code and the save of the NAS login; the game name comes with this message.
+	saveCode := common.NullTerminatedString(authTokenObj.GsbrCode[:])
+	ffc := common.IsFFC(saveCode) || common.IsFFC(g.GameCode)
+	if ffc && (g.GameName != ffcGameName || g.UnitCode != UnitCodeDS) {
+		logging.Error(g.ModuleName, "Login with game code", aurora.Cyan(g.GameCode), "names another game or unit code:", aurora.Cyan(g.UnitCode))
+		g.replyError(ErrLogin)
+		return
+	}
 
 	expectedUnitCode := common.GetExpectedUnitCode(g.GameName)
 	if (g.UnitCode != UnitCodeDS && g.UnitCode != UnitCodeWii) || (g.UnitCode != expectedUnitCode && expectedUnitCode != UnitCodeDSAndWii) {
@@ -320,9 +329,9 @@ func (g *GameSpySession) login(command common.GameSpyCommand) {
 		cmdProfileId = uint32(cmdProfileId2)
 	}
 
-	cmdProfileId = g.allowedLoginProfileID(cmdProfileId)
+	cmdProfileId = g.allowedLoginProfileID(cmdProfileId, ffc)
 
-	if !g.performLoginWithDatabase(authTokenObj.UserID, common.NullTerminatedString(authTokenObj.GsbrCode[:]), cmdProfileId, defaultKey, deviceId, deviceAuth) {
+	if !g.performLoginWithDatabase(authTokenObj.UserID, saveCode, cmdProfileId, defaultKey, deviceId, deviceAuth) {
 		return
 	}
 
@@ -685,9 +694,9 @@ func IsLoggedIn(profileID uint32) bool {
 }
 
 // allowedLoginProfileID (batch 99): a DS game never names a profile id at login (none has since 2026-11-05). The server
-// would move the save to any free id it names, past every check of the restore page, so it is only logged.
-func (g *GameSpySession) allowedLoginProfileID(requested uint32) uint32 {
-	if g.UnitCode != UnitCodeDS || requested == 0 {
+// would move the save to any free id it names, past every check of the restore page, so it is only logged. ffc: the save is one of this game, whatever the login says.
+func (g *GameSpySession) allowedLoginProfileID(requested uint32, ffc bool) uint32 {
+	if requested == 0 || g.UnitCode != UnitCodeDS && !ffc {
 		return requested
 	}
 	logging.Warn(g.ModuleName, "Login names profile id", aurora.Cyan(requested), "- ignored for a DS game")
