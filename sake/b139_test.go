@@ -14,14 +14,20 @@ import (
 
 const plazaSearch = "team_rank>=692 AND team_rank<833 AND player_level>=18 AND player_level<=20 AND group1=1 AND group2=1"
 
+// Today's Top Picks of December 25 for the same player.
+const plazaStronger = "team_rank>=883 AND team_rank<962 AND player_level>=18 AND player_level<=20 AND group1=3 AND group2=4"
+
 func TestPlazaFilter(t *testing.T) {
-	noGroups, rank, ok := plazaFilter(plazaSearch)
-	if !ok || rank != 762 || noGroups != "team_rank>=692 AND team_rank<833 AND player_level>=18 AND player_level<=20" {
-		t.Errorf("%q, %d, %v", noGroups, rank, ok)
+	noGroups, rank, lowest, ok := plazaFilter(plazaSearch)
+	if !ok || rank != 762 || lowest != 0 || noGroups != "team_rank>=692 AND team_rank<833 AND player_level>=18 AND player_level<=20" {
+		t.Errorf("%q, %d, %d, %v", noGroups, rank, lowest, ok)
+	}
+	if _, _, lowest, ok := plazaFilter(plazaStronger); !ok || lowest != 883 {
+		t.Errorf("the stronger search: lowest %d, %v", lowest, ok)
 	}
 	for _, expr := range []string{"", "ownerid=5", "group1=1 AND group2=1", "team_rank>=1 OR team_rank<5", plazaSearch + " AND ownerid=5",
 		"team_rank>=1 AND team_rank<5) OR (1=1", "team_rank>=900 AND team_rank<800"} {
-		if _, _, ok := plazaFilter(expr); ok {
+		if _, _, _, ok := plazaFilter(expr); ok {
 			t.Errorf("%q was taken for the game's search", expr)
 		}
 	}
@@ -37,8 +43,11 @@ func TestAddPlazaTeams(t *testing.T) {
 	old := getPlazaTeams
 	defer func() { getPlazaTeams = old }()
 	near := []database.SakeRecord{plazaTeam(1, 11, 789, ""), plazaTeam(2, 12, 799, "")}
-	all := append([]database.SakeRecord{plazaTeam(3, 13, 117, ""), plazaTeam(4, 14, 879, ""), plazaTeam(5, 99, 882, ""), plazaTeam(6, 16, 362, "")}, near...)
+	all := append([]database.SakeRecord{plazaTeam(3, 13, 117, ""), plazaTeam(4, 14, 879, ""), plazaTeam(5, 99, 882, ""), plazaTeam(6, 16, 362, ""), plazaTeam(7, 17, 1100, "")}, near...)
 	getPlazaTeams = func(_ int, _ string, _ []string, expr string) ([]database.SakeRecord, error) {
+		if strings.Contains(expr, "883") {
+			return nil, nil
+		}
 		if expr == "" {
 			return append([]database.SakeRecord(nil), all...), nil
 		}
@@ -58,8 +67,9 @@ func TestAddPlazaTeams(t *testing.T) {
 		return out
 	}
 	for name, c := range map[string]struct{ got, want []int32 }{
-		"nothing found":   {ids(24, 0, plazaSearch, nil), []int32{1, 2, 4, 6, 3}}, // never the player's own team (5)
-		"one exact match": {ids(24, 0, plazaSearch, nil, all[0]), []int32{3, 1, 2, 4, 6}},
+		"nothing found":   {ids(24, 0, plazaSearch, nil), []int32{1, 2, 4, 7, 6, 3}}, // never the player's own team (5)
+		"one exact match": {ids(24, 0, plazaSearch, nil, all[0]), []int32{3, 1, 2, 4, 7, 6}},
+		"stronger":        {ids(24, 0, plazaStronger, nil), []int32{7}}, // only 7 is strong enough
 		"room for three":  {ids(3, 0, plazaSearch, nil), []int32{1, 2, 4}},
 		"no room":         {ids(1, 0, plazaSearch, nil, all[0]), []int32{3}},
 		"another filter":  {ids(24, 0, "ownerid=5", nil), []int32{}},
