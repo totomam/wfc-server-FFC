@@ -1450,6 +1450,10 @@ func (b *Bot) enterMatch(mod string, g *GuildConfig, a, bID string, sc Score, ti
 	ctx, cancel := b.ctx()
 	defer cancel()
 	b.mu.Lock()
+	if no := b.enterCasual(ctx, a, bID, at); no != "" {
+		b.mu.Unlock()
+		return no
+	}
 	id, err := b.store.NextManualID(ctx)
 	if err != nil {
 		b.mu.Unlock()

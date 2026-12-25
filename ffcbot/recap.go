@@ -183,6 +183,7 @@ func (b *Bot) seasonRecapPosts(ctx context.Context) {
 	if !ok || !b.seasonSettle(ctx) {
 		return
 	}
+	b.seasonEndPosts(ctx) // batch 144: the top 10 goes first (both wait for the same moment)
 	if last, _ := b.store.Meta(ctx, "season_recap_try"); last != "" {
 		if t, err := strconv.ParseInt(last, 10, 64); err == nil && b.now().Unix()-t < int64(seasonPostRetry.Seconds()) {
 			return
