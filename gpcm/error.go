@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"unicode/utf16"
 	"wwfc/common"
+	"wwfc/ffclimit"
 	"wwfc/logging"
 )
 
@@ -494,7 +495,7 @@ func (g *GameSpySession) replyError(gpErr GPError) {
 			}
 			_ = common.CloseConnection(ServerName, g.ConnIndex)
 		}
-		logging.Event("gpcm_returned_error", map[string]any{
+		g.errorEvent(map[string]any{
 			"profile_id":   g.User.ProfileId,
 			"error_code":   gpErr.ErrorCode,
 			"error_string": gpErr.ErrorString,
@@ -518,11 +519,18 @@ func (g *GameSpySession) replyError(gpErr GPError) {
 		_ = common.CloseConnection(ServerName, g.ConnIndex)
 	}
 
-	logging.Event("gpcm_returned_error", map[string]any{
+	g.errorEvent(map[string]any{
 		"profile_id":         g.User.ProfileId,
 		"error_code":         gpErr.ErrorCode,
 		"error_string":       gpErr.ErrorString,
 		"fatal":              gpErr.Fatal,
 		"wiilink_error_code": wwfcErrorCode,
 	})
+}
+
+// errorEvent stores that an error was sent, for the first few of an address (batch 134); the log has them all.
+func (g *GameSpySession) errorEvent(data map[string]any) {
+	if ffclimit.Allow(ffclimit.GPCMErrorEvent, ffclimit.IPOf(g.RemoteAddr)) {
+		logging.Event("gpcm_returned_error", data)
+	}
 }

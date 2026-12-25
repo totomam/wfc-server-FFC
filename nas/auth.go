@@ -20,8 +20,11 @@ var (
 	packageDir = "./package"
 )
 
-// maxAuthFields: a console sends about 20 (batch 133).
-const maxAuthFields = 128
+// Limits of a login form; a console sends about 20 short fields (batch 133).
+const (
+	maxAuthFields    = 128
+	maxAuthFieldName = 64
+)
 
 func parseAuthRequest(r *http.Request) (map[string][]byte, error) {
 	moduleName := getModuleName(r)
@@ -35,6 +38,13 @@ func parseAuthRequest(r *http.Request) (map[string][]byte, error) {
 	if len(r.PostForm) > maxAuthFields {
 		logging.Error(moduleName, "Too many form fields:", aurora.Cyan(len(r.PostForm)))
 		return nil, errors.New("too many form fields")
+	}
+
+	for key := range r.PostForm {
+		if len(key) > maxAuthFieldName {
+			logging.Error(moduleName, "Form field name too long:", aurora.Cyan(len(key)))
+			return nil, errors.New("form field name too long")
+		}
 	}
 
 	// Need to know this here to determine UTF-16 endianness (LE for DS, BE for Wii)

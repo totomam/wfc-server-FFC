@@ -19,7 +19,8 @@ const (
 // line joins the arguments of a log call.
 func line(arguments []any) string {
 	var b strings.Builder
-	for i, a := range arguments {
+	skipped := 0
+	for _, a := range arguments {
 		var t string
 		switch v := a.(type) {
 		case string:
@@ -30,11 +31,14 @@ func line(arguments []any) string {
 			t = safeText(plain(v), maxArgument)
 		}
 		if b.Len()+len(t) > maxLine {
-			b.WriteString("...(" + strconv.Itoa(len(arguments)-i) + " more not logged)")
-			break
+			skipped++ // the shorter ones after it can still be the ones that matter, such as a profile id
+			continue
 		}
 		b.WriteString(t)
 		b.WriteByte(' ')
+	}
+	if skipped > 0 {
+		b.WriteString("...(" + strconv.Itoa(skipped) + " more not logged)")
 	}
 	return b.String()
 }
@@ -46,12 +50,12 @@ func plain(v any) string {
 	return fmt.Sprint(v)
 }
 
-// safeText cuts s to limit bytes and escapes line breaks and other control characters. Color sequences stay: the callers
+// safeText cuts s to about limit bytes, also after escaping, and escapes line breaks and other control characters. Color sequences stay: the callers
 // use them.
 func safeText(s string, limit int) string {
-	cut := ""
+	cut, size := "", len(s)
 	if len(s) > limit {
-		cut = "...(" + strconv.Itoa(len(s)) + " bytes)"
+		cut = "...(" + strconv.Itoa(size) + " bytes)"
 		s = s[:limit]
 		for i := 0; i < utf8.UTFMax && len(s) > 0; i++ { // not in the middle of a character
 			if r, n := utf8.DecodeLastRuneInString(s); r != utf8.RuneError || n > 1 {
@@ -72,6 +76,10 @@ func safeText(s string, limit int) string {
 	}
 	var b strings.Builder
 	for i := 0; i < len(s); {
+		if b.Len() > limit { // escaping makes the text longer
+			cut = "...(" + strconv.Itoa(size) + " bytes)"
+			break
+		}
 		if n := colorLen(s[i:]); n > 0 {
 			b.WriteString(s[i : i+n])
 			i += n

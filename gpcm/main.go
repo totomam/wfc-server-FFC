@@ -241,6 +241,9 @@ func NewConnection(index uint64, address string) {
 	mutex.Unlock()
 }
 
+// maxCommandsPerPacket: far more than a console sends in one go (batch 134).
+const maxCommandsPerPacket = 200
+
 func HandlePacket(index uint64, data []byte) {
 	mutex.Lock()
 	session := sessionsByConnIndex[index]
@@ -314,6 +317,18 @@ func HandlePacket(index uint64, data []byte) {
 		logging.Error(session.ModuleName, "Raw data:", logging.RawDataForLog(message))
 		session.replyError(ErrParse)
 		return
+	}
+
+	if len(commands) > maxCommandsPerPacket {
+		logging.Error(session.ModuleName, "Too many commands in one packet:", aurora.Cyan(len(commands)))
+		_ = common.CloseConnection(ServerName, index)
+		return
+	}
+	for range commands {
+		if !ffclimit.Allow(ffclimit.GPCMCommand, ffclimit.IPOf(session.RemoteAddr)) {
+			_ = common.CloseConnection(ServerName, index)
+			return
+		}
 	}
 
 	// Commands must be handled in a certain order, not in the order supplied by the client

@@ -48,6 +48,10 @@ var registeredEventTypes = []string{
 	"pve_result",
 	// Batch 37: every completed or refused Discord link (ffcplay), for mods auditing /link (red team B3).
 	"ffc_discord_link",
+	// Batch 134: three that were raised but never stored.
+	"ban_address_match",
+	"ffc_login_no_status",
+	"ffc_login_profile_id_ignored",
 }
 
 func StartServer(reload bool) {

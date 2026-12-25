@@ -49,16 +49,22 @@ func (r Rule) idleExpiry() time.Duration {
 }
 
 var (
-	GPCMConnect  = Rule{Name: "gpcm_connect", Burst: 20, PerSec: 1.0 / 3} // new GP connections per IP (20, then 1 per 3 s)
-	GPCMPacket   = Rule{Name: "gpcm_packet", Burst: 200, PerSec: 20}      // GP TCP packets per IP
-	GPCMLogin    = Rule{Name: "gpcm_login", Burst: 20, PerSec: 1.0 / 3}   // GP login commands per IP
-	SBPacket     = Rule{Name: "sb_packet", Burst: 120, PerSec: 10}        // server-browser packets per IP (a searcher asks every few s)
-	GPSPPacket   = Rule{Name: "gpsp_packet", Burst: 60, PerSec: 5}        // GPSP (player search) packets per IP
-	GStatsPacket = Rule{Name: "gstats_packet", Burst: 120, PerSec: 10}    // GameStats packets per IP
-	QR2Packet    = Rule{Name: "qr2_packet", Burst: 600, PerSec: 100}      // QR2 UDP packets per IP (heartbeats, keepalives, match commands)
-	NATNEG       = Rule{Name: "natneg_packet", Burst: 400, PerSec: 60}    // NATNEG UDP packets per IP
-	SAKE         = Rule{Name: "sake_request", Burst: 120, PerSec: 10}     // SAKE HTTP requests per IP
-	NASRequest   = Rule{Name: "nas_request", Burst: 120, PerSec: 10}      // NAS (ac / download / FFC actions) HTTP requests per IP
+	GPCMConnect = Rule{Name: "gpcm_connect", Burst: 20, PerSec: 1.0 / 3} // new GP connections per IP (20, then 1 per 3 s)
+	GPCMPacket  = Rule{Name: "gpcm_packet", Burst: 200, PerSec: 20}      // GP TCP packets per IP
+	GPCMLogin   = Rule{Name: "gpcm_login", Burst: 20, PerSec: 1.0 / 3}   // GP login commands per IP
+	// Batch 134: one packet can hold many GP commands. A console sends one addbuddy per saved friend at login (55 at most
+	// so far). Error events beyond the limit are logged but not stored.
+	GPCMCommand    = Rule{Name: "gpcm_command", Burst: 600, PerSec: 20}
+	GPCMErrorEvent = Rule{Name: "gpcm_error_event", Burst: 20, PerSec: 1.0 / 60, Quiet: true}
+	PveEvent       = Rule{Name: "pve_event", Burst: 20, PerSec: 1.0 / 60, Quiet: true} // local PvE events per profile (sake)
+
+	SBPacket     = Rule{Name: "sb_packet", Burst: 120, PerSec: 10}     // server-browser packets per IP (a searcher asks every few s)
+	GPSPPacket   = Rule{Name: "gpsp_packet", Burst: 60, PerSec: 5}     // GPSP (player search) packets per IP
+	GStatsPacket = Rule{Name: "gstats_packet", Burst: 120, PerSec: 10} // GameStats packets per IP
+	QR2Packet    = Rule{Name: "qr2_packet", Burst: 600, PerSec: 100}   // QR2 UDP packets per IP (heartbeats, keepalives, match commands)
+	NATNEG       = Rule{Name: "natneg_packet", Burst: 400, PerSec: 60} // NATNEG UDP packets per IP
+	SAKE         = Rule{Name: "sake_request", Burst: 120, PerSec: 10}  // SAKE HTTP requests per IP
+	NASRequest   = Rule{Name: "nas_request", Burst: 120, PerSec: 10}   // NAS (ac / download / FFC actions) HTTP requests per IP
 
 	// Log lines for the game's internet test per IP (nas/conntest.go); the test itself is always answered. A 3DS whose own
 	// connection uses our DNS repeats the test by itself, so going over this is normal.

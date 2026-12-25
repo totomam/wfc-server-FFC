@@ -9,9 +9,11 @@ package sake
 
 import (
 	"math/rand"
+	"strconv"
 
 	"wwfc/common"
 	"wwfc/database"
+	"wwfc/ffclimit"
 	"wwfc/logging"
 
 	"github.com/logrusorgru/aurora/v3"
@@ -81,7 +83,7 @@ func ratePVERecord(moduleName string, profileId uint32, request StorageRequestCo
 		outcome = "won"
 	}
 	logging.Notice(moduleName, "PvE result: profile", aurora.Cyan(profileId), aurora.BrightGreen(outcome), "(rating", aurora.Cyan(request.Rating).String()+", not ranked)")
-	logging.Event("pve_result", map[string]any{"Player ID": profileId, "Result": outcome, "Mode": "PvE (CPU, not ranked)"})
+	pveEvent(profileId, "pve_result", map[string]any{"Player ID": profileId, "Result": outcome, "Mode": "PvE (CPU, not ranked)"})
 	return StorageResponseBody{RateRecordResponse: &RateRecordResponse{RateRecordResult: ResultAlreadyRated}}
 }
 
@@ -98,5 +100,12 @@ func logPVEStarted(profileId uint32, rec database.SakeRecord, ok bool) {
 			team = "server"
 		}
 	}
-	logging.Event("pve_started", map[string]any{"profile_id": profileId, "team": team})
+	pveEvent(profileId, "pve_started", map[string]any{"profile_id": profileId, "team": team})
+}
+
+// pveEvent stores an event of a battle against the computer, for the first few of a profile (batch 134).
+func pveEvent(profileId uint32, name string, data map[string]any) {
+	if ffclimit.Allow(ffclimit.PveEvent, strconv.FormatUint(uint64(profileId), 10)) {
+		logging.Event(name, data)
+	}
 }

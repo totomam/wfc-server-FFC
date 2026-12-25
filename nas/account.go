@@ -72,6 +72,11 @@ func login(moduleName string, fields map[string][]byte) map[string]string {
 		param["returncd"] = "103"
 		return param
 	}
+	if !common.ValidGameCode(string(gamecd)) {
+		logging.Warn(moduleName, "Login refused: invalid game code", aurora.Cyan(logging.SafeValue(string(gamecd))))
+		param["returncd"] = "103"
+		return param
+	}
 	if !gameAllowed(gamecd) {
 		logging.Warn(moduleName, "Login refused: game", aurora.Cyan(string(gamecd)), "not in allowedGameCodes")
 		param["returncd"] = "103"
@@ -118,6 +123,13 @@ func login(moduleName string, fields map[string][]byte) map[string]string {
 		gsbrcd = append(gamecd[:3], 'J')
 	}
 
+	// Batch 134: the save has to belong to the game.
+	if (common.IsFFC(string(gamecd)) || common.IsFFC(string(gsbrcd))) && !strings.EqualFold(string(gamecd[:3]), string(gsbrcd[:3])) {
+		logging.Warn(moduleName, "Login refused: game", aurora.Cyan(string(gamecd)), "with the save of another game")
+		param["returncd"] = "103"
+		return param
+	}
+
 	copy(token.GsbrCode[:], gsbrcd)
 
 	lang, ok := fields["lang"]
@@ -141,6 +153,11 @@ func login(moduleName string, fields map[string][]byte) map[string]string {
 	}
 
 	isWii := len(unitcd) != 1 || unitcd[0] != '0'
+	if isWii && common.IsFFC(string(gsbrcd)) {
+		logging.Warn(moduleName, "Login refused: a DS game with unitcd", aurora.Cyan(logging.SafeValue(string(unitcd))))
+		param["returncd"] = "103"
+		return param
+	}
 	var endianness binary.ByteOrder
 	switch isWii {
 	case false:
