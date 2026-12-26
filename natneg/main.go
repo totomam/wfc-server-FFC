@@ -261,7 +261,7 @@ func handleConnection(conn net.PacketConn, addr net.Addr, buffer []byte) {
 		session, exists = sessions[cookie]
 		if !exists {
 			// Batch 167: only a console's first packets open a session, and not without end.
-			if command != NNInitRequest && command != NNPreInitRequest || len(sessions) >= maxSessions {
+			if command != NNInitRequest && command != NNPreInitRequest || len(sessions) >= maxSessions || !ffclimit.Allow(ffclimit.NATNEGNew, ffclimit.IPOf(addr.String())) {
 				mutex.Unlock()
 				return
 			}

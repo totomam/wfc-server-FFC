@@ -628,6 +628,8 @@ in database/ffc_stats.go; writes go through bounded queues off the game paths. N
   `ffc_profile_id_mismatch`, or a restore of it to another console) becomes a pending mod review, reason
   `old_profile_recently_active` (the batch 12 flow: `needs_admin` + R-code; mods use `/restore`). The candidate's own
   console asking for the id (the normal error-60000 case) does not count. Needs `<eventReporting><logToDatabase>`.
+- Restore from another network (batch 169): the page has to be opened from the network (/24, /64) of the console's last login; from
+  another one the restore becomes a pending mod review, reason `other_network`.
 - Restore with several saves under one name (C2b, owner): when more than one fresh profile matches the typed name and
   exactly one of them is logged in to GPCM right now, that save is the target (one save per console can be online);
   it then goes through every single-candidate check (already restored, in use, reserved, leftover data, recently

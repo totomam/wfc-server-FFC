@@ -17,7 +17,8 @@ import (
 // removed sessions in one audit were removed at exactly the old 5s mark,
 // i.e. real clients that would have answered given a bit more time.
 const (
-	challengeRetryCount    = 15
+	challengeRetryCount    = 7 // the first challengeQuick one interval apart, then three: 15 s as before
+	challengeQuick         = 3
 	challengeRetryInterval = 1 * time.Second
 )
 
@@ -88,7 +89,11 @@ func sendChallenge(conn net.PacketConn, addr net.UDPAddr, session Session, looku
 		for i := 0; i < challengeRetryCount; i++ {
 			_, err := conn.WriteTo(response, &addr)
 
-			time.Sleep(challengeRetryInterval)
+			if i < challengeQuick {
+				time.Sleep(challengeRetryInterval)
+			} else { // batch 169: an address that never answers gets fewer packets
+				time.Sleep(3 * challengeRetryInterval)
+			}
 
 			if err != nil {
 				continue

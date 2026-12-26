@@ -308,7 +308,10 @@ func SendClientMessage(senderIP string, destSearchID uint64, message []byte) {
 		return
 	}
 
-	destSessionID, packetCount, destAddr := processClientMessage(moduleName, sender, receiver, message, isNatnegPacket, matchData)
+	destSessionID, packetCount, destAddr, refused := processClientMessage(moduleName, sender, receiver, message, isNatnegPacket, matchData)
+	if refused {
+		return
+	}
 	sendClientMessageTo(moduleName, receiver, destSessionID, packetCount, destAddr, message, true)
 }
 
@@ -428,7 +431,7 @@ var (
 	clientMessageTimeout = 10 * time.Second
 )
 
-func processClientMessage(moduleName string, sender, receiver *Session, message []byte, isNatnegPacket bool, matchData common.MatchCommandData) (destSessionID uint32, packetCount uint32, destAddr net.UDPAddr) {
+func processClientMessage(moduleName string, sender, receiver *Session, message []byte, isNatnegPacket bool, matchData common.MatchCommandData) (destSessionID uint32, packetCount uint32, destAddr net.UDPAddr, refused bool) {
 	mutex.Lock()
 
 	destPid, ok := receiver.Data["dwc_pid"]
@@ -475,6 +478,7 @@ func processClientMessage(moduleName string, sender, receiver *Session, message 
 					gpErrorCallback(profileId, resvError)
 					mutex.Lock()
 				}
+				refused = true // batch 169: it does not reach the other player
 			}
 			return
 		}

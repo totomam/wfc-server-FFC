@@ -4,6 +4,7 @@ import (
 	"encoding/gob"
 	"os"
 	"strconv"
+	"strings"
 	"wwfc/common"
 )
 
@@ -155,4 +156,16 @@ func GetSessionDataByProfileID(pid uint32) (map[string]string, bool) {
 	}
 
 	return data, true
+}
+
+// FromProfileNetwork: address ("ip:port") is in the network of the profile's login. false when it is not logged in.
+func FromProfileNetwork(address, pid string) bool {
+	id, ok := ParseProfileID(pid)
+	if !ok {
+		return false
+	}
+	mutex.Lock()
+	defer mutex.Unlock()
+	login := logins[id]
+	return login != nil && sameNetwork(strings.Split(address, ":")[0], strings.Split(login.GPPublicIP, ":")[0])
 }

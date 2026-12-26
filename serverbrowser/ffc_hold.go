@@ -98,6 +98,18 @@ func ffcSearch(moduleName string, filter string) []map[string]string {
 	return h.wait()
 }
 
+// searcherFits (batch 169): the search comes from the network of the profile it names. Tests replace it.
+var searcherFits = qr2.FromProfileNetwork
+
+// ffcPrepareFor is ffcPrepare for a request from address. A search in somebody else's name is answered at once and leaves
+// no trace: no hold, pair guard, search timer or battle bot.
+func ffcPrepareFor(moduleName, address, filter string) ([]map[string]string, *heldQuery) {
+	if pid, anybody := ffcmatch.SearcherPid(filter); anybody && !searcherFits(address, pid) {
+		return filterServers(moduleName, sessionServers(), ffcmatch.GameName, filter), nil
+	}
+	return ffcPrepare(moduleName, filter)
+}
+
 // ffcPrepare runs the dental2ds search (filter, Battle with Anyone tuning, pair guard). It returns a heldQuery
 // when the answer is empty and should be held (hold_empty_ms > 0, under hold_max_concurrent, no shutdown in
 // progress); the caller must then call wait and finish.

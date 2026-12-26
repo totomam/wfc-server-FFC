@@ -58,14 +58,15 @@ var (
 	GPCMErrorEvent = Rule{Name: "gpcm_error_event", Burst: 20, PerSec: 1.0 / 60, Quiet: true}
 	PveEvent       = Rule{Name: "pve_event", Burst: 20, PerSec: 1.0 / 60, Quiet: true} // local PvE events per profile (sake)
 
-	SBPacket     = Rule{Name: "sb_packet", Burst: 120, PerSec: 10}     // server-browser packets per IP (a searcher asks every few s)
-	GPSPPacket   = Rule{Name: "gpsp_packet", Burst: 60, PerSec: 5}     // GPSP (player search) packets per IP
-	GStatsPacket = Rule{Name: "gstats_packet", Burst: 120, PerSec: 10} // GameStats packets per IP
-	QR2Packet    = Rule{Name: "qr2_packet", Burst: 600, PerSec: 100}   // QR2 UDP packets per IP (heartbeats, keepalives, match commands)
-	NATNEG       = Rule{Name: "natneg_packet", Burst: 400, PerSec: 60} // NATNEG UDP packets per IP
-	SAKE         = Rule{Name: "sake_request", Burst: 120, PerSec: 10}  // SAKE HTTP requests per IP
-	TLSHandshake = Rule{Name: "tls_handshake", Burst: 200, PerSec: 20} // encrypted connections per IP; a DS makes about 10 for a login (batch 145)
-	NASRequest   = Rule{Name: "nas_request", Burst: 120, PerSec: 10}   // NAS (ac / download / FFC actions) HTTP requests per IP
+	SBPacket     = Rule{Name: "sb_packet", Burst: 120, PerSec: 10}             // server-browser packets per IP (a searcher asks every few s)
+	GPSPPacket   = Rule{Name: "gpsp_packet", Burst: 60, PerSec: 5}             // GPSP (player search) packets per IP
+	GStatsPacket = Rule{Name: "gstats_packet", Burst: 120, PerSec: 10}         // GameStats packets per IP
+	QR2Packet    = Rule{Name: "qr2_packet", Burst: 600, PerSec: 100}           // QR2 UDP packets per IP (heartbeats, keepalives, match commands)
+	NATNEG       = Rule{Name: "natneg_packet", Burst: 400, PerSec: 60}         // NATNEG UDP packets per IP
+	NATNEGNew    = Rule{Name: "natneg_new", Burst: 40, PerSec: 1, Quiet: true} // new NATNEG sessions per IP (one per match attempt)
+	SAKE         = Rule{Name: "sake_request", Burst: 120, PerSec: 10}          // SAKE HTTP requests per IP
+	TLSHandshake = Rule{Name: "tls_handshake", Burst: 200, PerSec: 20}         // encrypted connections per IP; a DS makes about 10 for a login (batch 145)
+	NASRequest   = Rule{Name: "nas_request", Burst: 120, PerSec: 10}           // NAS (ac / download / FFC actions) HTTP requests per IP
 
 	RefusedConnLog = Rule{Name: "refused_conn_log", Burst: 3, PerSec: 1.0 / 60, Quiet: true} // log lines for refused connections per IP
 	RelayWarnLog   = Rule{Name: "relay_warn_log", Burst: 10, PerSec: 1.0 / 60, Quiet: true}  // relay handshake warnings per IP
@@ -177,6 +178,9 @@ func Allow(r Rule, ip string) bool {
 		return true
 	}
 	now := Now()
+	if strings.Contains(ip, ":") {
+		ip = IPv6KeyBy64(ip) // batch 169: one customer has a whole /64
+	}
 	key := r.Name + "|" + ip
 	sh := shardOf(r, key)
 	sh.mu.Lock()

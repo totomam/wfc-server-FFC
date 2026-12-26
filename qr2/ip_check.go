@@ -1,9 +1,9 @@
 package qr2
 
 import (
-	"net"
 	"strings"
 	"sync/atomic"
+	"wwfc/common"
 	"wwfc/logging"
 
 	"github.com/logrusorgru/aurora/v3"
@@ -52,16 +52,7 @@ func IPCheckCounts() map[string]int64 {
 }
 
 // sameNetwork: a and b (addresses without port) share the IPv4 /24, or the IPv6 /64. Unparsable = false.
-func sameNetwork(a, b string) bool {
-	ia, ib := net.ParseIP(a), net.ParseIP(b)
-	if ia == nil || ib == nil {
-		return false
-	}
-	if a4, b4 := ia.To4(), ib.To4(); a4 != nil || b4 != nil {
-		return a4 != nil && b4 != nil && a4.Mask(net.CIDRMask(24, 32)).Equal(b4.Mask(net.CIDRMask(24, 32)))
-	}
-	return ia.Mask(net.CIDRMask(64, 128)).Equal(ib.Mask(net.CIDRMask(64, 128)))
-}
+func sameNetwork(a, b string) bool { return common.SameNetwork(a, b) }
 
 // ipCheckAllows decides a dwc_pid claim from udpIP for a profile whose GP login came from gpIP (both without port,
 // already known to differ). false = refuse. Logs carry the profile id only.

@@ -491,7 +491,7 @@ type restoreReviewCandidateView struct {
 type restoreReviewView struct {
 	Ref        string                       `json:"ref"`
 	ID         int64                        `json:"id"`
-	Reason     string                       `json:"reason"` // ambiguous_profile, device_limit, old_profile_recently_active or profile_already_playing
+	Reason     string                       `json:"reason"` // ambiguous_profile, device_limit, old_profile_recently_active, profile_already_playing or other_network
 	InGameName string                       `json:"ingame_name"`
 	FriendCode string                       `json:"friend_code"`
 	CreatedAt  time.Time                    `json:"created_at"`

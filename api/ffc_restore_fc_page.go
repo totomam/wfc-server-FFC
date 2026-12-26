@@ -86,11 +86,14 @@ You keep your friend code and your friends.</p>
 <p>Each save is restored once. Have more than one old save? Connect with each one and restore it with its own old
 friend code and in-game name.</p>
 <p>Connect from the game once first. Then do this within 24 hours, before you battle anyone. Don't erase your save.</p>
+<p><b>Open this page on the same home internet as your console</b> (turn off mobile data on a phone). From another connection it also
+works, but then we have to check it by hand first.</p>
 </div>
 <div data-l="ja" lang="ja">
 <h1>エラー 60000 が発生しましたか？</h1>
 <p>以前、別のサーバーで使ったセーブデータではこのエラーが出ます。このサーバーでは新しいプロフィールが作られますが、セーブデータには以前のものが残っているためです。下に以前の「ともだちコード」を入力すると、同じコードと友だちリストのまま遊べます。</p>
 <p>先にゲームから一度接続し、24 時間以内、対戦する前に行ってください。復旧はセーブデータごとに 1 回です。複数ある場合は、それぞれ接続して、そのデータの「ともだちコード」と名前で復旧してください。セーブデータは消さないでください。</p>
+<p><b>ゲーム機と同じ自宅のインターネット回線でこのページを開いてください</b>（スマートフォンではモバイルデータ通信をオフにします）。別の回線からでも送信できますが、その場合は担当者が確認してからの復旧になります。</p>
 </div>
 <form id="f" class="box" method="post">
 <h2><span data-l="en">1. Get your old friend code back</span><span data-l="ja" lang="ja">1. 以前の「ともだちコード」を復旧する</span></h2>
