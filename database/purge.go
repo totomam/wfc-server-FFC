@@ -48,6 +48,33 @@ const (
 		AND ` + condRestoreRequestIPs
 )
 
+// LoginHistoryDays (batch 171, owner 2026-12-26): how long the login history is kept, whatever the retention of IP addresses
+// is. It is of no use for the server or the battle bot after that; playtime and battles are stored apart from it.
+const LoginHistoryDays = 2 * 365
+
+const condLoginHistory = `event_type IN ('logged_in', 'logged_out', 'received_login_info') AND event_time < now() - make_interval(days => $1)`
+
+const purgeLoginHistory = `DELETE FROM public.events WHERE id IN (SELECT id FROM public.events WHERE ` + condLoginHistory +
+	` LIMIT ` + purgeBatchSQL + `)`
+
+// PurgeLoginHistory deletes the login events older than LoginHistoryDays, in batches like PurgePersonalData.
+func (c *Connection) PurgeLoginHistory() (int64, error) {
+	var n int64
+	for range purgeMaxLoops {
+		ctx, cancel := c.callCtx()
+		tag, err := c.pool.Exec(ctx, purgeLoginHistory, LoginHistoryDays)
+		cancel()
+		if err != nil {
+			return n, err
+		}
+		n += tag.RowsAffected()
+		if tag.RowsAffected() < purgeBatch {
+			break
+		}
+	}
+	return n, nil
+}
+
 // PurgeResult counts the rows changed per table (batch 28: match_results is no longer purged).
 type PurgeResult struct {
 	Users, Events, RestoreRequests int64

@@ -1162,7 +1162,6 @@ func (b *Bot) transferPrompt(i *discordgo.InteractionCreate, oldID, newID, mod s
 		}}})
 }
 
-// transferClean: account id has no linked profile and no match in the bot (an undo of a move onto it is clean).
 // bothRunning: the name of a running tournament both accounts play in ("" = none).
 func (b *Bot) bothRunning(ctx context.Context, x, y string) (string, error) {
 	ts, err := b.store.RunningTournaments(ctx)
@@ -1181,6 +1180,7 @@ func (b *Bot) bothRunning(ctx context.Context, x, y string) (string, error) {
 	return "", nil
 }
 
+// transferClean: account id has no linked profile and no match in the bot (an undo of a move onto it is clean).
 func (b *Bot) transferClean(ctx context.Context, id string) (bool, error) {
 	ps, err := b.api.Profiles(ctx, id)
 	if err != nil {

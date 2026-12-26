@@ -2,6 +2,7 @@ package qr2
 
 import (
 	"encoding/gob"
+	"net"
 	"os"
 	"strconv"
 	"strings"
@@ -168,4 +169,16 @@ func FromProfileNetwork(address, pid string) bool {
 	defer mutex.Unlock()
 	login := logins[id]
 	return login != nil && sameNetwork(strings.Split(address, ":")[0], strings.Split(login.GPPublicIP, ":")[0])
+}
+
+// HasConsoleAt: a session that has answered its challenge has this address (any port).
+func HasConsoleAt(ip net.IP) bool {
+	mutex.Lock()
+	defer mutex.Unlock()
+	for _, s := range sessions {
+		if s.Authenticated && s.Addr.IP.Equal(ip) {
+			return true
+		}
+	}
+	return false
 }

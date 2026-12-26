@@ -14,6 +14,7 @@ import (
 	"wwfc/ffclimit"
 	"wwfc/ffcmatch"
 	"wwfc/logging"
+	"wwfc/qr2"
 	"wwfc/relay"
 
 	"github.com/logrusorgru/aurora/v3"
@@ -226,6 +227,24 @@ func Shutdown() {
 // maxSessions: far above the number of matches that can start within the 30 seconds a session lives.
 var maxSessions = 4000
 
+// consoleSessions more are kept for the addresses of consoles that are in matchmaking (batch 170).
+var consoleSessions = 500
+
+// consoleAt: a console in matchmaking has this address (tests replace it).
+var consoleAt = qr2.HasConsoleAt
+
+// roomFor reports whether addr may open another session. It takes no lock while it asks qr2.
+func roomFor(addr net.Addr) bool {
+	mutex.Lock()
+	n := len(sessions)
+	mutex.Unlock()
+	if n < maxSessions {
+		return true
+	}
+	ip := hostIP(addr.String())
+	return n < maxSessions+consoleSessions && ip != nil && consoleAt(ip)
+}
+
 func handleConnection(conn net.PacketConn, addr net.Addr, buffer []byte) {
 	defer waitGroup.Done()
 	// One bad datagram must never take the whole backend down.
@@ -256,12 +275,14 @@ func handleConnection(conn net.PacketConn, addr net.Addr, buffer []byte) {
 	var session *NATNEGSession
 
 	if command != NNNatifyRequest && command != NNAddressCheckRequest {
+		first := command == NNInitRequest || command == NNPreInitRequest
+		room := first && roomFor(addr)
 		mutex.Lock()
 		var exists bool
 		session, exists = sessions[cookie]
 		if !exists {
 			// Batch 167: only a console's first packets open a session, and not without end.
-			if command != NNInitRequest && command != NNPreInitRequest || len(sessions) >= maxSessions || !ffclimit.Allow(ffclimit.NATNEGNew, ffclimit.IPOf(addr.String())) {
+			if !room || !ffclimit.Allow(ffclimit.NATNEGNew, ffclimit.IPOf(addr.String())) {
 				mutex.Unlock()
 				return
 			}

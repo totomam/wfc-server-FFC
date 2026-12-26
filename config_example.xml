@@ -106,7 +106,8 @@
       -->
      <allowedGameCodes></allowedGameCodes>
 
-     <!-- Personal-data retention in days (NET-22). `wwfc purge` (daily cron) clears IP addresses older than this
+     <!-- Personal-data retention in days (NET-22). `wwfc purge` (daily cron) clears IP addresses older than this,
+          and login history older than 2 years whatever is set here
           (batch 28: friend codes, names, raw match reports, device IDs and ownership checks are kept); 0 = never purge.
           Default 365 = 1 year (human decision 2026-11-10; change it to what your privacy notice says). Backups keep the same data. -->
      <personalDataRetentionDays>365</personalDataRetentionDays>
@@ -126,6 +127,9 @@
      <selfRestoreEnabled>false</selfRestoreEnabled>
      <!-- Batch 28: who the restore page tells players to message in the Discord (plain text). Default @totomam. -->
      <ownerContactName>@totomam</ownerContactName>
+     <!-- The email address the privacy policy (/ffc/privacy) gives for questions and deletion requests, besides Discord.
+          Empty = Discord only. It is public on the page. -->
+     <privacyEmail></privacyEmail>
      <!-- Batch 24: one console may complete at most selfRestoreDeviceLimit self-service restores in any rolling
           selfRestoreDeviceDays days (one restore per save still applies); a further valid attempt becomes a pending
           mod review (the player gets an R-code), never a refusal. Absent or 0 = 3 per 7 days. -->

@@ -229,3 +229,24 @@ func TestB168BannedUnlink(t *testing.T) {
 		}
 	}
 }
+
+// A turned photo keeps its orientation and nothing else of the camera data.
+func TestB170Orientation(t *testing.T) {
+	seg := orientationOnly(6)
+	if int(binary.BigEndian.Uint16(seg[2:])) != len(seg)-2 || exifOrientation(seg[4:]) != 6 {
+		t.Fatalf("% x", seg)
+	}
+	le := []byte("Exif\x00\x00II\x2a\x00\x08\x00\x00\x00\x02\x00" + "\x10\x01\x02\x00\x05\x00\x00\x00\x26\x00\x00\x00" + "\x12\x01\x03\x00\x01\x00\x00\x00\x08\x00\x00\x00" + "\x00\x00\x00\x00" + "camera")
+	if exifOrientation(le) != 8 {
+		t.Error("little-endian")
+	}
+	app1 := append(binary.BigEndian.AppendUint16([]byte{0xff, 0xe1}, uint16(len(le)+2)), le...)
+	pic := append(append([]byte{0xff, 0xd8}, app1...), "\xff\xda\x00\x03spixels"...)
+	got := stripImageMeta(pic, "image/jpeg")
+	if bytes.Contains(got, []byte("camera")) || !bytes.Contains(got, orientationOnly(8)) || !bytes.HasSuffix(got, []byte("pixels")) {
+		t.Errorf("%q", got)
+	}
+	for k := range le { // cut short anywhere: no panic
+		exifOrientation(le[:k])
+	}
+}

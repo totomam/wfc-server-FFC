@@ -80,8 +80,43 @@ func stripJPEG(d []byte) []byte {
 		// APP1 (EXIF, XMP), APP3 to APP13 and comments go; APP0 (JFIF), APP2 (colours) and APP14 (Adobe) stay.
 		if !(m == 0xe1 || m >= 0xe3 && m <= 0xed || m == 0xef || m == 0xfe) {
 			out = append(out, d[i:i+2+n]...)
+		} else if o := exifOrientation(d[i+4 : i+2+n]); m == 0xe1 && o > 1 {
+			out = append(out, orientationOnly(o)...) // batch 170: a photo stays the right way up
 		}
 		i += 2 + n
 	}
 	return d
+}
+
+// exifOrientation reads how a photo is turned (2 to 8) from an EXIF block; 0 = not said.
+func exifOrientation(b []byte) byte {
+	t, ok := bytes.CutPrefix(b, []byte("Exif\x00\x00"))
+	if !ok || len(t) < 8 {
+		return 0
+	}
+	var o binary.ByteOrder = binary.LittleEndian
+	if string(t[:2]) == "MM" {
+		o = binary.BigEndian
+	}
+	at := uint64(o.Uint32(t[4:]))
+	if at+2 > uint64(len(t)) {
+		return 0
+	}
+	dir := t[at:]
+	n := int(o.Uint16(dir))
+	for k := 0; k < n && 2+12*(k+1) <= len(dir); k++ {
+		if e := dir[2+12*k:]; o.Uint16(e) == 0x0112 {
+			if v := o.Uint16(e[8:]); v >= 1 && v <= 8 {
+				return byte(v)
+			}
+			return 0
+		}
+	}
+	return 0
+}
+
+// orientationOnly is an EXIF segment with nothing but the orientation.
+func orientationOnly(v byte) []byte {
+	b := []byte("\xff\xe1\x00\x22Exif\x00\x00MM\x00\x2a\x00\x00\x00\x08\x00\x01\x01\x12\x00\x03\x00\x00\x00\x01\x00")
+	return append(b, v, 0, 0, 0, 0, 0, 0)
 }
