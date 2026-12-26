@@ -203,8 +203,9 @@ func newNASServer(address string, h http.Handler) *http.Server {
 		// Every request answers or is closed within 10 s of its read (ops audit 2026-12-02, SEC-144 server side;
 		// was 30 s): a client that stops reading can't hold a handler, and a slow handler can't hold a console.
 		// Handlers stay inside it: database calls are bounded by database.DefaultCallTimeout (9 s), the Nd
-		// actions answer within 9 s of the handler start (ndWriteDeadline, dls.go). The one long transfer, the
-		// 980 KB /ffc/patch download, sets its own per-request deadline (api/ffc_patch.go ffcPatchWriteTimeout).
+		// actions answer within 9 s of the handler start (ndWriteDeadline, dls.go). Two long transfers
+		// set their own per-request deadline: the 980 KB /ffc/patch download (api/ffc_patch.go ffcPatchWriteTimeout) and long
+		// Team Plaza answers (sake/storage.go longAnswerTimeout).
 		WriteTimeout: nasWriteTimeout,
 	}
 }

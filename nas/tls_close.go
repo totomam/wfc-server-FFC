@@ -32,6 +32,9 @@ func tcpOf(c net.Conn) *net.TCPConn {
 
 func closeAnswered(moduleName string, conn net.Conn, tcp *net.TCPConn, written int64) {
 	defer func() { _ = conn.Close() }()
+	// Batch 164: the timer holds the limit also when the web server's own cleanup takes the deadline away (after a failed write).
+	limit := time.AfterFunc(consoleCloseWait+100*time.Millisecond, func() { _ = conn.Close() })
+	defer limit.Stop()
 	start := time.Now()
 	err := tcp.CloseWrite()
 	if err == nil {
@@ -46,11 +49,11 @@ func closeAnswered(moduleName string, conn net.Conn, tcp *net.TCPConn, written i
 		logging.Info(moduleName, "Answer delivered:", written, "bytes, closed by the console after", took)
 		return
 	}
-	why := "no close from the console"
+	why := "no close within " + consoleCloseWait.String()
 	switch {
 	case errors.Is(err, syscall.ECONNRESET), errors.Is(err, syscall.ENOTCONN), errors.Is(err, syscall.EPIPE):
 		why = "reset by the console"
-	case !isTimeout(err):
+	case !isTimeout(err) && !errors.Is(err, net.ErrClosed):
 		why = err.Error()
 	}
 	logging.Notice(moduleName, "Answer not confirmed:", written, "bytes,", why+",", unackedBytes(tcp), "bytes unacknowledged after", took)

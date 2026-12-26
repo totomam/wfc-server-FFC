@@ -5,7 +5,7 @@ Fork of [WiiLink24/wfc-server](https://github.com/WiiLink24/wfc-server) (AGPL-3.
 
 The branch `release` is what runs. It began as upstream `main` + two FFC patches and has grown far past them (this file is the guide):
 1. `nas`: fix the `/pr` name check for DS games (any DS game).
-2. `sake`: Team Plaza support (Sake ops, tables `dental2ds/tbl_main_na` (US) and `dental2ds/tbl_main` (Japan), one shared Plaza: `sake/ffc_plaza_shared.go`, off with `plaza_separate` in ffc_match.json; game ID 3026).
+2. `sake`: Team Plaza support (Sake ops, tables `dental2ds/tbl_main_na` (US) and `dental2ds/tbl_main` (Japan), one shared Plaza: `sake/ffc_plaza_shared.go`, off with `plaza_separate` in ffc_match.json; `plaza_fill` = how many teams a search is filled up to, 0 = 24; game ID 3026).
 
 Admin API (`/api/ffc/admin/*`, `/api/ban` ...): GET sends the apiSecret in header `X-API-Secret` (no `?secret=`),
 POST in that header or the JSON `"secret"`; 10 failed auths/min per IP -> 429. Keep it behind an SSH tunnel.
@@ -251,7 +251,7 @@ relay), `relay/bot.go` + `relay/bot_ai.go` (the bot itself, side 1). Everything 
   count, a range no player can hold; one is enough), `battle_bot_max` (3: bot matches AND AI processes at once),
   `battle_bot_join_delay_ms` (2000), `battle_bot_battles` (3: then the bot answers "quit"), `battle_bot_level`
   ("hard"; easy | normal | hard, "boss" = hard), `battle_bot_name` ("FFC Bot", ASCII, max 8), `battle_bot_sim`
-  (/opt/ffc-replay/ffc_replay115; 1.15 is the oldest that should run: 1.11 to 1.14 drop a rotation with an attack), `battle_bot_pack` (/opt/ffc-replay/ffc_replay_usa.pack2), `battle_bot_teams`
+  (/opt/ffc-replay/ffc_replay117; 1.15 is the oldest that should run: 1.11 to 1.14 drop a rotation with an attack), `battle_bot_pack` (/opt/ffc-replay/ffc_replay_usa.pack2), `battle_bot_teams`
   ([/opt/ffc-replay/repo/replay/tournament_teams_150.json]), `battle_bot_team_lists` ([] = every list),
   `battle_bot_decision_ms` (8000; the AI is told to answer in 5/8 of it, or in 2 s while several bot matches run), `battle_bot_mem_mb` (512, RLIMIT_AS per AI process; -1 = none),
   `battle_bot_anyone` (false), `battle_bot_anyone_wait_ms` (0), `battle_bot_hosts` ([] = everyone; else only these host
