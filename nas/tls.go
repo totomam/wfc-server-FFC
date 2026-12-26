@@ -684,6 +684,23 @@ func dsServerHello(serverRandom, sessionID []byte) []byte {
 	return append(hello, byte(dsCipherRC4MD5>>8), byte(dsCipherRC4MD5&0xFF), 0x00)
 }
 
+// dsPreMasterSecret decrypts the client's pre master secret. For a block that is not valid it returns 48 random bytes; an error only
+// means that there was no randomness or the block has the wrong size.
+func dsPreMasterSecret(encrypted []byte) ([]byte, error) {
+	secret, random := make([]byte, 48), make([]byte, 48)
+	if _, err := rand.Read(secret); err != nil {
+		return nil, err
+	}
+	if _, err := rand.Read(random); err != nil {
+		return nil, err
+	}
+	if err := rsa.DecryptPKCS1v15SessionKey(rand.Reader, rsaKeyDS, encrypted, secret); err != nil { //nolint:staticcheck // the consoles' TLS has nothing newer
+		return nil, err
+	}
+	subtle.ConstantTimeCopy(1-subtle.ConstantTimeCompare(secret[:2], []byte{0x03, 0x00}), secret, random)
+	return secret, nil
+}
+
 // dsCheckClientFinished checks a decrypted client Finished record body (0x28 B message + 16 B MAC, read sequence 0).
 func dsCheckClientFinished(clientMAC, record, want []byte) bool {
 	if len(record) != 0x38 || len(want) < 36 {
@@ -848,22 +865,11 @@ func handleDSSSLHandshake(moduleName string, conn io.ReadWriter, prefix []byte) 
 	finishHash.Write(buf[0x5 : 0x5+0x84])
 
 	// Decrypt the pre master secret using our RSA key
-	var preMasterSecret []byte
-	preMasterSecret, err = rsa.DecryptPKCS1v15(rand.Reader, rsaKeyDS, encryptedPreMasterSecret) //nolint:staticcheck // the consoles' TLS has nothing newer
+	// Batch 162: every invalid block goes on with a random secret, as TLS 1.0 and later ask (RFC 5246 7.4.7.1); its Finished then
+	// does not verify.
+	preMasterSecret, err := dsPreMasterSecret(encryptedPreMasterSecret)
 	if err != nil {
 		logging.Error(moduleName, "Failed to decrypt pre master secret:", err)
-		return
-	}
-
-	if len(preMasterSecret) != 48 {
-		logging.Error(moduleName, "Invalid pre master secret length:", aurora.BrightCyan(len(preMasterSecret)))
-		err = errors.New("invalid pre master secret length")
-		return
-	}
-
-	if !bytes.Equal(preMasterSecret[:2], []byte{0x03, 0x00}) {
-		logging.Error(moduleName, "Invalid TLS version in pre master secret:", aurora.BrightCyan(preMasterSecret[:2]))
-		err = errors.New("invalid TLS version in pre master secret")
 		return
 	}
 

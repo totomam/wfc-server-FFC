@@ -3,6 +3,7 @@ package database
 import (
 	"context"
 	"sync/atomic"
+	"time"
 	"wwfc/logging"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -107,7 +108,31 @@ func (c *Connection) dropPlainUserIDGsbrcdIndex(ctx context.Context) {
 	}
 }
 
+// updateTries, updatePause: a step that failed at the start (a lock held too long) is tried again; every step can run again.
+var (
+	updateTries      = 4
+	updatePause      = 5 * time.Second
+	migrationsFailed atomic.Int32
+)
+
+// UpdateTables brings the tables up to date.
 func (c *Connection) UpdateTables() {
+	for try := 1; ; try++ {
+		migrationsFailed.Store(0)
+		c.updateTables()
+		if migrationsFailed.Load() == 0 {
+			return
+		}
+		if try >= updateTries {
+			logging.Error("DATABASE", "Schema update: still failing after", try, "tries; logins may not work")
+			return
+		}
+		logging.Warn("DATABASE", "Schema update: trying again in", updatePause.String())
+		time.Sleep(updatePause)
+	}
+}
+
+func (c *Connection) updateTables() {
 	ctx, cancel := c.migrateCtx()
 	defer cancel()
 	logMigration("users columns", execErr(c.pool.Exec(ctx, `
@@ -249,9 +274,10 @@ func (c *Connection) UpdateTables() {
 // execErr is the error of an Exec.
 func execErr(_ pgconn.CommandTag, err error) error { return err }
 
-// logMigration reports a startup migration step that failed (it is tried again at the next start).
+// logMigration reports a startup migration step that failed (UpdateTables tries again).
 func logMigration(step string, err error) {
 	if err != nil {
+		migrationsFailed.Add(1)
 		logging.Error("DATABASE", "Schema update failed:", step+":", err)
 	}
 }

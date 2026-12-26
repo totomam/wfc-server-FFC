@@ -52,7 +52,7 @@ func TestNetHistoryPostgres(t *testing.T) {
 	}
 	// Batch 48: a network seen for NetCrowded profiles is left out of the history (a shared carrier / Wi-Fi block).
 	crowd := []byte("crowdcrowdcrowd!")
-	db.pool.Exec(db.ctx, `DELETE FROM ffc_net_history WHERE net = $1`, crowd) //nolint:errcheck
+	db.pool.Exec(db.ctx, `DELETE FROM ffc_net_history WHERE net = $1`, crowd)       //nolint:errcheck
 	defer db.pool.Exec(db.ctx, `DELETE FROM ffc_net_history WHERE net = $1`, crowd) //nolint:errcheck
 	for k := int64(1); k < NetCrowded; k++ {
 		if _, err := db.RecordNetwork(uint32(900000480+k), crowd); err != nil {

@@ -8,9 +8,10 @@ import "wwfc/ffcbonus"
 // the game cannot write a badge back into its stored team name.
 
 const (
-	ffcBadgeTable  = "tbl_main_na"
-	ffcBadgeField  = "team_name"
-	FFCBadgeMaxLen = 12 // shown length kept within what the s77 ghost test displayed ("Frigis Ghost")
+	ffcBadgeTable    = "tbl_main_na"
+	ffcBadgeField    = "team_name"
+	ffcBadgeMaxUnits = 20 // the game's name buffer without its end mark
+	FFCBadgeMaxLen   = 12 // shown length kept within what the s77 ghost test displayed ("Frigis Ghost")
 )
 
 // ffcBadgeName: the served team name for a record (unchanged without a badge / for the requester's own record).
@@ -23,8 +24,12 @@ func ffcBadgeName(tableID string, field string, ownerID int32, requester uint32,
 		return name
 	}
 	s := b + " " + name
-	if r := []rune(s); len(r) > FFCBadgeMaxLen {
-		s = string(r[:FFCBadgeMaxLen])
+	if n := []rune(s); len(n) > FFCBadgeMaxLen {
+		s = string(n[:FFCBadgeMaxLen])
+	}
+	for n := []rune(s); utf16Len(s) > ffcBadgeMaxUnits; { // characters outside the basic plane take two units on the DS
+		n = n[:len(n)-1]
+		s = string(n)
 	}
 	return s
 }

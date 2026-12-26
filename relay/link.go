@@ -452,6 +452,9 @@ func (l *link) closedWhy(out *[]outPacket, why string) {
 		return
 	}
 	l.endReason(why)
+	if p := l.pr; p != nil && p.bot == nil && p.rec != nil && p.rec.legs[0].msgsIn > 0 && p.rec.legs[1].msgsIn > 0 {
+		p.over = true // batch 162: it was up
+	}
 	l.dead = true
 	if pe := l.peer(); pe != nil && pe != l && !pe.dead {
 		if pe.accepted {
@@ -510,6 +513,11 @@ func (l *link) bindToPair(pid uint32) {
 	idx := 0
 	if pid == p.pidB {
 		idx = 1
+	}
+	// Batch 162: a match that was up and has ended takes no new connection; another one is registered anew.
+	if p.over {
+		logging.Info("RELAY", "a connection for a match that has already ended; refused")
+		return
 	}
 	// Batch 82: a live connection is never taken over by another socket. A real reconnect (the old socket
 	// went silent) may replace it after liveTakeover.

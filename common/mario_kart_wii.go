@@ -523,7 +523,7 @@ func VerifyYaz1Data(moduleName string, szsData []byte, expectedDecompSize int, d
 					return false, i
 				}
 
-				copyLen := (szsData[i] >> 4) + 2
+				copyLen := int(szsData[i]>>4) + 2
 
 				copySrc := (int(szsData[i])&0x0F)<<8 | int(szsData[i+1])
 				copySrc = decoded - copySrc - 1
@@ -541,11 +541,11 @@ func VerifyYaz1Data(moduleName string, szsData []byte, expectedDecompSize int, d
 						return false, i
 					}
 
-					copyLen = szsData[i] + 0x12
+					copyLen = int(szsData[i]) + 0x12
 					i += 1
 				}
 
-				decoded += int(copyLen)
+				decoded += copyLen
 			} else {
 				decoded++
 				i++

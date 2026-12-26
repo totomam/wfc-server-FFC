@@ -22,6 +22,7 @@ var profanityFilePath = "./profanity.txt"
 var profanityWords atomic.Pointer[map[string]struct{}]
 var profanityMutex sync.Mutex
 var lastModTime time.Time
+var lastSize int64 // batch 162: with the time, any other file counts as new, also an older one put back
 
 // Caps for one /pr request (NET-16). DWC checks a handful of short names per call.
 const (
@@ -51,7 +52,7 @@ func CacheProfanityFile() error {
 		return err
 	}
 
-	if !fileInfo.ModTime().After(lastModTime) && profanityWords.Load() != nil {
+	if sameProfanityFile(fileInfo) && profanityWords.Load() != nil {
 		return nil
 	}
 
@@ -81,7 +82,7 @@ func CacheProfanityFile() error {
 	}
 
 	profanityWords.Store(&words)
-	lastModTime = fileInfo.ModTime()
+	lastModTime, lastSize = fileInfo.ModTime(), fileInfo.Size()
 	return nil
 }
 
@@ -125,6 +126,11 @@ func isBadWordIn(words map[string]struct{}, word string) bool {
 	return bad
 }
 
+// sameProfanityFile: fileInfo is the file read last. Under profanityMutex.
+func sameProfanityFile(fileInfo os.FileInfo) bool {
+	return fileInfo.ModTime().Equal(lastModTime) && fileInfo.Size() == lastSize
+}
+
 func isProfanityFileCached() bool {
 	fileInfo, err := os.Stat(profanityFilePath)
 	if err != nil {
@@ -132,7 +138,7 @@ func isProfanityFileCached() bool {
 	}
 	profanityMutex.Lock()
 	defer profanityMutex.Unlock()
-	return profanityWords.Load() != nil && !fileInfo.ModTime().After(lastModTime)
+	return profanityWords.Load() != nil && sameProfanityFile(fileInfo)
 }
 
 func handleAuthProfanityEndpoint(w http.ResponseWriter, r *http.Request) {

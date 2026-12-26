@@ -112,7 +112,23 @@ func (r *Relay) Heard(cookie uint32) bool {
 			return true
 		}
 	}
-	return false
+	at, ok := r.heardDone[cookie]
+	return ok && time.Since(at) < heardKeep
+}
+
+// heardKeep: how long Heard remembers a match that has already ended (batch 162; a failure report can come after its end).
+const heardKeep = time.Minute
+
+// noteHeard remembers p, which is about to be removed. Under the relay lock.
+func (r *Relay) noteHeard(p *pair, now time.Time) {
+	for c, at := range r.heardDone {
+		if now.Sub(at) >= heardKeep {
+			delete(r.heardDone, c)
+		}
+	}
+	if p.hasCookie && (r.heardPair(p) || p.rec != nil && p.rec.connected) {
+		r.heardDone[p.cookie] = now
+	}
 }
 
 // heardPair is Heard for a registered match. Under the relay lock.

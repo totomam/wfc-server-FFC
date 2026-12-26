@@ -53,6 +53,7 @@ func init() {
 			`UPDATE rating_same_person SET added_by = $2 WHERE added_by = $1`,
 			`UPDATE restore_decisions SET mod_id = $2 WHERE mod_id = $1`,
 			`UPDATE matches SET final_by = 'mod:' || $2::text WHERE final_by = 'mod:' || $1::text`,
+			`UPDATE tournament_matches SET decided_by = 'mod:' || $2::text WHERE decided_by = 'mod:' || $1::text`,
 			`UPDATE guild_settings SET updated_by = $2 WHERE updated_by = $1`,
 		} {
 			if _, err := tx.Exec(ctx, q, from, to); err != nil {

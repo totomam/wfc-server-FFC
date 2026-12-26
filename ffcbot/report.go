@@ -346,6 +346,10 @@ func (r *Report) SetScore(claim, modID string, now time.Time) bool {
 	default:
 		return false
 	}
-	r.finish(claim, "mod:"+modID, now)
+	at := now
+	if r.State == StateFinal && !r.FinalAt.IsZero() {
+		at = r.FinalAt // batch 162: a correction does not make an old match new (weekly highlights, the 7 days to cancel it)
+	}
+	r.finish(claim, "mod:"+modID, at)
 	return true
 }
