@@ -81,7 +81,7 @@ func AIReady() (bool, string) {
 func selfTestLoop() {
 	for {
 		c := ffcmatch.GetConfig()
-		if c.BattleBot {
+		if c.BattleBot || BrowserOn() {
 			key := aiKey(c)
 			selfTestMu.Lock()
 			due := !selfTestBypass && (key != selfTestKey || (!selfTestOK && time.Since(selfTestAt) >= dur(&selfTestRetry)) ||

@@ -320,6 +320,25 @@ relay), `relay/bot.go` + `relay/bot_ai.go` (the bot itself, side 1). Everything 
   `(battle bot, anyone)`, `Battle bot ... joins Battle with Anyone searcher`, `battle bot ... (friend|anyone, level,
   team) expects host`, `battle bot ... ending the session: AI: ...`, `battle bot AI stopped after N decisions`.
 
+
+## Play in the browser (batch 173, first stage; off by default)
+A person on the page `/ffc/play?key=...` plays the server's seat of a friend battle against a player on a DS. The console side is the
+battle bot's; the simulator is the referee: it says whose turn it is and which moves there are, and the person picks one of those
+(`battlebot/browser.go`, `relay/bot_person.go`, `api/ffc_play.go`, `api/ffc_play_page.go`). Nothing a browser sends reaches a console.
+- Keys (ffc_match.json, read live): `browser_play` (false), `browser_play_profiles` ([]; one room each, ids 999000000..999099999 that are
+  not in `battle_bot_profiles`), `browser_play_key` (""; 16 or more random letters and digits). Without the switch, a usable profile or the
+  right key the page and its API answer 404. It needs what the battle bot needs (relay, AI, team pool), but not `battle_bot` itself.
+- To play: open the page with the key, choose a name and a team. The page shows the room's friend code. The DS player adds it, connects
+  (the friend is online while somebody holds the room) and hosts a friend battle. Another friend who is online has 30 s to join first.
+- One person holds a room; leaving, or two minutes without a request, frees it. The seats count together with the battle bot's
+  (`battle_bot_max`); with none free, or under 90 MB of free memory, the page says busy.
+- 60 s for each choice, then the AI (level normal) makes it and the page says so; the third time in a row the seat gives up, as it does when
+  the page is gone. The console's three are shown only after the person's own three are fixed. A rotation is offered only while an attack can be
+  paid after it. The battle bot's own rules (confusion clause, wasted moves) are not applied to a person, as they are not to a player on a DS.
+- Records go to `logs/relay-browser` (`browser_play`, `ranked: false`), not to `logs/relay`, so results, statistics and exports do not
+  have them; they are deleted after 90 days too. The battle bot does not remember a team it met there.
+- The names in `battlebot/browser_names.json` come from `ffcbot/data/vivo/vivosaur_stats.json`.
+
 ## Relay message checks (batch 92)
 
 Every game message of a relayed match is checked against what a stock DS sends (`relay/msgcheck.go`).

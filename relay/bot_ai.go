@@ -41,6 +41,7 @@ const (
 	aiReset
 	aiPick // batch 87: counter-pick the fielded three from the host's lobby preview
 	aiTeam // batch 105: build another team, for a rematch
+	aiLook // batch 173: the battle as it stands, for the page
 )
 
 type aiOp struct {
@@ -53,6 +54,7 @@ type aiOp struct {
 	// aiTeam
 	team   battlebot.Team
 	extras [2]battlebot.Extra
+	trio   *[3]int // aiPick: the person's own three (positions in the five) instead of a counter-pick
 }
 
 // aiAnswer is one choose answer.
@@ -63,7 +65,8 @@ type aiAnswer struct {
 	waiting int
 	winner  int
 	how     string
-	stalled bool // batch 91: the AI's own guard says the bot has not attacked for many turns (ffc_replay 1.11)
+	stalled bool   // batch 91: the AI's own guard says the bot has not attacked for many turns (ffc_replay 1.11)
+	lines   []Line // batch 173: the whole answer, only for a person
 }
 
 type aiDriver struct {
@@ -103,13 +106,17 @@ type aiDriver struct {
 	picking  bool
 	picked   [3]int
 	pickNote string
+	// batch 173: a person plays, the AI only keeps the rules (relay/bot_person.go). Set before the driver starts.
+	person  bool
+	looking atomic.Bool // an aiLook is queued
+	seen    []Line      // its answer (mu)
 }
 
 // aiQueue bounds the requests waiting for the process (a battle has a few hundred messages; the process keeps up).
 const aiQueue = 512
 
-func newAIDriver(level string, team battlebot.Team, extras [2]battlebot.Extra, name string, timeout time.Duration, jp bool) *aiDriver {
-	d := &aiDriver{level: level, team: team, extras: extras, name: name, timeout: timeout, jp: jp,
+func newAIDriver(level string, team battlebot.Team, extras [2]battlebot.Extra, name string, timeout time.Duration, jp, person bool) *aiDriver {
+	d := &aiDriver{level: level, team: team, extras: extras, name: name, timeout: timeout, jp: jp, person: person,
 		ops: make(chan aiOp, aiQueue), quit: make(chan struct{})}
 	go d.run()
 	return d
@@ -401,8 +408,23 @@ func (d *aiDriver) do(op aiOp) error {
 		d.msgs = nil
 		d.battle++
 	case aiPick:
+		if op.trio != nil {
+			d.ownPick(*op.trio)
+			return nil
+		}
 		d.counterPick(op.opp)
-		battlebot.Remember(op.host, op.opp) // batch 155: for the next battle
+		if !d.person {
+			battlebot.Remember(op.host, op.opp) // batch 155: for the next battle
+		}
+	case aiLook:
+		d.looking.Store(false)
+		lines, err := d.sim.Do(map[string]any{"op": "state", "verbose": true}, d.timeout)
+		if err != nil {
+			return err
+		}
+		d.mu.Lock()
+		d.seen = lines
+		d.mu.Unlock()
 	case aiTeam:
 		d.mu.Lock()
 		d.team, d.extras = op.team, op.extras
@@ -410,8 +432,12 @@ func (d *aiDriver) do(op aiOp) error {
 		return d.buildTeam()
 	case aiChoose:
 		start := time.Now()
-		lines, err := d.sim.Do(map[string]any{"op": "choose", "side": botSide, "level": d.level,
-			"time_ms": thinkTime(d.timeout, int(aiFighting.Load())).Milliseconds()}, d.timeout)
+		ask := map[string]any{"op": "choose", "side": botSide, "level": d.level,
+			"time_ms": thinkTime(d.timeout, int(aiFighting.Load())).Milliseconds()}
+		if d.person {
+			ask["verbose"] = true // what happened, for the page
+		}
+		lines, err := d.sim.Do(ask, d.timeout)
 		if err != nil {
 			return err
 		}
@@ -439,7 +465,9 @@ func (d *aiDriver) do(op aiOp) error {
 		if a.how == onlyEndTurn {
 			logging.Info("RELAY", "battle bot AI: no command left, it ends its turn")
 		}
-		if a, err = d.keepClause(a, lines); err != nil {
+		if d.person {
+			a.lines = lines // the person chooses; the rules the bot keeps to are not theirs
+		} else if a, err = d.keepClause(a, lines); err != nil {
 			return err
 		}
 		a.seq = op.seq
@@ -731,7 +759,7 @@ func (d *aiDriver) newTeam(team battlebot.Team, extras [2]battlebot.Extra) {
 func (d *aiDriver) reset() {
 	d.mu.Lock()
 	d.seq++ // an answer still coming for the last battle is dropped
-	d.answer, d.askedAt = nil, time.Time{}
+	d.answer, d.askedAt, d.seen = nil, time.Time{}, nil
 	d.mu.Unlock()
 	d.queue(aiOp{kind: aiReset})
 }
@@ -741,7 +769,7 @@ func (d *aiDriver) choose() {
 	d.mu.Lock()
 	d.seq++
 	seq := d.seq
-	d.answer = nil
+	d.answer, d.seen = nil, nil
 	d.askedAt = time.Now()
 	d.mu.Unlock()
 	d.queue(aiOp{kind: aiChoose, seq: seq})
@@ -828,6 +856,52 @@ func (d *aiDriver) counterPick(opp [5]int) {
 	d.mu.Unlock()
 }
 
+// ownPick builds the setup for the three the person chose, in their order.
+func (d *aiDriver) ownPick(at [3]int) {
+	five := d.five()
+	var trio, kaseki [3]int
+	for i, k := range at {
+		trio[i] = five[k]
+		kaseki[i] = d.kasekiOf(five[k])
+	}
+	setup, _, err := d.teamRecords(trio, kaseki, uint32(time.Now().UnixNano())|1)
+	d.mu.Lock()
+	if err == nil {
+		d.setup, d.picked, d.pickNote = setup, trio, "the person's own three"
+	}
+	d.picking = false
+	d.mu.Unlock()
+	if err != nil {
+		d.fail("the picked team was not built: " + err.Error())
+	}
+}
+
+// holdPick keeps the setup back until pick or own.
+func (d *aiDriver) holdPick() {
+	d.mu.Lock()
+	d.picking = true
+	d.mu.Unlock()
+}
+
+// own queues the person's pick.
+func (d *aiDriver) own(at [3]int) { d.queue(aiOp{kind: aiPick, trio: &at}) }
+
+// look asks for the battle as it stands; the answer comes through sight.
+func (d *aiDriver) look() {
+	if !d.looking.Swap(true) {
+		d.queue(aiOp{kind: aiLook})
+	}
+}
+
+// sight returns the answer to the latest look (once), nil = none.
+func (d *aiDriver) sight() []Line {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	l := d.seen
+	d.seen = nil
+	return l
+}
+
 func (d *aiDriver) setPickNote(n string) {
 	d.mu.Lock()
 	d.pickNote = n
@@ -858,6 +932,13 @@ func (d *aiDriver) lastPick() ([3]int, string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.picked, d.pickNote
+}
+
+// closedNow: the driver has been stopped.
+func (d *aiDriver) closedNow() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.closed
 }
 
 // close stops the driver and kills the process.

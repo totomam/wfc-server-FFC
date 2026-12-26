@@ -194,10 +194,10 @@ func dlsResult(ctx context.Context, moduleName string, fields map[string][]byte)
 		logging.Error(moduleName, "result: profile", aurora.Cyan(r.MyPID), "is not user", aurora.Cyan(userID))
 		return []byte("err owner")
 	}
-	if battlebot.Listed(r.OppPID) {
+	if battlebot.Listed(r.OppPID) || battlebot.ValidBotPID(r.OppPID) {
 		// Batch 83: a battle against the server's bot never counts (it has no users row either; this holds even if one
 		// were made).
-		logging.Notice(moduleName, "result: opponent", aurora.Cyan(r.OppPID), "is a battle bot; not recorded")
+		logging.Notice(moduleName, "result: opponent", aurora.Cyan(r.OppPID), "is played by the server; not recorded")
 		return []byte("err opponent")
 	}
 	if ok, err := db.ProfileExists(r.OppPID); err != nil || !ok {

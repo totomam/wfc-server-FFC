@@ -23,8 +23,8 @@ import (
 // only for ids in battle_bot_profiles; otherwise those ids take the stock path (a friend who is never online).
 
 // botStatus is the bot's GP status: online (1), its name in the locstring the way the game writes one.
-func botStatus(gameCode string) string {
-	return "|s|1|ss||ls|MO=1:NAME=" + battlebot.BotNameFor(gameCode == ffcmatch.GameCodeJP) + "|ip|0|p|0|qm|0"
+func botStatus(bot uint32, gameCode string) string {
+	return "|s|1|ss||ls|MO=1:NAME=" + battlebot.SeatName(bot, gameCode == ffcmatch.GameCodeJP) + "|ip|0|p|0|qm|0"
 }
 
 // Bot reservation timing (vars so tests can shrink them). A guest's DS resends RESERVATION every 3 s.
@@ -44,8 +44,30 @@ var (
 
 // sendBotStatusLocked queues the bot's status to g (and notes it, so the DS accepts the bot's messages). Under mutex.
 func (g *GameSpySession) sendBotStatusLocked(bot uint32) {
+	if battlebot.IsBrowser(bot) && battlebot.PersonOf(bot) == nil {
+		sendMessageToSessionBuffer("100", bot, g, logOutMessage)
+		return
+	}
 	g.recordStatusSent(bot)
-	sendMessageToSessionBuffer("100", bot, g, botStatus(g.GameCode))
+	sendMessageToSessionBuffer("100", bot, g, botStatus(bot, g.GameCode))
+}
+
+// browserRoomChanged (batch 173): somebody took or left the room of pid. The players who have it as a friend see it come
+// online or go offline.
+func browserRoomChanged(pid uint32, here bool) {
+	mutex.Lock()
+	defer mutex.Unlock()
+	for _, s := range sessions {
+		if !s.LoggedIn || !s.isFriendAuthorized(pid) || !s.isActiveBotFor(pid) {
+			continue
+		}
+		if here {
+			s.recordStatusSent(pid)
+			sendMessageToSession("100", pid, s, botStatus(pid, s.GameCode))
+		} else {
+			sendMessageToSession("100", pid, s, logOutMessage)
+		}
+	}
 }
 
 // botAddFriend is addFriend for a bot id: the bot accepts at once (a real friend's console would on its next login)
@@ -60,7 +82,7 @@ func (g *GameSpySession) botAddFriend(bot uint32) {
 		if g.isBm1AuthMessageNeeded() {
 			sendMessageToSessionBuffer("1", bot, g, bm1AuthMessage)
 		}
-		logging.Notice(g.ModuleName, "Battle bot", aurora.Cyan(bot), "is now a mutual friend")
+		logging.Notice(g.ModuleName, battlebot.SeatLabel(bot), aurora.Cyan(bot), "is now a mutual friend")
 	}
 	g.sendBotStatusLocked(bot)
 }
@@ -68,19 +90,19 @@ func (g *GameSpySession) botAddFriend(bot uint32) {
 // isActiveBotFor reports whether pid is a live bot this session may see (switch on, listed id, FFC).
 func (g *GameSpySession) isActiveBotFor(pid uint32) bool {
 	// Batch 96 (owner): not to a console the bot does not play, or its player waits in a room nobody joins.
-	return g.GameName == ffcGameName && ffcmatch.BattleBotPlays(g.GameCode) && battlebot.IsBot(pid)
+	return g.GameName == ffcGameName && ffcmatch.BattleBotPlays(g.GameCode) && battlebot.IsSeat(pid)
 }
 
 // maybeStartBattleBot is called when g's GP status becomes 6 (hosting a friend battle): if one of its mutual friends is
 // a bot, the bot reserves a seat after the join delay. Under mutex.
 func (g *GameSpySession) maybeStartBattleBot() {
-	if g.GameName != ffcGameName || !battlebot.On() || !ffcmatch.BattleBotPlays(g.GameCode) {
+	if g.GameName != ffcGameName || !battlebot.On() && !battlebot.BrowserOn() || !ffcmatch.BattleBotPlays(g.GameCode) {
 		return
 	}
-	for _, pid := range g.AuthFriendList {
-		if battlebot.IsBot(pid) {
+	for _, pid := range g.seats() {
+		if battlebot.IsSeat(pid) {
 			if why := botReady(); why != "" {
-				logging.Warn(g.ModuleName, "Battle bot", aurora.Cyan(pid), "not joining:", why)
+				logging.Warn(g.ModuleName, battlebot.SeatLabel(pid), aurora.Cyan(pid), "not joining:", why)
 				return
 			}
 			h := botLoopHooks{sleep: botSleep, hostState: botHostState, reserveSearch: botReserveSearch}
@@ -88,6 +110,24 @@ func (g *GameSpySession) maybeStartBattleBot() {
 			return
 		}
 	}
+}
+
+// seats are the host's friends that the server plays, the one to join first: a person waiting at the page, the battle bot, then a room
+// where somebody may still come (batch 173).
+func (g *GameSpySession) seats() (out []uint32) {
+	var bots, empty []uint32
+	for _, pid := range g.AuthFriendList {
+		switch {
+		case battlebot.IsBot(pid):
+			bots = append(bots, pid)
+		case !battlebot.IsBrowser(pid):
+		case battlebot.PersonOf(pid) != nil:
+			out = append(out, pid)
+		default:
+			empty = append(empty, pid)
+		}
+	}
+	return append(append(out, bots...), empty...)
 }
 
 // botLoopHooks are the swappable functions the reservation loop uses, copied when the loop starts so the loop never
@@ -143,7 +183,7 @@ func startBattleBot(host, bot uint32, h botLoopHooks) {
 			failed++
 		}
 	}
-	logging.Notice("GPCM:"+uintStr(host), "Battle bot", aurora.Cyan(bot), "stops trying:", botConnectTries, "rounds without a connection")
+	logging.Notice("GPCM:"+uintStr(host), battlebot.SeatLabel(bot), aurora.Cyan(bot), "stops trying:", botConnectTries, "rounds without a connection")
 }
 
 // friendsHadTime: a friend online no longer keeps the bot out.
@@ -171,15 +211,15 @@ func waitBotSeat(host, bot uint32, h botLoopHooks) (m *battlebot.Match, friendsH
 				return m, friendsHadTime
 			case battlebot.ErrNotHost:
 				return nil, false
-			case battlebot.ErrBusy, battlebot.ErrCooldown, battlebot.ErrFull, battlebot.ErrAINotReady, battlebot.ErrSimFull:
+			case battlebot.ErrBusy, battlebot.ErrCooldown, battlebot.ErrFull, battlebot.ErrAINotReady, battlebot.ErrSimFull, battlebot.ErrNoPerson:
 				why = err.Error()
 			default:
-				logging.Notice("GPCM:"+uintStr(host), "Battle bot", aurora.Cyan(bot), "not joining:", err.Error())
+				logging.Notice("GPCM:"+uintStr(host), battlebot.SeatLabel(bot), aurora.Cyan(bot), "not joining:", err.Error())
 				return nil, false
 			}
 		}
 		if why != last {
-			logging.Notice("GPCM:"+uintStr(host), "Battle bot", aurora.Cyan(bot), "waiting to join:", why)
+			logging.Notice("GPCM:"+uintStr(host), battlebot.SeatLabel(bot), aurora.Cyan(bot), "waiting to join:", why)
 			last = why
 		}
 	}
@@ -211,7 +251,7 @@ func botReserve(m *battlebot.Match, h botLoopHooks, friendsHadTime bool) (again 
 	if friend := otherFriendOnline(m.Host); friend != 0 && !friendsHadTime {
 		// Batch 84 (owner): not a room a human friend could join. The host may be waiting for that friend (batch 101: for
 		// botFriendTries; botHostReady below ends it when somebody has joined).
-		logging.Notice("GPCM:"+uintStr(m.Host), "Battle bot", aurora.Cyan(m.Bot), "not joining: mutual friend",
+		logging.Notice("GPCM:"+uintStr(m.Host), battlebot.SeatLabel(m.Bot), aurora.Cyan(m.Bot), "not joining: mutual friend",
 			aurora.Cyan(friend), "is online")
 		m.End(botFriendOnline)
 		return true // batch 100: they logged in just now; they get their 30 s too
@@ -222,6 +262,10 @@ func botReserve(m *battlebot.Match, h botLoopHooks, friendsHadTime bool) (again 
 	for try := 0; ; try++ {
 		if m.State() != battlebot.Reserving {
 			return botConnectFailed(m, h)
+		}
+		if p := m.Person(); p != nil && p.Gone() {
+			m.End("the person left the page")
+			return true
 		}
 		if try >= botResvTries {
 			m.End("no RESV_OK")
@@ -294,9 +338,9 @@ func sendBotReservation(m *battlebot.Match, searchID uint64, check uint32) {
 	}
 	if !containsPID(s.RecvStatusFromList, m.Bot) {
 		s.recordStatusSent(m.Bot)
-		sendMessageToSession("100", m.Bot, s, botStatus(s.GameCode))
+		sendMessageToSession("100", m.Bot, s, botStatus(m.Bot, s.GameCode))
 	}
-	logging.Notice("GPCM:"+uintStr(m.Bot), "Match", aurora.Yellow("RESERVATION"), "to", aurora.BrightCyan(m.Host), "(battle bot)")
+	logging.Notice("GPCM:"+uintStr(m.Bot), "Match", aurora.Yellow("RESERVATION"), "to", aurora.BrightCyan(m.Host), "("+strings.ToLower(battlebot.SeatLabel(m.Bot))+")")
 	sendMessageToSession("1", m.Bot, s, msg)
 }
 

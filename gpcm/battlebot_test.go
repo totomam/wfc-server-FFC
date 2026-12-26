@@ -2,6 +2,8 @@ package gpcm
 
 import (
 	"net"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -229,8 +231,8 @@ func TestBattleBotUSOnlyAndReady(t *testing.T) {
 	g := botPlayer(t, 800842, 600000842)
 	addBot(g)
 	g.GameCode = "VDEJ"
-	if !g.isActiveBotFor(testBotPID) || !strings.Contains(botStatus("VDEJ"), "NAME=FFC|") || !strings.Contains(botStatus("VDEE"), "NAME="+battlebot.BotName()+"|") {
-		t.Fatalf("Japanese host: %q", botStatus("VDEJ"))
+	if !g.isActiveBotFor(testBotPID) || !strings.Contains(botStatus(testBotPID, "VDEJ"), "NAME=FFC|") || !strings.Contains(botStatus(testBotPID, "VDEE"), "NAME="+battlebot.BotName()+"|") {
+		t.Fatalf("Japanese host: %q", botStatus(testBotPID, "VDEJ"))
 	}
 	c := ffcmatch.GetConfig()
 	c.BattleBotUSOnly = true
@@ -313,5 +315,66 @@ func TestBattleBotFriendGetsThirtySeconds(t *testing.T) {
 	mutex.Unlock()
 	if slept, n, _ := run(true, false); slept != 0 || n != 1 {
 		t.Fatalf("alone: joined after %v (%d reservations)", slept, n)
+	}
+}
+
+// Batch 173: a browser profile is a friend that is online only while a person holds its room, and only then does it join.
+func TestBrowserSeatFriend(t *testing.T) {
+	botOn(t, true)
+	const seat = uint32(999000002)
+	c := ffcmatch.GetConfig()
+	pool := filepath.Join(t.TempDir(), "teams.json")
+	if err := os.WriteFile(pool, []byte(`{"t":[{"rows":[93,128,137],"kaseki":[904,904,904],"roster_rows":[93,128,137,33,140],"roster_kaseki":[904,904,904,904,904]}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c.BattleBotTeams, c.BrowserPlay, c.BrowserPlayProfiles, c.BrowserPlayKey = []string{pool}, true, []uint32{seat}, "0123456789abcdef"
+	ffcmatch.SetConfigForTest(c)
+	battlebot.ResetPoolForTest()
+	defer battlebot.ResetPoolForTest()
+	defer battlebot.SetBrowserMemoryForTest(func() int64 { return 1 << 30 })()
+	battlebot.SetBrowserHook(browserRoomChanged)
+
+	g := botPlayer(t, 800850, 600000850)
+	g.addFriend(common.GameSpyCommand{Command: "addbuddy", OtherValues: map[string]string{"newprofileid": "999000002", "reason": ""}})
+	if !g.isFriendAuthorized(seat) || !strings.Contains(g.WriteBuffer, "Offline") || strings.Contains(g.WriteBuffer, "|s|1|") {
+		t.Fatalf("empty room: %q", g.WriteBuffer)
+	}
+	addBot(g)
+	if s := g.seats(); len(s) != 2 || s[0] != testBotPID {
+		t.Fatalf("seats with an empty room: %v", s)
+	}
+	if _, err := battlebot.Begin(600000850, seat); err != battlebot.ErrNoPerson {
+		t.Fatalf("joins without a person: %v", err)
+	}
+	token, err := battlebot.TakeRoom(seat, "Ann", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sent := ""
+	for end := time.Now().Add(2 * time.Second); time.Now().Before(end) && !strings.Contains(sent, "NAME=Ann|"); time.Sleep(5 * time.Millisecond) {
+		sent += strings.Join(takeSent(800850), "")
+	}
+	if !strings.Contains(sent, "|s|1|") || !strings.Contains(sent, "NAME=Ann|") {
+		t.Fatalf("somebody came: %q", sent)
+	}
+	mutex.Lock()
+	s := g.seats()
+	mutex.Unlock()
+	if len(s) != 2 || s[0] != seat {
+		t.Fatalf("seats with a person: %v", s)
+	}
+	battlebot.PersonByToken(token).Leave()
+	sent = ""
+	for end := time.Now().Add(2 * time.Second); time.Now().Before(end) && !strings.Contains(sent, "Offline"); time.Sleep(5 * time.Millisecond) {
+		sent += strings.Join(takeSent(800850), "")
+	}
+	if !strings.Contains(sent, "Offline") {
+		t.Fatalf("they left: %q", sent)
+	}
+	// Switched off, the profile is a friend who never comes.
+	c.BrowserPlay = false
+	ffcmatch.SetConfigForTest(c)
+	if g.isActiveBotFor(seat) || !g.isActiveBotFor(testBotPID) {
+		t.Fatal("still a seat after the switch-off")
 	}
 }

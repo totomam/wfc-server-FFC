@@ -151,6 +151,8 @@ func RegisterHandlers(mux *http.ServeMux) {
 	mux.HandleFunc("/ffc/crossplay", HandleFFCCrossplayPage)       // US-Japan play, English and Japanese
 	mux.HandleFunc("/ffc/jp", HandleFFCJapanRedirect)
 	mux.HandleFunc("/api/ffc/crosscode", ffcLimited(HandleFFCCrossCode))  // friend code for the other version
+	mux.HandleFunc("/ffc/play", HandleFFCPlayPage)                        // batch 173: play in the browser (off by default)
+	mux.HandleFunc("/api/ffc/play", HandleFFCPlay)                        // has its own limits, not ffcLimited
 	mux.HandleFunc("/ffc/privacy", HandleFFCPrivacyPage)                  // privacy notice
 	mux.HandleFunc("/api/ffc/admin/alts", adminGuard(HandleFFCAlts))      // shared console / IP groups
 	mux.HandleFunc("/api/ffc/admin/bans", adminGuard(HandleFFCAdminBans)) // active bans

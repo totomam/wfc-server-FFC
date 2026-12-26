@@ -154,6 +154,13 @@ type botSession struct {
 	closeSentAt                  time.Time
 	finished                     bool
 	why                          string
+	// batch 173: a person plays the seat from the browser (bot_person.go), nil = the bot
+	person   *battlebot.Person
+	offer    *aiAnswer // the AI's own choice for the open question, played if the person does not answer
+	opp      [5]int    // the console's preview
+	picking  bool      // the person chooses their three
+	hostPost bool      // the console wants a rematch and waits for the person
+	again    *bool     // the person's answer to a rematch
 }
 
 // ExpectBot registers a bot match: the host console (hostPid, at hostIP, region reg) will connect to the relay after
@@ -161,8 +168,13 @@ type botSession struct {
 // It picks the match's team and starts its AI process; an error (no team, the process cap) registers nothing.
 func (r *Relay) ExpectBot(cookie uint32, hostPid uint32, hostIP net.IP, reg xplay.Region, botPid uint32, m *battlebot.Match) error {
 	rng := rand.New(rand.NewSource(time.Now().UnixNano()))
-	team, extras, err := battlebot.PickTeamFor(hostPid, rng, m.Anyone)
-	if err != nil {
+	var team battlebot.Team
+	var extras [2]battlebot.Extra
+	var err error
+	person := m.Person()
+	if person != nil {
+		team, extras = person.Team()
+	} else if team, extras, err = battlebot.PickTeamFor(hostPid, rng, m.Anyone); err != nil {
 		return err
 	}
 	if battlebot.SimsRunning() >= ffcmatch.GetConfig().BattleBotLimit() {
@@ -172,8 +184,11 @@ func (r *Relay) ExpectBot(cookie uint32, hostPid uint32, hostIP net.IP, reg xpla
 	p := &pair{pidA: hostPid, pidB: botPid, regA: reg, regB: xplay.US, created: time.Now(), cookie: cookie, hasCookie: true,
 		ipA: append(net.IP(nil), hostIP...)}
 	b := &botSession{r: r, p: p, m: m, rng: rng, started: time.Now(), maxBattles: c.BattleBotBattlesPerSession(),
-		team: team, level: battlebot.Level()}
-	b.ai = newAIDriver(b.level, team, extras, battlebot.BotNameFor(reg == xplay.JP), c.BattleBotDecision(), reg == xplay.JP)
+		team: team, level: battlebot.Level(), person: person}
+	if person != nil {
+		b.level, b.maxBattles = personLevel, personBattles
+	}
+	b.ai = newAIDriver(b.level, team, extras, battlebot.SeatName(botPid, reg == xplay.JP), c.BattleBotDecision(), reg == xplay.JP, person != nil)
 	p.bot = b
 	r.expect(p)
 	r.mu.Lock()
@@ -181,9 +196,10 @@ func (r *Relay) ExpectBot(cookie uint32, hostPid uint32, hostIP net.IP, reg xpla
 		p.rec.bot, p.rec.botLevel, p.rec.botTeam, p.rec.botMode = botPid, b.level, team.ID, m.Mode()
 		p.rec.botRows, p.rec.botLobby, p.rec.botRoster = team.Rows[:], team.Lobby[:], team.Roster
 		p.rec.botTeams = []string{team.ID}
+		p.rec.browser = person != nil
 	}
 	r.mu.Unlock()
-	logging.Notice("RELAY", "battle bot", aurora.Cyan(botPid), "("+m.Mode()+", level", b.level+", team", team.ID+")",
+	logging.Notice("RELAY", b.label(), aurora.Cyan(botPid), "("+m.Mode()+", level", b.level+", team", team.ID+")",
 		"expects host", aurora.Cyan(hostPid))
 	return nil
 }
@@ -217,7 +233,10 @@ func (b *botSession) accepted() {
 	}
 	b.connected = true
 	b.m.Connected()
-	logging.Notice("RELAY", "battle bot", aurora.Cyan(b.p.pidB), "connected with host", aurora.Cyan(b.p.pidA))
+	if b.person != nil {
+		b.person.ShowLobby()
+	}
+	logging.Notice("RELAY", b.label(), aurora.Cyan(b.p.pidB), "connected with host", aurora.Cyan(b.p.pidA))
 }
 
 // receive takes one complete message from the host (under the lock).
@@ -317,7 +336,9 @@ func (b *botSession) game(out *[]outPacket, id uint32, body []byte, now time.Tim
 			b.teamWanted = true
 			// Batch 87: in a friend battle the bot fields its three against the host's five (preview only, never the
 			// host's real setup). Battle with Anyone has no pick screen: the pool's strongest three, as listed.
-			if !b.m.Anyone {
+			if b.person != nil {
+				b.askThree(body)
+			} else if !b.m.Anyone {
 				if opp, ok := battlebot.LobbyRows(body); ok {
 					b.ai.pick(b.p.pidA, opp)
 				} else {
@@ -398,6 +419,9 @@ func (b *botSession) game(out *[]outPacket, id uint32, body []byte, now time.Tim
 		}
 		b.ai.msg(0, body)
 		b.hostActs()
+		if b.person != nil {
+			b.ai.look()
+		}
 	case idEndTurn:
 		if b.phase != bpBattle {
 			b.abort(out, "0x100e4 outside a battle")
@@ -470,14 +494,16 @@ func (b *botSession) startBattle(out *[]outPacket, setup []byte) {
 	if b.battles > 1 {
 		b.ai.reset()
 	}
-	attack := rand.Intn(100) < ffcmatch.GetConfig().BattleBotAttackRules
-	b.ai.attackRules.Store(attack)
-	b.ai.fight(true)
-	if rc := b.p.rec; rc != nil && len(rc.botAttack) < 64 {
-		rc.botAttack = append(rc.botAttack, attack)
+	if b.person == nil {
+		attack := rand.Intn(100) < ffcmatch.GetConfig().BattleBotAttackRules
+		b.ai.attackRules.Store(attack)
+		b.ai.fight(true)
+		if rc := b.p.rec; rc != nil && len(rc.botAttack) < 64 {
+			rc.botAttack = append(rc.botAttack, attack)
+		}
 	}
 	b.ai.msg(0, setup)
-	logging.Info("RELAY", "battle bot", aurora.Cyan(b.p.pidB), "battle", aurora.Cyan(b.battles), "with host", aurora.Cyan(b.p.pidA))
+	logging.Info("RELAY", b.label(), aurora.Cyan(b.p.pidB), "battle", aurora.Cyan(b.battles), "with host", aurora.Cyan(b.p.pidA))
 }
 
 // sendWanted sends the lobby team and the battle setup the host is waiting for, once the AI has built them.
@@ -498,7 +524,7 @@ func (b *botSession) sendWanted(out *[]outPacket) {
 		if !b.m.Anyone {
 			trio, note := b.ai.lastPick()
 			if note != "" {
-				logging.Info("RELAY", "battle bot", aurora.Cyan(b.p.pidB), note)
+				logging.Info("RELAY", b.label(), aurora.Cyan(b.p.pidB), note)
 			}
 			if b.p.rec != nil && len(b.p.rec.botPicks) < 64 {
 				b.p.rec.botPicks = append(b.p.rec.botPicks, note)
@@ -525,7 +551,10 @@ func (b *botSession) sendWanted(out *[]outPacket) {
 
 // onAnswer takes the AI's answer to the latest choose.
 func (b *botSession) onAnswer(out *[]outPacket, a *aiAnswer, now time.Time) {
-	if a.stalled && len(a.wires) > 0 {
+	if b.person != nil {
+		b.showAnswer(a)
+	}
+	if a.stalled && len(a.wires) > 0 && b.person == nil {
 		// Batch 91 (builder): six bot turns in a row without an attack, although the AI forces one from the third on
 		// whenever it can. Give up now instead of at battle_bot_max_rounds.
 		b.abort(out, "the AI is stalled")
@@ -537,7 +566,10 @@ func (b *botSession) onAnswer(out *[]outPacket, a *aiAnswer, now time.Time) {
 			b.abort(out, "the AI wants to act during the host's command")
 			return
 		}
-		b.actorKnown, b.botActs, b.plan, b.lastMove, b.simOver = true, true, a.wires, now, false
+		b.actorKnown, b.botActs, b.lastMove, b.simOver = true, true, now, false
+		if b.offer == nil { // a person has not chosen yet
+			b.plan = a.wires
+		}
 	case a.end == "turn":
 		if b.actorKnown && b.botActs {
 			b.abort(out, "the AI and the console disagree about whose turn it is")
@@ -548,7 +580,7 @@ func (b *botSession) onAnswer(out *[]outPacket, a *aiAnswer, now time.Time) {
 		// ko / draw: the consoles end the battle themselves. Batch 96: the bot answers their 0x100b9 and says nothing more,
 		// as a console does after a knockout; tick has the rare case where the console still waits for a command.
 		b.simOver, b.simWinner, b.plan, b.overAt = true, a.winner, nil, now
-		logging.Info("RELAY", "battle bot", aurora.Cyan(b.p.pidB), "AI says the battle is over:", a.end, "winner side", aurora.Cyan(a.winner))
+		logging.Info("RELAY", b.label(), aurora.Cyan(b.p.pidB), "AI says the battle is over:", a.end, "winner side", aurora.Cyan(a.winner))
 	}
 }
 
@@ -570,10 +602,17 @@ func (b *botSession) botCommand(out *[]outPacket, now time.Time) {
 	w := b.plan[0]
 	b.plan = b.plan[1:]
 	b.cmdOpen, b.lastMove = false, now
+	if binary.LittleEndian.Uint32(w) == idEnd {
+		b.personGaveUp(out, w)
+		return
+	}
 	b.ai.msg(botSide, w)
 	if binary.LittleEndian.Uint32(w) == idEndTurn {
 		b.sendGame(out, append(frameBody(w), botMsg(idMenu, 0)...))
 		b.botActs = false // the next command is the host's
+		if b.person != nil {
+			b.ai.look()
+		}
 		b.roundLimit(out)
 		return
 	}
@@ -592,7 +631,10 @@ func (b *botSession) endBattle(out *[]outPacket, body []byte) {
 	b.plan, b.cmdOpen = nil, false
 	b.rematch = !b.gaveUp && b.battles < b.maxBattles && b.ai.failed() == ""
 	b.sentPost, b.sentPost2 = false, false
-	logging.Info("RELAY", "battle bot", aurora.Cyan(b.p.pidB), "battle", aurora.Cyan(b.battles), "over:", b.howItEnded(body))
+	if b.person != nil {
+		b.showEnd(body)
+	}
+	logging.Info("RELAY", b.label(), aurora.Cyan(b.p.pidB), "battle", aurora.Cyan(b.battles), "over:", b.howItEnded(body))
 }
 
 // howItEnded describes the end of a battle for the log. body is the host's 0x100e5, nil after a knockout.
@@ -620,6 +662,11 @@ func (b *botSession) post(out *[]outPacket, body []byte, now time.Time) {
 		return
 	}
 	hostRematch := len(body) > 8 && body[8] == 1
+	if b.person != nil && hostRematch && b.rematch && b.ai.failed() == "" {
+		b.hostPost = true // the person decides (personTick)
+		b.person.Hurry()
+		return
+	}
 	if b.ai.failed() != "" {
 		b.rematch = false
 	}
@@ -633,21 +680,33 @@ func (b *botSession) post(out *[]outPacket, body []byte, now time.Time) {
 	case !hostRematch:
 		b.closeLater(now, "the host quit")
 	case !b.sentPost2:
-		// Both chose rematch: each side sends a second 0x100b2, then both go back to team selection.
-		b.sentPost2 = true
-		b.sendGame(out, botPost(true))
-		b.phase = bpLobby
-		b.sentTeam, b.sentGo, b.sentBundle, b.sentSideReady = false, false, false, false
-		b.nextTeam()
+		b.backToLobby(out)
 	}
+}
+
+// backToLobby: both chose rematch. Each side sends a second 0x100b2, then both go back to team selection.
+func (b *botSession) backToLobby(out *[]outPacket) {
+	b.sentPost2 = true
+	b.sendGame(out, botPost(true))
+	b.phase = bpLobby
+	b.sentTeam, b.sentGo, b.sentBundle, b.sentSideReady = false, false, false, false
+	b.nextTeam()
 }
 
 // nextTeam brings another team for the rematch (batch 105, owner: the bot rotates its teams). If none can be read it
 // keeps the one it has.
 func (b *botSession) nextTeam() {
-	team, extras, err := battlebot.PickTeamFor(b.p.pidA, b.rng, b.m.Anyone)
+	var team battlebot.Team
+	var extras [2]battlebot.Extra
+	var err error
+	if b.person != nil {
+		team, extras = b.person.Team()
+		b.person.ShowLobby()
+	} else {
+		team, extras, err = battlebot.PickTeamFor(b.p.pidA, b.rng, b.m.Anyone)
+	}
 	if err != nil {
-		logging.Warn("RELAY", "battle bot", aurora.Cyan(b.p.pidB), "keeps its team:", err.Error())
+		logging.Warn("RELAY", b.label(), aurora.Cyan(b.p.pidB), "keeps its team:", err.Error())
 		return
 	}
 	b.team = team
@@ -656,7 +715,7 @@ func (b *botSession) nextTeam() {
 		rc.botTeams = append(rc.botTeams, team.ID)
 		rc.botRows, rc.botLobby, rc.botRoster = append([]int(nil), team.Rows[:]...), append([]int(nil), team.Lobby[:]...), team.Roster
 	}
-	logging.Info("RELAY", "battle bot", aurora.Cyan(b.p.pidB), "brings team", team.ID, "for the rematch")
+	logging.Info("RELAY", b.label(), aurora.Cyan(b.p.pidB), "brings team", team.ID, "for the rematch")
 }
 
 // closeLater ends the session with a GT2 Close after botCloseDelay.
@@ -679,10 +738,13 @@ func (b *botSession) abort(out *[]outPacket, why string) {
 	if b.finished || b.phase == bpClosing {
 		return
 	}
-	logging.Warn("RELAY", "battle bot", aurora.Cyan(b.p.pidB), "ending the session:", why)
+	logging.Warn("RELAY", b.label(), aurora.Cyan(b.p.pidB), "ending the session:", why)
 	now := time.Now()
 	b.plan, b.cmdOpen = nil, false
 	b.ai.close() // no more decisions: free the AI process now
+	if b.person != nil {
+		b.showAbort(why)
+	}
 	if b.phase == bpBattle && !b.gaveUp {
 		b.gaveUp = true
 		b.queue = b.queue[:0]
@@ -738,6 +800,9 @@ func (b *botSession) tick(out *[]outPacket, now time.Time) {
 	if b.phase == bpLobby || b.phase == bpBattle {
 		b.sendWanted(out)
 	}
+	if b.person != nil {
+		b.personTick(out, now)
+	}
 	if b.phase == bpBattle {
 		if a := b.ai.take(); a != nil {
 			b.onAnswer(out, a, now)
@@ -764,7 +829,7 @@ func (b *botSession) tick(out *[]outPacket, now time.Time) {
 			b.closeLater(now, "the host did nothing for a long time")
 		}
 	}
-	if idle := now.Sub(b.lastGame); (b.phase == bpLobby || b.phase == bpPost && !b.gaveUp) && !b.lastGame.IsZero() && idle > botHostIdle {
+	if idle := now.Sub(b.lastGame); (b.phase == bpLobby || b.phase == bpPost && (!b.gaveUp || b.person != nil)) && !b.lastGame.IsZero() && idle > botHostIdle {
 		b.closeLater(now, "the host did nothing for a long time outside a battle")
 	}
 	if b.phase == bpBattle && b.hostSetup < 3 && now.Sub(b.setupAt) > botSetupWait {
@@ -808,6 +873,9 @@ func (b *botSession) finish(why string) {
 	}
 	b.finished = true
 	b.queue = nil
+	if b.person != nil {
+		b.showFinish()
+	}
 	if b.ai != nil {
 		b.ai.close()
 		if b.p.rec != nil {

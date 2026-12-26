@@ -103,6 +103,7 @@ func StartServer(reload bool) {
 	battlebot.UsedTeamsFile = "state/bot_used_teams.json"
 	battlebot.MemoryFile = "state/bot_last_fives.json"
 	battlebot.StartForgetting()
+	battlebot.SetBrowserHook(browserRoomChanged) // batch 173
 	configureStats(config.FFCStats)
 
 	if reload {

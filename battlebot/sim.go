@@ -321,7 +321,11 @@ func (p *simProc) Do(req map[string]any, timeout time.Duration) ([]Line, error) 
 		if l.Type() == "done" {
 			return out, nil
 		}
-		if len(out) > 1000 {
+		limit := 1000
+		if v, _ := req["verbose"].(bool); v { // every event of the battle so far
+			limit = 20000
+		}
+		if len(out) > limit {
 			p.Close()
 			return nil, errors.New("the AI process answer has no end")
 		}

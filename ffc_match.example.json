@@ -43,5 +43,8 @@
   "battle_bot_anyone": false,
   "battle_bot_anyone_wait_ms": 0,
   "battle_bot_remember_days": 30,
-  "battle_bot_ai_socket": ""
+  "battle_bot_ai_socket": "",
+  "browser_play": false,
+  "browser_play_profiles": [],
+  "browser_play_key": ""
 }

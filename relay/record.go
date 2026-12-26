@@ -26,6 +26,10 @@ import (
 // file under RecordDir and a one-line summary goes to the log. Profile ids only: no addresses are stored
 // (recordable takes them out of the match commands).
 
+// browserRecords is added to RecordDir for battles of a person in the browser (batch 173). Everything that reads the match records
+// (results, statistics, exports) takes them from RecordDir, so these are in none of it.
+const browserRecords = "-browser"
+
 // RecordDir is where match records are written, relative to the working directory (/opt/wfc). Empty disables
 // writing (the summary is still logged). A var so tests can point it at a temp dir.
 var RecordDir = "logs/relay"
@@ -108,6 +112,7 @@ type recorder struct {
 	botPicks   []string // batch 87: one line per battle: the counter-pick and its mix, or why the pool three were kept
 	botLobby   []int
 	botRoster  int
+	browser    bool         // batch 173: a person in the browser played the seat
 	checks     *matchChecks // batch 92: the match's message checks
 	last       time.Time    // last message from either console: the match's end (eviction comes later)
 }
@@ -324,6 +329,7 @@ type Summary struct {
 	SameRegion bool           `json:"same_region"`                       // relayed only for recording (relay_all)
 	FirstGone  int            `json:"first_silent_leg"`                  // the leg whose console went silent first (-1 unknown); see end_leg
 	Cookie     uint32         `json:"natneg_cookie"`                     // batch 81: joins the natneg log lines for this match
+	Browser    bool           `json:"browser_play,omitempty"`            // batch 173: leg 1 is a person in the browser; the battle_bot fields describe the seat
 	BattleBot  uint32         `json:"battle_bot,omitempty"`              // batch 83: leg 1 is this bot profile, played by the server
 	Ranked     *bool          `json:"ranked,omitempty"`                  // batch 83: false for a bot match (never counts for ranked)
 	BotLevel   string         `json:"battle_bot_level,omitempty"`        // batch 84: the bot's AI level
@@ -384,7 +390,7 @@ func (rc *recorder) summary(end time.Time) Summary {
 	}
 	if rc.bot != 0 {
 		no := false
-		s.BattleBot, s.Ranked = rc.bot, &no
+		s.BattleBot, s.Ranked, s.Browser = rc.bot, &no, rc.browser
 		s.BotLevel, s.BotTeam, s.BotMode = rc.botLevel, rc.botTeam, rc.botMode
 		s.BotRows, s.BotLobby, s.BotRoster, s.BotPicks, s.BotTeams = rc.botRows, rc.botLobby, rc.botRoster, rc.botPicks, rc.botTeams
 		s.BotAttack, s.BotEnd, s.BotAI = rc.botAttack, rc.botEnd, rc.botAI
@@ -430,6 +436,9 @@ func (s Summary) botNote() string {
 	if s.BattleBot == 0 {
 		return ""
 	}
+	if s.Browser {
+		return fmt.Sprintf(" | browser battle, seat %d team %s (not ranked)", s.BattleBot, s.BotTeam)
+	}
 	return fmt.Sprintf(" | battle bot %d %s level %s team %s (not ranked)", s.BattleBot, s.BotMode, s.BotLevel, s.BotTeam)
 }
 
@@ -447,7 +456,11 @@ func (rc *recorder) finish(end time.Time) {
 	if RecordDir == "" {
 		return
 	}
-	if err := writeRecord(RecordDir, s, rc.events, rc.timelines()); err != nil {
+	dir := RecordDir
+	if rc.browser {
+		dir += browserRecords
+	}
+	if err := writeRecord(dir, s, rc.events, rc.timelines()); err != nil {
 		logging.Error("RELAY", "writing match record:", err)
 		return
 	}
