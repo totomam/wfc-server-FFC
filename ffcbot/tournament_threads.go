@@ -284,6 +284,10 @@ func (b *Bot) tournamentRole(ctx context.Context, t *Tournament, create bool) st
 	}
 	if err := b.store.SetMeta(ctx, key, r.ID); err != nil {
 		log.Printf("tournament role id: %v", err)
+		if derr := b.s.GuildRoleDelete(t.GuildID, r.ID); derr != nil { // batch 168: a role the bot doesn't remember is of no use
+			log.Printf("tournament role %s: not saved and not deleted: %v", r.ID, derr)
+		}
+		return ""
 	}
 	return r.ID
 }

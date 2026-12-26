@@ -90,7 +90,7 @@ func TestBatch42AllowedPairRated(t *testing.T) {
 
 func TestBatch42SameOriginTexts(t *testing.T) {
 	n := SameOriginNote()
-	if n != "**Won't be rated:** same console or home Wi-Fi (now or in the last 30 days). Siblings? Ask a mod to allow you two." {
+	if n != "**Won't be rated** for you two right now. A mod can tell you why and may allow it." { // batch 168: public, so no reason
 		t.Fatal(n)
 	}
 	for _, s := range []string{n, CapText(CapOrigin), RatingPairReply("1", "2", true, true), RatingPairReply("1", "2", false, true),
@@ -105,7 +105,7 @@ func TestBatch42SameOriginTexts(t *testing.T) {
 			t.Fatal(s)
 		}
 	}
-	if !strings.Contains(CapText(CapOrigin), "a mod can allow it") {
+	if CapText(CapOrigin) != "(not rated; a mod can tell you why)" {
 		t.Fatal(CapText(CapOrigin))
 	}
 	// The integrity summary counts them (a count only).

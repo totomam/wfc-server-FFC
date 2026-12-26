@@ -166,6 +166,10 @@ func TestEnterCasualRefusedPostgres(t *testing.T) {
 	}
 	modesOn(b, false)
 	_, _ = s.pool.Exec(ctx, `DELETE FROM member_modes`)
+	if got := enter(); !strings.Contains(got, "at that time already") || count() != before+1 { // batch 168: not the same match twice
+		t.Errorf("twice: %q", got)
+	}
+	_, _ = s.pool.Exec(ctx, `UPDATE matches SET started_at = started_at - interval '5 minutes'`)
 	if got := enter(); !strings.HasPrefix(got, "Entered match") {
 		t.Errorf("without the modes: %q", got)
 	}

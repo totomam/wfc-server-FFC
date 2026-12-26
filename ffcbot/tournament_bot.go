@@ -1555,11 +1555,14 @@ func ApplySession(bo int, m *TMatch, sessA string, sc Score) bool {
 }
 
 // DeadlineAction: what to do with an open set at now: "a"/"b" = that player advances (the only one who pressed
-// Ready), "flag" = tell the mods, "" = nothing yet (no deadline, not passed, a session still being reported (busy),
+// Ready, with nothing played), "flag" = tell the mods, "" = nothing yet (no deadline, not passed, a session still being reported (busy),
 // already flagged).
 func DeadlineAction(m *TMatch, now time.Time, busy bool) string {
 	if m.State != TMPlayable || m.Deadline.IsZero() || now.Before(m.Deadline) || busy || m.Flagged {
 		return ""
+	}
+	if m.SessionID != 0 || m.AWins+m.BWins > 0 {
+		return "flag" // they have played: Ready says nothing about who is ahead (batch 168)
 	}
 	switch {
 	case m.ReadyA && !m.ReadyB:

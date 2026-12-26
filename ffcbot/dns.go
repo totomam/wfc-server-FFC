@@ -28,7 +28,7 @@ const (
 	// DefaultDNSPadded: the owner's DNS as the DS takes it, when the config has no dns_ip.
 	DefaultDNSPadded = "066.042.113.101"
 	// dnsNeeds: the owner's first line.
-	dnsNeeds = "Needs: Multiplayer unlocked in story. Every system needs an open or WEP Wi-Fi network (WPA won't work, even on 3DS)."
+	dnsNeeds = "Needs: Multiplayer unlocked in story. Every system needs an open or WEP Wi-Fi network (WPA won't work, even on 3DS). melonDS uses your computer's own connection."
 	// dnsBonus: the owner's news line.
 	dnsBonus = "Bonus Data: The original gifts are back."
 )

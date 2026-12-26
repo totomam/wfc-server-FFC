@@ -498,7 +498,7 @@ func (b *Bot) undoDo(g *GuildConfig, mod string, id int64) string {
 	case ActTierSet, ActTierRemove:
 		msg = b.undoTier(ctx, a, mod)
 	case ActTEdit, ActTAdd, ActTRemove, ActTCheckIn, ActTMoreTime: // batch 59: tourn59.go
-		msg = b.undoTournament(ctx, g, a)
+		msg = b.undoTournament(ctx, g, a, mod)
 	default:
 		msg = "That action can't be undone with a button."
 	}
@@ -661,6 +661,21 @@ func (b *Bot) undoBoardRemove(ctx context.Context, a ModAction) string {
 		if x.DiscordID == e.DiscordID {
 			return "They're on the board again already."
 		}
+	}
+	// Batch 168: not a banned player, and not a game they unlinked since.
+	ps, err := b.api.Profiles(ctx, e.DiscordID)
+	if err != nil {
+		return "The game server didn't answer. Try again."
+	}
+	linked := false
+	for _, p := range ps {
+		if p.Banned {
+			return "They have a banned game, so they can't be on the board."
+		}
+		linked = linked || p.ProfileID == e.ProfileID
+	}
+	if !linked {
+		return "That game isn't linked to them any more."
 	}
 	if _, err := b.store.SetLFB(ctx, e); err != nil {
 		return "Couldn't save that. Try again."

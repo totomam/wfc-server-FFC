@@ -169,6 +169,7 @@ func (b *Bot) cmdTierMod(i *discordgo.InteractionCreate, g *GuildConfig, sub str
 		b.replyEphemeral(i, fmt.Sprintf("Type a vivosaur name (up to %d characters).", vivoNameMax))
 		return
 	}
+	b.defer_(i, true) // batch 168: the mod-log posts can take longer than Discord waits
 	ctx, cancel := b.ctx()
 	defer cancel()
 	mod := i.Member.User.ID
@@ -177,22 +178,22 @@ func (b *Bot) cmdTierMod(i *discordgo.InteractionCreate, g *GuildConfig, sub str
 		switch {
 		case err != nil:
 			log.Printf("tier remove: %v", err)
-			b.replyEphemeral(i, "Couldn't save that. Try again.")
+			b.editReply(i, "Couldn't save that. Try again.")
 		case !ok:
-			b.replyEphemeral(i, "**"+escapeName(name)+"** isn't on the tier list.")
+			b.editReply(i, "**"+escapeName(name)+"** isn't on the tier list.")
 		default:
 			was := v
 			b.modAct(ctx, true, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActTierRemove, Target: v.Name, Before: tierSnap(&was), After: tierSnap(nil)}, // batch 57
 				fmt.Sprintf("%s removed **%s** (tier %s) from the tier list (in %s).", mention(mod), escapeName(v.Name),
 					escapeName(v.Tier), b.serverLabel(g.GuildID)))
-			b.replyEphemeral(i, "Removed "+VivoHead(v.Name, roster)+" from the tier list.")
+			b.editReply(i, "Removed "+VivoHead(v.Name, roster)+" from the tier list.")
 		}
 		return
 	}
 	cfg := b.cfg()
 	tier, ok := cfg.TierLabel(optString(opts, "tier"))
 	if !ok {
-		b.replyEphemeral(i, "Pick a tier from the list: "+escapeName(strings.Join(cfg.Tiers(), ", "))+".")
+		b.editReply(i, "Pick a tier from the list: "+escapeName(strings.Join(cfg.Tiers(), ", "))+".")
 		return
 	}
 	note := SanitizeVivoNote(optString(opts, "note"))
@@ -204,7 +205,7 @@ func (b *Bot) cmdTierMod(i *discordgo.InteractionCreate, g *GuildConfig, sub str
 	created, err := b.store.SetVivoTier(ctx, now)
 	if err != nil {
 		log.Printf("tier set: %v", err)
-		b.replyEphemeral(i, "Couldn't save that. Try again.")
+		b.editReply(i, "Couldn't save that. Try again.")
 		return
 	}
 	verb := "moved"
@@ -225,7 +226,7 @@ func (b *Bot) cmdTierMod(i *discordgo.InteractionCreate, g *GuildConfig, sub str
 		reply = fmt.Sprintf("Saved: **%s** is tier **%s**. It's %s: check the spelling (`/mod tier-remove` takes it off).",
 			escapeName(name), escapeName(tier), tierNotInGame)
 	}
-	b.replyEphemeral(i, reply)
+	b.editReply(i, reply)
 }
 
 // tierLabelChoices: the configured labels matching typed (autocomplete of /mod tier-set tier).

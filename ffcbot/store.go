@@ -280,7 +280,7 @@ func (s *Store) AutoWindowOpen(ctx context.Context) ([]*Match, error) {
 // NeedsReplay: a final session whose rated status isn't frozen yet (a replay failed or hasn't run).
 func (s *Store) NeedsReplay(ctx context.Context) (bool, error) {
 	var n int
-	err := s.pool.QueryRow(ctx, `SELECT count(*) FROM matches WHERE state = 'final' AND NOT frozen`).Scan(&n)
+	err := s.pool.QueryRow(ctx, `SELECT count(*) FROM matches WHERE state = 'final' AND NOT frozen AND outcome <> $1`, ClaimDNF).Scan(&n)
 	return n > 0, err
 }
 
@@ -509,25 +509,27 @@ func (s *Store) SaveReplay(ctx context.Context, players map[string]*PlayerRating
 			d.NewSide == m.NewSide && d.NewOpps == m.NewOpps && d.NewNeed == m.NewNeed &&
 			d.TierDeltaA == m.TierDeltaA && d.TierDeltaB == m.TierDeltaB && Shown(d.TierAfterA) == Shown(m.TierAfterA) &&
 			Shown(d.TierAfterB) == Shown(m.TierAfterB)
-		if m.Frozen && shownSame {
+		// A match that didn't finish is not frozen: a mod may still correct it to a score, which then counts (batch 168).
+		freeze := m.Report.Outcome != ClaimDNF
+		if m.Frozen == freeze && shownSame {
 			continue
 		}
-		// Every final session's rated status is frozen from its first replay on (elo.go).
+		// Every other final session's rated status is frozen from its first replay on (elo.go).
 		if _, err := tx.Exec(ctx, `UPDATE matches SET rated = $2, delta_a = $3, delta_b = $4, after_a = $5, after_b = $6, capped = $7,
-			frozen = true, cap_kind = $8, new_side = $9, new_opps = $10, new_need = $11, tier_delta_a = $12, tier_delta_b = $13,
+			frozen = $16, cap_kind = $8, new_side = $9, new_opps = $10, new_need = $11, tier_delta_a = $12, tier_delta_b = $13,
 			tier_after_a = $14, tier_after_b = $15 WHERE id = $1`, m.ID, d.Rated, d.DeltaA, d.DeltaB,
 			d.AfterA, d.AfterB, d.Capped, d.CapKind, d.NewSide, d.NewOpps, d.NewNeed, d.TierDeltaA, d.TierDeltaB, d.TierAfterA,
-			d.TierAfterB); err != nil {
+			d.TierAfterB, freeze); err != nil {
 			return nil, err
 		}
 		if !shownSame {
 			changed = append(changed, m.ID)
 		}
 	}
-	// Sessions no longer final (voided) lose their numbers.
-	if _, err := tx.Exec(ctx, `UPDATE matches SET rated = false, delta_a = 0, delta_b = 0, capped = false, cap_kind = '', new_side = '',
+	// Sessions no longer final (voided, disputed) lose their numbers, and are rated anew if they become final again.
+	if _, err := tx.Exec(ctx, `UPDATE matches SET rated = false, frozen = false, delta_a = 0, delta_b = 0, capped = false, cap_kind = '', new_side = '',
 		new_opps = 0, new_need = 0, tier_delta_a = 0, tier_delta_b = 0, tier_after_a = 0, tier_after_b = 0
-		WHERE state <> 'final' AND (rated OR capped)`); err != nil {
+		WHERE state <> 'final' AND (rated OR capped OR frozen)`); err != nil {
 		return nil, err
 	}
 	return changed, tx.Commit(ctx)
@@ -746,18 +748,25 @@ func (s *Store) SetMemberRank(ctx context.Context, guildID, discordID string, ra
 	return err
 }
 
+// PairDailyDrawXP: how many drawn matches of a pair give XP per server day (batch 168; their rating is unchanged).
+const PairDailyDrawXP = 3
+
 // RatedSessionXP: match XP (win/draw/loss) per player from rated sessions that started in [from, to) (zero from = no lower bound).
 func (s *Store) RatedSessionXP(ctx context.Context, from, to time.Time) (map[string]int, error) {
 	// outcome is "s<A battle wins>-<B battle wins>-<draws>" from A's side (score.go); per side: more wins = XPWin,
 	// fewer = XPLoss, equal = XPDraw.
 	rows, err := s.pool.Query(ctx, `WITH r AS (
-		SELECT a_discord, b_discord, split_part(substr(outcome, 2), '-', 1)::int AS aw, split_part(substr(outcome, 2), '-', 2)::int AS bw
-		FROM matches WHERE state = 'final' AND rated AND outcome LIKE 's%' AND ($1::timestamptz IS NULL OR started_at >= $1) AND started_at < $2)
+		SELECT a_discord, b_discord, split_part(substr(outcome, 2), '-', 1)::int AS aw, split_part(substr(outcome, 2), '-', 2)::int AS bw,
+			started_at, id
+		FROM matches WHERE state = 'final' AND rated AND outcome LIKE 's%' AND ($1::timestamptz IS NULL OR started_at >= $1) AND started_at < $2), n AS (
+		SELECT *, row_number() OVER (PARTITION BY least(a_discord, b_discord), greatest(a_discord, b_discord), aw = bw,
+			((started_at AT TIME ZONE 'America/New_York') - interval '6 hours')::date ORDER BY started_at, id) AS nth FROM r),
+	k AS (SELECT * FROM n WHERE aw <> bw OR nth <= $6)
 	SELECT d, sum(xp)::int FROM (
-		SELECT a_discord AS d, CASE WHEN aw > bw THEN $3::int WHEN aw < bw THEN $5::int ELSE $4::int END AS xp FROM r
+		SELECT a_discord AS d, CASE WHEN aw > bw THEN $3::int WHEN aw < bw THEN $5::int ELSE $4::int END AS xp FROM k
 		UNION ALL
-		SELECT b_discord, CASE WHEN bw > aw THEN $3::int WHEN bw < aw THEN $5::int ELSE $4::int END FROM r
-	) x GROUP BY d`, nullTime(from), to, XPWin, XPDraw, XPLoss)
+		SELECT b_discord, CASE WHEN bw > aw THEN $3::int WHEN bw < aw THEN $5::int ELSE $4::int END FROM k
+	) x GROUP BY d`, nullTime(from), to, XPWin, XPDraw, XPLoss, PairDailyDrawXP)
 	if err != nil {
 		return nil, err
 	}

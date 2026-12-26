@@ -126,7 +126,7 @@ func (b *Bot) fetchTierImage(ctx context.Context, a *discordgo.MessageAttachment
 	if tierImageTypes[contentType] == "" || len(data) == 0 {
 		return nil, "", "That isn't a PNG, JPEG, WEBP or GIF image."
 	}
-	return data, contentType, ""
+	return stripImageMeta(data, contentType), contentType, ""
 }
 
 // cmdTierImage: /mod tier-image image:<attachment> | remove:True (mods of any approved server).
@@ -158,18 +158,19 @@ func (b *Bot) cmdTierImage(i *discordgo.InteractionCreate, g *GuildConfig, d dis
 		b.replyEphemeral(i, "Choose one: an image, or `remove:True`.")
 		return
 	case remove:
+		b.defer_(i, true) // batch 168
 		ctx, cancel := b.ctx()
 		defer cancel()
 		ok, err := b.store.ClearTierImage(ctx)
 		switch {
 		case err != nil:
 			log.Printf("tier image remove: %v", err)
-			b.replyEphemeral(i, "Couldn't save that. Try again.")
+			b.editReply(i, "Couldn't save that. Try again.")
 		case !ok:
-			b.replyEphemeral(i, "There is no tier-list image.")
+			b.editReply(i, "There is no tier-list image.")
 		default:
 			b.modAct(ctx, true, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActTierImage}, fmt.Sprintf("%s removed the tier-list image (in %s).", mention(mod), b.serverLabel(g.GuildID)))
-			b.replyEphemeral(i, "Removed the tier-list image. `/tierlist` has no picture until a mod sets one.")
+			b.editReply(i, "Removed the tier-list image. `/tierlist` has no picture until a mod sets one.")
 		}
 		return
 	case att == nil:

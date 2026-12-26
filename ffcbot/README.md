@@ -4,6 +4,17 @@ Separate Go module (own `go.mod`, so the game server never links discordgo). It 
 through the loopback bot API (`/api/ffc/bot/*`, FFC.md "Discord bot data") and keeps its state in its own Postgres
 database. No privileged gateway intents; it cannot read chat.
 
+## Now (batch 168); everything below is the history, oldest first
+- **Players**: `/link`, `/settings` (unlink, Ranked or Casual, delete my data), `/profile`, `/code`, `/leaderboard`, `/tournament`,
+  `/help` and the buttons on the bot's posts. There is no `/unlink` or `/forget-me` command any more.
+- **Mods** (the server's mod role, or Administrator): everything under `/mod`, also in the parts below that say "head mods" or
+  "owner": transfers, unlinking, entering and correcting matches, restores, error texts, this server's channels. A mod never decides
+  their own match, pair or tournament set, and can't unlink their own banned game.
+- **Owner only**: `/admin export` and `/admin mod-role`.
+- **What is stored**: `DataPolicyText()` in `data_policy.go`.
+- **Dates**: a mod can enter a match of the last 7 days. A set's deadline goes by **Ready** only while nothing was played; after that
+  the mods decide.
+
 ## What it does (owner decisions, 2026-12-06)
 - `/link <friend code>` (any channel since batch 17a; it reads the code back with Confirm / Edit first): the player gets, privately, a one-time friend code to add in game
   within 15 minutes; when the game server sees that friend added, the profile is linked. A public "✅ @user linked

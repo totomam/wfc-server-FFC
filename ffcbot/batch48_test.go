@@ -36,7 +36,7 @@ func TestBatch48SamePerson(t *testing.T) {
 	if r.allowed("x", "y") || !r.allowed("x", "z") {
 		t.Fatal("same person must beat the allow-list")
 	}
-	if !strings.Contains(CapText(CapSamePerson), "mods marked these two accounts as one player") ||
+	if strings.Contains(CapText(CapSamePerson)+SamePersonNote(), "one player") ||
 		!strings.Contains(SamePersonNote(), "Won't be rated") {
 		t.Fatal(CapText(CapSamePerson))
 	}

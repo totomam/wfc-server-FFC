@@ -672,6 +672,14 @@ func (b *Bot) unlinkPlayerDo(i *discordgo.InteractionCreate, g *GuildConfig, pla
 			targets = append(targets, p)
 		}
 	}
+	if player == i.Member.User.ID {
+		for _, p := range targets {
+			if p.Banned { // batch 168: as for every player's own unlink
+				b.editReply(i, BannedUnlinkText)
+				return
+			}
+		}
+	}
 	if len(targets) == 0 {
 		log.Printf("mod %s unlink-player %s: no linked profile", i.Member.User.ID, player)
 		if pid == 0 {
@@ -1577,6 +1585,9 @@ func (b *Bot) disputeModded(i *discordgo.InteractionCreate, id int64) string {
 	return "Sent to the mods. They'll keep the modded ROM score or cancel the match; you'll see it on the post."
 }
 
+// claimKeep: claimOf's answer for "save nothing"; the caller answers the player.
+const claimKeep = "keep"
+
 // applyClaim records side's claim on session id under b.mu and re-renders. ok=false when it wasn't recorded (the
 // player has been told why).
 func (b *Bot) applyClaim(i *discordgo.InteractionCreate, id int64, side, claim string) bool {
@@ -1598,6 +1609,9 @@ func (b *Bot) applyClaimWith(i *discordgo.InteractionCreate, id int64, side stri
 	}
 	prev := m.Report.State
 	claim := claimOf(m)
+	if claim == claimKeep {
+		return false
+	}
 	// Batch 21: 24 h for everyone; Answer keeps the window the session has (48 h only for matches recorded with
 	// long_window before batch 21).
 	if !m.Report.Answer(side, claim, b.now()) {
