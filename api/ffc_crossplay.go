@@ -194,7 +194,7 @@ your game or your name. This is new, so tell {{OWNER}} on Discord if a battle do
 <p>対戦相手と接続できませんでした。もう一度お試しください。同じ Wi-Fi を使っている 2 台で対戦する場合は、片方を別のネットワークに接続してください。</p></details>
 <details><summary>80431</summary>
 <p>約 1 分間、対戦相手が見つかりませんでした。もう一度お試しください。</p></details>
-<p>くわしくは<a href="/ffc/errors">エラーコード一覧</a>（英語）をご覧ください。</p>
+<p>くわしくは<a href="/ffc/errors">エラーコード一覧</a>（英語）をご覧ください。保存する情報については<a href="/ffc/privacy#ja">プライバシー</a>をご覧ください。</p>
 <h2>フレンド対戦（海外版対応）</h2>
 <ol><li>おたがいに、このサーバーへ一度接続します。</li>
 <li>それぞれ、自分の「ともだちコード」をこのページの上の欄で変換します。</li>
