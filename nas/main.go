@@ -110,6 +110,7 @@ func StartServer(reload bool) {
 
 	http.HandleFunc("GET conntest.nintendowifi.net/", handleConnectionTest)
 
+	api.PlayBadWord = IsBadWord // batch 173
 	api.RegisterHandlers(http.DefaultServeMux)
 	sake.RegisterHandlers(sakeMux)
 	race.RegisterHandlers(raceMux)

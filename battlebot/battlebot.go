@@ -185,7 +185,8 @@ type Match struct {
 	hostIP    net.IP
 	resvCheck uint32
 	why       string
-	played    bool // the console connected
+	played    bool    // the console connected
+	person    *Person // batch 173: who plays the seat from the browser, nil = the battle bot
 }
 
 var (
@@ -239,6 +240,9 @@ func BeginAnyone(host, bot uint32) (*Match, error) { return begin(host, bot, tru
 
 // Mode is "anyone" or "friend".
 func (m *Match) Mode() string {
+	if m.person != nil {
+		return "browser"
+	}
 	if m.Anyone {
 		return "anyone"
 	}
@@ -246,10 +250,11 @@ func (m *Match) Mode() string {
 }
 
 func begin(host, bot uint32, anyone bool) (*Match, error) {
-	if !IsBot(bot) || host == 0 || host == bot {
+	browser := !anyone && IsBrowser(bot)
+	if !browser && !IsBot(bot) || host == 0 || host == bot {
 		return nil, ErrOff
 	}
-	if hosts := ffcmatch.GetConfig().BattleBotHosts; len(hosts) > 0 {
+	if hosts := ffcmatch.GetConfig().BattleBotHosts; len(hosts) > 0 && !browser {
 		allowed := false
 		for _, h := range hosts {
 			if h == host {
@@ -275,12 +280,24 @@ func begin(host, bot uint32, anyone bool) (*Match, error) {
 	if t, ok := lastEnd[host]; ok && now.Sub(t) < Cooldown {
 		return nil, ErrCooldown
 	}
-	if len(byHost) >= limit {
+	var person *Person
+	if browser {
+		if person = PersonOf(bot); person == nil {
+			return nil, ErrNoPerson
+		}
+	}
+	if len(byHost) >= limit || browser && browserMemoryShort() {
+		if person != nil {
+			person.SetNote("The server is busy. Your battle starts when a place is free.")
+		}
 		return nil, ErrFull
 	}
-	m := &Match{Host: host, Bot: bot, Started: now, state: Reserving, stateAt: now, Anyone: anyone}
+	if person != nil && !person.begin() {
+		return nil, ErrNoPerson // that person plays someone else now
+	}
+	m := &Match{Host: host, Bot: bot, Started: now, state: Reserving, stateAt: now, Anyone: anyone, person: person}
 	byHost[host] = m
-	logging.Notice("BATTLEBOT", "Bot", aurora.Cyan(bot), "reserving a seat with host", aurora.Cyan(host), "("+m.Mode()+") - active", aurora.Cyan(len(byHost)))
+	logging.Notice("BATTLEBOT", seatWord(bot), aurora.Cyan(bot), "reserving a seat with host", aurora.Cyan(host), "("+m.Mode()+") - active", aurora.Cyan(len(byHost)))
 	return m, nil
 }
 
@@ -336,6 +353,9 @@ func Active() int {
 	sweepLocked(Now())
 	return len(byHost)
 }
+
+// Person is who plays the seat from the browser (nil: the battle bot).
+func (m *Match) Person() *Person { return m.person }
 
 // State returns the match's stage.
 func (m *Match) State() State {
@@ -444,6 +464,13 @@ func endLocked(m *Match, why string, now time.Time) {
 	if m.Anyone && was == Playing && anyoneHook != nil {
 		anyoneHook(m.Host, m.Bot, false)
 	}
+	if m.person != nil {
+		note := "" // the one the relay left
+		if was != Playing {
+			note = "The DS did not connect. It can try again."
+		}
+		m.person.matchOver(note)
+	}
 	if byHost[m.Host] == m {
 		delete(byHost, m.Host)
 		lastEnd[m.Host] = now
@@ -451,13 +478,14 @@ func endLocked(m *Match, why string, now time.Time) {
 	if m.cookie != 0 && byCookie[m.cookie] == m {
 		delete(byCookie, m.cookie)
 	}
-	logging.Notice("BATTLEBOT", "Bot", aurora.Cyan(m.Bot), m.Mode(), "match with host", aurora.Cyan(m.Host), "ended while", was.String()+":", why,
+	logging.Notice("BATTLEBOT", seatWord(m.Bot), aurora.Cyan(m.Bot), m.Mode(), "match with host", aurora.Cyan(m.Host), "ended while", was.String()+":", why,
 		"after", now.Sub(m.Started).Round(time.Second).String())
 }
 
 // ResetForTest clears every match (tests only).
 func ResetForTest() {
 	SelfTestStateForTest(true)
+	ResetRoomsForTest()
 	mu.Lock()
 	byHost, byCookie, lastEnd = map[uint32]*Match{}, map[uint32]*Match{}, map[uint32]time.Time{}
 	mu.Unlock()

@@ -198,6 +198,13 @@ type Config struct {
 	// BattleBotAnyoneWaitMs: how long a player must have been searching before the bot joins (0 = at once). The
 	// bot never joins while another searcher is visible.
 	BattleBotAnyoneWaitMs int `json:"battle_bot_anyone_wait_ms"`
+	// BrowserPlay (batch 173, first stage): a person on the page /ffc/play plays the server's seat in a friend battle
+	// (battlebot/browser.go). Off unless true, with a key of 16 or more characters and at least one profile.
+	BrowserPlay bool `json:"browser_play"`
+	// BrowserPlayProfiles: one room each; ids from the battle bot's range that are not in battle_bot_profiles.
+	BrowserPlayProfiles []uint32 `json:"browser_play_profiles"`
+	// BrowserPlayKey: a long random word that must be in the page's link (?key=...).
+	BrowserPlayKey string `json:"browser_play_key"`
 }
 
 // Battle bot defaults (used when a key is missing or <= 0).

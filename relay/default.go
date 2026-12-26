@@ -48,6 +48,7 @@ func StartPruning() {
 		go func() {
 			for {
 				pruneRecords(dir, recDirMax, recMaxAge, time.Now())
+				pruneRecords(dir+browserRecords, recDirMax, recMaxAge, time.Now())
 				time.Sleep(24 * time.Hour)
 			}
 		}()

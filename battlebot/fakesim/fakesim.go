@@ -8,6 +8,7 @@
 // (0x100c9 + 0x100d7) for the first command of a turn, then end turn (0x100e4); after FAKE_KO_TURNS end turns the
 // battle is a knockout; FAKE_KO_ATTACK=1: the first 0x100d7 is one. FAKE_MODE makes it misbehave: stalled, die_on_start, die_on_choose, hang_on_choose, garbage_on_choose,
 // bad_wire. FAKE_BUSY=N: the first N "choose" of a process answer an error, as ffc_replay on a busy host. FAKE_V12 makes "team" answer like ffc_replay 1.2: also a fifth message, its own 0x100b4 lobby body.
+// FAKE_LEGAL (batch 173): "choose" and "state" also answer the battle's state and the waiting side's legal commands.
 package fakesim
 
 import (
@@ -159,6 +160,7 @@ func Main() {
 				break
 			}
 			side := int(req["side"].(float64))
+			fakeLegal(emit, log, (first+battles)%2)
 			setups, ends := 0, 0
 			turn := (first + battles) % 2
 			acted, attacks := 0, 0
@@ -195,6 +197,9 @@ func Main() {
 				emit(map[string]any{"type": "wire", "id": "0x100e4", "hex": endHex})
 				emit(map[string]any{"type": "bot_done", "how": "auto_end_turn"})
 			}
+		case "state":
+			fakeLegal(emit, log, (first+battles)%2)
+			emit(map[string]any{"type": "end", "reason": "recording_end"})
 		default:
 			emit(map[string]any{"type": "error", "error": "unknown op"})
 		}
@@ -202,6 +207,44 @@ func Main() {
 		out.Flush()
 	}
 	os.Exit(0)
+}
+
+// fakeLegal: three vivosaurs a side; the waiting side may use two attacks with each of its first two, also after one step of rotation.
+func fakeLegal(emit func(any), log []entry, turn int) {
+	if os.Getenv("FAKE_LEGAL") == "" {
+		return
+	}
+	attacks := 0
+	for _, e := range log {
+		if e.id == 0x100e4 {
+			turn ^= 1
+		}
+		if e.id == 0x100d7 {
+			attacks++
+			emit(map[string]any{"type": "command", "side": e.side, "actor": []int{e.side, 1}, "target": []int{1 - e.side, 2}, "skill_slot": 0})
+			emit(map[string]any{"type": "hit", "attacker": []int{e.side, 1}, "target": []int{1 - e.side, 2}, "result": "hit", "damage": 25})
+		}
+	}
+	var sides [2][]map[string]int
+	for s := range sides {
+		for slot := 1; slot <= 3; slot++ {
+			sides[s] = append(sides[s], map[string]int{"slot": slot, "row": 90 + 10*s + slot, "lp": 500 - attacks, "max_lp": 500, "zone": slot - 1, "status": 0})
+		}
+	}
+	emit(map[string]any{"type": "state", "deciding_side": turn, "state": map[string]any{"fp": []int{200, 200}, "vivosaurs": sides}})
+	var cmds []map[string]any
+	for actor := 1; actor <= 2; actor++ {
+		for skill := 0; skill < 2; skill++ {
+			for _, shift := range []int{-1, 0, 1} {
+				left := 150 - 50*skill
+				if shift != 0 {
+					left -= 5
+				}
+				cmds = append(cmds, map[string]any{"actor": []int{turn, actor}, "target": []int{1 - turn, 2}, "skill_slot": skill, "attack_id": 10 + skill, "shift": shift, "fp_left": left})
+			}
+		}
+	}
+	emit(map[string]any{"type": "legal", "side": turn, "pass": true, "commands": cmds})
 }
 
 func side1(h string, side int) string {

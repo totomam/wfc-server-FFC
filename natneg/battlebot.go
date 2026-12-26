@@ -69,7 +69,7 @@ func (session *NATNEGSession) botConnect(moduleName string, host *NATNEGClient, 
 	session.Clients[botIndex] = bot
 	host.ConnectingIndex = botIndex
 	host.ConnectAck = false
-	logging.Notice(moduleName, "Battle bot", aurora.Cyan(m.Bot), "CONNECT to host", aurora.BrightCyan(m.Host), "via the relay")
+	logging.Notice(moduleName, battlebot.SeatLabel(m.Bot), aurora.Cyan(m.Bot), "CONNECT to host", aurora.BrightCyan(m.Host), "via the relay")
 
 	endpoint, version := session.RelayEndpoint, session.Version
 	fast, slow, fastTries, maxTries := connectResend, connectSlowResend, connectFastTries, connectMaxTries
