@@ -99,6 +99,8 @@ type recorder struct {
 	botLevel   string // batch 84: its AI level, pool team id and mode (friend / anyone)
 	botTeam    string
 	botTeams   []string // batch 105: the team of each battle
+	botEnd     string   // batch 158: why the bot's side ended
+	botAI      *BotAI   // batch 158: how its AI did
 	botAttack  []bool   // batch 155: whether each battle keeps the attack rules
 	botMode    string
 	botRows    []int    // the fielded three, then the lobby five (no names, no player)
@@ -333,12 +335,24 @@ type Summary struct {
 	BotRoster  int            `json:"battle_bot_roster,omitempty"`       // batch 84: the pool entry's roster number
 	CheckHits  map[string]int `json:"check_hits,omitempty"`              // batch 92: message checks broken: "leg<i> <rule> <id>" -> times
 	BotPicks   []string       `json:"battle_bot_picks,omitempty"`        // batch 87: each battle's counter-pick (friend battles)
+	BotEnd     string         `json:"battle_bot_end,omitempty"`          // batch 158: why the bot's side ended (end_reason is the console's answer to that)
+	BotAI      *BotAI         `json:"battle_bot_ai,omitempty"`           // batch 158
 	EndReason  string         `json:"end_reason"`                        // batch 81: close | closed | idle | stopped_acking | shutdown
 	EndLeg     int            `json:"end_leg"`                           // batch 81: the leg whose console ended it (-1 none)
 	EndMs      float64        `json:"end_ms"`
 	Events     int            `json:"events"`
 	Dropped    int            `json:"events_not_kept"`
 	RecordFile string         `json:"-"`
+}
+
+// BotAI is how the bot's AI did in one session.
+type BotAI struct {
+	Decisions  int      `json:"decisions"`
+	MedianMs   int      `json:"median_ms"`
+	MaxMs      int      `json:"max_ms"`
+	AskedAgain int      `json:"asked_again,omitempty"` // it answered an error
+	Restarted  string   `json:"restarted,omitempty"`   // why its process was replaced
+	Replaced   []string `json:"replaced,omitempty"`    // moves the server did not play: battle, attack, why, what instead
 }
 
 func regionName(r xplay.Region) string {
@@ -372,7 +386,7 @@ func (rc *recorder) summary(end time.Time) Summary {
 		s.BattleBot, s.Ranked = rc.bot, &no
 		s.BotLevel, s.BotTeam, s.BotMode = rc.botLevel, rc.botTeam, rc.botMode
 		s.BotRows, s.BotLobby, s.BotRoster, s.BotPicks, s.BotTeams = rc.botRows, rc.botLobby, rc.botRoster, rc.botPicks, rc.botTeams
-		s.BotAttack = rc.botAttack
+		s.BotAttack, s.BotEnd, s.BotAI = rc.botAttack, rc.botEnd, rc.botAI
 		s.Legs[1].Role = "bot"
 	}
 	s.Cookie, s.EndReason, s.EndLeg, s.EndMs = rc.cookie, rc.endWhy, rc.endLeg, rc.ms(rc.endAt)
