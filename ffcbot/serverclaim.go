@@ -32,6 +32,8 @@ const (
 	SawUpdatedText = "The server's score was updated. Nothing was saved. Look again in a few minutes."
 	// SawAnsweredText: a press by a player who has answered already.
 	SawAnsweredText = "You already answered. Nothing was changed. To change it, select **Report score**."
+	// SawOtherText: the other player said who won since the button was shown, and the server's score says the same.
+	SawOtherText = "The other player answered in the meantime. Nothing was saved for you. Look at their answer first."
 )
 
 // ServerClaim is the claim of the score the server saw, in tier; guess = a battle in it ended by giving up. ok=false when
@@ -48,6 +50,14 @@ func ServerClaim(m *Match, tier string) (claim string, guess, ok bool) {
 	return ClaimWithTier(claim, tier), s.GA+s.GB > 0, true
 }
 
+// saidWinner: the other player's answer theirs only says who won ("I won" is saved as 1–0) and the server's claim names the
+// same winner. Confirming the exact score would then turn two answers that agree into "Scores differ" and a mod's work, so
+// Agree is the only button, as before batch 172. A tournament set has no such card: a 1–0 there is a score.
+func saidWinner(m *Match, theirs, claim string) bool {
+	sc, ok := ParseClaim(theirs)
+	return ok && m.TID == 0 && sc.Total() == 1 && SameWinner(theirs, claim)
+}
+
 // serverOffer: the server's claim for the post and whether it has the button. Not once both have answered, nor when the one
 // answer there is has the same score (Agree is that button).
 func serverOffer(m *Match) (claim string, guess, ok bool) {
@@ -60,7 +70,7 @@ func serverOffer(m *Match) (claim string, guess, ok bool) {
 		silent = ClaimA
 	}
 	claim, guess, ok = ServerClaim(m, ReportTier(m, silent))
-	if ok && (SameScore(claim, r.ClaimA) || SameScore(claim, r.ClaimB)) {
+	if ok && (SameScore(claim, r.ClaimA) || SameScore(claim, r.ClaimB) || saidWinner(m, r.ClaimA, claim) || saidWinner(m, r.ClaimB, claim)) {
 		return "", false, false
 	}
 	return claim, guess, ok
@@ -102,7 +112,7 @@ func serverCard(m *Match, side, tier, text string, comps []discordgo.MessageComp
 		mine, theirs = theirs, mine
 	}
 	claim, guess, ok := ServerClaim(m, tier)
-	if !ok || m.TID != 0 || mine != ClaimNone || SameScore(claim, theirs) {
+	if !ok || m.TID != 0 || mine != ClaimNone || SameScore(claim, theirs) || saidWinner(m, theirs, claim) {
 		return text, comps
 	}
 	line := "The game server saw: " + saysText(side, claim) + "."
@@ -125,9 +135,9 @@ func serverCard(m *Match, side, tier, text string, comps []discordgo.MessageComp
 // server says and the player hasn't answered. note is the player's answer otherwise.
 func sawClaim(side, shown string, note *string) func(m *Match) string {
 	return func(m *Match) string {
-		mine := m.Report.ClaimA
+		mine, theirs := m.Report.ClaimA, m.Report.ClaimB
 		if side == ClaimB {
-			mine = m.Report.ClaimB
+			mine, theirs = theirs, mine
 		}
 		claim, _, ok := ServerClaim(m, ClaimTier(shown))
 		switch {
@@ -137,6 +147,8 @@ func sawClaim(side, shown string, note *string) func(m *Match) string {
 			*note = SawAnsweredText
 		case !ok || claim != shown:
 			*note = SawUpdatedText
+		case !SameScore(claim, theirs) && saidWinner(m, theirs, claim):
+			*note = SawOtherText
 		default:
 			return shown
 		}

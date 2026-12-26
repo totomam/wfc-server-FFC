@@ -222,3 +222,57 @@ func TestB172KeepsAnswersPostgres(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 }
+
+// "I won" is saved as 1–0. When the server saw the same winner, its exact score isn't offered to the other player: two
+// answers that agree must not become a disagreement. Another winner, or a tournament set, keeps the button.
+func TestB172SaidWinner(t *testing.T) {
+	for _, c := range []struct {
+		saw, said string
+		tid       int64
+		offer     bool
+	}{
+		{"3-2-0-0-0-0", "s1-0-0", 0, false},
+		{"3-2-0-0-0-0", "s1-0-0/A", 0, false},
+		{"1-1-0-0-0-0", "s0-0-1", 0, false}, // "Draw"
+		{"2-3-0-0-0-0", "s1-0-0", 0, true},
+		{"3-2-0-0-0-0", "s2-1-0", 0, true},
+		{"3-2-0-0-0-0", "s1-0-0", 3, true},
+	} {
+		m := saw172(c.saw)
+		m.TID = c.tid
+		m.Report.Answer(ClaimA, c.said, t0)
+		if got := strings.Contains(strings.Join(labels172(m), "|"), "Server's score"); got != c.offer || strings.Contains(BattleText(m), "server saw") != c.offer {
+			t.Errorf("%+v: %v %s", c, got, BattleText(m))
+		}
+		if text, _ := ResultPickerFor(m, ClaimB, "", "Nate"); c.tid == 0 && strings.Contains(text, "server saw") != c.offer {
+			t.Errorf("%+v: %s", c, text)
+		}
+	}
+}
+
+// The other player says "I won" while the server's button is still on this player's screen.
+func TestB172SaidWinnerPostgres(t *testing.T) {
+	b, fd, s, serve, now := serverResultsBot(t)
+	ctx := context.Background()
+	serve(result(1, 9003, 1, 5, 6, 5, "ko", "02:15"), result(2, 9003, 2, 5, 6, 5, "ko", "02:15"))
+	*now = time.Date(2026, 12, 23, 3, 0, 0, 0, time.UTC)
+	b.pollBattles()
+	b.pollServerResults()
+	m, err := s.Match(ctx, 9003)
+	if err != nil || m.ServerShown != "2-0-0-0-0-0" {
+		t.Fatal(m, err)
+	}
+	b.onInteraction(b.s, button(testMain, member("111"), "ux:q:9003:won:none"))
+	fd.take()
+	for _, id := range []string{"rep:9003:saws2-0-0", "ux:q:9003:saw:none:s2-0-0"} {
+		b.onInteraction(b.s, button(testMain, member("222"), id))
+		out := sent17(fd.take())
+		if m, err = s.Match(ctx, 9003); err != nil || !strings.Contains(out, SawOtherText) || m.Report.ClaimA != "s1-0-0" || m.Report.ClaimB != ClaimNone {
+			t.Fatal(id, out, m.Report, err)
+		}
+	}
+	b.onInteraction(b.s, button(testMain, member("222"), "rep:9003:agreea"))
+	if m, err = s.Match(ctx, 9003); err != nil || m.Report.State != StateFinal || m.Report.Outcome != "s1-0-0" {
+		t.Fatal(m.Report, err)
+	}
+}
