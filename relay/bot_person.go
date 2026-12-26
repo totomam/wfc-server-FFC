@@ -83,6 +83,7 @@ func (b *botSession) personTick(out *[]outPacket, now time.Time) {
 	}
 	c, missed := b.person.Take()
 	if c == nil && missed == 0 {
+		b.personPost(out, now) // the person may have answered before the console asked
 		return
 	}
 	if missed >= battlebot.BrowserMissed && b.phase != bpPost {

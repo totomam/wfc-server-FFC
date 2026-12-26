@@ -435,6 +435,7 @@ func TestBrowserKnockoutAndHostLeaves(t *testing.T) {
 		t.Fatalf("result %q", p.view.Result)
 	}
 	p.answer(200, map[string]any{"kind": "rematch", "yes": true}) // before the console asks
+	time.Sleep(500 * time.Millisecond)                            // the relay has taken the answer by then
 	ds.sendApp(dsf("rematch"))
 	ds.expect(idPost)
 	ds.expect(idPost)
