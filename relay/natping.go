@@ -193,7 +193,7 @@ func (r *Relay) maybeDial(p *pair, now time.Time, out *[]outPacket) {
 	if have == nil || missing < 0 {
 		return
 	}
-	for _, a := range r.pingAddrs[p.cookie] {
+	for _, a := range knownFirst(r.pingAddrs[p.cookie], p, missing) {
 		key := a.String()
 		if old := r.links[key]; old != nil && old.outbound && old.pr != p && (!old.accepted || old.dead || now.Sub(old.lastSeen) >= liveTakeover) {
 			r.dropLink(old) // batch 96: left over from an earlier attempt
@@ -218,6 +218,26 @@ func (r *Relay) maybeDial(p *pair, now time.Time, out *[]outPacket) {
 		logging.Notice("RELAY", "connecting to the waiting console")
 		return
 	}
+}
+
+// knownFirst puts the sockets at the address the server knows for player idx of p first (batch 162).
+func knownFirst(as []*net.UDPAddr, p *pair, idx int) []*net.UDPAddr {
+	want := p.ipA
+	if idx == 1 {
+		want = p.ipB
+	}
+	if want == nil {
+		return as
+	}
+	var first, rest []*net.UDPAddr
+	for _, a := range as {
+		if want.Equal(a.IP) {
+			first = append(first, a)
+		} else {
+			rest = append(rest, a)
+		}
+	}
+	return append(first, rest...)
 }
 
 // liveTakeover is how long a connected console must have been silent before another socket of the same player may

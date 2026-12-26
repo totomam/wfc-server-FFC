@@ -34,6 +34,7 @@ type pair struct {
 	created    time.Time
 	rec        *recorder // batch 75: timing + message log for this match
 	judged     bool      // batch 76: counted once by the safety switch (connected or failed)
+	over       bool      // batch 162: it was up and one of its connections has ended
 	superseded bool      // a newer registration for the same profiles replaced this one before it connected
 	// Batch 78: dial fallback. cookie is the natneg session's (its pings carry it), firstAccept when the first
 	// console finished its handshake, dialed once the relay has connected out to the other console.
@@ -84,6 +85,7 @@ type Relay struct {
 	arrival   time.Time      // when the datagram being dispatched was read (relay processing time)
 
 	natPings        int                       // natneg connect pings answered (batch 78)
+	heardDone       map[uint32]time.Time      // natneg cookie -> when a match that was heard from was removed
 	pingAddrs       map[uint32][]*net.UDPAddr // natneg cookie -> the consoles' game sockets, from their pings (batch 78)
 	lastPingReply   map[string]time.Time      // per socket, to break the ping echo loop (batch 78, natping.go)
 	lastClosedReply map[string]time.Time      // batch 81: Closed replies to unknown addresses, rate-limited
@@ -109,6 +111,7 @@ func NewRelay(publicEndpoint string) *Relay {
 		pairs:           map[uint32]*pair{},
 		links:           map[string]*link{},
 		active:          map[*pair]bool{},
+		heardDone:       map[uint32]time.Time{},
 		pingAddrs:       map[uint32][]*net.UDPAddr{},
 		lastClosedReply: map[string]time.Time{},
 		epoch:           time.Now(),
@@ -531,6 +534,7 @@ func (r *Relay) tickLocked(now time.Time) (out []outPacket) {
 				}
 			}
 			delete(r.active, p)
+			r.noteHeard(p, now)
 			r.forgetPings(p)
 			rc := p.rec
 			p.rec = nil // no link can reach it now; write it off the lock
