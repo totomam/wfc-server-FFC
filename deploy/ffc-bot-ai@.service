@@ -3,7 +3,7 @@ Description=Battle bot AI process
 CollectMode=inactive-or-failed
 
 [Service]
-ExecStart=/opt/ffc-replay/ffc_replay116
+ExecStart=/usr/bin/python3 -IS /opt/ffc-replay/ffc_bot_ai.py /opt/ffc-replay/ffc_replay116
 Environment=FFC_SERVE=1 FFC_ROM=/opt/ffc-replay/ffc_replay_usa.pack2 TMPDIR=/tmp PATH=/usr/bin:/bin
 WorkingDirectory=/tmp
 StandardInput=socket
@@ -45,6 +45,7 @@ SystemCallArchitectures=native x86
 SystemCallFilter=@system-service
 SystemCallFilter=~@privileged
 SystemCallErrorNumber=EPERM
-TemporaryFileSystem=/var /etc /opt:ro
-BindReadOnlyPaths=/opt/ffc-replay/ffc_replay116 /opt/ffc-replay/ffc_replay_usa.pack2
+TimeoutStopSec=3
+TemporaryFileSystem=/var:ro /etc:ro /opt:ro /run:ro /srv:ro /mnt:ro /media:ro /boot:ro
+BindReadOnlyPaths=/opt/ffc-replay/ffc_bot_ai.py /opt/ffc-replay/ffc_replay116 /opt/ffc-replay/ffc_replay_usa.pack2
 UMask=0077
