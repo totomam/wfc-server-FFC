@@ -132,12 +132,17 @@ type Config struct {
 	// BattleBotAttackRules (batch 155, a trial): in this percentage of its battles the bot attacks instead of using a status move
 	// without damage against several opponents, and before it ends a turn without an attack. 0 = never, 100 = always.
 	BattleBotAttackRules int `json:"battle_bot_attack_rules_pct"`
+	// BattleBotAvoid (batch 160): species (row numbers) the bot fields in friend battles only when its other choices are clearly worse.
+	BattleBotAvoid []int `json:"battle_bot_avoid"`
 	// BattleBotRememberDays (batch 155): in friend battles the bot chooses its team by the five the player showed last time, if that
 	// was at most this many days ago. 0 = off: it goes through all teams.
 	BattleBotRememberDays int `json:"battle_bot_remember_days"`
 	// BattleBotStrongTeams (batch 155): the file with stronger teams (ffc-assets replay/bot_sets5.json) for players whose last five
 	// had two or more S or A tier vivosaurs; needs battle_bot_remember_days. "" = off.
 	BattleBotStrongTeams string `json:"battle_bot_strong_teams"`
+	// BattleBotAISocket (batch 159): the unix socket of the AI's own service (deploy/ffc-bot-ai.socket). "" = the server starts
+	// battle_bot_sim itself. The service names its own program and data file.
+	BattleBotAISocket string `json:"battle_bot_ai_socket"`
 	// BattleBotMax: at most this many bot matches at once (reserving, connecting or playing). <= 0 = 3.
 	BattleBotMax int `json:"battle_bot_max"`
 	// BattleBotJoinDelayMs: how long after a player starts hosting a friend battle the bot reserves a seat. <= 0 =

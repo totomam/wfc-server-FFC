@@ -51,7 +51,7 @@ var (
 
 // aiKey identifies what the self-test result is for.
 func aiKey(c ffcmatch.Config) string {
-	key := c.BattleBotSimPath() + "|" + c.BattleBotPackPath()
+	key := c.BattleBotSimPath() + "|" + c.BattleBotPackPath() + "|" + c.BattleBotAISocket
 	for _, p := range []string{c.BattleBotSimPath(), c.BattleBotPackPath()} {
 		if st, err := os.Stat(p); err == nil {
 			key += fmt.Sprintf("|%d.%d", st.ModTime().UnixNano(), st.Size())

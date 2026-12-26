@@ -1,0 +1,13 @@
+[Unit]
+Description=Battle bot AI: one process per connection
+
+[Socket]
+ListenStream=/run/ffc-bot-ai.sock
+Accept=yes
+SocketUser=wwfc
+SocketGroup=wwfc
+SocketMode=0600
+MaxConnections=6
+
+[Install]
+WantedBy=sockets.target

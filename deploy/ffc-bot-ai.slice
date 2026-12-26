@@ -1,0 +1,6 @@
+[Unit]
+Description=Battle bot AI processes
+
+[Slice]
+CPUWeight=5
+MemoryMax=450M

@@ -251,7 +251,7 @@ relay), `relay/bot.go` + `relay/bot_ai.go` (the bot itself, side 1). Everything 
   count, a range no player can hold; one is enough), `battle_bot_max` (3: bot matches AND AI processes at once),
   `battle_bot_join_delay_ms` (2000), `battle_bot_battles` (3: then the bot answers "quit"), `battle_bot_level`
   ("hard"; easy | normal | hard, "boss" = hard), `battle_bot_name` ("FFC Bot", ASCII, max 8), `battle_bot_sim`
-  (/opt/ffc-replay/ffc_replay115; 1.10 is the oldest that may run), `battle_bot_pack` (/opt/ffc-replay/ffc_replay_usa.pack2), `battle_bot_teams`
+  (/opt/ffc-replay/ffc_replay115; 1.15 is the oldest that should run: 1.11 to 1.14 drop a rotation with an attack), `battle_bot_pack` (/opt/ffc-replay/ffc_replay_usa.pack2), `battle_bot_teams`
   ([/opt/ffc-replay/repo/replay/tournament_teams_150.json]), `battle_bot_team_lists` ([] = every list),
   `battle_bot_decision_ms` (8000; the AI is told to answer in 5/8 of it, or in 2 s while several bot matches run), `battle_bot_mem_mb` (512, RLIMIT_AS per AI process; -1 = none),
   `battle_bot_anyone` (false), `battle_bot_anyone_wait_ms` (0), `battle_bot_hosts` ([] = everyone; else only these host
@@ -283,14 +283,23 @@ relay), `relay/bot.go` + `relay/bot_ai.go` (the bot itself, side 1). Everything 
   and remove the entry; with `battle_bot_remember_days` at 0 the file is deleted within an
   hour (not when the settings file could not be read). Entries older than the setting go every hour. Another
   `battle_bot_strong_teams` counts for a player from their next preview on. The privacy page says 30 days: change both together.
+- `battle_bot_avoid` (batch 160; [] = none): species (row numbers) that cost a three 20 points in the friend-battle pick and in the
+  choice among remembered players' rosters. For species the bot does much worse with than the model says. Battle with Anyone keeps
+  each roster's own three.
 - Attack rules (batch 155, a trial): in `battle_bot_attack_rules_pct` percent of its battles (0 = none, the default; read live
   at the start of a battle) a status move without damage (poison moves excepted) gives way to a damaging attack while two or more
   opponents are left, and when the AI ends a turn in which the bot has not attacked, the normal level's attack is played instead,
   if it has one. The relay record says which battles had them (`battle_bot_attack_rules`, one per battle).
 - Rank: the bot's 0x100ba has the rank from the host's (the lower of both players', at most 20), so both get the same FP.
+- The AI as its own service (batch 159, optional): install `deploy/ffc-bot-ai.socket`, `ffc-bot-ai@.service` and `ffc-bot-ai.slice`
+  (adjust the two file names in the service), `systemctl enable --now ffc-bot-ai.socket`, then set `battle_bot_ai_socket` to
+  `/run/ffc-bot-ai.sock` (read live; "" = the server starts the AI itself). One process per connection; it ends with the
+  connection. Limits and priority come from the units, not from `battle_bot_mem_mb`. `battle_bot_sim` and `battle_bot_pack` must
+  still name existing files, and the service must run the same ones. Not reachable = the self-test fails and the bot takes no
+  reservations.
 - Team: every battle, a rematch too, brings another pool entry; none comes twice before all have been used (kept
   over restarts in `state/bot_used_teams.json`; delete it to start over). `team` builds the bot's 0x100ba + 3x 0x100d1 (fielded `rows`/`kaseki`, the bot's name, a fresh seed per battle); the
-  lobby 0x100b4 is the template header with the bot's name, (1,row) x5 at +0xd4 and the five 0x100d1 records at +0xf8:
+  lobby 0x100b4 is the AI's own (batch 86) with the bot's name, (1,row) x5 at +0xd4 and the five 0x100d1 records at +0xf8:
   the fielded three first, then the roster's other two (`roster_rows`), or two borrowed from other pool teams. The
   vivosaurs carry the team owner's bracket name (`credit_name`, else `player`) as their nickname.
 - Friend battles: GP status 6 (hosting) with a bot friend -> after the delay, the bot joins; a (human) mutual
@@ -298,7 +307,7 @@ relay), `relay/bot.go` + `relay/bot_ai.go` (the bot itself, side 1). Everything 
   that has somebody in it. It looks every second for up to 10 minutes while the host keeps hosting (an old match with
   that host still open, 5 s after the last one, every seat taken) and tries again after a round without a connection (refused, silent or failed; at most 5). The bot sends RESERVATION v90 (type 3,
   friend) every 3 s -> RESV_OK -> NATNEG cookie -> CONNECT to the relay -> GT2 -> the game.
-- Battle with Anyone (`battle_bot_anyone`): when a US searcher's own server-browser query finds no host at all, no
+- Battle with Anyone (`battle_bot_anyone`): when a searcher's own server-browser query finds no host at all, no
   other searcher session exists, and it has searched `battle_bot_anyone_wait_ms`, the server sends it a RESERVATION
   in the first bot id's name as a QR2 client message (match type 0 = the host's dwc_mtype, from the bot's reserved
   search ID), resent every 3 s; the host's RESV_OK to that search ID comes back through SendClientMessage -> NATNEG

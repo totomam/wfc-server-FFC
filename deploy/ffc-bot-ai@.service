@@ -1,0 +1,50 @@
+[Unit]
+Description=Battle bot AI process
+CollectMode=inactive-or-failed
+
+[Service]
+ExecStart=/opt/ffc-replay/ffc_replay116
+Environment=FFC_SERVE=1 FFC_ROM=/opt/ffc-replay/ffc_replay_usa.pack2 TMPDIR=/tmp PATH=/usr/bin:/bin
+WorkingDirectory=/tmp
+StandardInput=socket
+StandardOutput=socket
+StandardError=null
+DynamicUser=yes
+Slice=ffc-bot-ai.slice
+Nice=19
+MemoryMax=300M
+MemorySwapMax=200M
+TasksMax=16
+LimitAS=512M
+LimitCORE=0
+LimitFSIZE=50M
+RuntimeMaxSec=2h
+OOMScoreAdjust=500
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateIPC=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+SystemCallArchitectures=native x86
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+SystemCallErrorNumber=EPERM
+TemporaryFileSystem=/var /etc /opt:ro
+BindReadOnlyPaths=/opt/ffc-replay/ffc_replay116 /opt/ffc-replay/ffc_replay_usa.pack2
+UMask=0077

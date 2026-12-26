@@ -5,7 +5,7 @@
 # the pack (the first live bot match failed on exactly this: the AI could not start inside the unit).
 #   ai_sandbox_check.sh [SIM] [PACK]   (defaults: the live battle_bot_sim / battle_bot_pack paths)
 set -u
-SIM=${1:-/opt/ffc-replay/ffc_replay115}
+SIM=${1:-/opt/ffc-replay/ffc_replay116}
 PACK=${2:-/opt/ffc-replay/ffc_replay_usa.pack2}
 props=()
 for k in User NoNewPrivileges ProtectSystem PrivateTmp PrivateDevices MemoryDenyWriteExecute RestrictNamespaces \
