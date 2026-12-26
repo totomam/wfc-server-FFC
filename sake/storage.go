@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 	"wwfc/common"
 	"wwfc/database"
 	"wwfc/ffccollect"
@@ -264,6 +265,22 @@ func handleStorageRequest(w http.ResponseWriter, r *http.Request) {
 
 	payload := append([]byte(xml.Header), out...)
 
+	writeStorageAnswer(moduleName, w, payload)
+}
+
+// Batch 163: a Team Plaza search can answer 54 KB, and a console on a weak Wi-Fi took more than the server's 10 s for it (it got 48 KB,
+// then an error). Only the sending gets more time, and only for long answers.
+var (
+	longAnswer        = 8 << 10
+	longAnswerTimeout = 60 * time.Second
+)
+
+func writeStorageAnswer(moduleName string, w http.ResponseWriter, payload []byte) {
+	if len(payload) > longAnswer {
+		if err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(longAnswerTimeout)); err != nil {
+			logging.Warn(moduleName, "No longer time limit for a long answer:", err)
+		}
+	}
 	w.Header().Set("Content-Type", "text/xml")
 	w.Header().Set("Content-Length", strconv.Itoa(len(payload)))
 	if _, err := w.Write(payload); err != nil {
