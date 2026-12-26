@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"wwfc/common"
@@ -84,6 +85,9 @@ func popUint32(buffer []byte, index int) (uint32, int, error) {
 // sendPacket writes a reply to the client through the frontend (a variable so tests can capture replies).
 var sendPacket = common.SendPacket
 
+// maxFields: the answer says how many fields it has in one byte.
+const maxFields = 255
+
 var regexSelfLookup = regexp.MustCompile(`^dwc_pid ?= ?(\d{1,10})$`)
 
 func handleServerListRequest(moduleName string, connIndex uint64, address string, buffer []byte) {
@@ -149,11 +153,14 @@ func handleServerListRequest(moduleName string, connIndex uint64, address string
 				continue
 			}
 
-			// Skip private fields
-			if privateField(field) {
+			// Skip private fields, and a field that is already in the list
+			if privateField(field) || slices.Contains(fieldList, field) {
 				continue
 			}
 
+			if len(fieldList) == maxFields {
+				break
+			}
 			fieldList = append(fieldList, field)
 		}
 	} else {
