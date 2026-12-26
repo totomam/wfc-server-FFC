@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"time"
+	"wwfc/battlebot"
 	"wwfc/ffchold"
 	"wwfc/ffcmatch"
 	"wwfc/filter"
@@ -30,9 +31,14 @@ func filterServers(moduleName string, servers []map[string]string, queryGame str
 	}
 
 	var filtered []map[string]string
+	playing := battlebot.PlayingWithBot() // batch 158: a player in a battle with the bot is not offered to others
 
 	for _, server := range servers {
 		if server["gamename"] != queryGame {
+			continue
+		}
+
+		if id, ok := qr2.ParseProfileID(server["dwc_pid"]); ok && playing[id] {
 			continue
 		}
 

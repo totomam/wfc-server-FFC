@@ -146,6 +146,13 @@ func handleDownloadEndpoint(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			logging.Error(moduleName, "Error writing response:", err)
 		}
+		if action == "count" || action == "list" || action == "contents" { // Bonus Data (batch 158)
+			file := ""
+			if action == "contents" {
+				file = " " + logging.SafeValue(string(fields["contents"]))
+			}
+			logging.Info(moduleName, "Bonus Data", action+file, "for", string(rhgamecd)+":", len(reply), "bytes")
+		}
 		return
 	}
 

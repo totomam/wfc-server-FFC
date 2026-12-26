@@ -316,6 +316,19 @@ func PlayingHosts() (n int) {
 	return n
 }
 
+// PlayingWithBot are the players connected to the bot now.
+func PlayingWithBot() map[uint32]bool {
+	mu.Lock()
+	defer mu.Unlock()
+	out := map[uint32]bool{}
+	for host, m := range byHost {
+		if m.state == Playing {
+			out[host] = true
+		}
+	}
+	return out
+}
+
 // Active is the number of bot matches not yet ended.
 func Active() int {
 	mu.Lock()

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -89,7 +90,14 @@ type aiDriver struct {
 	decision int
 	// batch 155, a trial: this battle keeps the two attack rules (keepClause, attackFirst); a coin decides at its start.
 	attackRules atomic.Bool
-	attacked    bool // the bot's turn has had a damaging attack or a Charge (only the driver's goroutine uses it)
+	fighting    atomic.Bool // in a battle: counted in aiFighting
+	msgs        []aiOp      // batch 158: this battle's messages, for a new process (only the driver's goroutine)
+	restarted   string      // why the process was replaced; once in a match (mu)
+	battle      int         // resets so far (only the driver's goroutine)
+	times       []int       // ms of each decision (mu)
+	asked       int         // questions asked again (mu)
+	replaced    []string    // moves not played (mu)
+	attacked    bool        // the bot's turn has had a damaging attack or a Charge (only the driver's goroutine uses it)
 	// batch 87 counter-pick: picking holds the setup back until the pick for the current lobby is made; picked is the
 	// fielded three of the last pick and pickNote how it was made (for the record and log).
 	picking  bool
@@ -154,7 +162,11 @@ func (d *aiDriver) run() {
 		case <-d.quit:
 			return
 		case op := <-d.ops:
-			if err := d.do(op); err != nil {
+			err := d.do(op)
+			if err != nil && d.restart(err) {
+				err = d.do(op)
+			}
+			if err != nil {
 				d.fail(err.Error())
 				return
 			}
@@ -277,26 +289,107 @@ func buildLobbyTeam(simBody []byte, name string, rows [5]int, recs [5][]byte) []
 	return b
 }
 
+// aiFighting is how many bot matches are in a battle: only those share the thinking time (batch 158; before, one in a lobby counted).
+var aiFighting atomic.Int32
+
+func (d *aiDriver) fight(on bool) {
+	if d.fighting.Swap(on) != on {
+		if on {
+			aiFighting.Add(1)
+		} else {
+			aiFighting.Add(-1)
+		}
+	}
+}
+
+// aiRestartWait: how long a new process may wait for the seat of the one it replaces.
+const aiRestartWait = 3 * time.Second
+
+// restart (batch 158) replaces a process that ended, hung or answered nonsense, once in a match, and tells the new one this battle
+// so far. It keeps no other state, so the battle goes on.
+func (d *aiDriver) restart(cause error) bool {
+	d.mu.Lock()
+	old, closed, again := d.sim, d.closed, d.restarted != ""
+	if !closed && !again {
+		d.restarted = cause.Error()
+	}
+	d.mu.Unlock()
+	if closed || again {
+		return false
+	}
+	logging.Warn("RELAY", "battle bot AI:", cause.Error()+"; starting a new process,", len(d.msgs), "messages")
+	d.askedAgain()
+	old.Close()
+	sim, err := battlebot.StartSim()
+	for end := time.Now().Add(aiRestartWait); errors.Is(err, battlebot.ErrSimFull) && time.Now().Before(end); { // the old one is still leaving
+		time.Sleep(50 * time.Millisecond)
+		sim, err = battlebot.StartSim()
+	}
+	if err != nil {
+		logging.Warn("RELAY", "battle bot AI: no new process:", err.Error())
+		return false
+	}
+	d.mu.Lock()
+	d.sim, closed = sim, d.closed
+	d.mu.Unlock()
+	if closed {
+		sim.Close()
+		return false
+	}
+	for _, m := range d.msgs {
+		if err := d.tell(m); err != nil {
+			logging.Warn("RELAY", "battle bot AI: the new process:", err.Error())
+			return false
+		}
+	}
+	d.askedAgain()
+	return true
+}
+
+// tell gives the AI one message of the battle.
+func (d *aiDriver) tell(op aiOp) error {
+	lines, err := d.sim.Do(map[string]any{"op": "msg", "from": op.side, "hex": op.hex}, d.timeout)
+	if err != nil {
+		return err
+	}
+	for _, l := range lines {
+		if l.Type() == "error" {
+			return errors.New("the AI refused a message: " + l.Str("error"))
+		}
+	}
+	if len(lines) == 0 || lines[0].Type() != "ok" {
+		return errors.New("the AI did not take a message")
+	}
+	return nil
+}
+
+// summary is for the match record.
+func (d *aiDriver) summary() *BotAI {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	t := slices.Clone(d.times)
+	slices.Sort(t)
+	s := &BotAI{Decisions: d.decision, AskedAgain: d.asked, Restarted: d.restarted, Replaced: slices.Clone(d.replaced)}
+	if len(t) > 0 {
+		s.MedianMs, s.MaxMs = t[len(t)/2], t[len(t)-1]
+	}
+	return s
+}
+
 func (d *aiDriver) do(op aiOp) error {
 	switch op.kind {
 	case aiMsg:
-		lines, err := d.sim.Do(map[string]any{"op": "msg", "from": op.side, "hex": op.hex}, d.timeout)
-		if err != nil {
+		if err := d.tell(op); err != nil {
 			return err
 		}
-		for _, l := range lines {
-			if l.Type() == "error" {
-				return errors.New("the AI refused a message: " + l.Str("error"))
-			}
-		}
-		if len(lines) == 0 || lines[0].Type() != "ok" {
-			return errors.New("the AI did not take a message")
-		}
+		d.msgs = append(d.msgs, op)
 	case aiReset:
 		d.attacked = false
 		if _, err := d.sim.Do(map[string]any{"op": "reset"}, d.timeout); err != nil {
 			return err
 		}
+		d.msgs = nil
+		d.battle++
 	case aiPick:
 		d.counterPick(op.opp)
 		battlebot.Remember(op.host, op.opp) // batch 155: for the next battle
@@ -308,7 +401,7 @@ func (d *aiDriver) do(op aiOp) error {
 	case aiChoose:
 		start := time.Now()
 		lines, err := d.sim.Do(map[string]any{"op": "choose", "side": botSide, "level": d.level,
-			"time_ms": thinkTime(d.timeout, battlebot.SimsRunning()).Milliseconds()}, d.timeout)
+			"time_ms": thinkTime(d.timeout, int(aiFighting.Load())).Milliseconds()}, d.timeout)
 		if err != nil {
 			return err
 		}
@@ -318,6 +411,9 @@ func (d *aiDriver) do(op aiOp) error {
 		for try := 1; errors.Is(err, errAI) && try <= aiRetries; try++ {
 			logging.Warn("RELAY", "battle bot", err.Error()+"; asking again for an easy move")
 			d.askedAgain()
+			d.mu.Lock()
+			d.asked++
+			d.mu.Unlock()
 			if lines, err = d.sim.Do(map[string]any{"op": "choose", "side": botSide, "level": "easy",
 				"time_ms": thinkTime(d.timeout, 1).Milliseconds()}, d.timeout); err != nil {
 				return err
@@ -339,6 +435,9 @@ func (d *aiDriver) do(op aiOp) error {
 		a.seq = op.seq
 		d.mu.Lock()
 		d.answer, d.lastMs = a, int(time.Since(start).Milliseconds())
+		if len(d.times) < 5000 {
+			d.times = append(d.times, d.lastMs)
+		}
 		d.decision++
 		d.mu.Unlock()
 	}
@@ -427,6 +526,11 @@ func (d *aiDriver) keepClause(a *aiAnswer, lines []Line) (*aiAnswer, error) {
 		}
 	}
 	instead := func(what string) {
+		d.mu.Lock()
+		if len(d.replaced) < 200 {
+			d.replaced = append(d.replaced, fmt.Sprintf("battle %d: attack %d (%s), %s", d.battle+1, m.Attack, why, what))
+		}
+		d.mu.Unlock()
 		logging.Info("RELAY", "battle bot "+rule+": not attack", aurora.Cyan(m.Attack), "("+why+"),", what)
 	}
 	// Weaker levels answer at once. An attack of theirs that is allowed comes first, then an attack from the list, and only then a
@@ -448,7 +552,7 @@ func (d *aiDriver) keepClause(a *aiAnswer, lines []Line) (*aiAnswer, error) {
 		b.stalled = a.stalled
 		o, attack := battlebot.ChosenMove(ls)
 		if attack && check(o) == "" && (!needDamage || battlebot.Damaging(o)) {
-			instead("the " + level + " level's move instead")
+			instead("the " + level + " level's move instead: attack " + strconv.Itoa(o.Attack))
 			return d.played(b, o, true), nil
 		}
 		if !attack && other == nil {
@@ -457,7 +561,7 @@ func (d *aiDriver) keepClause(a *aiAnswer, lines []Line) (*aiAnswer, error) {
 	}
 	b := *a
 	if o, found := battlebot.OtherMove(battlebot.LegalMoves(lines, botSide), opp); found && rule != "skips a wasted move" {
-		instead("another attack instead")
+		instead("another attack instead: " + strconv.Itoa(o.Attack))
 		b.wires = [][]byte{battlebot.AttackMessage(o)}
 		d.played(&b, o, true)
 	} else if other != nil {
@@ -754,6 +858,7 @@ func (d *aiDriver) close() {
 		return
 	}
 	d.closed = true
+	d.fight(false)
 	sim := d.sim
 	n, ms := d.decision, d.lastMs
 	d.mu.Unlock()

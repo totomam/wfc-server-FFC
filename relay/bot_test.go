@@ -520,6 +520,9 @@ func testBotFullSession(t *testing.T, reg xplay.Region) {
 	if len(ds.shown) != 2 || slices.Equal(ds.shown[0], ds.shown[1]) || len(s.BotTeams) != 2 || s.BotTeams[0] != s.BotTeam || s.BotTeams[1] == s.BotTeam {
 		t.Fatalf("teams shown %v, in the record %v", ds.shown, s.BotTeams)
 	}
+	if s.BotAI == nil || s.BotAI.Decisions < 4 || s.BotAI.MaxMs < s.BotAI.MedianMs || s.BotAI.Restarted != "" || s.BotEnd != "quit after 2 battles" {
+		t.Fatalf("AI in the record %+v, end %q", s.BotAI, s.BotEnd)
+	}
 	if on := reg == xplay.JP; !slices.Equal(s.BotAttack, []bool{on, on}) {
 		t.Fatalf("attack rules in the record %v, want %v twice", s.BotAttack, on)
 	}

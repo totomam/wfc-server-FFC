@@ -463,6 +463,7 @@ func (b *botSession) startBattle(out *[]outPacket, setup []byte) {
 	}
 	attack := rand.Intn(100) < ffcmatch.GetConfig().BattleBotAttackRules
 	b.ai.attackRules.Store(attack)
+	b.ai.fight(true)
 	if rc := b.p.rec; rc != nil && len(rc.botAttack) < 64 {
 		rc.botAttack = append(rc.botAttack, attack)
 	}
@@ -577,6 +578,7 @@ func (b *botSession) botCommand(out *[]outPacket, now time.Time) {
 // knockout.
 func (b *botSession) endBattle(out *[]outPacket, body []byte) {
 	b.phase = bpPost
+	b.ai.fight(false)
 	b.queue = b.queue[:0]
 	b.plan, b.cmdOpen = nil, false
 	b.rematch = !b.gaveUp && b.battles < b.maxBattles && b.ai.failed() == ""
@@ -799,6 +801,9 @@ func (b *botSession) finish(why string) {
 	b.queue = nil
 	if b.ai != nil {
 		b.ai.close()
+		if b.p.rec != nil {
+			b.p.rec.botEnd, b.p.rec.botAI = why, b.ai.summary()
+		}
 	}
 	b.m.End(why)
 }

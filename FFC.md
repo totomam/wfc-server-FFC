@@ -269,7 +269,8 @@ relay), `relay/bot.go` + `relay/bot_ai.go` (the bot itself, side 1). Everything 
   setups and on each of its turns and sends exactly the returned bytes (0x100c9 + 0x100d7 = two commands, one per
   0x100b9). The keepalive runs on its own while the AI thinks. AI start failure, death, an answer slower than
   battle_bot_decision_ms, an unexpected answer, a turn disagreement with the console, or a bot turn stalled 45 s ->
-  0x100e5 give-up (or a GT2 Close in the lobby) and the session ends. A host that does nothing for 15 minutes, in a
+  0x100e5 give-up (or a GT2 Close in the lobby) and the session ends. First (batch 158), once in a match, a
+  process that died, hung or answered nonsense is replaced: the new one gets the battle's messages and the battle goes on. A host that does nothing for 15 minutes, in a
   battle or outside one, or whose setup stays incomplete for 20 s, is disconnected.
 - A move the confusion clause or the wasted-move check rules out is replaced by the first allowed one of: a weaker
   level's attack, another attack from the list (not for a wasted move), a weaker level's rotation or end turn, end turn.
@@ -304,6 +305,7 @@ relay), `relay/bot.go` + `relay/bot_ai.go` (the bot itself, side 1). Everything 
   cookie -> relay, as above. While on, real Anyone guests' RESERVATION fields are logged ("RESERVATION fields (QR2)").
 - Never ranked: no QR2 group, no `ffc_battles` row, a result naming a bot is refused (`nas/dls_result.go`); the relay
   record says `battle_bot`, `ranked: false`, `battle_bot_level`, `battle_bot_team` (file/list/position),
+  `battle_bot_end` (why the bot's side ended), `battle_bot_ai` (decisions, median and longest time, moves the server replaced),
   `battle_bot_mode`, `battle_bot_rows`, `battle_bot_lobby`, `battle_bot_roster` (no names).
 - Log lines: `BATTLEBOT` (seat taken / ended and why, team pool size), `RESERVATION ... (battle bot)` /
   `(battle bot, anyone)`, `Battle bot ... joins Battle with Anyone searcher`, `battle bot ... (friend|anyone, level,

@@ -129,6 +129,7 @@ func MaybeBotAnyone(pid string) {
 func anyoneHostState(host uint32, pid string) (mtype byte, why string) {
 	// mtype: only dwc_mtype 0 searchers are joined (the Battle with Anyone query asks for "dwc_mtype = 0"), so the
 	// bot's RESERVATION says match type 0, as the host's own type.
+	playing := battlebot.PlayingWithBot() // batch 158: they may still look like searchers, but they are busy
 	mutex.Lock()
 	defer mutex.Unlock()
 	login := logins[host]
@@ -148,6 +149,9 @@ func anyoneHostState(host uint32, pid string) (mtype byte, why string) {
 	}
 	for _, o := range sessions {
 		if o == s || !o.Authenticated || o.Data["dwc_pid"] == pid || o.Data["gamename"] != ffcmatch.GameName {
+			continue
+		}
+		if id, ok := ParseProfileID(o.Data["dwc_pid"]); ok && playing[id] {
 			continue
 		}
 		if anyoneSearching(o) == "" {

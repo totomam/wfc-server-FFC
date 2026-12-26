@@ -134,6 +134,14 @@ func Main() {
 			log = append(log, entry{int(req["from"].(float64)), binary.LittleEndian.Uint32(b)})
 			emit(map[string]any{"type": "ok"})
 		case "choose":
+			// FAKE_ONCE=<file>: FAKE_MODE applies until the file exists; the process that misbehaves makes it.
+			if once := os.Getenv("FAKE_ONCE"); once != "" && mode != "" {
+				if _, err := os.Stat(once); err == nil {
+					mode = ""
+				} else {
+					_ = os.WriteFile(once, nil, 0o600)
+				}
+			}
 			switch mode {
 			case "die_on_choose":
 				os.Exit(4)
