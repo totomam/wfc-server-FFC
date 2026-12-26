@@ -11,16 +11,21 @@ import "strings"
 // in the code, change it here too. Helper agents' new /help (batch 17a) can call DataPolicyText().
 
 // DataPolicyText: "what the bot keeps and for how long" (batch 20: one short line per kind of data).
+// policyURL is the whole privacy policy: on the same site as the restore page.
+func policyURL(restore string) string {
+	return strings.TrimSuffix(restore, "/restore_fc") + "/privacy"
+}
+
 func DataPolicyText() string {
 	return strings.Join([]string{
-		"**What the bot keeps**",
+		"**What the bot keeps** (all of it: <" + policyURL(DefaultRestoreURL) + ">)",
 		"• **Links** (game, friend code, name): until unlink or forget_me (banned: until it ends). Link codes: 15 minutes.",
 		"• **Matches, battles, tournaments**: kept. After `/settings forget_me`: \"(deleted player)\".",
 		"• **Rating, levels, seasons, badges, challenges, settings, home server**: until forget_me.",
 		"• **Looking for a battle**: up to 2 hours. **Playtime**, mods' \"one player\" marks: kept.",
 		"• **Restore requests, ownership checks**: kept; IPs cleared after 1 year.",
-		"• **Usage stats** (commands, board/tournament steps, online/hour; never by whom), **mod log**: kept.",                                                       // batch 53 (wording audit W83)
-		"• **Game server**: IP addresses cleared after 1 year; friend codes, names, battle reports and device IDs kept. Scrambled network ID (no address): 30 days.", // batch 48
+		"• **Usage stats** (commands, board/tournament steps, online/hour; never by whom), **mod log**: kept.",                                                                              // batch 53 (wording audit W83)
+		"• **Game server**: IP addresses cleared after 1 year; friend codes, names, battle reports and device IDs kept; login history 2 years. Scrambled network ID (no address): 30 days.", // batch 48
 		"**Never**: your chat (the bot can't read it), DMs (it never sends any), IPs or locations in the bot.",
 	}, "\n")
 }

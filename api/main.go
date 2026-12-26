@@ -66,8 +66,9 @@ func StartServer(reload bool) {
 	sourceRepoURL = config.SourceURL
 	ffcTableCatalogDir = config.BalanceEditor.CatalogDir
 	if config.PersonalDataRetentionDays != nil {
-		privacyRetentionDays = *config.PersonalDataRetentionDays // privacy page (ffc_info_pages.go)
+		privacyRetentionDays = *config.PersonalDataRetentionDays // privacy policy (ffc_privacy_page.go)
 	}
+	privacyEmail = config.PrivacyEmail
 	privacyCountryTotals = config.FFCStats.Enabled && config.FFCStats.CountryDB != ""
 
 	// Start SQL

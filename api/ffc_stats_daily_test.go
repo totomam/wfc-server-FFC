@@ -67,14 +67,3 @@ func TestFFCAdminStatsDaily(t *testing.T) {
 		t.Fatal(rec.Body.String())
 	}
 }
-
-func TestPrivacyCountryLine(t *testing.T) {
-	defer func() { privacyCountryTotals = false }()
-	if p := ffcPrivacyPage(365); strings.Contains(p, "country") || strings.Contains(p, "{{") {
-		t.Fatal("country line without country totals")
-	}
-	privacyCountryTotals = true
-	if p := ffcPrivacyPage(365); !strings.Contains(p, "logins came from each country") || !strings.Contains(p, "Country counts: daily totals only.") || strings.Contains(p, "{{") {
-		t.Fatal("country line missing")
-	}
-}

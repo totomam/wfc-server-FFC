@@ -539,14 +539,14 @@ func TestDashboardTexts(t *testing.T) {
 
 func TestDataPolicy(t *testing.T) {
 	p := DataPolicyText()
-	for _, want := range []string{"15 minutes", "after 1 year", "device IDs kept", "ownership checks**: kept", "/settings forget_me", "can't read it", "never sends any", "IP addresses",
+	for _, want := range []string{"15 minutes", "after 1 year", "login history 2 years", "/ffc/privacy", "device IDs kept", "ownership checks**: kept", "/settings forget_me", "can't read it", "never sends any", "IP addresses",
 		"Playtime", "Restore requests", "mod log", "(deleted player)"} {
 		if !strings.Contains(p, want) {
 			t.Fatal(want)
 		}
 	}
 	// Only periods the code has: no invented ones.
-	for _, bad := range []string{"90 days", "6 months", "2 years", "deleted after 7"} {
+	for _, bad := range []string{"90 days", "6 months", "deleted after 7"} {
 		if strings.Contains(p, bad) {
 			t.Fatal(bad)
 		}

@@ -97,6 +97,16 @@ func main() {
 	}
 }
 
+func purgeLogins(db database.Connection) int {
+	n, err := db.PurgeLoginHistory()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "purge: login history:", err)
+		return 1
+	}
+	fmt.Printf("purge: login history older than %d days: %d rows deleted\n", database.LoginHistoryDays, n)
+	return 0
+}
+
 func purgeNetHistory(db database.Connection) int {
 	n, err := db.PurgeNetHistory()
 	if err != nil && strings.Contains(err.Error(), "42P01") { // the server hasn't created the table yet
@@ -124,8 +134,8 @@ func purgeMain(args []string) int {
 	db := database.Start(config)
 	defer db.Close()
 	if days <= 0 {
-		fmt.Println("purge: personalDataRetentionDays <= 0, only the network history is purged")
-		return purgeNetHistory(db)
+		fmt.Println("purge: personalDataRetentionDays <= 0, only the login and network history is purged")
+		return max(purgeLogins(db), purgeNetHistory(db))
 	}
 	// No schema DDL here (ops review 2026-12-03): under the role's lock_timeout 4 s it could fail and stop the purge.
 	// The server's own start-up migration creates the columns; until the server has run once after an upgrade, a
@@ -137,7 +147,7 @@ func purgeMain(args []string) int {
 	fmt.Printf("purge: IP addresses older than %d days: users %d, events %d, ffc_restore_requests %d rows cleared\n",
 		days, r.Users, r.Events, r.RestoreRequests)
 	// Batch 47: the 30-day network history has its own fixed window (database.NetHistoryDays).
-	netCode := purgeNetHistory(db)
+	netCode := max(purgeLogins(db), purgeNetHistory(db))
 	k, kerr := db.PurgeConsoleChecks(days)
 	if kerr != nil && strings.Contains(kerr.Error(), "42P01") {
 		kerr = nil // the server creates the table at its next start

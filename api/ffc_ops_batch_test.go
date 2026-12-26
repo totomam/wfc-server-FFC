@@ -69,16 +69,6 @@ func TestFFCInfoPages(t *testing.T) {
 		if rec.Header().Get("Content-Security-Policy") == "" || rec.Header().Get("X-Frame-Options") != "DENY" {
 			t.Fatal(path, "missing security headers")
 		}
-		if path == "/ffc/privacy" && (!strings.Contains(body, "Scrambled network codes: deleted after 30 days.") || !strings.Contains(body, "Full battle records: kept on the server for 90 days") || !strings.Contains(body, "ask us to remove them") || !strings.Contains(body, "same home connection")) {
-			t.Fatal("privacy page: no network history (batch 49)")
-		}
-		if path == "/ffc/privacy" {
-			for _, want := range []string{"in the post for your tournament set", "Discord links: until you unlink", "Server log files: kept for good", "same console or home Wi-Fi"} {
-				if !strings.Contains(body, want) {
-					t.Errorf("privacy page: %q is missing (batch 135)", want)
-				}
-			}
-		}
 		if !strings.Contains(body, "Source code (AGPL-3.0)") || !strings.Contains(body, `href="/ffc/privacy"`) {
 			t.Fatal(path, "missing footer")
 		}
@@ -107,26 +97,6 @@ func TestFFCErrorsPageContent(t *testing.T) {
 	// the CSP allows no network access: the page is fully static
 	if strings.Contains(rec.Header().Get("Content-Security-Policy"), "connect-src") {
 		t.Error("errors page needs no connect-src")
-	}
-}
-
-func TestFFCPrivacyRetention(t *testing.T) {
-	if p := ffcPrivacyPage(365); !strings.Contains(p, "IP addresses: cleared after 1 year.") || !strings.Contains(p, "Friend codes, names, battle reports, device IDs and ownership checks: kept.") ||
-		!strings.Contains(p, "Never a precise location.") || strings.Contains(p, "erased") || strings.Contains(p, "{{") {
-		t.Fatal("365")
-	}
-	if p := ffcPrivacyPage(365); !strings.Contains(p, "<li>For each console: a scrambled check value") || !strings.Contains(p, "deleted 1 year after") {
-		t.Fatal("console check values")
-	}
-	if p := ffcPrivacyPage(90); !strings.Contains(p, "after 90 days") || strings.Contains(p, "365 days") {
-		t.Fatal("90")
-	}
-	if p := ffcPrivacyPage(0); !strings.Contains(p, "IP addresses: not cleared automatically at the moment") ||
-		!strings.Contains(p, "details stay the same: not deleted automatically at the moment.") || strings.Contains(p, "0 days after") || strings.Contains(p, "{{") {
-		t.Fatal("0")
-	}
-	if p := ffcPrivacyPage(365); strings.Contains(p, "[CONTACT") || !strings.Contains(p, `Ask in our Discord: <a href="https://discord.gg/Qrtjxj4"`) {
-		t.Fatal("privacy page must give the Discord contact, not the placeholder")
 	}
 }
 

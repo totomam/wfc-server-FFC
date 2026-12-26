@@ -27,7 +27,7 @@ func TestBatch20ShortHelp(t *testing.T) {
 			case HelpMods: // mod-only: clarity over line counts
 				continue
 			case HelpPolicy:
-				check(tp.Value, s, 10, 850)
+				check(tp.Value, s, 10, 920) // batch 171: with the address of the whole policy
 			default:
 				check(tp.Value, s, 8, 600)
 			}

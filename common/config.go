@@ -75,6 +75,8 @@ type Config struct {
 	// who the restore page tells players to message in the Discord (plain text, never a link or markup). Absent =
 	// DefaultOwnerContactName. Same name as the bot's owner_contact_name.
 	OwnerContactName string `xml:"ownerContactName"`
+	// PrivacyEmail (batch 171): the address the privacy policy names besides Discord. Absent = Discord only.
+	PrivacyEmail string `xml:"privacyEmail"`
 
 	// SelfRestoreEnabled (audit 2026-11-30): kill switch for the public self-service friend-code restore
 	// (/ffc/restore_fc, /api/ffc/restore_fc). Absent or false = both return 404; the owner turns it on explicitly.
