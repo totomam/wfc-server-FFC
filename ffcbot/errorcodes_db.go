@@ -100,6 +100,11 @@ func (b *Bot) loadErrorRows() ([]ErrorRow, error) {
 		} else if n > 0 {
 			log.Printf("error table: %d unedited Wi-Fi row(s) moved to the current text", n)
 		}
+		if n, err := b.store.UpdatePlazaTexts(ctx); err != nil {
+			return nil, err
+		} else if n > 0 {
+			log.Printf("error table: %d unedited Team Plaza row(s) moved to the current text", n)
+		}
 		st.mu.Lock()
 		st.errSeeded = true
 		st.mu.Unlock()

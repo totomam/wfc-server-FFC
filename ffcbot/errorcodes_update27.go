@@ -114,3 +114,10 @@ func (s *Store) UpdateWiFiTexts(ctx context.Context) (n int, err error) {
 	}
 	return n, nil
 }
+
+// UpdatePlazaTexts (batch 164) moves the Team Plaza rows that nobody edited from batch 150's text to the built-in one. n = rows changed.
+func (s *Store) UpdatePlazaTexts(ctx context.Context) (int, error) {
+	tag, err := s.pool.Exec(ctx, `UPDATE error_codes SET fix = $1 WHERE from_code = ANY($2) AND from_code = to_code AND edited_by = '' AND fix = $3`,
+		plazaFix, []int{40455, 40755, 41155}, plazaFix150)
+	return int(tag.RowsAffected()), err
+}

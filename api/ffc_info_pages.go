@@ -73,8 +73,8 @@ your router lets the console out.</div></div>
 it is open or WEP.</div></div>
 <div class="row" data-c="40755 40455 41155"><div class="code">40755, 40455, 41155 (Team Plaza)</div>
 <div>Team Plaza lost its connection to the server. Your team is safe. The game drops that connection when you haven't
-used it for about 2 minutes. Leave Nintendo Wi-Fi Connection, connect again, and search or check your team within
-2 minutes.</div></div>
+used it for about 2 minutes. Leave Nintendo Wi-Fi Connection, connect again, and search, check or remove your team
+within 2 minutes. A Plaza battle takes longer than that, so reconnect after each one.</div></div>
 <div class="row" data-c="80430"><div class="code">80430</div>
 <div>The game couldn't reach the other player. Try again. If you and the other player are on the same home Wi-Fi,
 this is common: put one console on a different network (for example a phone hotspot).</div></div>

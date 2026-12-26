@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"wwfc/database"
+	"wwfc/ffcmatch"
 )
 
 // Batch 139: the game searches the Team Plaza with a strength range, a level range and two exact group numbers, e.g.
@@ -60,10 +61,13 @@ var getPlazaTeams = func(gameID int, table *SakeTable, tableID string, fields []
 	return getSharedRecords(gameID, table, nil, tableID, nil, fields, expr)
 }
 
-// addPlazaTeams fills found, the sorted exact matches, up to request.Max teams (24 at most). The searching player's own team is never added.
+// addPlazaTeams fills found, the sorted exact matches, up to request.Max teams (24 at most, or plaza_fill). The searching player's own team is never added.
 func addPlazaTeams(gameID int, table *SakeTable, profileID uint32, request StorageRequestCommon, found []database.SakeRecord) ([]database.SakeRecord, error) {
 	noGroups, rank, lowest, ok := plazaFilter(request.Filter)
 	room := min(int(request.Max), plazaMax)
+	if n := ffcmatch.GetConfig().PlazaFill; n > 0 {
+		room = min(room, n)
+	}
 	if !ok || len(request.OwnerIDs.Int) > 0 || request.Offset != 0 || len(found) >= room {
 		return found, nil
 	}

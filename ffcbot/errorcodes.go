@@ -50,6 +50,12 @@ const (
 	plazaFix = "Your team is safe. The game drops this connection when you haven't used it for about 2 minutes.\n" +
 		"1. Leave Nintendo Wi-Fi Connection\n" +
 		"2. Connect again\n" +
+		"3. Search, check or remove your team within 2 minutes\n" +
+		"A Plaza battle takes longer than that, so do this after each one."
+	// plazaFix150: the text before batch 164 (UpdatePlazaTexts).
+	plazaFix150 = "Your team is safe. The game drops this connection when you haven't used it for about 2 minutes.\n" +
+		"1. Leave Nintendo Wi-Fi Connection\n" +
+		"2. Connect again\n" +
 		"3. Search or check your team within 2 minutes"
 	plazaSrc = "decomp: Sake result codes (x55 = connection error) and ov000/CPSi_SslPeriodical (119.8 s); ops notes 2026-12-25"
 )

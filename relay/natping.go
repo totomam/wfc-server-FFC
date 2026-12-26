@@ -177,7 +177,7 @@ func (r *Relay) notePingAddr(cookie uint32, addr *net.UDPAddr) {
 
 // maybeDial connects out to the console of p that has not connected, when the fallback applies. Under the lock.
 func (r *Relay) maybeDial(p *pair, now time.Time, out *[]outPacket) {
-	if p.dialed || !p.hasCookie || p.bot != nil || p.firstAccept.IsZero() || now.Sub(p.firstAccept) < dialDelay {
+	if p.dialed || p.over || !p.hasCookie || p.bot != nil || p.firstAccept.IsZero() || now.Sub(p.firstAccept) < dialDelay {
 		return
 	}
 	var have *link

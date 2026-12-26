@@ -179,6 +179,9 @@ type Config struct {
 	// PlazaSeparate (batch 143): the US and the Japanese game each see only their own Team Plaza teams, as before the shared
 	// one (sake/ffc_plaza_shared.go). Read live.
 	PlazaSeparate bool `json:"plaza_separate"`
+	// PlazaFill (batch 164): a Team Plaza search that finds fewer teams than this gets others added up to this many. 0 = 24, the
+	// most the game asks for; fewer make the answer shorter (2.2 KB a team), which helps weak connections. Read live.
+	PlazaFill int `json:"plaza_fill"`
 	// BattleBotAnyoneTop (batch 87): in Battle with Anyone the bot fields one of the pool's this-many strongest teams
 	// (win_pct_vs_field). 0 = all of them, in turn (owner 2026-12-22; it was the strongest one only).
 	BattleBotAnyoneTop int `json:"battle_bot_anyone_top"`
@@ -204,7 +207,7 @@ const (
 	DefaultBattleBotMax         = 3
 	DefaultBattleBotJoinDelayMs = 2000
 	DefaultBattleBotBattles     = 3
-	DefaultBattleBotSim         = "/opt/ffc-replay/ffc_replay115"        // batch 106: 1.12 (stronger, survives bad messages, time_ms)
+	DefaultBattleBotSim         = "/opt/ffc-replay/ffc_replay117"        // batch 106: 1.12 (stronger, survives bad messages, time_ms)
 	DefaultBattleBotPack        = "/opt/ffc-replay/ffc_replay_usa.pack2" // the sparse, mapped pack (1.2+)
 	DefaultBattleBotTeams       = "/opt/ffc-replay/repo/replay/tournament_teams_150.json"
 	DefaultBattleBotDecisionMs  = 8000

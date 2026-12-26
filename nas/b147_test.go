@@ -119,7 +119,7 @@ func TestAnswerDelivery(t *testing.T) {
 
 	conn = ask() // takes the answer but never closes
 	readAll(conn)
-	expect("never closes", "no close from the console, 0 bytes unacknowledged")
+	expect("never closes", "no close within 400ms, 0 bytes unacknowledged")
 	conn.Close()
 
 	conn = ask() // gone with a reset

@@ -42,6 +42,7 @@ func (c *Connection) updateUsersUserIDGsbrcdConstraint() {
 		`CREATE INDEX IF NOT EXISTS users_last_ingamesn_idx ON public.users (last_ingamesn);`,
 	} {
 		if _, err := c.pool.Exec(ctx, stmt); err != nil {
+			migrationsFailed.Add(1)
 			logging.Error("DATABASE", "Failed to run migration:", stmt, "error:", err)
 		}
 	}
@@ -50,6 +51,7 @@ func (c *Connection) updateUsersUserIDGsbrcdConstraint() {
 	if err := c.pool.QueryRow(ctx,
 		`SELECT EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid = 'public.users'::regclass AND conname = $1)`,
 		usersUserIDGsbrcdConstraint).Scan(&alreadyExists); err != nil {
+		migrationsFailed.Add(1)
 		logging.Error("DATABASE", "Failed to check for the users (user_id, gsbrcd) unique constraint:", err)
 		// Found while testing this migration: every path below must explicitly set usersUserIDGsbrcdUnique to
 		// match what's actually true, never just leave it holding a stale value from an earlier call in this
@@ -70,6 +72,7 @@ func (c *Connection) updateUsersUserIDGsbrcdConstraint() {
 	if err := c.pool.QueryRow(ctx,
 		`SELECT count(*) FROM (SELECT 1 FROM public.users GROUP BY user_id, gsbrcd HAVING count(*) > 1) d`,
 	).Scan(&duplicateGroups); err != nil {
+		migrationsFailed.Add(1)
 		logging.Error("DATABASE", "Failed to check for duplicate (user_id, gsbrcd) rows in users:", err)
 		usersUserIDGsbrcdUnique.Store(false)
 		return
@@ -82,6 +85,7 @@ func (c *Connection) updateUsersUserIDGsbrcdConstraint() {
 		usersUserIDGsbrcdUnique.Store(false)
 		// Logins still need an index on these columns until the duplicates are resolved.
 		if _, err := c.pool.Exec(ctx, `CREATE INDEX IF NOT EXISTS `+usersUserIDGsbrcdPlainIndex+` ON public.users (user_id, gsbrcd)`); err != nil {
+			migrationsFailed.Add(1)
 			logging.Error("DATABASE", "Failed to create the plain (user_id, gsbrcd) index:", err)
 		}
 		return
@@ -90,6 +94,7 @@ func (c *Connection) updateUsersUserIDGsbrcdConstraint() {
 	if _, err := c.pool.Exec(ctx,
 		`ALTER TABLE public.users ADD CONSTRAINT `+usersUserIDGsbrcdConstraint+` UNIQUE (user_id, gsbrcd)`,
 	); err != nil {
+		migrationsFailed.Add(1)
 		logging.Error("DATABASE", "Failed to add the users (user_id, gsbrcd) unique constraint:", err)
 		usersUserIDGsbrcdUnique.Store(false)
 		return
