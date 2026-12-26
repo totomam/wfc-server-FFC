@@ -612,7 +612,14 @@ its own matches (both players linked) into `server_games` and their sum into `ma
 mods see "The game server saw A 3–2 B". Battles that ended by giving up are named apart: who gave up is the replay's guess.
 `/stats` counts final scores the server saw too, and ones it saw differently (also in the journal); a match with a guess or
 an unclear battle isn't counted. A match is compared 5 minutes after its newest result, after a poll that read everything.
-Nothing is decided or rated from it yet.
+Nothing is decided or rated from it by itself.
+
+Batch 172 (`serverclaim.go`): five minutes after the newest result the post of an open match is edited (no new ping) and shows
+"The game server saw: A 3–2 B" with **That's right**; the private who-won card has the same button. A press saves that score as the
+player's own answer, so the usual rules decide: both agree = final, one answer and 24 h = final, different answers = a mod. A player who
+has answered is never changed by it. With a give-up in the match it says "The server's guess" (the replay can't be sure who gave up);
+with a battle it couldn't tell at all there is nothing to confirm. More battles later: a new score after five more minutes, and an
+old button saves nothing. `matches.server_shown` is the score the players see. Tournament sets have the button on the post, without a tier.
 
 ### What the bot keeps
 The text players see is `DataPolicyText()` in `data_policy.go` (`/help`, "What the bot keeps"). It is the only copy: change it there.

@@ -99,6 +99,9 @@ func BattleText(m *Match) string {
 	switch r.State {
 	case StatePending:
 		t := head + "\nSelect **Report score**: who won more battles?"
+		if l := serverOfferLine(m); l != "" { // batch 172
+			t = head + l + "\nSelect **That's right**, or **Report score** if it's wrong."
+		}
 		if m.Reminder == ReminderStale {
 			t += "\n" + iconPrefix("ui_timer") + "No score yet. Report " + ts(r.ExpiresAt(), "R") + ", or this match is dropped."
 		}
@@ -119,7 +122,7 @@ func BattleText(m *Match) string {
 			who, silent, claim = m.B, m.A, r.ClaimB
 		}
 		t := fmt.Sprintf("%s\n%s reported %s.\n%s: select "+iconText("ui_check", "**Agree**")+", or **Report score** if it's wrong. Otherwise it becomes final %s.", head,
-			mention(who), claimText(m, claim), mention(silent), ts(r.FirstAt.Add(r.Window()), "R"))
+			mention(who), claimText(m, claim), mention(silent), ts(r.FirstAt.Add(r.Window()), "R")) + serverOfferLine(m)
 		if m.Reminder == ReminderWindow {
 			name := "the other player"
 			if m.ReminderNamed {
@@ -261,6 +264,9 @@ func BattleButtons(m *Match, nameA, nameB string) []discordgo.MessageComponent {
 	}
 	if r.ClaimB != ClaimNone && r.ClaimA != r.ClaimB {
 		row = append(row, discordgo.Button{Label: AgreeLabel(r.ClaimB, nameA, nameB, nameB, both), Style: discordgo.SuccessButton, CustomID: "rep:" + id + ":agreeb"})
+	}
+	if btn, ok := serverOfferButton(m); ok { // batch 172
+		row = append(row, btn)
 	}
 	// Batch 55 (U8): "Didn't finish" is on the who-won card (Report score), so the post keeps only Agree and Report
 	// score. A tournament set has no card (Report score opens the battle form), so its post keeps the button.

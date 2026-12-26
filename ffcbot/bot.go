@@ -1278,8 +1278,12 @@ func (b *Bot) ackUpdate(i *discordgo.InteractionCreate) {
 // "dnf" records Didn't finish. Checks first (answer within Discord's 3 s), then the change under b.mu.
 func (b *Bot) onReportButton(i *discordgo.InteractionCreate, customID string) {
 	_, id, answer, ok := parseCustomID(customID)
+	shown, saw := strings.CutPrefix(answer, sawAnswer) // batch 172: the server's score, in the button
+	if _, score := ParseClaim(shown); saw && score {
+		answer = sawAnswer
+	}
 	switch answer {
-	case "score", "dnf", "dispute", "disputeok", "disputekeep", "agreea", "agreeb", "fix", "mods":
+	case sawAnswer, "score", "dnf", "dispute", "disputeok", "disputekeep", "agreea", "agreeb", "fix", "mods":
 	default:
 		ok = false
 	}
@@ -1325,6 +1329,13 @@ func (b *Bot) onReportButton(i *discordgo.InteractionCreate, customID string) {
 		return
 	}
 	switch answer {
+	case sawAnswer:
+		if !saw || shown == "" {
+			b.replyEphemeral(i, StaleButtonText)
+			return
+		}
+		b.onSawButton(i, id, side, shown)
+		return
 	case "agreea", "agreeb": // batch 16: one press to agree with the other player's answer
 		by, claim := ClaimA, m.Report.ClaimA
 		if answer == "agreeb" {
