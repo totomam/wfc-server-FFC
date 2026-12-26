@@ -128,12 +128,12 @@ func ResultPickerFor(m *Match, side, tier, otherName string) (string, []discordg
 		mine, other = other, mine
 	}
 	if other == ClaimNone || other == mine || m.TID != 0 {
-		return text, comps
+		return serverCard(m, side, tier, text, comps, false) // batch 172
 	}
 	head := "**" + otherName + " says: " + saysText(side, other) + ".**\nRight? Select **That's right**. If not, pick who won."
 	agree := discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.Button{Label: "That's right", Style: discordgo.SuccessButton,
 		CustomID: uxPrefix + "q:" + strconv.FormatInt(m.ID, 10) + ":" + pickAgree + ":" + tierCode(tier) + ":" + other}}}
-	return head + "\n" + strings.TrimPrefix(text, "**Who won?**\n"), append([]discordgo.MessageComponent{agree}, comps...)
+	return serverCard(m, side, tier, head+"\n"+strings.TrimPrefix(text, "**Who won?**\n"), append([]discordgo.MessageComponent{agree}, comps...), true)
 }
 
 // saysText: another player's claim as side reads it: "you won 3–1", "you lost 1–3", "a draw 2–2" (with draws and
@@ -256,7 +256,7 @@ func (b *Bot) onQuickPick(i *discordgo.InteractionCreate, rest string) {
 		tier = t
 	}
 	switch pick {
-	case pickWon, pickLost, pickEven, pickDNF, pickCounts, pickCard, pickAgree:
+	case pickWon, pickLost, pickEven, pickDNF, pickCounts, pickCard, pickAgree, pickSaw:
 	default:
 		b.replyEphemeral(i, StaleButtonText) // Batch 52 (bot audit M14): was no answer
 		return
@@ -312,8 +312,16 @@ func (b *Bot) onQuickPick(i *discordgo.InteractionCreate, rest string) {
 		}
 		return
 	}
+	if pick == pickSaw && shown == "" {
+		b.replyEphemeral(i, StaleButtonText)
+		return
+	}
 	claim, adopted, changed := ClaimDNF, false, false
-	b.ackUpdate(i) // the card is updated with the result below
+	b.ackUpdate(i)       // the card is updated with the result below
+	if pick == pickSaw { // batch 172
+		b.pickServerScore(i, id, side, tier, shown)
+		return
+	}
 	// Batch 52 (bot audit M15): the other player's claim is read under b.mu, with the save (was: from the read
 	// above, which may be stale by then).
 	if !b.applyClaimWith(i, id, side, func(fresh *Match) string {

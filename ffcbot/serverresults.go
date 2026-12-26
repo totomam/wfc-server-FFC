@@ -17,7 +17,7 @@ import (
 // Batch 124 (bot overhaul step 3): what the game server saw of a match. The server replays every recorded battle and
 // keeps each battle's result (wwfc GET /api/ffc/bot/battle_results). The bot copies those of its own matches (both players
 // linked), shows mods the score on a score disagreement, and counts how often the players' score is the same. Nothing is
-// decided or rated from it yet.
+// decided or rated from it by itself; since batch 172 the players can confirm it (serverclaim.go).
 
 const schema124 = `
 CREATE TABLE IF NOT EXISTS server_games (
@@ -253,6 +253,7 @@ func (b *Bot) pollServerResults() {
 		}
 	}
 	b.checkServerResults()
+	b.showSettledSaw() // batch 172
 }
 
 // serverResultsPage handles one page: more = there may be another one, clean = it was handled to its end.
