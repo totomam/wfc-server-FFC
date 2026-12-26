@@ -100,7 +100,7 @@ stay with the old one.</div></div>
 connect again. If the game says a team or vivosaur name is not permitted, check the names in all three of your saved
 teams: one is enough to stop every battle. Is the name harmless? Tell us on Discord.</div></div>
 </div>
-<p id="none" class="mut" hidden>No entry for that code. Message us on Discord with the code and what you were doing.</p>
+<p id="none" class="mut" role="status" hidden>No entry for that code. Message us on Discord with the code and what you were doing.</p>
 <p class="mut">Still stuck? Ask in our Discord: <a href="https://discord.gg/Qrtjxj4" target="_blank" rel="noopener noreferrer">https://discord.gg/Qrtjxj4</a></p>
 <script>
 (function(){

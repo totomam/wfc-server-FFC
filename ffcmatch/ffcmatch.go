@@ -207,7 +207,7 @@ const (
 	DefaultBattleBotMax         = 3
 	DefaultBattleBotJoinDelayMs = 2000
 	DefaultBattleBotBattles     = 3
-	DefaultBattleBotSim         = "/opt/ffc-replay/ffc_replay117"        // batch 106: 1.12 (stronger, survives bad messages, time_ms)
+	DefaultBattleBotSim         = "/opt/ffc-replay/ffc_replay117"        // 1.17; 1.15 is the oldest that should run (FFC.md)
 	DefaultBattleBotPack        = "/opt/ffc-replay/ffc_replay_usa.pack2" // the sparse, mapped pack (1.2+)
 	DefaultBattleBotTeams       = "/opt/ffc-replay/repo/replay/tournament_teams_150.json"
 	DefaultBattleBotDecisionMs  = 8000

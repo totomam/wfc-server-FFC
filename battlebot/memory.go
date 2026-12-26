@@ -20,7 +20,7 @@ import (
 // the battle it is about to play for that. The first battle with a player, and Battle with Anyone, go through all teams as before.
 
 const (
-	rememberBest   = 20   // the bot draws one of this many best rosters
+	rememberBest   = 10   // the bot draws one of this many best rosters (batch 165: was 20; 1.7 points more by the model on recorded battles)
 	rememberStrong = 10   // ... of the stronger sets
 	rememberMax    = 5000 // players; the longest unseen go first
 	strongTier     = 2    // this many S or A tier vivosaurs in the player's five bring the stronger sets
