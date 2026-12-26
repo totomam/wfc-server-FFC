@@ -50,14 +50,14 @@ func encodeWebhookValue(value any) string {
 		return sb.String()
 	}
 
-	return "  - ``" + strings.ReplaceAll(fmt.Sprintf("%v", value), "``", "` `") + "``"
+	return "  - ``" + strings.ReplaceAll(fmt.Sprintf("%v", value), "`", "'") + "``"
 }
 
-// webhookDropKeys never leave the server in a webhook (NET-22): exact IPs, device IDs and friend codes. The
-// database event log keeps them until the retention purge (wwfc purge).
+// webhookDropKeys never leave the server in a webhook (NET-22): exact IPs, console and device IDs, save codes,
+// friend codes and Discord ids. The database event log keeps them; wwfc purge clears the IPs there.
 var webhookDropKeys = map[string]bool{
 	"ip_address": true, "ng_device_id": true, "wii_number": true, "Friend code": true, "friend_code": true,
-	"IP address": true,
+	"IP address": true, "user_id": true, "gsbrcd": true, "discord_id": true,
 }
 
 // webhookSafe returns a copy of v without webhookDropKeys, at any depth (maps and slices of maps).

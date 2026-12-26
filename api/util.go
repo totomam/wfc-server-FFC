@@ -81,15 +81,15 @@ func checkAuth(w http.ResponseWriter, r *http.Request, authInfo AuthInfo, requir
 		return true
 	}
 	ip := ffclimit.IPv6KeyBy64(clientIP(r)) // batch 37: IPv6 failures counted per /64
-	if authLimited(ip) {
-		w.Header().Set("Retry-After", strconv.Itoa(int(authFailWindow/time.Second)))
-		replyError(w, http.StatusTooManyRequests, APIErrorFailedAuthentication)
-		return false
-	}
 	if h := r.Header.Get(SecretHeader); h != "" {
 		authInfo.Secret = h
 	}
-	if !authenticate(authInfo, requiredRole) {
+	if !authenticate(authInfo, requiredRole) { // batch 167: the secret first, as in botGuard, so the right one always passes
+		if authLimited(ip) {
+			w.Header().Set("Retry-After", strconv.Itoa(int(authFailWindow/time.Second)))
+			replyError(w, http.StatusTooManyRequests, APIErrorFailedAuthentication)
+			return false
+		}
 		authFailed(ip)
 		replyError(w, http.StatusUnauthorized, APIErrorFailedAuthentication)
 		return false

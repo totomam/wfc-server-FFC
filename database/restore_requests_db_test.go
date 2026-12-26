@@ -684,7 +684,7 @@ func TestRestoreRequestsSuccessIndexPostgres(t *testing.T) {
 
 	insert := func(oldPID, newPID uint32, userID uint64, gsbrcd, status, reason string) error {
 		var id int64
-		return db.pool.QueryRow(db.ctx, queryInsertRestoreRequest, oldPID, newPID, userID, status, reason, "", "Nate", "2243-3829-9392", gsbrcd).Scan(&id)
+		return db.pool.QueryRow(db.ctx, queryInsertRestoreRequest, oldPID, newPID, userID, status, reason, "", "Nate", "4186-1182-7702", gsbrcd).Scan(&id)
 	}
 
 	if err := insert(123456789, newPID, userID, "VDEE0001", "success", ""); err != nil {

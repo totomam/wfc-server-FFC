@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS public.ffc_stage0_seen (
 	PRIMARY KEY (user_id, gamecd)
 );`
 
-const queryNoteStage0Seen = `INSERT INTO ffc_stage0_seen (user_id, gamecd) VALUES ($1, $2)
+const queryNoteStage0Seen = `INSERT INTO ffc_stage0_seen (user_id, gamecd) SELECT $1::bigint, $2::varchar WHERE EXISTS (SELECT 1 FROM users WHERE user_id = $1::bigint)
 ON CONFLICT (user_id, gamecd) DO UPDATE SET last_seen_at = CURRENT_TIMESTAMP
 WHERE ffc_stage0_seen.last_seen_at < CURRENT_TIMESTAMP - interval '1 hour'`
 
@@ -35,7 +35,7 @@ func (c *Connection) CreateStage0SeenTable() error {
 	return err
 }
 
-// NoteStage0Seen records that console userID asked a stage-0 boot manifest for game gamecd (4 characters).
+// NoteStage0Seen records (for a console with a profile here) that console userID asked a stage-0 boot manifest for game gamecd (4 characters).
 func (c *Connection) NoteStage0Seen(userID uint64, gamecd string) error {
 	ctx, cancel := c.callCtx()
 	defer cancel()

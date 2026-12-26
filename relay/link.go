@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"wwfc/ffclimit"
 	"wwfc/logging"
 	"wwfc/relay/gt2"
 	"wwfc/relay/xplay"
@@ -376,7 +377,7 @@ func (l *link) deliver(frame gt2.Frame, out *[]outPacket) {
 			l.bindToPair(pid)
 		}
 		if !l.bound {
-			logging.Warn("RELAY", "a console connected with no registered match for its profile; nothing will be forwarded")
+			l.warn("a console connected with no registered match for its profile; nothing will be forwarded")
 		}
 		l.enqueueReliable(out, gt2.TypeAccept, nil)
 		l.accepted = true
@@ -493,6 +494,13 @@ func (l *link) resendRange(out *[]outPacket, lo, hi uint16) {
 
 // bindToPair attaches this link to its match by the profile id from the console's connect string, and
 // takes this link's region from the registration.
+// warn logs a handshake warning, a few per address and minute.
+func (l *link) warn(text string) {
+	if ffclimit.Allow(ffclimit.RelayWarnLog, ffclimit.IPOf(l.addr.String())) {
+		logging.Warn("RELAY", text)
+	}
+}
+
 func (l *link) bindToPair(pid uint32) {
 	p := l.r.pairs[pid]
 	if p == nil {
@@ -504,10 +512,13 @@ func (l *link) bindToPair(pid uint32) {
 	if p.bot != nil {
 		pid = p.pidA // batch 83: the host is the only console of a bot match, always slot 0
 	}
+	if l.pr != nil && l.pr != p {
+		return // batch 167: this connection already belongs to another match
+	}
 	// Batch 82: the profile id in a connect string is public, so it is only accepted from where that player
 	// really is: the IP natneg saw for the profile, or a game socket that sent this session's natneg pings.
 	if !l.r.mayClaim(p, pid, l.addr) {
-		logging.Warn("RELAY", "a console claimed a profile in a relayed match from another address; refused")
+		l.warn("a console claimed a profile in a relayed match from another address; refused")
 		return
 	}
 	idx := 0
@@ -522,7 +533,7 @@ func (l *link) bindToPair(pid uint32) {
 	// Batch 82: a live connection is never taken over by another socket. A real reconnect (the old socket
 	// went silent) may replace it after liveTakeover.
 	if old := p.links[idx]; old != nil && old != l && old.accepted && !old.dead && time.Since(old.lastSeen) < liveTakeover {
-		logging.Warn("RELAY", "a second connection tried to take over a live relayed connection; refused")
+		l.warn("a second connection tried to take over a live relayed connection; refused")
 		return
 	}
 	l.pid = pid
@@ -647,7 +658,7 @@ func (l *link) recvUnreliable(p []byte, out *[]outPacket) {
 func (l *link) forwardMessage(reliable bool, kind uint16, msg []byte, out *[]outPacket) {
 	m := queuedMsg{reliable: reliable, kind: kind, src: l.region, data: msg}
 	now := time.Now()
-	l.rec().messageHeld(l.idx, reliable, kind, msg, now, l.curHold)
+	l.rec().messageHeld(l.idx, reliable, kind, recordable(reliable, msg), now, l.curHold)
 	if kind == 1 && l.pr != nil && l.idx >= 0 && l.idx <= 1 {
 		if l.pr.checkGameMessage(l.idx, l.region, reliable, msg) && !l.dead { // batch 92, 121
 			l.sendUnreliable(out, gt2.TypeClosed, nil)
@@ -655,8 +666,8 @@ func (l *link) forwardMessage(reliable bool, kind uint16, msg []byte, out *[]out
 			return
 		}
 	}
-	if !reliable && !isMatchCommand(msg) {
-		return // batch 92: not from the game. A lost unreliable packet is normal, so the match goes on
+	if !reliable && (!isMatchCommand(msg) || msg[8] != matchCommandPoll || len(msg) != pollSize) {
+		return // batch 92, 167: not from the game. A lost unreliable packet is normal, so the match goes on
 	}
 	if l.pr != nil && l.pr.bot != nil && l.idx == 0 {
 		l.pr.bot.receive(reliable, kind, msg, out) // batch 83: the bot is the other side
@@ -808,13 +819,24 @@ const (
 	pollSize         = 32 // in both regions
 )
 
+// recordable is msg as the match record keeps it: without the sender's own port and address, which a match command names
+// (bytes 10 to 15).
+func recordable(reliable bool, msg []byte) []byte {
+	if reliable || len(msg) < 16 || !bytes.HasPrefix(msg, matchCommandMagic) {
+		return msg
+	}
+	msg = bytes.Clone(msg)
+	clear(msg[10:16])
+	return msg
+}
+
 func isMatchCommand(p []byte) bool {
 	return len(p) >= matchCommandMin && bytes.HasPrefix(p, matchCommandMagic) &&
 		p[9] <= matchCommandData && len(p) == matchCommandMin+int(p[9])
 }
 
 // splitFrames parses a payload of kind 1 strictly (batch 92). Reliable: one or more frames, each of kind 1 and type 0
-// or 1 with a length that fits, up to exactly the end of the payload; a game message always has an id. Unreliable:
+// or 1 (the keepalive, which has no body) with a length that fits, up to exactly the end of the payload; a game message always has an id. Unreliable:
 // only a match command (verbatim: not app traffic). That is all a stock console sends (41,651 payloads in the first
 // relay records). ok=false: refuse the whole payload.
 func splitFrames(payload []byte, reliable bool) (frames []appFrame, verbatim, ok bool) {
@@ -830,7 +852,7 @@ func splitFrames(payload []byte, reliable bool) (frames []appFrame, verbatim, ok
 			return nil, false, false
 		}
 		flen := int(binary.LittleEndian.Uint16(payload[i+2:]))
-		if flen < 4 || i+flen > len(payload) || payload[i+1] == 0 && flen < 8 {
+		if flen < 4 || i+flen > len(payload) || payload[i+1] == 0 && flen < 8 || payload[i+1] == 1 && flen != 4 {
 			return nil, false, false
 		}
 		frames = append(frames, appFrame{payload[i+1], payload[i+4 : i+flen]})

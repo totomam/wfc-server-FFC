@@ -113,16 +113,17 @@ type botSession struct {
 	rng   *rand.Rand
 	phase botPhase
 
-	connected  bool
-	started    time.Time
-	lastFromDS time.Time
-	lastGame   time.Time // the host's last game message that is not a keepalive (batch 145)
-	kaOn       bool
-	nextKA     time.Time
-	queue      []botSend
-	maxBattles int
-	battles    int
-	endTurns   int // batch 87: 0x100e4s of this battle, both sides (two per round)
+	connected   bool
+	started     time.Time
+	lastFromDS  time.Time
+	lastGame    time.Time // the host's last game message that is not a keepalive (batch 145)
+	kaOn        bool
+	nextKA      time.Time
+	queue       []botSend
+	maxBattles  int
+	battles     int
+	hostActions int // batch 167: moves of the host's current turn
+	endTurns    int // batch 87: 0x100e4s of this battle, both sides (two per round)
 
 	// lobby (reset for each rematch; 0x100b3 only once per session)
 	sentReady, sentTeam, sentGo, sentBundle, sentSideReady bool
@@ -202,7 +203,7 @@ func (r *Relay) botPairFor(addr *net.UDPAddr) *pair {
 func (b *botSession) linkUp(l *link) {
 	b.ds = l
 	now := time.Now()
-	b.lastFromDS = now
+	b.lastFromDS, b.lastGame = now, now
 	if b.p.rec != nil {
 		b.p.rec.linkUp(1, now) // the bot's leg is "connected" as soon as the host is
 		b.p.rec.bot = b.p.pidB
@@ -391,6 +392,10 @@ func (b *botSession) game(out *[]outPacket, id uint32, body []byte, now time.Tim
 			b.abort(out, "the host acted during the bot's command")
 			return
 		}
+		if b.hostActions++; b.hostActions > maxHostActions {
+			b.abort(out, "too many moves in one turn")
+			return
+		}
 		b.ai.msg(0, body)
 		b.hostActs()
 	case idEndTurn:
@@ -402,6 +407,7 @@ func (b *botSession) game(out *[]outPacket, id uint32, body []byte, now time.Tim
 			b.abort(out, "the host ended the bot's turn")
 			return
 		}
+		b.hostActions = 0
 		b.ai.msg(0, body)
 		if b.roundLimit(out) {
 			return
@@ -426,6 +432,9 @@ func (b *botSession) game(out *[]outPacket, id uint32, body []byte, now time.Tim
 		b.abort(out, fmt.Sprintf("unexpected game message %#x", id))
 	}
 }
+
+// maxHostActions is far above a real turn: FP allow a handful of moves (at most 10 in 220 battles until 2026-12-26).
+const maxHostActions = 100
 
 // roundLimit counts an end turn and gives up once the battle has run battle_bot_max_rounds full rounds (batch 87:
 // the game has no turn limit, and in 3 of 30 local AI-vs-AI test battles both AIs only ended turns from round 51 on;
@@ -452,7 +461,7 @@ func (b *botSession) startBattle(out *[]outPacket, setup []byte) {
 	b.battles++
 	b.actorKnown, b.botActs, b.gaveUp, b.simOver = false, false, false, false
 	b.plan, b.cmdOpen, b.hostSetup = nil, false, 0
-	b.endTurns = 0
+	b.endTurns, b.hostActions = 0, 0
 	b.sentSideReady = false
 	b.setupAt, b.rank = time.Now(), botRank
 	if len(setup) > 0x24 && setup[0x24] >= 1 {

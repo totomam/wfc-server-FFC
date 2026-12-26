@@ -76,8 +76,13 @@ var (
 	allowDefaultDolphinKeys bool
 )
 
+// setKickCallback: qr2 may ask for a kick while its caller holds this package's lock, so the kick runs by itself.
+func setKickCallback() {
+	qr2.SetGPErrorCallback(func(profileID uint32, reason string) { go KickPlayer(profileID, reason) })
+}
+
 func StartServer(reload bool) {
-	qr2.SetGPErrorCallback(KickPlayer)
+	setKickCallback()
 
 	// Get config
 	config := common.GetConfig()

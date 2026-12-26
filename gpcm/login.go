@@ -593,7 +593,7 @@ func logProfileReturnedMismatch(userID uint64, gsbrcd string, requested, got uin
 		return false
 	}
 	logging.Event("ffc_profile_id_mismatch", map[string]any{
-		"user_id": userID, "gsbrcd": gsbrcd, "requested_profile_id": requested, "returned_profile_id": got, "reason": "returned_other",
+		"user_id": userID, "gsbrcd": common.LogSaveCode(gsbrcd), "requested_profile_id": requested, "returned_profile_id": got, "reason": "returned_other",
 	})
 	return true
 }
@@ -620,7 +620,7 @@ func (g *GameSpySession) performLoginWithDatabase(userId uint64, gsbrCode string
 		// attempt against a database.
 		if reason, ok := ffcProfileIDMismatchReason(err); ok {
 			logging.Event("ffc_profile_id_mismatch", map[string]any{
-				"user_id": userId, "gsbrcd": gsbrCode, "requested_profile_id": profileId, "reason": reason,
+				"user_id": userId, "gsbrcd": common.LogSaveCode(gsbrCode), "requested_profile_id": profileId, "reason": reason,
 			})
 		}
 		if reason, ok := stuckLoginReason(user, err); ok {

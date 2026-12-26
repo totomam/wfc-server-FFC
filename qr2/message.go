@@ -177,7 +177,8 @@ func SendClientMessage(senderIP string, destSearchID uint64, message []byte) {
 		apart := senderApart(senderIP, sender)
 		mutex.Unlock()
 		if apart {
-			logging.Notice(moduleName, "Match command: server browser and QR2 addresses differ") // batch 150
+			logging.Warn(moduleName, "Match command: server browser and QR2 addresses differ; refused") // batch 150, 167
+			return
 		}
 		if login == nil || !login.DeviceAuthenticated {
 			logging.Error(moduleName, "Sender is not device authenticated")

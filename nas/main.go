@@ -128,6 +128,8 @@ func StartServer(reload bool) {
 			IdleTimeout:  server.IdleTimeout,
 			ReadTimeout:  server.ReadTimeout,
 			WriteTimeout: server.WriteTimeout,
+
+			MaxHeaderBytes: server.MaxHeaderBytes,
 		}
 
 		go func() {
@@ -152,8 +154,18 @@ func Shutdown() {
 }
 
 func handleRequest(w http.ResponseWriter, r *http.Request) {
+	// The game's own host names have their own handlers; the /api/ paths belong to the others.
+	var hostMux *http.ServeMux
+	for regex, mux := range hostMuxes {
+		if regex.MatchString(r.Host) {
+			hostMux = mux
+			break
+		}
+	}
+	isAPI := hostMux == nil && strings.HasPrefix(r.URL.Path, "/api/")
+
 	// ROADMAP #69: per-IP limits for the game's HTTP traffic (the /api/ handlers have their own, admin = unlimited).
-	if !strings.HasPrefix(r.URL.Path, "/api/") {
+	if !isAPI {
 		rule := ffclimit.NASRequest
 		if sakeHost.MatchString(r.Host) {
 			rule = ffclimit.SAKE
@@ -165,22 +177,19 @@ func handleRequest(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if strings.HasPrefix(r.URL.Path, "/api/") {
+	if isAPI {
 		r.Body = http.MaxBytesReader(w, r.Body, maxAPIBodyBytes)
 	} else {
 		r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 	}
 
-	// Check for host-specific muxes
-	for regex, mux := range hostMuxes {
-		if regex.MatchString(r.Host) {
-			if mux == authMux {
-				// nas./naswii. only take small DWC forms (NET-16)
-				r.Body = http.MaxBytesReader(w, r.Body, maxAuthBodyBytes)
-			}
-			mux.ServeHTTP(w, r)
-			return
+	if hostMux != nil {
+		if hostMux == authMux {
+			// nas./naswii. only take small DWC forms (NET-16)
+			r.Body = http.MaxBytesReader(w, r.Body, maxAuthBodyBytes)
 		}
+		hostMux.ServeHTTP(w, r)
+		return
 	}
 
 	http.DefaultServeMux.ServeHTTP(w, r)
@@ -193,6 +202,9 @@ var (
 	nasIdleTimeout  = 20 * time.Second
 	nasWriteTimeout = 10 * time.Second
 )
+
+// nasMaxHeaderBytes bounds the header of one request (a console sends under 1 KB).
+const nasMaxHeaderBytes = 16 << 10
 
 func newNASServer(address string, h http.Handler) *http.Server {
 	return &http.Server{
@@ -207,6 +219,8 @@ func newNASServer(address string, h http.Handler) *http.Server {
 		// set their own per-request deadline: the 980 KB /ffc/patch download (api/ffc_patch.go ffcPatchWriteTimeout) and long
 		// Team Plaza answers (sake/storage.go longAnswerTimeout).
 		WriteTimeout: nasWriteTimeout,
+
+		MaxHeaderBytes: nasMaxHeaderBytes,
 	}
 }
 

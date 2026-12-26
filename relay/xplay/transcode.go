@@ -212,15 +212,15 @@ func terminateText(body []byte, r Region, segs []seg) []byte {
 	return out
 }
 
-// transcodeName handles 0x100ba: 52 bytes in both games; only US->JP shortens the sender name (UTF-8, a
-// 24-byte field at +0x0c) to 4 characters. JP->US passes through.
+// transcodeName handles 0x100ba: 52 bytes in both games; the sender name (UTF-8, a 24-byte field at +0x0c)
+// has at most 4 characters for a Japanese console. To a US console it passes through.
 func transcodeName(body []byte, from, to Region) ([]byte, bool) {
 	const size, nameOff, nameLen = 52, 0x0c, 24
 	if len(body) != size {
 		return nil, false
 	}
 	out := append([]byte(nil), body...)
-	if from == US && to == JP {
+	if to == JP { // batch 167: whichever game it comes from
 		truncUTF8(out[nameOff:nameOff+nameLen], 4)
 	} else if f := out[nameOff : nameOff+nameLen]; bytes.IndexByte(f, 0) < 0 {
 		f[len(f)-1] = 0 // batch 82: the name always ends in a NUL, whatever the sender put there

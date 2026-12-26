@@ -15,7 +15,7 @@ import (
 //
 // tournaments.json: [{"id": "cup1", "name": "November Cup", "start": "2026-11-14T18:00:00Z",
 //
-//	"end": "2026-11-15T00:00:00Z", "mode": "casual", "players": [1000000001, 1000000002, ...]}]
+//	"end": "2026-11-15T00:00:00Z", "mode": "casual", "players": [1999999990, 1999999991, ...]}]
 //
 // players = seed order; pairs are (1,2), (3,4), ... in round 1; the list is padded with byes (0) to a power of two.
 // mode = ranked | casual | all (default casual: tournament games are friend battles, #35).

@@ -891,7 +891,7 @@ func handleDSSSLHandshake(moduleName string, conn io.ReadWriter, prefix []byte) 
 
 	// Only a verified handshake becomes a resumable session (the handshake itself is accepted as before)
 	if dsCheckClientFinished(clientMAC, clientFinish, wantClientFinish) {
-		dsSessions.put(sessionID, masterSecret, VersionSSL30, dsCipherRC4MD5)
+		dsSessions.put(dsClientIP(moduleName), sessionID, masterSecret, VersionSSL30, dsCipherRC4MD5)
 		logging.Info(moduleName, "New SSL session ("+offerState+")")
 	} else {
 		logging.Warn(moduleName, "Client Finished did not verify: session not cached")

@@ -337,7 +337,7 @@ func (g *GameSpySession) botMatchMessage(cmd byte, data common.MatchCommandData,
 		if data.ResvDeny != nil {
 			reason = data.ResvDeny.ReasonString
 		}
-		if m != nil && m.Bot == bot {
+		if m != nil && m.Bot == bot && m.State() != battlebot.Playing { // a denial answers a reservation, not a running match
 			m.End("RESV_DENY " + reason)
 		}
 	case common.MatchResvWait:

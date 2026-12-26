@@ -50,7 +50,7 @@ func filterServers(moduleName string, servers []map[string]string, queryGame str
 			continue
 		}
 
-		ret, err := safeEval(tree, server, queryGame)
+		ret, err := safeEval(tree, publicFields(server), queryGame)
 		if err != nil {
 			logging.Error(moduleName, "Error evaluating filter:", err.Error())
 			return []map[string]string{}

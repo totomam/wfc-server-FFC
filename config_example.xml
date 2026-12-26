@@ -95,7 +95,7 @@
           peer address only; X-Forwarded-For is ignored). Use an SSH tunnel to reach it. Default false = reachable
           from anywhere with the API secret (the old behavior). Do not enable it behind a reverse proxy on the same
           host unless the proxy itself blocks those paths: every request would look like loopback. -->
-     <adminLoopbackOnly>false</adminLoopbackOnly>
+     <adminLoopbackOnly>true</adminLoopbackOnly>
 
      <!-- Source code link (AGPL-3.0 section 13) shown in the footer of the HTML pages (/ffc/restore_fc, /ffc/patch,
           /ffc/widget) together with the running commit. Point it at your fork's public repository. -->
@@ -143,11 +143,10 @@
           checking the logs for a while and confirming real players aren't hitting false mismatches. -->
      <qr2StrictIP>false</qr2StrictIP>
 
-     <!-- Batch 37 (red team S1): a QR2 session claiming a profile from outside the /24 (IPv6: /64) of that profile's
-          GP login. off = not checked (old behaviour); watch (default) = allowed, but logged with the profile id only
-          and counted (event qr2_ip_check, "qr2_ip_check" in /api/ffc/admin/dashboard); enforce = refused. Run watch
-          until the counts show no real player is hit, then switch to enforce. -->
-     <qr2IPCheck>watch</qr2IPCheck>
+     <!-- Batch 37: a QR2 session has to come from the network (IPv4 /24, IPv6 /64) of the profile's GP login.
+          enforce = others are refused (what the live server uses); watch = only logged and counted (event qr2_ip_check);
+          off = not compared. -->
+     <qr2IPCheck>enforce</qr2IPCheck>
 
      <!-- Batch 37 (red team S1): enforce (default) = a QR2 session is authenticated only by the correct challenge
           reply; log = any reply authenticates, the check is only logged (the old behaviour; rollback switch). -->
@@ -212,7 +211,7 @@
                <!-- Multiple <webhook> elements can be added here -->
                <webhook>
                     <!-- Enable sending events to this webhook -->
-                    <enabled>true</enabled>
+                    <enabled>false</enabled>
                     <!-- The URL of the webhook to send events to -->
                     <url>https://discord.com/api/webhooks/...</url>
                     <!-- The author tag to be displayed in the webhook embed, can be omitted -->

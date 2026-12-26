@@ -13,7 +13,7 @@ import (
 // authenticated only by the correct reply (config.xml <qr2ChallengeCheck>log</qr2ChallengeCheck> = the old
 // behaviour: any reply, the result only logged). The secret keys are public (game_list.tsv), so this does not prove
 // the game; it proves the reply came from whoever RECEIVED the random challenge at the session's address, so a
-// spoofed source can no longer authenticate a session. A game without a key (or a failing lookup) is not checked.
+// spoofed source can't authenticate a session. A game without a key is refused.
 //
 // The algorithm is GameSpy's "gsmsalg": a modified RC4 (the PRGA index also advances by each plaintext byte) keyed
 // with the game's secret key from game_list.tsv, run over the challenge string the server sent, plus one trailing
@@ -93,8 +93,7 @@ func checkChallengeReply(gameName, challenge string, packet []byte) challengeChe
 var challengeEnforced = true
 
 // logChallengeCheck logs the result of checkChallengeReply and returns it. It contains its own panics (game_list.tsv
-// lookup): a failed check counts as challengeUnknownGame (not checked), so an internal problem never locks every
-// player out of matchmaking.
+// lookup): a failed check counts as challengeUnknownGame.
 func logChallengeCheck(moduleName, gameName, challenge string, packet []byte) (result challengeCheck) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -109,15 +108,15 @@ func logChallengeCheck(moduleName, gameName, challenge string, packet []byte) (r
 	case challengeMismatch:
 		logging.Warn(moduleName, "QR2 challenge MISMATCH", aurora.Cyan(gameName), "reply length", aurora.Cyan(len(challengeReplyBody(packet))))
 	case challengeUnknownGame:
-		logging.Info(moduleName, "QR2 challenge not checked: no secret key for game", aurora.Cyan(gameName))
+		logging.Info(moduleName, "QR2 challenge: no secret key for game", aurora.Cyan(gameName))
 	}
 	return result
 }
 
-// challengeAccepted: whether a CHALLENGE reply authenticates the session (a mismatch does not, unless the check is
-// switched to log only).
+// challengeAccepted: whether a CHALLENGE reply authenticates the session. Only the right one does, so a game without a key
+// can't be played (unless the check is switched to log only).
 func challengeAccepted(moduleName, gameName, challenge string, packet []byte) bool {
-	if logChallengeCheck(moduleName, gameName, challenge, packet) != challengeMismatch {
+	if logChallengeCheck(moduleName, gameName, challenge, packet) == challengeOK {
 		return true
 	}
 	if !challengeEnforced {

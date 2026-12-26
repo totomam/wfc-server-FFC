@@ -38,8 +38,20 @@ func ffcStatStringValid(statstring string) bool {
 	if !strings.HasPrefix(statstring, "/") {
 		return false
 	}
+	if strings.Contains(statstring, "|") {
+		return false // the separator of the whole status line
+	}
 	parts := strings.Split(statstring[1:], "/")
+	if n := len(parts); n > 0 && n%2 == 1 && parts[n-1] == "" {
+		parts = parts[:n-1] // a closing slash
+	}
+	if len(parts)%2 != 0 {
+		return false
+	}
 	for i := 1; i < len(parts); i += 2 {
+		if !ffcStatusKey(parts[i-1]) {
+			return false
+		}
 		if parts[i-1] == "VER" {
 			if !ffcDecimal(parts[i], ffcMaxVerValueLen) {
 				return false
@@ -47,6 +59,19 @@ func ffcStatStringValid(statstring string) bool {
 			continue
 		}
 		if len(parts[i]) > ffcMaxStatusValueLen {
+			return false
+		}
+	}
+	return true
+}
+
+// ffcStatusKey: the game's keys are three capital letters (SCM, SCN, VER, LCK).
+func ffcStatusKey(k string) bool {
+	if len(k) != 3 {
+		return false
+	}
+	for i := 0; i < 3; i++ {
+		if k[i] < 'A' || k[i] > 'Z' {
 			return false
 		}
 	}

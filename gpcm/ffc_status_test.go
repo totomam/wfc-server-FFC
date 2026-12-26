@@ -57,6 +57,10 @@ func TestFFCStatusCaps(t *testing.T) {
 		{"non-digit-ver", "/VER/12ab", "MO=1:NAME=Dino", false},
 		{"9-char-name", "/VER/90", "MO=1:NAME=ABCDEFGHI", false},
 		{"bad-loc-shape", "/VER/90", "MO=X:NAME=A", false},
+		{"closing-slash", "/SCM/1/SCN/0/", "MO=1:NAME=HUNTER", true},
+		{"long-key", "/SCMSCMSCMSCMSCM/1", "MO=1:NAME=HUNTER", false},
+		{"key-without-value", "/SCM/1/" + strings.Repeat("A", 12), "MO=1:NAME=HUNTER", false},
+		{"separator", "/SCM/1|/VER/90", "MO=1:NAME=HUNTER", false},
 		{"old-underscore-shape", "/VER/90", "MO_1_NAME_HUNTER", false},
 	}
 	for _, c := range cases {
@@ -146,5 +150,18 @@ func TestFFCStatusJapaneseName(t *testing.T) {
 				t.Fatalf("relayed status %q lacks the original bytes of %q", sent[0], c.loc)
 			}
 		})
+	}
+}
+
+// The status itself is a small number.
+func TestB167StatusNumber(t *testing.T) {
+	for status, relayed := range map[string]bool{"0": true, "1": true, "6": true, "": false, "123": false, "1|ss|x": false, "a": false} {
+		g, _ := dentalPair(t)
+		c := statusCmd("/SCM/1", "MO=1:NAME=HUNTER")
+		c.CommandValue = status
+		g.setStatus(c)
+		if got := len(takeSent(92)) > 0; got != relayed {
+			t.Errorf("%q: relayed %v", status, got)
+		}
 	}
 }

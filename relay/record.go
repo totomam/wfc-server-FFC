@@ -23,7 +23,8 @@ import (
 // round trip (relay <-> console), retransmits and duplicates (loss), and the relay's own processing time, and
 // keeps a log of every message each console sent, as raw bytes in the sender's own layout, for later decoding
 // (team, vivosaurs, turn-by-turn actions). When the match ends the record is written as one gzipped JSON-lines
-// file under RecordDir and a one-line summary goes to the log. Profile ids only: no addresses are stored.
+// file under RecordDir and a one-line summary goes to the log. Profile ids only: no addresses are stored
+// (recordable takes them out of the match commands).
 
 // RecordDir is where match records are written, relative to the working directory (/opt/wfc). Empty disables
 // writing (the summary is still logged). A var so tests can point it at a temp dir.
@@ -575,11 +576,18 @@ func pruneRecords(dir string, max int64, maxAge time.Duration, now time.Time) {
 	var fs []fi
 	var total int64
 	for _, e := range ents {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".jsonl.gz") {
+		tmp := strings.HasSuffix(e.Name(), ".tmp") // left by a crash while writing
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".jsonl.gz") && !tmp {
 			continue
 		}
 		info, err := e.Info()
 		if err != nil {
+			continue
+		}
+		if tmp {
+			if now.Sub(info.ModTime()) > 24*time.Hour {
+				_ = os.Remove(filepath.Join(dir, e.Name()))
+			}
 			continue
 		}
 		if now.Sub(info.ModTime()) > maxAge {

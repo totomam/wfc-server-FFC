@@ -79,8 +79,8 @@ type parseProbe struct {
 	AuthInfo
 }
 
-// NET-14: after authFailMax failures from one IP, even the right secret gets 429 until the window ends;
-// another IP is unaffected.
+// NET-14: after authFailMax failures from one IP, more wrong secrets get 429 until the window ends. The right secret always
+// passes (batch 167), and another IP is unaffected.
 func TestAuthFailRateLimit(t *testing.T) {
 	old, oldMax := apiSecret, authFailMax
 	defer func() { apiSecret = old; authFailMax = oldMax; resetAuthFails() }()
@@ -95,9 +95,12 @@ func TestAuthFailRateLimit(t *testing.T) {
 		}
 	}
 	rec := httptest.NewRecorder()
-	parseGet(adminGET("/x", "s3cret"), rec, RoleModerator)
+	parseGet(adminGET("/x", "wrong"), rec, RoleModerator)
 	if rec.Code != http.StatusTooManyRequests {
 		t.Fatal("not limited after", authFailMax, "failures:", rec.Code)
+	}
+	if _, err := parseGet(adminGET("/x", "s3cret"), httptest.NewRecorder(), RoleModerator); err != nil {
+		t.Fatal("the right secret is locked out:", err)
 	}
 	other := adminGET("/x", "s3cret")
 	other.RemoteAddr = "198.51.100.7:4000"

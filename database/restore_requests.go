@@ -356,6 +356,7 @@ const (
 // friendCode is checked against the candidate profile's own game code, exactly like the admin path
 // (ffcRestoreUpdatePID / UpdateProfileID) - this just does it inside the same transaction as everything else.
 func (c *Connection) SelfServiceRestore(name string, since time.Time, friendCode string, ip string) (SelfServiceRestoreResult, error) {
+	name, friendCode = truncateStoredText(name), truncateStoredText(friendCode) // both are stored as typed
 	ctx, cancel := c.callCtx()
 	defer cancel()
 	tx, err := c.pool.Begin(ctx)

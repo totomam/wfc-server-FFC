@@ -200,6 +200,8 @@ your next battle.</li>
 <li>If you link your game in our Discord: which Discord account belongs to your profile. What our Discord bot keeps is
 in its /help, under "What the bot keeps".</li>
 <li>If you use the restore page: the friend code and in-game name you entered, and your IP address.</li>
+<li>When you connect and leave, a name you typed for our leaderboard, and whether your console has used the patched game.</li>
+<li>If you are banned: the reason, the dates and who did it. If mods find that two profiles are one player: a note of that.</li>
 <li>For the rating rules against second accounts: a scrambled code of the network you connect from (made from the
 first part of your IP address, which nobody outside the server can turn back into it), so the server can tell when two profiles used
 the same home connection.</li>
@@ -222,13 +224,16 @@ can have them deleted sooner.</li>
 {{COUNTRY_KEPT}}<li>Never a precise location.</li>
 <li>Playtime and searches: kept. Discord links: until you unlink.</li>
 <li>Server log files: kept for good, without the IP addresses, which are removed after about 30 days. If you ask us to
-delete your data, old log files can still hold your in-game name and profile number.</li>
+delete your data, old log files can still hold your in-game name, your profile, console and Discord account numbers.</li>
+<li>Logins, bans, leaderboard names and notes about second accounts: kept.</li>
 <li>Backups are kept for about two weeks. GitHub may take a little longer to delete the encrypted copies.</li>
 <li>Your profile and battle results stay so that friend codes, friends lists and rankings keep working.</li>
 </ul>
 <h2>Who sees it</h2>
 <ul>
-<li>Your in-game name and battle results can appear on the public leaderboard and in our Discord posts.</li>
+<li>Your in-game name and battle results can appear on the public leaderboard and in our Discord posts. Our public pages also
+show profile numbers, match times and Team Plaza names; a friend code can be worked out from a profile number.</li>
+<li>Anyone can look up whether a friend code is or was banned, with its in-game name, the reason and the dates.</li>
 <li>Our Discord posts never include IP addresses or device IDs. Your friend code is shown when you use /code or the
 looking-for-battle board, to your opponent when a challenge is accepted, and in the post for your tournament set.</li>
 <li>Battle records, with in-game names, are also used by the server team to improve its battle simulator and to predict
@@ -259,7 +264,9 @@ const ffcPrivacyJA = `<div id="ja" lang="ja">
 <li>1 日ごとのプレイ時間と、対戦相手を探した日時。</li>
 <li>Discord でゲームを連携した場合：どの Discord アカウントがどのプロフィールのものか。Discord ボットが保存する情報は、ボットの /help の「What the bot keeps」（英語）にあります。</li>
 <li>復旧ページを使った場合：入力した「ともだちコード」とゲーム内の名前、IP アドレス。</li>
-<li>2 つ目のアカウントに関するレートのルールのため：接続元ネットワークを変換した符号。IP アドレスの前半から作られ、サーバーの外の人が元に戻すことはできません。2 つのプロフィールが同じ家の回線を使ったかどうかを調べるために使います。</li>
+<li>接続と切断の日時、ランキング用に入力した名前、本体で改造版のソフトを使ったことがあるかどうか。</li>
+<li>利用停止になった場合：理由、期間、停止した担当者。2 つのプロフィールが同じ人のものだとモデレーターが判断した場合：その記録。</li>
+<li>2 つ目のアカウントに関するレートのルールのため：接続元ネットワークを変換した符号。IP アドレスの一部（最後の部分を除く）から作られ、サーバーの外の人が元に戻すことはできません。2 つのプロフィールが同じ家の回線を使ったかどうかを調べるために使います。</li>
 <li>本体ごと：ログイン情報から作った照合用の値、同じ値でログインした回数、最初と最後に確認した日時、実機かエミュレーターか。</li>
 {{COUNTRY_JA}}</ul>
 <h2>保存する期間</h2>
@@ -272,13 +279,15 @@ const ffcPrivacyJA = `<div id="ja" lang="ja">
 <li>「ともだちコード」、名前、対戦結果の報告、本体の ID、持ち主の確認の記録：残します。</li>
 {{COUNTRY_KEPT_JA}}<li>くわしい位置情報は保存しません。</li>
 <li>プレイ時間と対戦相手を探した記録：残します。Discord との連携：解除するまで残します。</li>
-<li>サーバーのログ：IP アドレスを約 30 日後に取り除いたうえで、期限なく残します。データの削除を依頼された場合も、古いログにゲーム内の名前とプロフィール番号が残ることがあります。</li>
+<li>サーバーのログ：IP アドレスを約 30 日後に取り除いたうえで、期限なく残します。データの削除を依頼された場合も、古いログにゲーム内の名前と、プロフィール・本体・Discord アカウントの番号が残ることがあります。</li>
+<li>接続の記録、利用停止の記録、ランキング用の名前、2 つ目のアカウントに関する記録：残します。</li>
 <li>バックアップ：約 2 週間残します。GitHub にある暗号化されたコピーは、削除までもう少しかかることがあります。</li>
 <li>「ともだちコード」、ともだちリスト、ランキングが使えるように、プロフィールと対戦結果は残します。</li>
 </ul>
 <h2>情報を見られる人</h2>
 <ul>
-<li>ゲーム内の名前と対戦結果は、公開ランキングや Discord の投稿に表示されることがあります。</li>
+<li>ゲーム内の名前と対戦結果は、公開ランキングや Discord の投稿に表示されることがあります。公開ページには、プロフィール番号、対戦の日時、「みんなのチームひろば」の名前も表示されます。プロフィール番号からは「ともだちコード」を計算できます。</li>
+<li>「ともだちコード」が利用停止中か、過去に停止されたかは、だれでも調べられます。ゲーム内の名前、理由、期間も表示されます。</li>
 <li>Discord の投稿に IP アドレスや本体の ID が載ることはありません。「ともだちコード」が表示されるのは、/code や対戦相手募集を使ったとき、対戦の申し込みが成立したとき（相手に表示）、大会の試合の投稿です。</li>
 <li>対戦の記録（ゲーム内の名前を含む）は、対戦シミュレーターの改善と、大会の対戦の予想にも使います。予想は公開することがありますが、記録は公開しません。</li>
 <li>Discord のモデレーターが見られるのは、連携したゲーム、「ともだちコード」、対戦、連携したプレイヤーが最後に遊んだ日時、復旧の依頼、2 人のプレイヤーが同じ本体や同じ家の Wi-Fi を使ったかどうかです。それ以外は、サーバーの管理者だけが見られます。</li>

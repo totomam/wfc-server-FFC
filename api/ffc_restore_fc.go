@@ -220,8 +220,17 @@ func HandleFFCSelfRestoreFC(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if o := r.Header.Get("Origin"); o != "" && o != "http://"+r.Host && o != "https://"+r.Host {
+		replyError(w, http.StatusForbidden, "wrong_origin")
+		return
+	}
 	var req ffcSelfRestoreRequest
-	if err := parsePost(r, w, &req, RoleNone); err != nil {
+	if err := parsePost(withoutCORS(r), w, &req, RoleNone); err != nil { // only our own page asks
+		return
+	}
+	name := strings.TrimSpace(req.InGameName)
+	if name == "" {
+		replyError(w, http.StatusBadRequest, "invalid_ingame_name")
 		return
 	}
 
@@ -237,12 +246,6 @@ func HandleFFCSelfRestoreFC(w http.ResponseWriter, r *http.Request) {
 		logging.Warn("API", "Self-service restore rate limited")
 		ffccollect.RestoreRateLimited()
 		replyRestoreRejected(w, ffcRestoreCategoryRateLimited, "")
-		return
-	}
-
-	name := strings.TrimSpace(req.InGameName)
-	if name == "" {
-		replyError(w, http.StatusBadRequest, "invalid_ingame_name")
 		return
 	}
 

@@ -34,7 +34,7 @@ code=$(curl -s -o /dev/null -w '%{http_code}' -m 5 -H 'Host: conntest.nintendowi
 
 if ls "$DIR"/boot/VDEE*.bin >/dev/null 2>&1; then
   for m in "$DIR"/boot/VDEE*.bin; do
-    python3 - "$m" <<'PY' || warns=$((warns + 1))
+    python3 - "$m" <<'PY'; case $? in 0) ;; 1) warns=$((warns + 1));; *) fails=$((fails + 1));; esac
 import struct, sys, time, calendar
 p = sys.argv[1]; b = open(p, "rb").read(64)
 counter = struct.unpack_from("<I", b, 8)[0]; exp = struct.unpack_from("<I", b, 36)[0]
@@ -45,7 +45,7 @@ left = (exp + calendar.timegm((2000, 1, 1, 0, 0, 0)) - time.time()) / 86400
 tag = "OK   " if left > 14 else ("WARN " if left > 0 else "FAIL ")
 print("%s package %s counter %d expires in %.0f days%s" % (tag, name, counter, left,
       "" if left > 14 else ": re-sign now (HUMAN_GUIDE step 11)"))
-sys.exit(0 if left > 14 else 1)
+sys.exit(0 if left > 14 else 1 if left > 0 else 3)
 PY
   done
 else

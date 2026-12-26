@@ -81,3 +81,17 @@ func TestSakeFilterQuoting(t *testing.T) {
 		t.Errorf("field access missing: %s", q)
 	}
 }
+
+func TestSakeFilterManyTerms(t *testing.T) {
+	for _, op := range []string{"AND", "OR"} {
+		q, err := sqlFor(t, "(aa = 1) "+op+" (bb = 2) "+op+" (cc = 3) "+op+" (dd = 4)")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range []string{"aa", "bb", "cc", "dd"} {
+			if !strings.Contains(q, f) {
+				t.Errorf("%s: %s is missing in %s", op, f, q)
+			}
+		}
+	}
+}

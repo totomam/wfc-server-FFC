@@ -2,8 +2,11 @@ package nas
 
 import (
 	"crypto/rand"
+	"strings"
 	"sync"
 	"time"
+
+	"wwfc/ffclimit"
 )
 
 // SSL session resumption for the DS exploit TLS path (SSLv3, RFC 6101 section 5.5 "abbreviated handshake").
@@ -19,9 +22,10 @@ import (
 // Session IDs and master secrets are never logged.
 
 const (
-	dsSessionIDLen = 32
-	dsSessionMax   = 1024
-	dsSessionTTL   = 12 * time.Hour // batch 146: was 10 minutes. A console forgets its session about 2 minutes after its last use
+	dsSessionIDLen    = 32
+	dsSessionMaxPerIP = 32
+	dsSessionMax      = 1024
+	dsSessionTTL      = 12 * time.Hour // batch 146: was 10 minutes. A console forgets its session about 2 minutes after its last use
 )
 
 type dsSession struct {
@@ -29,6 +33,7 @@ type dsSession struct {
 	version      uint16
 	cipherSuite  uint16
 	created      time.Time
+	ip           string // of the console, for its share of the cache
 }
 
 type dsSessionCache struct {
@@ -58,12 +63,13 @@ func (s *dsSession) wipe() {
 }
 
 // put stores a session after a verified full handshake. When the cache is full it drops expired entries
-// first, then the oldest one.
-func (c *dsSessionCache) put(id [dsSessionIDLen]byte, masterSecret []byte, version, cipherSuite uint16) {
+// first, then the oldest one. One address holds at most dsSessionMaxPerIP (its own oldest goes first), so it cannot push
+// out the sessions of everybody else.
+func (c *dsSessionCache) put(ip string, id [dsSessionIDLen]byte, masterSecret []byte, version, cipherSuite uint16) {
 	if len(masterSecret) != 48 || c.max <= 0 {
 		return
 	}
-	e := &dsSession{version: version, cipherSuite: cipherSuite}
+	e := &dsSession{version: version, cipherSuite: cipherSuite, ip: ip}
 	copy(e.masterSecret[:], masterSecret)
 
 	c.mu.Lock()
@@ -73,6 +79,20 @@ func (c *dsSessionCache) put(id [dsSessionIDLen]byte, masterSecret []byte, versi
 	if old, ok := c.entries[id]; ok {
 		old.wipe()
 		delete(c.entries, id)
+	}
+	var ownOldestK [dsSessionIDLen]byte
+	var ownOldest *dsSession
+	own := 0
+	for k, v := range c.entries {
+		if ip != "" && v.ip == ip {
+			if own++; ownOldest == nil || v.created.Before(ownOldest.created) {
+				ownOldestK, ownOldest = k, v
+			}
+		}
+	}
+	if own >= dsSessionMaxPerIP {
+		ownOldest.wipe()
+		delete(c.entries, ownOldestK)
 	}
 	if len(c.entries) >= c.max {
 		for k, v := range c.entries {
@@ -167,4 +187,9 @@ func (c *dsSessionCache) len() int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return len(c.entries)
+}
+
+// dsClientIP is the console's address in a handshake's module name ("NAS-TLS:ip:port").
+func dsClientIP(moduleName string) string {
+	return ffclimit.IPOf(strings.TrimPrefix(moduleName, "NAS-TLS:"))
 }

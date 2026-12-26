@@ -26,6 +26,7 @@ import (
 	"wwfc/ffccollect"
 	"wwfc/ffcedit"
 	"wwfc/ffchold"
+	"wwfc/ffclimit"
 	"wwfc/ffcplay"
 	"wwfc/ffcresults"
 	"wwfc/gamestats"
@@ -96,6 +97,20 @@ func main() {
 	}
 }
 
+func purgeNetHistory(db database.Connection) int {
+	n, err := db.PurgeNetHistory()
+	if err != nil && strings.Contains(err.Error(), "42P01") { // the server hasn't created the table yet
+		fmt.Println("purge: ffc_net_history doesn't exist yet (created at the next server start)")
+		return 0
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "purge: ffc_net_history:", err)
+		return 1
+	}
+	fmt.Printf("purge: network history older than %d days: %d rows deleted\n", database.NetHistoryDays, n)
+	return 0
+}
+
 func purgeMain(args []string) int {
 	days := *config.PersonalDataRetentionDays
 	if len(args) > 0 {
@@ -106,12 +121,12 @@ func purgeMain(args []string) int {
 		}
 		days = n
 	}
-	if days <= 0 {
-		fmt.Println("purge: personalDataRetentionDays <= 0, purge disabled")
-		return 0
-	}
 	db := database.Start(config)
 	defer db.Close()
+	if days <= 0 {
+		fmt.Println("purge: personalDataRetentionDays <= 0, only the network history is purged")
+		return purgeNetHistory(db)
+	}
 	// No schema DDL here (ops review 2026-12-03): under the role's lock_timeout 4 s it could fail and stop the purge.
 	// The server's own start-up migration creates the columns; until the server has run once after an upgrade, a
 	// missing column makes that table's step fail with a clear error.
@@ -122,15 +137,7 @@ func purgeMain(args []string) int {
 	fmt.Printf("purge: IP addresses older than %d days: users %d, events %d, ffc_restore_requests %d rows cleared\n",
 		days, r.Users, r.Events, r.RestoreRequests)
 	// Batch 47: the 30-day network history has its own fixed window (database.NetHistoryDays).
-	n, nerr := db.PurgeNetHistory()
-	if nerr != nil && strings.Contains(nerr.Error(), "42P01") { // the server hasn't created the table yet
-		fmt.Println("purge: ffc_net_history doesn't exist yet (created at the next server start)")
-		nerr = nil
-	} else if nerr != nil {
-		fmt.Fprintln(os.Stderr, "purge: ffc_net_history:", nerr)
-	} else {
-		fmt.Printf("purge: network history older than %d days: %d rows deleted\n", database.NetHistoryDays, n)
-	}
+	netCode := purgeNetHistory(db)
 	k, kerr := db.PurgeConsoleChecks(days)
 	if kerr != nil && strings.Contains(kerr.Error(), "42P01") {
 		kerr = nil // the server creates the table at its next start
@@ -139,7 +146,7 @@ func purgeMain(args []string) int {
 	} else {
 		fmt.Printf("purge: console checks not seen for %d days: %d rows deleted\n", days, k)
 	}
-	if err != nil || nerr != nil || kerr != nil {
+	if err != nil || netCode != 0 || kerr != nil {
 		return 1
 	}
 	return 0
@@ -330,6 +337,7 @@ func backendMain(noSignal, noReload bool) {
 		logging.Error("BACKEND", "Login tickets will not outlive this run:", err)
 	}
 
+	gamestats.GameServed = sake.GameServed
 	actions := []func(bool){nas.StartServer, gpcm.StartServer, qr2.StartServer, gpsp.StartServer, serverbrowser.StartServer, race.StartServer, sake.StartServer, natneg.StartServer, api.StartServer, gamestats.StartServer, editor.StartServer}
 	wg.Add(len(actions))
 	for _, action := range actions {
@@ -914,7 +922,9 @@ func handleConnection(server serverInfo, conn net.Conn, index uint64) {
 	// connection is forwarded to the backend at all.
 	ip := strings.Split(conn.RemoteAddr().String(), ":")[0]
 	if !connlimit.Acquire(server.rpcName, ip) {
-		logging.Warn("FRONTEND", "Too many connections from", aurora.Cyan(ip), "to", aurora.Cyan(server.rpcName), "- refusing")
+		if ffclimit.Allow(ffclimit.RefusedConnLog, ip) {
+			logging.Warn("FRONTEND", "Too many connections from", aurora.Cyan(ip), "to", aurora.Cyan(server.rpcName), "- refusing")
+		}
 		return
 	}
 	defer connlimit.Release(server.rpcName, ip)

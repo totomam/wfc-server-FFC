@@ -67,6 +67,9 @@ var (
 	TLSHandshake = Rule{Name: "tls_handshake", Burst: 200, PerSec: 20} // encrypted connections per IP; a DS makes about 10 for a login (batch 145)
 	NASRequest   = Rule{Name: "nas_request", Burst: 120, PerSec: 10}   // NAS (ac / download / FFC actions) HTTP requests per IP
 
+	RefusedConnLog = Rule{Name: "refused_conn_log", Burst: 3, PerSec: 1.0 / 60, Quiet: true} // log lines for refused connections per IP
+	RelayWarnLog   = Rule{Name: "relay_warn_log", Burst: 10, PerSec: 1.0 / 60, Quiet: true}  // relay handshake warnings per IP
+
 	// Log lines for the game's internet test per IP (nas/conntest.go); the test itself is always answered. A 3DS whose own
 	// connection uses our DNS repeats the test by itself, so going over this is normal.
 	ConnTestLog = Rule{Name: "conntest_log", Burst: 10, PerSec: 1.0 / 30, Quiet: true}
@@ -89,6 +92,10 @@ var (
 	FFCPatchPage     = Rule{Name: "ffc_patch_page", Burst: 30, PerSec: 1.0 / 2, HideIPInLog: true}
 	FFCPatchDownload = Rule{Name: "ffc_patch_download", Burst: 3, PerSec: 1.0 / 600, IdleExpiry: 2 * time.Hour, HideIPInLog: true}
 	FFCPatchGlobal   = Rule{Name: "ffc_patch_global", Burst: 100, PerSec: 1.0 / 6, IdleExpiry: 2 * time.Hour}
+
+	// longShards holds the buckets of the rules with their own IdleExpiry: there are few of them, and traffic of the game
+	// protocols must not push them out before they expire (batch 167).
+	longShards [shardCount]shard
 
 	Disabled atomic.Bool // true = every Allow returns true (emergency switch, tests)
 	Now      = time.Now
@@ -126,12 +133,16 @@ var (
 func init() {
 	for i := range shards {
 		shards[i].buckets = map[string]*bucket{}
+		longShards[i].buckets = map[string]*bucket{}
 	}
 }
 
-func shardOf(key string) *shard {
+func shardOf(r Rule, key string) *shard {
 	h := fnv.New32a()
 	_, _ = h.Write([]byte(key))
+	if r.IdleExpiry > 0 {
+		return &longShards[h.Sum32()%shardCount]
+	}
 	return &shards[h.Sum32()%shardCount]
 }
 
@@ -167,7 +178,7 @@ func Allow(r Rule, ip string) bool {
 	}
 	now := Now()
 	key := r.Name + "|" + ip
-	sh := shardOf(key)
+	sh := shardOf(r, key)
 	sh.mu.Lock()
 	// Drop idle buckets from the old end (amortised O(1)). A shard's LRU list holds buckets from every rule that
 	// happens to hash into it, so eviction uses each bucket's OWN expiry (fixed at its creation), never the
@@ -237,9 +248,11 @@ func Allow(r Rule, ip string) bool {
 func Keys() int {
 	n := 0
 	for i := range shards {
-		shards[i].mu.Lock()
-		n += len(shards[i].buckets)
-		shards[i].mu.Unlock()
+		for _, sh := range []*shard{&shards[i], &longShards[i]} {
+			sh.mu.Lock()
+			n += len(sh.buckets)
+			sh.mu.Unlock()
+		}
 	}
 	return n
 }
@@ -258,10 +271,12 @@ func Counts() map[string]uint64 {
 // Reset clears all state (tests).
 func Reset() {
 	for i := range shards {
-		shards[i].mu.Lock()
-		shards[i].buckets = map[string]*bucket{}
-		shards[i].lru.Init()
-		shards[i].mu.Unlock()
+		for _, sh := range []*shard{&shards[i], &longShards[i]} {
+			sh.mu.Lock()
+			sh.buckets = map[string]*bucket{}
+			sh.lru.Init()
+			sh.mu.Unlock()
+		}
 	}
 	countsMu.Lock()
 	counts = map[string]uint64{}

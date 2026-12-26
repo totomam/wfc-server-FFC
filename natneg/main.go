@@ -139,6 +139,7 @@ func StartServer(reload bool) {
 		if err := relay.Start(fc.RelayListenAddr, fc.RelayPublicEndpoint); err != nil {
 			logging.Error("NATNEG", "cross-region relay failed to start:", aurora.BrightRed(err.Error()))
 		} else {
+			relay.StartPruning()
 			logging.Notice("NATNEG", "cross-region relay listening, peer endpoint", aurora.BrightCyan(fc.RelayPublicEndpoint))
 		}
 	}
@@ -222,6 +223,9 @@ func Shutdown() {
 	logging.Notice("NATNEG", "Saved", aurora.Cyan(len(sessions)), "sessions")
 }
 
+// maxSessions: far above the number of matches that can start within the 30 seconds a session lives.
+var maxSessions = 4000
+
 func handleConnection(conn net.PacketConn, addr net.Addr, buffer []byte) {
 	defer waitGroup.Done()
 	// One bad datagram must never take the whole backend down.
@@ -256,6 +260,11 @@ func handleConnection(conn net.PacketConn, addr net.Addr, buffer []byte) {
 		var exists bool
 		session, exists = sessions[cookie]
 		if !exists {
+			// Batch 167: only a console's first packets open a session, and not without end.
+			if command != NNInitRequest && command != NNPreInitRequest || len(sessions) >= maxSessions {
+				mutex.Unlock()
+				return
+			}
 			logging.Info(moduleName, "Creating session")
 			session = &NATNEGSession{
 				Open:    true,

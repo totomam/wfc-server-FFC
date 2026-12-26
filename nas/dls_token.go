@@ -14,8 +14,8 @@ import (
 // NET-10: Nd (dls) requests carry `token` = the SVCLOC servicetoken (ROM: DWCi_Svl_ParseHttp reads "servicetoken",
 // setupHttp posts it as "token" on every Nd request, the modded result/lbname/hub/table actions included). svcloc
 // svc 9000 now issues a token bound to the userid (HMAC, per-process key, dlsTokenTTL), and the per-user actions
-// (result, lbname, hub/news mail) reject a userid without its token. Limit: SVCLOC itself is authenticated by the userid
-// only (the frozen client holds no other secret), see docs/sessions/fix03/NET-10.md in ffc-decomp.
+// (result, lbname, hub/news mail) reject a userid without its token. Background:
+// docs/sessions/fix03/NET-10.md in ffc-decomp.
 
 const dlsTokenTTL = 24 * time.Hour
 

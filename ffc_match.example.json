@@ -14,7 +14,7 @@
   "relay_listen_addr": "",
   "relay_public_endpoint": "",
   "relay_test_profiles": [],
-  "relay_fallback": "any",
+  "relay_fallback": "off",
   "self_lookup_wait_ms": 0,
   "self_lookup_auth_wait_ms": 0,
   "friend_resv_hold_ms": 0,

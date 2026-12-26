@@ -75,20 +75,20 @@ func TestFFCSelfRestoreFC(t *testing.T) {
 	// Success. Second review of 88fdb96: restored_profile_id/throwaway_profile_id must mean the same thing here
 	// as everywhere else this feature responds - restored_profile_id is always the decoded, old/real ID.
 	nextResult = database.SelfServiceRestoreResult{Success: true, OldProfileID: oldPID, NewProfileID: newPID, GsbrCode: "VDEE"}
-	c, b := postSelfRestore(`{"friend_code":"2243-3829-9392","ingame_name":"Nate"}`)
+	c, b := postSelfRestore(`{"friend_code":"4186-1182-7702","ingame_name":"Nate"}`)
 	if c != 200 || !strings.Contains(b, "123456789") {
 		t.Fatalf("success case: code=%d body=%s", c, b)
 	}
 	if !strings.Contains(b, `"restored_profile_id":123456789`) || !strings.Contains(b, `"throwaway_profile_id":1900000777`) {
 		t.Fatalf("expected restored_profile_id=%d and throwaway_profile_id=%d, got %s", oldPID, newPID, b)
 	}
-	if gotFriendCode != "2243-3829-9392" {
+	if gotFriendCode != "4186-1182-7702" {
 		t.Fatalf("expected the friend code to reach the DB layer unmodified, got %q", gotFriendCode)
 	}
 
 	// Already restored -> needs_admin with its reference code.
 	nextResult = database.SelfServiceRestoreResult{NewProfileID: newPID, Reason: "already_restored", RequestID: 42}
-	if c, b := postSelfRestore(`{"friend_code":"2243-3829-9392","ingame_name":"Nate"}`); c != ffcRestoreGenericErrorStatus || b != restoreRejectBody(ffcRestoreCategoryNeedsAdmin, "R-42") {
+	if c, b := postSelfRestore(`{"friend_code":"4186-1182-7702","ingame_name":"Nate"}`); c != ffcRestoreGenericErrorStatus || b != restoreRejectBody(ffcRestoreCategoryNeedsAdmin, "R-42") {
 		t.Fatalf("already restored: code=%d body=%s", c, b)
 	}
 }
@@ -103,7 +103,7 @@ func TestFFCSelfRestoreFCAlreadyRestoredSave(t *testing.T) {
 	ffcSelfServiceRestore = func(name string, since time.Time, friendCode, ip string) (database.SelfServiceRestoreResult, error) {
 		return database.SelfServiceRestoreResult{NewProfileID: 123456789, GsbrCode: "VDEE", Reason: database.ReasonAlreadyRestoredSave, RequestID: 77}, nil
 	}
-	c, b := postSelfRestore(`{"friend_code":"2243-3829-9392","ingame_name":"Nate"}`)
+	c, b := postSelfRestore(`{"friend_code":"4186-1182-7702","ingame_name":"Nate"}`)
 	want := `{"category":"already_restored_save","error":"restore_failed","ref":"R-77"}`
 	if c != ffcRestoreGenericErrorStatus || b != want {
 		t.Fatalf("already restored save: code=%d body=%s, want %s", c, b, want)
@@ -408,7 +408,7 @@ func TestFFCRestoreFCRequestsList(t *testing.T) {
 		}
 		return []database.RestoreRequest{
 			{ID: 1, OldProfileID: 123456789, NewProfileID: 1900000777, Status: "success", CreatedAt: time.Unix(1700000000, 0),
-				InGameName: "Nate", FriendCode: "2243-3829-9392", Undone: true, Forced: true},
+				InGameName: "Nate", FriendCode: "4186-1182-7702", Undone: true, Forced: true},
 			{ID: 2, NewProfileID: 1900000778, Status: "rejected", Reason: "invalid_friend_code", CreatedAt: time.Unix(1700000001, 0),
 				InGameName: "Someone Else", FriendCode: "0000-0000-0001"},
 		}, nil
@@ -432,7 +432,7 @@ func TestFFCRestoreFCRequestsList(t *testing.T) {
 	if strings.Contains(body, `"old_profile_id"`) || strings.Contains(body, `"new_profile_id"`) {
 		t.Fatalf("old_profile_id/new_profile_id must not appear in the renamed response: %s", body)
 	}
-	if !strings.Contains(body, `"ingame_name":"Nate"`) || !strings.Contains(body, `"friend_code":"2243-3829-9392"`) {
+	if !strings.Contains(body, `"ingame_name":"Nate"`) || !strings.Contains(body, `"friend_code":"4186-1182-7702"`) {
 		t.Fatalf("expected ingame_name and friend_code in the list response: %s", body)
 	}
 	// Second independent review, forced-undo follow-up: the admin list must show which undos were forced.

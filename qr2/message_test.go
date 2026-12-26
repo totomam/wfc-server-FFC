@@ -3,6 +3,7 @@ package qr2
 import (
 	"encoding/binary"
 	"testing"
+	"time"
 	"wwfc/common"
 )
 
@@ -17,14 +18,17 @@ func TestSendClientMessageBadRating(t *testing.T) {
 		qr2Port   = 0x1234
 		searchID  = 77
 	)
-	var gotPID uint32
-	var gotErr string
+	type kick struct {
+		pid    uint32
+		reason string
+	}
+	kicks := make(chan kick, 1)
 	old := gpErrorCallback
 	gpErrorCallback = func(pid uint32, e string) {
-		gotPID, gotErr = pid, e
-		// The callback runs with the mutex released: it must be lockable here.
+		// The callback must be able to take the mutex.
 		mutex.Lock()
 		mutex.Unlock()
+		kicks <- kick{pid, e}
 	}
 	defer func() { gpErrorCallback = old }()
 
@@ -57,8 +61,13 @@ func TestSendClientMessageBadRating(t *testing.T) {
 
 	SendClientMessage("1.2.3.4:5000", searchID, msg)
 
-	if gotErr != "invalid_elo" || gotPID != senderPID {
-		t.Fatalf("gpErrorCallback = (%d, %q), want (%d, invalid_elo)", gotPID, gotErr, senderPID)
+	select {
+	case k := <-kicks:
+		if k != (kick{senderPID, "invalid_elo"}) {
+			t.Fatalf("gpErrorCallback = %v, want (%d, invalid_elo)", k, senderPID)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("gpErrorCallback was not called")
 	}
 	if sender.login != nil {
 		t.Fatal("sender got a login despite the invalid rating")

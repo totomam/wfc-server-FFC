@@ -10,6 +10,9 @@ import (
 )
 
 func (g *GameSpySession) handleWWFCReport(command common.GameSpyCommand) {
+	if g.UnitCode == UnitCodeDS {
+		return // Wii games only
+	}
 	for key, value := range command.OtherValues {
 		logging.Info(g.ModuleName, "WiiLink Report:", aurora.Yellow(key))
 
