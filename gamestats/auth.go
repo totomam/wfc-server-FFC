@@ -10,9 +10,12 @@ import (
 	"github.com/logrusorgru/aurora/v3"
 )
 
+// GameServed says whether this server serves a game; set at start (main.go).
+var GameServed = func(name string) bool { return true }
+
 func (g *GameStatsSession) auth(command common.GameSpyCommand) {
 	game := common.GetGameInfoByName(command.OtherValues["gamename"])
-	if game == nil {
+	if game == nil || !GameServed(game.Name) {
 		g.replyError(gpcm.ErrDatabase)
 		return
 	}

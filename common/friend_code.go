@@ -63,7 +63,7 @@ func getCRCType(gameId string) (crcType byte, reverse bool) {
 		crcType = fcMD5
 
 	// DS (NitroDWC) game codes: the DS DWC library has only the MD5 friend key (ffc-decomp:
-	// src/ov000/DWC_Acc_CheckFriendKey.c), e.g. VDEE pid 1000000000 -> 2243-3829-9392 as the game shows it.
+	// src/ov000/DWC_Acc_CheckFriendKey.c), e.g. VDEE pid 1999999990 -> 4186-1182-7702 (checked against codes the game shows).
 	case 'A', 'B', 'C', 'I', 'K', 'T', 'V':
 		crcType = fcMD5
 

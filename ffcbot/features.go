@@ -93,6 +93,7 @@ func (b *Bot) refreshCaches(ctx context.Context) {
 	if prev != nil {
 		for id := range banned {
 			if !prev[id] {
+				b.lfbUnlinked(ctx, id, nil, true) // batch 168: off the looking-for-battle board
 				b.modLogAll(ctx, fmt.Sprintf("%s has a banned game: hidden from leaderboards, no battle posts, no tournaments, no level roles.", mention(id)))
 			}
 		}
@@ -1162,6 +1163,24 @@ func (b *Bot) transferPrompt(i *discordgo.InteractionCreate, oldID, newID, mod s
 }
 
 // transferClean: account id has no linked profile and no match in the bot (an undo of a move onto it is clean).
+// bothRunning: the name of a running tournament both accounts play in ("" = none).
+func (b *Bot) bothRunning(ctx context.Context, x, y string) (string, error) {
+	ts, err := b.store.RunningTournaments(ctx)
+	if err != nil {
+		return "", err
+	}
+	for _, t := range ts {
+		ps, err := b.store.Players(ctx, t.ID)
+		if err != nil {
+			return "", err
+		}
+		if playingIn(ps, x) && playingIn(ps, y) {
+			return t.Name, nil
+		}
+	}
+	return "", nil
+}
+
 func (b *Bot) transferClean(ctx context.Context, id string) (bool, error) {
 	ps, err := b.api.Profiles(ctx, id)
 	if err != nil {
@@ -1207,6 +1226,14 @@ func (b *Bot) onTransferConfirm(i *discordgo.InteractionCreate, g *GuildConfig, 
 	b.updateComponentMessage(i, "Moving…", nil)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
+	if name, err := b.bothRunning(ctx, oldID, newID); err != nil {
+		log.Printf("transfer check %s: tournaments: %v", newID, err)
+		b.replaceComponentMessage(i, "Couldn't check the tournaments, nothing was moved. Try again.")
+		return
+	} else if name != "" {
+		b.replaceComponentMessage(i, "Both accounts play in **"+escapeName(name)+"**, so nothing was moved. Remove one of them there, or wait until it's over.")
+		return
+	}
 	clean, err := b.transferClean(ctx, newID)
 	if err != nil {
 		log.Printf("transfer check %s: %v", newID, err)
@@ -1216,7 +1243,7 @@ func (b *Bot) onTransferConfirm(i *discordgo.InteractionCreate, g *GuildConfig, 
 	moved, err := b.api.Transfer(ctx, oldID, newID)
 	if err != nil {
 		log.Printf("transfer %s -> %s: %v", oldID, newID, err)
-		b.replaceComponentMessage(i, "The game server didn't answer, nothing was moved.")
+		b.replaceComponentMessage(i, "The game server didn't answer in time, so the move may be half done. Run the same transfer again: it finishes what is left.")
 		return
 	}
 	// Batch 51 (bot audit UX-2): only the rewrite and the replay under b.mu; the changed posts are re-rendered in
@@ -1443,14 +1470,41 @@ func (b *Bot) matchCreate(i *discordgo.InteractionCreate, g *GuildConfig, opts [
 	b.editReply(i, b.enterMatch(i.Member.User.ID, g, ua.ID, ub.ID, sc, tier, at))
 }
 
+// EnterMaxAge: how far back a mod can enter a match (batch 168): an older one would change every later rating.
+const EnterMaxAge = 7 * 24 * time.Hour
+
+// EnterTooOldText: the answer for an older one.
+const EnterTooOldText = "That's more than 7 days ago. Nothing was entered: it would change every rating since."
+
+// enterTwice: why the pair's match at that time can't be entered ("" = it can): one is there already within a minute.
+func (b *Bot) enterTwice(ctx context.Context, a, bID string, at time.Time) string {
+	ms, err := b.store.MatchesOf(ctx, a)
+	if err != nil {
+		return "Couldn't check their matches. Try again."
+	}
+	for _, m := range ms {
+		if (m.A == bID || m.B == bID) && m.Report.State == StateFinal && m.StartedAt.Sub(at).Abs() < time.Minute {
+			return fmt.Sprintf("Match `#%d` of these two is at that time already. Another one? Give it its own time.", m.ID)
+		}
+	}
+	return ""
+}
+
 // enterMatch adds a match of a and bID with score sc in tier, played at, for mod acting in g (the typed
 // `/mod match enter`, and Yes on the batch 58 add card), and returns the answer for the mod.
 func (b *Bot) enterMatch(mod string, g *GuildConfig, a, bID string, sc Score, tier string, at time.Time) string {
 	aw, bw, dr := sc.A, sc.B, sc.D
 	ctx, cancel := b.ctx()
 	defer cancel()
+	if b.now().Sub(at) > EnterMaxAge {
+		return EnterTooOldText
+	}
 	b.mu.Lock()
 	if no := b.enterCasual(ctx, a, bID, at); no != "" {
+		b.mu.Unlock()
+		return no
+	}
+	if no := b.enterTwice(ctx, a, bID, at); no != "" {
 		b.mu.Unlock()
 		return no
 	}

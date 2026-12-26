@@ -115,8 +115,8 @@ func TestQR2ChallengeEnforced(t *testing.T) {
 	if !try(v.want, "dental2ds") {
 		t.Fatal("the correct reply did not authenticate")
 	}
-	if !try("whatever", "nokeygame") {
-		t.Fatal("a game without a key must stay unchecked")
+	if try("whatever", "nokeygame") {
+		t.Fatal("a game without a key authenticated the session")
 	}
 	challengeEnforced = false
 	if !try("AAAAAAAAAAAAAAAAAAAAAAAAAAAA", "dental2ds") {

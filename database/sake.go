@@ -121,7 +121,7 @@ func (c *Connection) RateSakeRecord(gameId int, tableId string, recordId int32, 
 	ctx, cancel := c.callCtx()
 	defer cancel()
 	var ownerId int32
-	err = c.pool.QueryRow(ctx, `SELECT owner_id FROM sake_records WHERE game_id = $1 AND table_id = $2 AND record_id = $3`,
+	err = c.pool.QueryRow(ctx, `SELECT owner_id FROM sake_records WHERE game_id = $1 AND table_id = $2 AND record_id = $3`+sakeEventVisible,
 		gameId, tableId, recordId).Scan(&ownerId)
 	if err != nil {
 		return 0, 0, err

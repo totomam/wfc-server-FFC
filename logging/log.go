@@ -43,7 +43,15 @@ func SetOutput(output string) error {
 			return err
 		}
 
-		log.SetOutput(io.MultiWriter(os.Stdout, &cappedWriter{w: file, left: maxFileBytes}))
+		log.SetOutput(io.MultiWriter(os.Stdout, &cappedWriter{w: file, left: maxFileBytes, next: func() (io.Writer, error) {
+			_ = file.Close()
+			if err := os.Rename(logFilePath, logFilePath+".old"); err != nil { // one full file is kept
+				return nil, err
+			}
+			var err error
+			file, err = os.OpenFile(logFilePath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0400)
+			return file, err
+		}}))
 	default:
 		return errors.New("invalid output value provided")
 	}
@@ -51,16 +59,25 @@ func SetOutput(output string) error {
 	return nil
 }
 
-// maxFileBytes ends a log file that grows out of hand (batch 97: a busy month is under 10 MB). The journal goes on.
+// maxFileBytes: a log file that grows out of hand (batch 97: a busy month is under 10 MB) is set aside at this size and a new one
+// is started (batch 169); the one before it goes.
 const maxFileBytes = 200 << 20
 
 type cappedWriter struct {
 	w    io.Writer
 	left int64
+	next func() (io.Writer, error) // starts the next file (nil = none: the log ends)
 }
 
 // Write never fails once full: an error would end the journal's copy of the line too. log holds its lock around it.
 func (c *cappedWriter) Write(p []byte) (int, error) {
+	if int64(len(p)) > c.left && c.next != nil {
+		if w, err := c.next(); err == nil {
+			c.w, c.left = w, maxFileBytes
+		} else {
+			c.next = nil
+		}
+	}
 	if int64(len(p)) > c.left {
 		if c.left > 0 {
 			c.left = 0

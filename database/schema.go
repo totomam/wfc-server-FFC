@@ -86,7 +86,7 @@ func (c *Connection) updateUsersUserIDGsbrcdConstraint() {
 		// Logins still need an index on these columns until the duplicates are resolved.
 		if _, err := c.pool.Exec(ctx, `CREATE INDEX IF NOT EXISTS `+usersUserIDGsbrcdPlainIndex+` ON public.users (user_id, gsbrcd)`); err != nil {
 			migrationsFailed.Add(1)
-			logging.Error("DATABASE", "Failed to create the plain (user_id, gsbrcd) index:", err)
+			logMigration("plain (user_id, gsbrcd) index", err)
 		}
 		return
 	}
@@ -208,7 +208,7 @@ func (c *Connection) updateTables() {
 	END $$;
 	`)
 	if err != nil {
-		logging.Error("DATABASE", "Failed to update the sake_records field limit constraint:", err)
+		logMigration("sake_records field limit constraint", err)
 	}
 
 	// Ratings live in their own table so clients can never read or forge them through record fields.
@@ -225,51 +225,54 @@ func (c *Connection) updateTables() {
 	);
 	`)
 	if err != nil {
-		logging.Error("DATABASE", "Failed to create the sake_ratings table:", err)
+		logMigration("sake_ratings table", err)
 	}
 
 	// FFC event / boss Plaza team windows (plaza_events.go); must exist before GetSakeRecords runs.
 	if _, err = c.pool.Exec(ctx, ffcPlazaEventsTable); err != nil {
-		logging.Error("DATABASE", "Failed to create the ffc_plaza_events table:", err)
+		logMigration("ffc_plaza_events table", err)
 	}
 
 	// FFC player identity links (player_links.go, ROADMAP #53).
 	if err = c.CreatePlayerLinksTable(); err != nil {
-		logging.Error("DATABASE", "Failed to create the ffc_player_links table:", err)
+		logMigration("ffc_player_links table", err)
 	}
 
 	// FFC leaderboard names (lb_names.go, ROADMAP #52).
 	if err = c.CreateLbNamesTable(); err != nil {
-		logging.Error("DATABASE", "Failed to create the ffc_lb_names table:", err)
+		logMigration("ffc_lb_names table", err)
 	}
 
 	// FFC self-service friend-code restore attempts (restore_requests.go).
 	if err = c.CreateRestoreRequestsTable(); err != nil {
-		logging.Error("DATABASE", "Failed to create the ffc_restore_requests table:", err)
+		logMigration("ffc_restore_requests table", err)
 	}
 
 	// FFC battles, playtime and Discord links (ffc_play.go; recorded only with <discordBot><enabled>).
 	if err = c.CreateFFCPlayTables(); err != nil {
-		logging.Error("DATABASE", "Failed to create the FFC battle/playtime/Discord tables:", err)
+		logMigration("FFC battle/playtime/Discord tables", err)
 	}
 
 	// FFC 30-day network history for the same-network anti-alt rule (ffc_net_history.go, batch 47).
 	if err = c.CreateNetHistoryTable(); err != nil {
-		logging.Error("DATABASE", "Failed to create the ffc_net_history table:", err)
+		logMigration("ffc_net_history table", err)
 	}
 
 	// FFC stage-0 patch status per console (stage0_seen.go; the NAS also creates it at its own start).
 	if err = c.CreateStage0SeenTable(); err != nil {
-		logging.Error("DATABASE", "Failed to create the ffc_stage0_seen table:", err)
+		logMigration("ffc_stage0_seen table", err)
 	}
 
 	// FFC ops dashboard stats (ffc_stats.go; recorded only with <ffcStats><enabled>).
 	if err = c.CreateFFCStatsTables(); err != nil {
-		logging.Error("DATABASE", "Failed to create the FFC stats tables:", err)
+		logMigration("FFC stats tables", err)
 	}
 	if err = c.CreateConsoleChecksTable(); err != nil {
-		logging.Error("DATABASE", "Failed to create the console checks table:", err)
+		logMigration("console checks table", err)
 	}
+
+	// Restores and the nightly purge look events up by time.
+	logMigration("events time index", execErr(c.pool.Exec(ctx, `CREATE INDEX IF NOT EXISTS events_event_time_idx ON public.events (event_time)`)))
 
 	// Code audit of release 2dcfbc3, tier 2 item 7. Last: every column it references (last_ip_address,
 	// last_ingamesn, has_ban, ng_device_id) is only guaranteed to exist once the migrations above it have run.

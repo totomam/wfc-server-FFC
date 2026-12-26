@@ -51,8 +51,7 @@ func TestBatch42SameOriginPostgres(t *testing.T) {
 		t.Fatalf("pings changed: %v vs %v", p1, p2)
 	}
 	out := sentText(flagged)
-	if !strings.Contains(out, "same console or home Wi-Fi (now or in the last 30 days). Siblings? Ask a mod to allow you two.") ||
-		strings.Contains(sentText(plain), "same console") {
+	if !strings.Contains(out, SameOriginNote()) || strings.Contains(sentText(plain), "Won't be rated") {
 		t.Fatal(out)
 	}
 	if m, _ := s.Match(ctx, 4201); !m.SameOrigin {

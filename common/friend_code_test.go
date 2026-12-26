@@ -6,14 +6,14 @@ import (
 )
 
 func TestFriendCodeDSUsesMD5(t *testing.T) {
-	// Codes the game (Fossil Fighters: Champions, VDEE) shows and accepts in "Register a Friend".
+	// Made-up ids; the method itself was checked against codes the game (VDEE) shows and accepts in "Register a Friend".
 	cases := []struct {
 		pid  uint32
 		game string
 		want string
 	}{
-		{1000000000, "VDEE", "2243-3829-9392"},
-		{1000000001, "VDEE", "0439-4967-2961"},
+		{1999999990, "VDEE", "4186-1182-7702"},
+		{1999999991, "VDEE", "3799-5712-2039"},
 	}
 	for _, c := range cases {
 		if got := CalcFriendCodeString(c.pid, c.game); got != c.want {

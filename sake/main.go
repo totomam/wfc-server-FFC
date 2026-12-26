@@ -54,6 +54,9 @@ func setServedGames(allowedGameCodes string) {
 	servedGames = served
 }
 
+// GameServed is gameServed for the other storage service (gamestats).
+func GameServed(name string) bool { return gameServed(name) }
+
 func gameServed(name string) bool { return servedGames == nil || servedGames[name] }
 
 func Shutdown() {

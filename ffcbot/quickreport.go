@@ -132,7 +132,7 @@ func ResultPickerFor(m *Match, side, tier, otherName string) (string, []discordg
 	}
 	head := "**" + otherName + " says: " + saysText(side, other) + ".**\nRight? Select **That's right**. If not, pick who won."
 	agree := discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.Button{Label: "That's right", Style: discordgo.SuccessButton,
-		CustomID: uxPrefix + "q:" + strconv.FormatInt(m.ID, 10) + ":" + pickAgree + ":" + tierCode(tier)}}}
+		CustomID: uxPrefix + "q:" + strconv.FormatInt(m.ID, 10) + ":" + pickAgree + ":" + tierCode(tier) + ":" + other}}}
 	return head + "\n" + strings.TrimPrefix(text, "**Who won?**\n"), append([]discordgo.MessageComponent{agree}, comps...)
 }
 
@@ -245,6 +245,7 @@ func (b *Bot) onQuickPick(i *discordgo.InteractionCreate, rest string) {
 		b.replyEphemeral(i, StaleButtonText) // Batch 52 (bot audit M14): was no answer
 		return
 	}
+	code, shown, _ := strings.Cut(code, ":") // batch 168: the answer the card showed ("" on older cards)
 	tier := ""
 	if hasTier {
 		t, ok := parseTierCode(code)
@@ -311,7 +312,7 @@ func (b *Bot) onQuickPick(i *discordgo.InteractionCreate, rest string) {
 		}
 		return
 	}
-	claim, adopted := ClaimDNF, false
+	claim, adopted, changed := ClaimDNF, false, false
 	b.ackUpdate(i) // the card is updated with the result below
 	// Batch 52 (bot audit M15): the other player's claim is read under b.mu, with the save (was: from the read
 	// above, which may be stale by then).
@@ -320,6 +321,10 @@ func (b *Bot) onQuickPick(i *discordgo.InteractionCreate, rest string) {
 			claim, adopted = fresh.Report.ClaimB, true
 			if side == ClaimB {
 				claim = fresh.Report.ClaimA
+			}
+			if shown != "" && claim != shown {
+				changed = true
+				return claimKeep
 			}
 			return claim
 		}
@@ -332,6 +337,14 @@ func (b *Bot) onQuickPick(i *discordgo.InteractionCreate, rest string) {
 		}
 		return claim
 	}) {
+		if changed {
+			cctx, ccancel := b.ctx()
+			defer ccancel()
+			if fresh, err := b.store.Match(cctx, id); err == nil {
+				text, comps := ResultPickerFor(fresh, side, tier, escapeName(b.quickName(i.GuildID, OtherPlayer(fresh, side))))
+				b.editReplyComps(i, "Their answer changed in the meantime. Nothing was saved for you.\n"+text, comps)
+			}
+		}
 		return
 	}
 	actx, acancel := b.ctx() // Batch 51 (bot audit B2): fresh; ctx may have run out while applyClaim waited for b.mu

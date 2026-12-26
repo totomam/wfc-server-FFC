@@ -19,7 +19,7 @@ func TestBatch27DNSSections(t *testing.T) {
 		t.Fatal(DNSPadded("66.42.113.101"))
 	}
 	main := DNSText("66.42.113.101")
-	if !strings.HasPrefix(main, "Needs: Multiplayer unlocked in story. Every system needs an open or WEP Wi-Fi network (WPA won't work, even on 3DS).\n") ||
+	if !strings.HasPrefix(main, "Needs: Multiplayer unlocked in story. Every system needs an open or WEP Wi-Fi network (WPA won't work, even on 3DS). melonDS uses your computer's own connection.\n") ||
 		!strings.Contains(main, "DNS: `066.042.113.101` for Primary and Secondary DNS, with Auto-obtain DNS: No.") ||
 		!strings.Contains(main, "Select your system") || !strings.Contains(main, "Bonus Data: The original gifts are back.") {
 		t.Fatal(main)

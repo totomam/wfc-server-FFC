@@ -760,6 +760,14 @@ func (b *Bot) unlinkPicked(i *discordgo.InteractionCreate, g *GuildConfig, playe
 	b.editReplyComps(i, text, comps)
 }
 
+// bannedUnlinkNote: the bot knows a ban by the linked game (batch 168).
+func bannedUnlinkNote(banned bool) string {
+	if !banned {
+		return ""
+	}
+	return "\n" + iconPrefix("ui_warn") + "**Banned game:** the bot won't know about the ban any more after this. The ban on the game server stays."
+}
+
 // UnlinkPrompt: the /mod unlink-player question for one of player's games (fc: a friend code or profile id from the
 // list, or "all"), with its buttons; no buttons when there is nothing to unlink.
 func UnlinkPrompt(ps []Profile, player, fc, mod string) (string, []discordgo.MessageComponent) {
@@ -771,8 +779,12 @@ func UnlinkPrompt(ps []Profile, player, fc, mod string) (string, []discordgo.Mes
 		fc = ps[0].FriendCode // "all" of one game: that game's prompt
 	}
 	if strings.EqualFold(fc, unlinkAll) {
-		return fmt.Sprintf("**Unlink all %s of %s?** Their rating and matches stay; they can link again with `/link`.",
-				plural(len(ps), "game", "games"), mention(player)),
+		banned := false
+		for _, p := range ps {
+			banned = banned || p.Banned
+		}
+		return fmt.Sprintf("**Unlink all %s of %s?** Their rating and matches stay; they can link again with `/link`.%s",
+				plural(len(ps), "game", "games"), mention(player), bannedUnlinkNote(banned)),
 			confirmRow("Unlink "+plural(len(ps), "game", "games"), discordgo.DangerButton, fmt.Sprintf("%sul:%s:0:%s", b17Prefix, player, mod),
 				"Don't unlink", keep)
 	}
@@ -788,8 +800,8 @@ func UnlinkPrompt(ps []Profile, player, fc, mod string) (string, []discordgo.Mes
 			return strings.Replace(msg, "You linked", "They linked", 1), nil
 		}
 	}
-	return fmt.Sprintf("**Unlink %s (%s) from %s?** Their rating and matches stay; they can link it again with `/link`.",
-			escapeName(p.Name), fmtFC(p.FriendCode), mention(player)),
+	return fmt.Sprintf("**Unlink %s (%s) from %s?** Their rating and matches stay; they can link it again with `/link`.%s",
+			escapeName(p.Name), fmtFC(p.FriendCode), mention(player), bannedUnlinkNote(p.Banned)),
 		confirmRow("Yes, unlink", discordgo.DangerButton, fmt.Sprintf("%sul:%s:%d:%s", b17Prefix, player, p.ProfileID, mod), "Don't unlink", keep)
 }
 

@@ -9,7 +9,7 @@ func TestNameForJapaneseConsole(t *testing.T) {
 		{"VDEE", "|s|1|ss||ls|MO=1:NAME=ABCDEFGH|ip|0|p|0|qm|0", "|s|1|ss||ls|MO=1:NAME=ABCDEFGH|ip|0|p|0|qm|0"},
 		{"VDEJ", "MO=1:NAME=りゅうか", "MO=1:NAME=りゅうか"},
 		{"VDEJ", "MO=1:NAME=りゅうかあ", "MO=1:NAME=りゅうか"},
-		{"VDEJ", "MO=1:NAME=ＳｉＬ", "MO=1:NAME=ＳｉＬ"},
+		{"VDEJ", "MO=1:NAME=ＡｂＣ", "MO=1:NAME=ＡｂＣ"},
 		{"VDEJ", "MO=1:NAME=abc\U0001F600", "MO=1:NAME=abc"}, // never half of a two-unit character
 		{"VDEJ", "", ""},
 		{"VDEJ", "|s|0|ss||ls||ip|0|p|0|qm|0", "|s|0|ss||ls||ip|0|p|0|qm|0"},

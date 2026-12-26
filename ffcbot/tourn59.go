@@ -1594,11 +1594,20 @@ func NewsReply(on bool, user string) (string, []discordgo.MessageComponent) {
 			discordgo.Button{Label: "Turn on", Style: discordgo.SuccessButton, CustomID: b59Prefix + "tnon:" + user}}}}
 }
 
+// newsMentionable lets the news role be pinged, or not.
+func (b *Bot) newsMentionable(gid, role string, on bool) {
+	if _, err := b.s.GuildRoleEdit(gid, role, &discordgo.RoleParams{Name: NewsRoleName, Mentionable: &on}); err != nil {
+		log.Printf("news role %s in %s: mentionable %v: %v", role, gid, on, err)
+	}
+}
+
 // newsRole: server gid's Tournament news role id ("" = none; made when create is set).
 func (b *Bot) newsRole(ctx context.Context, gid string, create bool) string {
 	if b.store == nil {
 		return ""
 	}
+	b.b17.roleMu.Lock() // batch 168: two first presses at once made two roles
+	defer b.b17.roleMu.Unlock()
 	key := "news_role:" + gid
 	id, err := b.store.Meta(ctx, key)
 	if err != nil {
@@ -1612,6 +1621,9 @@ func (b *Bot) newsRole(ctx context.Context, gid string, create bool) string {
 		}
 		for _, r := range roles {
 			if r.ID == id {
+				if r.Mentionable {
+					b.newsMentionable(gid, id, false) // batch 168: a role from before
+				}
 				return id
 			}
 		}
@@ -1620,8 +1632,8 @@ func (b *Bot) newsRole(ctx context.Context, gid string, create bool) string {
 	if !create {
 		return ""
 	}
-	// Mentionable, so the sign-ups ping reaches it without the bot needing "Mention all roles".
-	hoist, mentionable := false, true
+	// Not mentionable, so members can't ping everybody who opted in; the bot turns it on for its own ping (announceSignups).
+	hoist, mentionable := false, false
 	r, err := b.s.GuildRoleCreate(gid, &discordgo.RoleParams{Name: NewsRoleName, Hoist: &hoist, Mentionable: &mentionable})
 	if err != nil {
 		b.modLogOnce(ctx, gid, "news:role", fmt.Sprintf("Couldn't create the \"%s\" role (%s). Give the bot **Manage Roles** so players can opt in.",
@@ -1630,6 +1642,10 @@ func (b *Bot) newsRole(ctx context.Context, gid string, create bool) string {
 	}
 	if err := b.store.SetMeta(ctx, key, r.ID); err != nil {
 		log.Printf("news role id: %v", err)
+		if derr := b.s.GuildRoleDelete(gid, r.ID); derr != nil { // a role the bot doesn't remember is of no use
+			log.Printf("news role %s in %s: not saved and not deleted: %v", r.ID, gid, derr)
+		}
+		return ""
 	}
 	b.modLog(ctx, gid, fmt.Sprintf("Made the **%s** role: players opt in with the Tournament news button; the bot pings it when sign-ups open.", NewsRoleName))
 	return r.ID
@@ -1713,6 +1729,8 @@ func (b *Bot) announceSignups(ctx context.Context, t *Tournament) {
 	if t.BracketMsg != "" {
 		text += " https://discord.com/channels/" + t.GuildID + "/" + t.BracketChannel + "/" + t.BracketMsg
 	}
+	b.newsMentionable(t.GuildID, role, true) // only while the bot pings it
+	defer b.newsMentionable(t.GuildID, role, false)
 	if _, err := b.postMessage(ch, &discordgo.MessageSend{Content: text,
 		AllowedMentions: &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}, Roles: []string{role}}}); err != nil {
 		log.Printf("tournament %d news ping: %v", t.ID, err)
@@ -1765,7 +1783,7 @@ func UndoTournamentLine(a ModAction) string {
 }
 
 // undoTournament puts a batch 59 action back ("" = done, else why not). Only in the tournament's own server.
-func (b *Bot) undoTournament(ctx context.Context, g *GuildConfig, a ModAction) string {
+func (b *Bot) undoTournament(ctx context.Context, g *GuildConfig, a ModAction, mod string) string {
 	if a.Before == nil || a.After == nil {
 		return "That action can't be undone with a button."
 	}
@@ -1808,6 +1826,9 @@ func (b *Bot) undoTournament(ctx context.Context, g *GuildConfig, a ModAction) s
 		ps, err := b.store.Players(ctx, t.ID)
 		if err != nil {
 			return "Couldn't read the tournament. Try again."
+		}
+		if no := playerChangeRefusal(ps, mod, a.A); no != "" { // batch 168: as for the action itself
+			return no
 		}
 		var row *TPlayer
 		for k := range ps {

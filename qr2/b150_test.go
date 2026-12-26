@@ -32,7 +32,7 @@ func TestShutdownSaysWhoseID(t *testing.T) {
 	for _, c := range []struct {
 		session, packet byte
 		want            string
-	}{{4, 4, "same session ID: true"}, {4, 5, "same session ID: false"}, {0, 5, "same session ID: no session"}} {
+	}{{4, 4, "Client session shutdown"}, {4, 5, "ignored"}, {0, 5, "Client session shutdown"}} {
 		out.Reset()
 		mutex.Lock()
 		delete(sessions, key)
@@ -44,7 +44,7 @@ func TestShutdownSaysWhoseID(t *testing.T) {
 		mutex.Lock()
 		_, left := sessions[key]
 		mutex.Unlock()
-		if left || !strings.Contains(out.String(), c.want) {
+		if left != (c.want == "ignored") || !strings.Contains(out.String(), c.want) {
 			t.Errorf("%+v: session left %v, log %q", c, left, out.String())
 		}
 	}

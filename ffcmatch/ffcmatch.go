@@ -72,15 +72,13 @@ type Config struct {
 
 	// RelayCrossRegion (batch 67, owner 2026-12-18): when a match pairs two different FFC regions (US VDEE and JP
 	// VDEJ), broker it through the server as a relay so the two stock consoles can play without either one being
-	// patched, and transcode the team packet between the two layouts (the relay/transcoder itself is added later,
-	// from the decomp design doc + JP ROM map). Off until that lands. Same-region matches stay direct P2P. This flag
-	// only gates WHICH matches relay; it delivers no code to any console.
+	// patched, and transcode the team packet between the two layouts (package relay). Same-region matches relay only with
+	// RelayAll. This flag only gates WHICH matches relay; it delivers no code to any console.
 	RelayCrossRegion bool `json:"relay_cross_region"`
 
 	// RelayListenAddr / RelayPublicEndpoint (batch 68): where the cross-region relay binds (host:port, e.g.
 	// ":27903") and the public IPv4 "a.b.c.d:port" natneg hands both consoles as the peer address. The relay
-	// starts only when RelayCrossRegion is on AND both are set, so it is inert by default. RelayCrossRegion
-	// still gates which matches actually relay.
+	// starts when both are set; RelayCrossRegion and RelayAll decide which matches use it.
 	RelayListenAddr     string `json:"relay_listen_addr"`
 	RelayPublicEndpoint string `json:"relay_public_endpoint"`
 

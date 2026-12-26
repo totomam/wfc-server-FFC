@@ -164,7 +164,7 @@ func (p *parser) parseOperator() bool {
 			for {
 				v1, ok := p.curr.Parent().Value.(*OperatorToken)
 				//if ok && strings.Index("+-", v1.Name) >= 0 {
-				if ok && operators.Level(v1.Operator) >= 0 {
+				if ok && operators.Level(v1.Operator) >= operators.Level(operator) { // batch 169: "a or b and c" is "a or (b and c)"
 					p.curr = p.curr.Parent()
 				} else {
 					break

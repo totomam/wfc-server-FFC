@@ -33,7 +33,7 @@ func TestRemainingQueriesPostgres(t *testing.T) {
 	defer clean()
 
 	// Events: every kind of value the callers put in.
-	id, err := db.InsertEvent("b123_test", map[string]any{"profile_id": pid, "user_id": uid, "name": "ＳｉＬ \"x\"", "ok": true, "none": nil,
+	id, err := db.InsertEvent("b123_test", map[string]any{"profile_id": pid, "user_id": uid, "name": "ＡｂＣ \"x\"", "ok": true, "none": nil,
 		"f": 1.5, "n": -3, "list": []uint32{1, 2}, "at": time.Now(), "m": map[string]any{"a": 1}, "e": []string{}})
 	ok("event", err)
 	var raw []byte
@@ -41,7 +41,7 @@ func TestRemainingQueriesPostgres(t *testing.T) {
 	var back map[string]any
 	ok("event back", db.pool.QueryRow(db.ctx, `SELECT event_data, event_data->>'name' FROM events WHERE id = $1`, id).Scan(&raw, &name))
 	ok("event json", json.Unmarshal(raw, &back))
-	if name != "ＳｉＬ \"x\"" || back["profile_id"] != float64(pid) || back["ok"] != true || back["none"] != nil || back["n"] != float64(-3) {
+	if name != "ＡｂＣ \"x\"" || back["profile_id"] != float64(pid) || back["ok"] != true || back["none"] != nil || back["n"] != float64(-3) {
 		t.Fatalf("event: %s", raw)
 	}
 
@@ -60,11 +60,11 @@ func TestRemainingQueriesPostgres(t *testing.T) {
 	}
 	_, err = db.pool.Exec(db.ctx, `UPDATE users SET ng_device_id = '{}' WHERE profile_id = $1`, int64(pid))
 	ok("no device", err)
-	if u, err = db.LoginUserToGPCM(uid, "VDEEb123", 0, false, 0xfffffff1, "203.0.113.8", "ＳｉＬ", true); err != nil || len(u.NgDeviceId) != 1 {
+	if u, err = db.LoginUserToGPCM(uid, "VDEEb123", 0, false, 0xfffffff1, "203.0.113.8", "ＡｂＣ", true); err != nil || len(u.NgDeviceId) != 1 {
 		t.Fatalf("login with a new device: %+v %v", u, err)
 	}
 	p, found := db.GetProfile(pid)
-	if !found || p.UserId != uid || p.LastIPAddress != "203.0.113.8" || p.LastInGameSn != "ＳｉＬ" {
+	if !found || p.UserId != uid || p.LastIPAddress != "203.0.113.8" || p.LastInGameSn != "ＡｂＣ" {
 		t.Fatalf("profile: %v %+v", found, p)
 	}
 	g, err := db.LoginUserToGameStats(uid, "VDEEb123")

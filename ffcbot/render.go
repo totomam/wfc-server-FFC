@@ -236,9 +236,9 @@ func CapText(kind string) string {
 	case CapPairWeek: // batch 42
 		return "(not rated: weekly limit for you two)"
 	case CapOrigin: // batch 42
-		return "(not rated: same console or home Wi-Fi; a mod can allow it)"
+		return "(not rated; a mod can tell you why)"
 	case CapSamePerson: // batch 48
-		return "(not rated: mods marked these two accounts as one player)"
+		return "(not rated; a mod can tell you why)"
 	}
 	return "(not rated: daily limit)"
 }

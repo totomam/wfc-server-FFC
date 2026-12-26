@@ -9,7 +9,7 @@ import (
 // of 53 removed sessions were dropped at exactly the old 5s mark, i.e. real
 // clients that would have answered given a bit more time.
 func TestChallengeWindowIsAboutFifteenSeconds(t *testing.T) {
-	total := time.Duration(challengeRetryCount) * challengeRetryInterval
+	total := time.Duration(challengeQuick+3*(challengeRetryCount-challengeQuick)) * challengeRetryInterval
 
 	const want = 15 * time.Second
 	const tolerance = 2 * time.Second

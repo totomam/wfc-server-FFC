@@ -125,7 +125,7 @@ func (b *Bot) metaTime(ctx context.Context, key string) (time.Time, error) {
 
 // SamePersonNote: the battle post's first line for a pair on the "same person" list.
 func SamePersonNote() string {
-	return iconPrefix("ui_warn") + "**Won't be rated:** mods marked these two accounts as one player." // batch 53 (wording audit W26)
+	return iconPrefix("ui_warn") + "**Won't be rated** for you two. A mod can tell you why."
 }
 
 // ---------------------------------------------------------------- mod commands

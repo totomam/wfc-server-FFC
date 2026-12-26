@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -231,5 +232,19 @@ func TestIdleBucketsExpire(t *testing.T) {
 	}
 	if k := Keys(); k > 1000 {
 		t.Fatalf("%d buckets kept after the first 1000 went idle", k)
+	}
+}
+
+// Traffic of the game protocols does not reset the slow limits.
+func TestB167SlowLimitsStay(t *testing.T) {
+	Reset()
+	defer Reset()
+	for Allow(FFCRestoreFCGlobal, "global") {
+	}
+	for i := range 2 * maxKeys {
+		Allow(QR2Packet, strconv.Itoa(i))
+	}
+	if Allow(FFCRestoreFCGlobal, "global") {
+		t.Error("the limit was reset")
 	}
 }

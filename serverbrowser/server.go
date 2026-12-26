@@ -150,7 +150,7 @@ func handleServerListRequest(moduleName string, connIndex uint64, address string
 			}
 
 			// Skip private fields
-			if field == "publicip" || field == "publicport" || strings.HasPrefix(field, "localip") || field == "localport" {
+			if privateField(field) {
 				continue
 			}
 
@@ -185,7 +185,7 @@ func handleServerListRequest(moduleName string, connIndex uint64, address string
 			servers = answerSelfLookup(moduleName, queryGame, match[1], callerPublicIP)
 		} else {
 			if queryGame == ffcmatch.GameName {
-				servers, held = ffcPrepare(moduleName, ffcmatch.CrossPlay(ffcmatch.WidenHostState(filter), relay.Default() != nil))
+				servers, held = ffcPrepareFor(moduleName, address, ffcmatch.CrossPlay(ffcmatch.WidenHostState(filter), relay.Default() != nil))
 			} else {
 				servers = filterServers(moduleName, qr2.GetSessionServers(), queryGame, filter)
 			}
@@ -203,6 +203,23 @@ func handleServerListRequest(moduleName string, connIndex uint64, address string
 		return
 	}
 	sendList(servers)
+}
+
+// privateField: what a search neither returns nor can ask about: the server's own keys ("+...") and addresses.
+func privateField(field string) bool {
+	f := strings.ToLower(strings.TrimSpace(field))
+	return strings.HasPrefix(f, "+") || strings.HasPrefix(f, "publicip") || strings.HasPrefix(f, "publicport") || strings.HasPrefix(f, "localip") || strings.HasPrefix(f, "localport")
+}
+
+// publicFields is a copy of server without its private fields, for the filter.
+func publicFields(server map[string]string) map[string]string {
+	out := make(map[string]string, len(server))
+	for k, v := range server {
+		if !privateField(k) {
+			out[k] = v
+		}
+	}
+	return out
 }
 
 // writeServerList appends the server entries to output (the list header) and sends the encrypted reply.

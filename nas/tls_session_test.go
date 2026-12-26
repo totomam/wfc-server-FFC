@@ -408,7 +408,7 @@ func TestDSSessionWrongCipher(t *testing.T) {
 func TestDSSessionVersionMismatch(t *testing.T) {
 	setupDSTest(t)
 	id, _ := newDSSessionID()
-	dsSessions.put(id, make([]byte, 48), VersionTLS10, dsCipherRC4MD5)
+	dsSessions.put("", id, make([]byte, 48), VersionTLS10, dsCipherRC4MD5)
 	if _, _, ok := dsSessions.get(id[:], VersionSSL30, []uint16{dsCipherRC4MD5}); ok {
 		t.Fatal("version mismatch resumed")
 	}
@@ -478,7 +478,7 @@ func TestDSSessionCacheBound(t *testing.T) {
 	for i := 0; i < 6; i++ {
 		id, _ := newDSSessionID()
 		ids = append(ids, id)
-		c.put(id, bytes.Repeat([]byte{byte(i)}, 48), VersionSSL30, dsCipherRC4MD5)
+		c.put("", id, bytes.Repeat([]byte{byte(i)}, 48), VersionSSL30, dsCipherRC4MD5)
 		now = now.Add(time.Second)
 	}
 	if c.len() != 4 {
@@ -771,7 +771,7 @@ func TestDSSessionOfferState(t *testing.T) {
 	}
 	check(nil, "no earlier session offered")
 	check(id[:], "offered a session the server does not have")
-	c.put(id, make([]byte, 48), VersionSSL30, dsCipherRC4MD5)
+	c.put("", id, make([]byte, 48), VersionSSL30, dsCipherRC4MD5)
 	now = now.Add(34 * time.Second)
 	check(id[:], "offered a known session, age 34s")
 	now = now.Add(time.Hour)

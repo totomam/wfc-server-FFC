@@ -456,7 +456,7 @@ func TestBatch59NextSetNewsPostgres(t *testing.T) {
 	if out := sent17(rd.take()); !strings.Contains(out, "You're not playing in **Winter Cup**.") {
 		t.Fatal(out)
 	}
-	// Tournament news: off, Turn on (the role is made, mentionable), Turn off.
+	// Tournament news: off, Turn on (the role is made, not mentionable), Turn off.
 	b.onInteraction(b.s, button(testOff, member("1001"), "x59:tn"))
 	if out := sent17(rd.take()); !strings.Contains(out, "Tournament news is off.") || !strings.Contains(out, `"custom_id":"x59:tnon:1001"`) {
 		t.Fatal(out)
@@ -464,7 +464,7 @@ func TestBatch59NextSetNewsPostgres(t *testing.T) {
 	b.onInteraction(b.s, button(testOff, member("1001"), "x59:tnon:1001"))
 	calls := rd.take()
 	if out := sent17(calls); countCalls(calls, "POST", "/guilds/"+testOff+"/roles") != 1 || !strings.Contains(out, `"name":"Tournament news"`) ||
-		!strings.Contains(out, `"mentionable":true`) || countCalls(calls, "PUT", "/members/1001/roles/role17") != 1 || !strings.Contains(out, "Tournament news is on") {
+		!strings.Contains(out, `"mentionable":false`) || countCalls(calls, "PUT", "/members/1001/roles/role17") != 1 || !strings.Contains(out, "Tournament news is on") {
 		t.Fatal(out)
 	}
 	if v, _ := s.Meta(ctx, "news_role:"+testOff); v != "role17" {

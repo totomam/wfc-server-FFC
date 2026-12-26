@@ -128,9 +128,12 @@ func (e *expression) filterAppendAnd(args []*filter.TreeNode) {
 	}
 
 	e.query += "( "
-	e.filterAppendNode(args[0])
-	e.query += " AND "
-	e.filterAppendNode(args[1])
+	for i, arg := range args {
+		if i > 0 {
+			e.query += " AND "
+		}
+		e.filterAppendNode(arg)
+	}
 	e.query += " )"
 }
 
@@ -141,9 +144,12 @@ func (e *expression) filterAppendOr(args []*filter.TreeNode) {
 	}
 
 	e.query += "( "
-	e.filterAppendNode(args[0])
-	e.query += " OR "
-	e.filterAppendNode(args[1])
+	for i, arg := range args {
+		if i > 0 {
+			e.query += " OR "
+		}
+		e.filterAppendNode(arg)
+	}
 	e.query += " )"
 }
 

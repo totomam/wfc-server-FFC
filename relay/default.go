@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/netip"
 	"sync"
+	"time"
 )
 
 // The package-level relay instance. natneg starts it at boot when the feature is on and configured, and
@@ -33,6 +34,24 @@ func Start(listenAddr, publicEndpoint string) error {
 	}
 	defaultInst = r
 	return nil
+}
+
+var pruneOnce sync.Once
+
+// StartPruning keeps the 90 days of the match records also while nobody plays.
+func StartPruning() {
+	dir := RecordDir
+	if dir == "" {
+		return
+	}
+	pruneOnce.Do(func() {
+		go func() {
+			for {
+				pruneRecords(dir, recDirMax, recMaxAge, time.Now())
+				time.Sleep(24 * time.Hour)
+			}
+		}()
+	})
 }
 
 // Default returns the running relay, or nil when the feature is off (nothing started).

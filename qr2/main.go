@@ -211,8 +211,9 @@ func handleConnection(conn net.PacketConn, addr net.UDPAddr, buffer []byte, n in
 		}
 
 		if id := binary.BigEndian.Uint32(buffer[1:5]); id != session.SessionID {
-			logging.Info(moduleName, "New session ID with packet type", aurora.Cyan(packetType)) // batch 150
-			session.SessionID = id
+			mutex.Unlock()
+			logging.Info(moduleName, "Another session ID with packet type", aurora.Cyan(packetType), "- ignored") // batch 167
+			return
 		}
 
 		mutex.Unlock()

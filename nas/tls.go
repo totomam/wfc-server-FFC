@@ -614,22 +614,10 @@ func handleWiiTLSHandshake(moduleName string, conn io.ReadWriter) (macFn macFunc
 	finishHash.Write(buf[0x5 : 0x5+0x86])
 
 	// Decrypt the pre master secret using our RSA key
-	var preMasterSecret []byte
-	preMasterSecret, err = rsa.DecryptPKCS1v15(rand.Reader, rsaKeyWii, encryptedPreMasterSecret) //nolint:staticcheck // the consoles' TLS has nothing newer
+	// Every invalid block goes on with a random secret (dsPreMasterSecret); its Finished then does not verify.
+	preMasterSecret, err := preMasterSecretOf(rsaKeyWii, 0x01, encryptedPreMasterSecret)
 	if err != nil {
 		logging.Error(moduleName, "Failed to decrypt pre master secret:", err)
-		return
-	}
-
-	if len(preMasterSecret) != 48 {
-		logging.Error(moduleName, "Invalid pre master secret length:", aurora.BrightCyan(len(preMasterSecret)))
-		err = errors.New("invalid pre master secret length")
-		return
-	}
-
-	if !bytes.Equal(preMasterSecret[:2], []byte{0x03, 0x01}) {
-		logging.Error(moduleName, "Invalid TLS version in pre master secret:", aurora.BrightCyan(preMasterSecret[:2]))
-		err = errors.New("invalid TLS version in pre master secret")
 		return
 	}
 
@@ -687,6 +675,11 @@ func dsServerHello(serverRandom, sessionID []byte) []byte {
 // dsPreMasterSecret decrypts the client's pre master secret. For a block that is not valid it returns 48 random bytes; an error only
 // means that there was no randomness or the block has the wrong size.
 func dsPreMasterSecret(encrypted []byte) ([]byte, error) {
+	return preMasterSecretOf(rsaKeyDS, 0x00, encrypted)
+}
+
+// preMasterSecretOf: the same for key and the version 3.minor.
+func preMasterSecretOf(key *rsa.PrivateKey, minor byte, encrypted []byte) ([]byte, error) {
 	secret, random := make([]byte, 48), make([]byte, 48)
 	if _, err := rand.Read(secret); err != nil {
 		return nil, err
@@ -694,10 +687,10 @@ func dsPreMasterSecret(encrypted []byte) ([]byte, error) {
 	if _, err := rand.Read(random); err != nil {
 		return nil, err
 	}
-	if err := rsa.DecryptPKCS1v15SessionKey(rand.Reader, rsaKeyDS, encrypted, secret); err != nil { //nolint:staticcheck // the consoles' TLS has nothing newer
+	if err := rsa.DecryptPKCS1v15SessionKey(rand.Reader, key, encrypted, secret); err != nil { //nolint:staticcheck // the consoles' TLS has nothing newer
 		return nil, err
 	}
-	subtle.ConstantTimeCopy(1-subtle.ConstantTimeCompare(secret[:2], []byte{0x03, 0x00}), secret, random)
+	subtle.ConstantTimeCopy(1-subtle.ConstantTimeCompare(secret[:2], []byte{0x03, minor}), secret, random)
 	return secret, nil
 }
 
@@ -891,7 +884,7 @@ func handleDSSSLHandshake(moduleName string, conn io.ReadWriter, prefix []byte) 
 
 	// Only a verified handshake becomes a resumable session (the handshake itself is accepted as before)
 	if dsCheckClientFinished(clientMAC, clientFinish, wantClientFinish) {
-		dsSessions.put(sessionID, masterSecret, VersionSSL30, dsCipherRC4MD5)
+		dsSessions.put(dsClientIP(moduleName), sessionID, masterSecret, VersionSSL30, dsCipherRC4MD5)
 		logging.Info(moduleName, "New SSL session ("+offerState+")")
 	} else {
 		logging.Warn(moduleName, "Client Finished did not verify: session not cached")

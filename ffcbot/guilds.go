@@ -264,9 +264,32 @@ func (b *Bot) cmdSetup(i *discordgo.InteractionCreate, g *GuildConfig, opts []*d
 	b.editReply(i, text)
 }
 
+// openModChannels (batch 168): a warning for each mod channel that everybody seems to be able to read ("" = none, or it
+// can't be checked).
+func (b *Bot) openModChannels(g *GuildConfig) string {
+	ids := []string{g.ModQueueChannel, g.LogChannel}
+	if b.store != nil {
+		ctx, cancel := b.ctx()
+		defer cancel()
+		dash, _ := b.store.Meta(ctx, "dashboard_channel:"+g.GuildID)
+		ids = append(ids, dash)
+	}
+	out, seen := "", map[string]bool{"": true}
+	for _, id := range ids {
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		if c, err := b.s.Channel(id); err == nil && c != nil && c.GuildID == g.GuildID && !hiddenFromEveryone(c, g.GuildID) {
+			out += "\n" + iconPrefix("ui_warn") + "Note: <#" + id + "> looks readable for everyone. Mod posts name players and accounts, so hide it from @\u200beveryone."
+		}
+	}
+	return out
+}
+
 // setupSummary: /setup's settings summary (also after /setup create_channels).
 func (b *Bot) setupSummary(g *GuildConfig) string {
-	text := SetupText(*g) + SetupWarnings(*g)
+	text := SetupText(*g) + SetupWarnings(*g) + b.openModChannels(g)
 	text += b.statusSetupLine(g)    // batch 14: status.go
 	text += b.panelSetupLine(g)     // batch 17a: panel.go
 	text += b.liveSetupLine(g)      // batch 17a: livelb.go

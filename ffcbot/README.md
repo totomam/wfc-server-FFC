@@ -4,6 +4,17 @@ Separate Go module (own `go.mod`, so the game server never links discordgo). It 
 through the loopback bot API (`/api/ffc/bot/*`, FFC.md "Discord bot data") and keeps its state in its own Postgres
 database. No privileged gateway intents; it cannot read chat.
 
+## Now (batch 168); everything below is the history, oldest first
+- **Players**: `/link`, `/settings` (unlink, Ranked or Casual, delete my data), `/profile`, `/code`, `/leaderboard`, `/tournament`,
+  `/help` and the buttons on the bot's posts. There is no `/unlink` or `/forget-me` command any more.
+- **Mods** (the server's mod role, or Administrator): everything under `/mod`, also in the parts below that say "head mods" or
+  "owner": transfers, unlinking, entering and correcting matches, restores, error texts, this server's channels. A mod never decides
+  their own match, pair or tournament set, and can't unlink their own banned game.
+- **Owner only**: `/admin export` and `/admin mod-role`.
+- **What is stored**: `DataPolicyText()` in `data_policy.go`.
+- **Dates**: a mod can enter a match of the last 7 days. A set's deadline goes by **Ready** only while nothing was played; after that
+  the mods decide.
+
 ## What it does (owner decisions, 2026-12-06)
 - `/link <friend code>` (any channel since batch 17a; it reads the code back with Confirm / Edit first): the player gets, privately, a one-time friend code to add in game
   within 15 minutes; when the game server sees that friend added, the profile is linked. A public "✅ @user linked
@@ -580,8 +591,7 @@ message there that edits itself:
 Privacy and data: `/help topic:Your data` ends with a short "what the bot keeps and for how long"
 (`DataPolicyText()` in data_policy.go; batch 17a's new /help can call it). The rules post (`/setup post_rules`) only
 points to it, so it stays within one embed. Every period is one the code has: the bot deletes nothing on a timer;
-the game server's `purge` (personalDataRetentionDays, default 365) and its 30-day ownership-check sweep; 15-minute
-link codes. Change the text when one of those changes.
+the game server's `purge` (personalDataRetentionDays, default 365); 15-minute link codes. Change the text when one of those changes.
 
 ### Ranked or Casual (batch 125, `modes.go`)
 Off until `"rating_modes": true` in `ffcbot.json` (SIGHUP is enough; setting it back turns it off). Each player picks Ranked or
@@ -604,37 +614,8 @@ mods see "The game server saw A 3–2 B". Battles that ended by giving up are na
 an unclear battle isn't counted. A match is compared 5 minutes after its newest result, after a poll that read everything.
 Nothing is decided or rated from it yet.
 
-### What the bot keeps (for the owner to paste into the rules post)
-> **What FFC BOT keeps, and for how long**
-> - **Links**: which game profile is yours (friend code, in-game name). Kept until you `/unlink` it or use
->   `/forget-me`. A `/link` code works for 15 minutes.
-> - **Matches**: who played whom, when, for how long, the scores you both reported and the result, and the rating
->   change. Kept with no end date so ratings stay right. After `/forget-me` you show as "(deleted player)".
->   Also what the game server recorded of each battle in them: who won, how it ended, its turns and the vivosaurs used.
-> - **Rating, levels, season results and settings** (also badges, the tier-role choice and your home server): kept until
->   `/forget-me`, which deletes them.
-> - **Looking for battle**: your entry (name and friend code on the board) lasts 30 minutes at most.
-> - **Tournaments**: sign-ups, sets and results. Kept; after `/forget-me` you show as "(deleted player)".
-> - **Playtime**: the game server counts how long each profile is online per day. No end date; `/forget-me`
->   doesn't remove it (ask a mod).
-> - **Restore requests (R-codes)**: the name and friend code typed on the restore page and the matching profiles,
->   kept on the game server, and the ownership checks are kept too. The connection's IP address is cleared after
->   1 year.
-> - **Bot activity counts**: what the bot did and when (link attempts, battle posts, reports), never message text.
->   Batch 38 adds counts with no Discord id: which commands and buttons were used per day (and which `/help error`
->   codes were looked up), how many battle sessions had 0, 1 or 2 linked players, looking-for-battle steps (joined,
->   stopped, expired, found a battle, with minutes waited), tournament steps (sign-up, check-in, no-show, set
->   started and finished, with games played), each final match's number of battles and length, and how many
->   players were online per hour. No end date.
-> - **Mod log**: a mods-only channel with what mods did (voids, results, restores, with R-codes only) and
->   `/forget-me` requests (never the reason). Mods delete old posts by hand.
-> - **Game server**: IP addresses are cleared after 1 year; friend codes, in-game names, raw battle reports and
->   device IDs are kept.
-> - **Never**: your chat messages (the bot can't read chat), DMs (the bot never sends any), IP addresses or
->   locations (the bot never sees them).
-> - **/forget-me** unlinks every profile and deletes your rating, levels, settings and season results; your old
->   matches, tournament posts and battle posts then show "(deleted player)". The "✅ linked" post, champion
->   announcements and the mod log keep what they said until mods delete them.
+### What the bot keeps
+The text players see is `DataPolicyText()` in `data_policy.go` (`/help`, "What the bot keeps"). It is the only copy: change it there.
 
 ## Batch 17: integration of 17a, 17b and 17c (2026-12-12)
 The three parts were built side by side and applied in the order 17a, 17b, 17c. Where they meet:
@@ -820,7 +801,8 @@ Elo, self-hosted, no privileged intents.
   - R-codes: the first mod to resolve or dismiss an R-code (or to undo its restore) claims it in `restore_decisions`
     before the game server is asked; a later attempt from any server gets "Already decided by @mod in <server>"; a
     claim whose game-server call failed is released.
-- **Head mods** (old-result corrections): `/match set-score` and `/match void` of a match that is already FINAL need
+- **Head mods** (no longer exist: since batch 54 every mod may do all of this and `head_mod_role` is ignored; the same goes
+  for "head mods" in every section below. Then: old-result corrections): `/match set-score` and `/match void` of a match that is already FINAL need
   a head mod; the preview and Confirm stay, and Confirm checks again. Settling a live dispute (buttons, or set-score
   of a disputed match) doesn't. Config `head_mod_role` per guild entry (a role id): members with it, or
   Administrator in that server, are head mods, also when they act from another approved server (the bot reads their
@@ -1318,9 +1300,7 @@ FFCBOT_TEST_PG).
 - Schema (additive): matches `same_origin`, `new_side`, `new_opps`, `new_need`; ratings `opponents`; table `rating_allowed_pairs`. The mod dashboard and the weekly integrity summary count same console / connection matches.
 
 ## Batch 43: the mod section, simplified; /admin for the owner (owner @totomam, 2026-12-15)
-Owner: "A lot of mod stuff is weird and confusing for them and some of this info is relevant to me not to them. Ease
-of use and understanding is key" and "Leave server stuff here between you and me, mods are only for moderation and
-basic troubleshooting". This section supersedes the command lists of the earlier sections.
+Moderation and server matters are separate: mods get moderation and basic troubleshooting only. This section supersedes the command lists of the earlier sections.
 
 - **`/mod`** (Manage Messages; the bot's checks stay the gate): moderation only.
   - `match fix-score` (Fix a match's score), `match cancel` (Cancel a match: it stops counting, within 7 days),
@@ -1411,15 +1391,15 @@ achievement for being the top of the leaderboard is only for the combined leader
 ## Install (ops, on ffc-wfc)
 1. Game server: release with the server part, then in `/opt/wfc/config.xml`
    `<discordBot><enabled>true</enabled><apiKeyPath>/etc/ffc/bot-api-key</apiKeyPath></discordBot>` and
-   `sudo sh -c 'umask 077; openssl rand -hex 32 > /etc/ffc/bot-api-key'`;
+   `sudo mkdir -p /etc/ffc; sudo sh -c 'umask 077; openssl rand -hex 32 > /etc/ffc/bot-api-key'`;
    `sudo chown root:wwfc /etc/ffc/bot-api-key; sudo chmod 640 /etc/ffc/bot-api-key; sudo chmod 750 /etc/ffc; sudo chgrp wwfc /etc/ffc`
    (wwfc reads the key; the bot gets it through LoadCredential), restart wwfc at a quiet time.
 2. Database: `sudo -u postgres createuser ffcbot && sudo -u postgres createdb -O ffcbot ffcbot` (peer auth over the
    Unix socket, no password; the bot user cannot reach the game database).
 3. User + binary: `sudo useradd --system --no-create-home --shell /usr/sbin/nologin ffcbot`;
    `cd ffcbot && go build -trimpath -o ffcbot . && sudo install -D -o root -g root -m 755 ffcbot /opt/ffcbot/ffcbot`.
-4. Config: `sudo install -D -o root -g ffcbot -m 640 ffcbot.example.json /etc/ffcbot/ffcbot.json` (edit ids; the example
-   holds the owner's TEST server). The token stays root-only at `/etc/ffc/discord-token` (LoadCredential).
+4. Config: `sudo install -D -o root -g ffcbot -m 640 ffcbot.example.json /etc/ffcbot/ffcbot.json` (edit it; the ids
+   in the example are made up). The token stays root-only at `/etc/ffc/discord-token` (LoadCredential).
 5. Check without connecting to Discord:
    `sudo systemd-run --pipe --wait -p User=ffcbot -p LoadCredential=discord-token:/etc/ffc/discord-token -p LoadCredential=bot-api-key:/etc/ffc/bot-api-key /opt/ffcbot/ffcbot -check`
 6. `sudo install -m 644 ../deploy/ffcbot.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now ffcbot`;

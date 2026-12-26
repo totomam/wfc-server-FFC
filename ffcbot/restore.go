@@ -174,7 +174,7 @@ func RestoreCandidateLine(c RestoreCandidate) string {
 func restoreErrorText(err error, ref int64, pid uint32) string {
 	var ae *APIError
 	if !errors.As(err, &ae) {
-		return "The game server didn't answer. Nothing changed; try again in a minute."
+		return "The game server didn't answer in time, so it may or may not have worked. Check with `/mod restore list` before you try again."
 	}
 	if ae.Status == 404 && ae.Code == "" {
 		return "The game server can't do this yet. Nothing changed. Tell @totomam."

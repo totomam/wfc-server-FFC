@@ -350,6 +350,9 @@ func rateRecord(moduleName string, profileId uint32, gameInfo common.GameInfo, r
 	if !table.AllowsPublicRead() {
 		return resp(ResultNoPermission, 0, 0)
 	}
+	if gameInfo.Name == "dental2ds" && request.Rating != 100 && request.Rating != 200 { // lost or won: all the game sends
+		return resp(ResultRecordNotFound, 0, 0)
+	}
 	num, sum, err := rateShared(gameInfo, table, request.TableID, request.RecordID, int32(profileId), request.Rating)
 	switch err {
 	case nil:

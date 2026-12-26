@@ -148,9 +148,9 @@ func CapsLeftTextReset(c DayCount, names func(id string) string, reset time.Time
 }
 
 // SameOriginNote (batch 42): the battle post's first line for a same console / same home connection session that
-// mods haven't allowed. It never says which of the two it is.
+// mods haven't allowed. The post is public, so it doesn't say why (batch 168); mods see it.
 func SameOriginNote() string {
-	return iconPrefix("ui_warn") + "**Won't be rated:** same console or home Wi-Fi (now or in the last 30 days). Siblings? Ask a mod to allow you two."
+	return iconPrefix("ui_warn") + "**Won't be rated** for you two right now. A mod can tell you why and may allow it."
 }
 
 // CapNote: the battle post's first line when a cap is already full for the match's day ("" = it can still count).

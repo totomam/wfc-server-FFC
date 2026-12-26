@@ -350,12 +350,15 @@ const (
 	// ReasonAlreadyPlaying (batch 96): the fresh profile has already searched, battled or played online, so its save
 	// works with the id it has; the name alone does not show whose request this is: a mod reviews.
 	ReasonAlreadyPlaying = "profile_already_playing"
+	// ReasonOtherNetwork (batch 169): the page was opened from another network than the console's.
+	ReasonOtherNetwork = "other_network"
 )
 
 // SelfServiceRestore performs one self-service restore attempt atomically: see the package comment above.
 // friendCode is checked against the candidate profile's own game code, exactly like the admin path
 // (ffcRestoreUpdatePID / UpdateProfileID) - this just does it inside the same transaction as everything else.
 func (c *Connection) SelfServiceRestore(name string, since time.Time, friendCode string, ip string) (SelfServiceRestoreResult, error) {
+	name, friendCode = truncateStoredText(name), truncateStoredText(friendCode) // both are stored as typed
 	ctx, cancel := c.callCtx()
 	defer cancel()
 	tx, err := c.pool.Begin(ctx)
@@ -493,6 +496,13 @@ func (c *Connection) SelfServiceRestore(name string, since time.Time, friendCode
 		return c.recordReview(ctx, tx, candidates, name, friendCode, ip, ReasonAlreadyPlaying, "already_playing_review_limit")
 	}
 
+	// Batch 169: the page has to be opened from the network the console logged in from; from another one a mod looks at it.
+	if other, err := otherNetwork(ctx, tx, newPID, ip); err != nil {
+		return SelfServiceRestoreResult{}, err
+	} else if other {
+		return c.recordReview(ctx, tx, candidates, name, friendCode, ip, ReasonOtherNetwork, "other_network_review_limit")
+	}
+
 	over, err := c.deviceOverLimit(ctx, tx, candidate.UserId)
 	if err != nil {
 		return SelfServiceRestoreResult{}, err
@@ -521,6 +531,15 @@ func (c *Connection) SelfServiceRestore(name string, since time.Time, friendCode
 	}
 
 	return SelfServiceRestoreResult{Success: true, OldProfileID: pid, NewProfileID: newPID, GsbrCode: candidate.GsbrCode}, nil
+}
+
+// otherNetwork: ip is not in the network (IPv4 /24, IPv6 /64) of the profile's last login. false when either is unknown.
+func otherNetwork(ctx context.Context, tx pgx.Tx, pid uint32, ip string) (bool, error) {
+	var last string
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(last_ip_address, '') FROM users WHERE profile_id = $1`, int64(pid)).Scan(&last); err != nil {
+		return false, err
+	}
+	return last != "" && ip != "" && !common.SameNetwork(last, ip), nil
 }
 
 // deviceOverLimit takes the console's advisory lock (held to the end of tx) and reports whether it already has

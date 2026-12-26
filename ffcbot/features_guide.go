@@ -69,6 +69,9 @@ var howToModTopics = []struct{ Value, Label, Answer string }{
 		"Hold or right-click the member → **Apps → " + LookupMenuName + "**, or `/mod player lookup` (also by name or friend code)."},
 	{"board", "Someone shouldn't be on the board",
 		"**Mod tools → Looking for a battle board** on the **Mod dashboard** post in #mod, or `/mod player board`. Select **Remove**."},
+	{"ban", "Someone should be banned",
+		"Mods can't ban from the game server. Send @totomam the player's friend code and what happened; **Who is this player?** says how to find the code.\n" +
+			"A player can see their own ban and its reason on the ban lookup page."},
 	{"pairs", "Which pairs are allowed or one player?",
 		"`/mod player pairs` or **Mod tools → Pairs**, then select **Remove**."},
 }

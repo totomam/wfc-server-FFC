@@ -404,7 +404,7 @@ func (b *Bot) lfbRole(ctx context.Context, guildID string, create bool) string {
 		if r.ID == stored && stored != "" {
 			return stored
 		}
-		if r.Name == name && byName == "" {
+		if r.Name == name && byName == "" && !r.Managed && r.Permissions == 0 { // batch 168: only a plain role, everybody can get it
 			byName = r.ID
 		}
 	}

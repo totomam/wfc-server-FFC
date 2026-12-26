@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -180,12 +181,22 @@ func LoadConfig(path string) (*Config, error) {
 	return &c, c.Validate()
 }
 
+// loopbackURL: a plain http address of this machine (the API key is sent to it unencrypted).
+func loopbackURL(s string) bool {
+	u, err := url.Parse(s)
+	if err != nil || u.Scheme != "http" || u.User != nil {
+		return false
+	}
+	h := u.Hostname()
+	return h == "127.0.0.1" || h == "::1" || h == "localhost"
+}
+
 func (c *Config) Validate() error {
 	var errs []error
 	if !isSnowflake(c.AppID) {
 		errs = append(errs, errors.New("app_id is not a Discord id"))
 	}
-	if !strings.HasPrefix(c.APIBase, "http://127.0.0.1") && !strings.HasPrefix(c.APIBase, "http://[::1]") && !strings.HasPrefix(c.APIBase, "http://localhost") {
+	if !loopbackURL(c.APIBase) {
 		errs = append(errs, errors.New("api_base must be a loopback http URL (the bot API answers loopback only)"))
 	}
 	if c.DatabaseURL == "" {

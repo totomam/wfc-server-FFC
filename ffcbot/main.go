@@ -20,6 +20,9 @@ func main() {
 	check := flag.Bool("check", false, "validate the config and secrets, connect to the database, then exit (no Discord connection)")
 	flag.Parse()
 	log.SetFlags(0) // journald adds timestamps
+	log.SetOutput(tokenFilter{os.Stderr})
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP) // batch 168: first, so an early reload doesn't end the bot
 
 	cfg, err := LoadConfig(*cfgPath)
 	if err != nil {
@@ -93,8 +96,6 @@ func main() {
 	go b.loop(serverResultsEvery, b.pollServerResults) // batch 124: serverresults.go
 	go b.watchdog(cfg.Watchdog())                      // batch 14: watchdog.go
 
-	sig := make(chan os.Signal, 1)
-	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 	for s := range sig {
 		if s == syscall.SIGHUP {
 			b.reloadConfig()

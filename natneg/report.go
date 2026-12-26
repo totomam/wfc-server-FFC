@@ -36,6 +36,10 @@ func (session *NATNEGSession) handleReport(conn net.PacketConn, addr net.Addr, b
 	logging.Notice(moduleName, "Report from", aurora.BrightCyan(clientIndex), "result:", aurora.Cyan(result))
 
 	if client, exists := session.Clients[clientIndex]; exists {
+		if hostIP(addr.String()) != nil && hostIP(client.ServerIP) != nil && !hostIP(addr.String()).Equal(hostIP(client.ServerIP)) {
+			logging.Error(moduleName, "Report for client", aurora.BrightCyan(clientIndex), "from another address; ignored") // batch 169
+			return
+		}
 		// ConnectingIndex == own index means no CONNECT was ever sent to this client (init.go starts it there):
 		// the report would record a "result" against itself and feed qr2 the client's own address twice.
 		if client.ConnectingIndex == clientIndex {

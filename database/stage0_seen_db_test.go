@@ -27,11 +27,23 @@ func TestStage0SeenPostgres(t *testing.T) {
 	const uid, pid = 7700901, 900000901
 	clean := func() {
 		db.pool.Exec(db.ctx, `DELETE FROM ffc_stage0_seen WHERE user_id = $1`, uid) //nolint:errcheck
-		db.pool.Exec(db.ctx, `DELETE FROM users WHERE profile_id = $1`, pid)        //nolint:errcheck
+		db.pool.Exec(db.ctx, `DELETE FROM users WHERE user_id = $1`, uid)           //nolint:errcheck
 	}
 	clean()
 	defer clean()
 
+	// A console without a profile here leaves nothing.
+	if err := db.NoteStage0Seen(uid, "VDEE"); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := db.pool.QueryRow(db.ctx, `SELECT count(*) FROM ffc_stage0_seen WHERE user_id = $1`, uid).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("%d rows for an unknown console, %v", n, err)
+	}
+	const early = pid + 1 // a second save of the same console, only for this part
+	if err := db.CreateUser(&User{ProfileId: early, UserId: uid, GsbrCode: "VDEEst0a", Email: "st0@nds", UniqueNick: "st0"}); err != nil {
+		t.Fatal(err)
+	}
 	if err := db.NoteStage0Seen(uid, "VDEE"); err != nil {
 		t.Fatal(err)
 	}
@@ -72,6 +84,7 @@ func TestStage0SeenPostgres(t *testing.T) {
 		t.Fatalf("rows per console: %d %v, want 2 (one per game)", rows, err)
 	}
 
+	db.pool.Exec(db.ctx, `DELETE FROM users WHERE profile_id = $1`, early) //nolint:errcheck
 	// The per-profile query documented in stage0_seen.go.
 	if _, err := db.pool.Exec(db.ctx, `INSERT INTO users (profile_id, user_id, gsbrcd, password, email, unique_nick)
 		VALUES ($1, $2, 'VDEEabcd', '', '', '')`, pid, uid); err != nil {

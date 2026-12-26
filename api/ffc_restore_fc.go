@@ -220,8 +220,17 @@ func HandleFFCSelfRestoreFC(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if o := r.Header.Get("Origin"); o != "" && o != "http://"+r.Host && o != "https://"+r.Host {
+		replyError(w, http.StatusForbidden, "wrong_origin")
+		return
+	}
 	var req ffcSelfRestoreRequest
-	if err := parsePost(r, w, &req, RoleNone); err != nil {
+	if err := parsePost(withoutCORS(r), w, &req, RoleNone); err != nil { // only our own page asks
+		return
+	}
+	name := strings.TrimSpace(req.InGameName)
+	if name == "" {
+		replyError(w, http.StatusBadRequest, "invalid_ingame_name")
 		return
 	}
 
@@ -237,12 +246,6 @@ func HandleFFCSelfRestoreFC(w http.ResponseWriter, r *http.Request) {
 		logging.Warn("API", "Self-service restore rate limited")
 		ffccollect.RestoreRateLimited()
 		replyRestoreRejected(w, ffcRestoreCategoryRateLimited, "")
-		return
-	}
-
-	name := strings.TrimSpace(req.InGameName)
-	if name == "" {
-		replyError(w, http.StatusBadRequest, "invalid_ingame_name")
 		return
 	}
 
@@ -488,7 +491,7 @@ type restoreReviewCandidateView struct {
 type restoreReviewView struct {
 	Ref        string                       `json:"ref"`
 	ID         int64                        `json:"id"`
-	Reason     string                       `json:"reason"` // ambiguous_profile, device_limit, old_profile_recently_active or profile_already_playing
+	Reason     string                       `json:"reason"` // ambiguous_profile, device_limit, old_profile_recently_active, profile_already_playing or other_network
 	InGameName string                       `json:"ingame_name"`
 	FriendCode string                       `json:"friend_code"`
 	CreatedAt  time.Time                    `json:"created_at"`

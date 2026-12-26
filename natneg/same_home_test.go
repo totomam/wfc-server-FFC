@@ -128,7 +128,7 @@ func reportBoth(s *NATNEGSession, result byte) {
 		s.Clients[i].ConnectingIndex = 1 - i
 	}
 	for i := byte(0); i < 2; i++ {
-		s.handleReport(fakeConn{}, testAddr, []byte{0, i, result, 0, 0, 0, 0, 0, 0}, "test", 3)
+		s.handleReport(fakeConn{}, clientAddr(s, i), []byte{0, i, result, 0, 0, 0, 0, 0, 0}, "test", 3)
 	}
 }
 
@@ -230,7 +230,7 @@ func TestSameHomeOutcomeOnReport(t *testing.T) {
 		s.Clients[i].ConnectingIndex = 1 - i
 	}
 	report := func(idx byte) {
-		s.handleReport(fakeConn{}, testAddr, []byte{0, idx, 0, 0, 0, 0, 0, 0, 0}, "test", 3)
+		s.handleReport(fakeConn{}, clientAddr(s, idx), []byte{0, idx, 0, 0, 0, 0, 0, 0, 0}, "test", 3)
 	}
 	report(0)
 	if s.sameHome[indexPair(0, 1)] == nil {

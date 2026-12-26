@@ -117,7 +117,7 @@ func TestBatch55ReportCardTheirAnswerFirst(t *testing.T) {
 		t.Fatal(text)
 	}
 	first := comps[0].(discordgo.ActionsRow).Components
-	if len(comps) != 3 || len(first) != 1 || first[0].(discordgo.Button).Label != "That's right" || first[0].(discordgo.Button).CustomID != "ux:q:7:agree:A" {
+	if len(comps) != 3 || len(first) != 1 || first[0].(discordgo.Button).Label != "That's right" || first[0].(discordgo.Button).CustomID != "ux:q:7:agree:A:"+m.Report.ClaimB {
 		t.Fatal(comps)
 	}
 	if n := len(comps[1].(discordgo.ActionsRow).Components); n != 4 {

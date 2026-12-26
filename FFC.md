@@ -55,8 +55,8 @@ Read-only JSON on the NAS HTTP port, no auth, CORS `*`; computed on read from `m
   player's mutual friends online now (names), players online now, game; offline adds `Online for` (e.g. `1h05m`).
   No IP address (unlike upstream `logged_in`/`logged_out`), so safe for a public Discord channel.
 - Off by default: add `<event>player_online</event>` and `<event>player_offline</event>` to a webhook's
-  `<eventTypes>` (best a separate webhook/channel, e.g. #who-is-online). `all` sends every event (IP fields are always left out)
-  on a public channel.
+  `<eventTypes>` (best a separate webhook/channel, e.g. #who-is-online). Don't use `all` for a public channel: it sends every event
+  (only IP fields are always left out).
 
 ## Local PvE on matchmaking timeout (ffc-decomp ROADMAP #102 local variant)
 - Modded ROM (s111+): when Battle with Anyone finds nobody (~100 s), the game starts the stock Team Plaza battle
@@ -337,8 +337,8 @@ Every game message of a relayed match is checked against what a stock DS sends (
 - Before enforcing a rule, run it over fresh records:
   `FFC_RELAY_RECORDS=<dir of *.jsonl.gz> go test ./relay -run TestMessageChecksOnRecords -v`.
 - `relay_fallback` (`ffc_match.json`, read live) sets when a pair whose relayed match
-  failed may play direct: `any` (default: any failure, also a console's own report), `server` (only when the relay heard
-  from neither console), `off` (never; nothing pauses the relay either).
+  failed may play direct: `off` (never; nothing pauses the relay either; in the example), `server` (only when the relay heard
+  from neither console), `any` (any failure; without the setting).
 
 ## Challenges (ffc-decomp ROADMAP #73, server part)
 - `challenges.json` next to the server (`challenges.example.json`; re-read per request): id, title, start/end (UTC),
@@ -618,8 +618,8 @@ in database/ffc_stats.go; writes go through bounded queues off the game paths. N
   players and `unique_players` (profile ids hashed in memory). Event-team windows (`ffc_plaza_events`) are not split out.
 - QR2 hijack guard (red team S1): the QR2 challenge reply is checked (gsmsalg) and only the correct one authenticates
   a session (`<qr2ChallengeCheck>`: `enforce` default, `log` = old behaviour). A `dwc_pid` claim from outside the /24
-  (IPv6 /64) of the profile's GP login: `<qr2IPCheck>` `off` | `watch` (default: allowed, logged with the profile id
-  only, counted) | `enforce` (refused). Counts: event `qr2_ip_check` {profile_id, mode, action} in `events`, and
+  (IPv6 /64) of the profile's GP login: `<qr2IPCheck>` `enforce` (refused; in config_example.xml) | `watch` (logged with
+  the profile id only, counted) | `off`. Counts: event `qr2_ip_check` {profile_id, mode, action} in `events`, and
   `qr2_ip_check` {would_refuse, refused} in `/api/ffc/admin/dashboard` (since start). `qr2StrictIP` (exact IP) still
   wins when on. Before installing: `journalctl -u wwfc --since -14d | grep -c "QR2 challenge OK"` must be > 0 and
   `... | grep -c "QR2 challenge MISMATCH"` 0 for real players; otherwise set `<qr2ChallengeCheck>log</qr2ChallengeCheck>`.
@@ -628,6 +628,8 @@ in database/ffc_stats.go; writes go through bounded queues off the game paths. N
   `ffc_profile_id_mismatch`, or a restore of it to another console) becomes a pending mod review, reason
   `old_profile_recently_active` (the batch 12 flow: `needs_admin` + R-code; mods use `/restore`). The candidate's own
   console asking for the id (the normal error-60000 case) does not count. Needs `<eventReporting><logToDatabase>`.
+- Restore from another network (batch 169): the page has to be opened from the network (/24, /64) of the console's last login; from
+  another one the restore becomes a pending mod review, reason `other_network`.
 - Restore with several saves under one name (C2b, owner): when more than one fresh profile matches the typed name and
   exactly one of them is logged in to GPCM right now, that save is the target (one save per console can be online);
   it then goes through every single-candidate check (already restored, in use, reserved, leftover data, recently

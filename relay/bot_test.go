@@ -42,7 +42,7 @@ var dsFrames = map[string]string{
 	"endTurn":   "01000800e4000100",
 	"giveUp":    "01001000e50001000100000001000000", // winner side 1 (the bot), gave up
 	"rematch":   "01001000b20001000000000001090002",
-	"aidUsage":  "bb49cc4d5a000000830c8ad48e44b0e638ca9a3b38ca9a3b03000000148977cf", // unreliable 0x83
+	"aidUsage":  "bb49cc4d5a000000830c3412cb0071073796c3233796c32303000000148977cf", // unreliable 0x83
 }
 
 func dsf(names ...string) []byte {

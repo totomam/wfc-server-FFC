@@ -167,6 +167,12 @@ func pushNatnegCookieFallback(cookie uint32, guest *Session, start time.Time) {
 		return
 	}
 
+	if natnegSucceededBetween(host, guest) || natnegSucceededBetween(guest, host) {
+		mutex.Unlock()
+		logging.Notice(natnegFallbackModule, "Declined fallback cookie push", aurora.Cyan(cookieHex), "- the two are connected already")
+		return
+	}
+
 	if !host.Authenticated {
 		mutex.Unlock()
 		logging.Notice(natnegFallbackModule, "Declined fallback cookie push", aurora.Cyan(cookieHex), "- host not authenticated")

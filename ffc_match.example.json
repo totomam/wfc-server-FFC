@@ -14,7 +14,12 @@
   "relay_listen_addr": "",
   "relay_public_endpoint": "",
   "relay_test_profiles": [],
-  "relay_fallback": "any",
+  "relay_fallback": "off",
+  "relay_all": false,
+  "relay_value_rules_off": false,
+  "nn_cookie_group_only": false,
+  "plaza_separate": false,
+  "plaza_fill": 0,
   "self_lookup_wait_ms": 0,
   "self_lookup_auth_wait_ms": 0,
   "friend_resv_hold_ms": 0,
@@ -36,5 +41,7 @@
   "battle_bot_decision_ms": 8000,
   "battle_bot_mem_mb": 512,
   "battle_bot_anyone": false,
-  "battle_bot_anyone_wait_ms": 0
+  "battle_bot_anyone_wait_ms": 0,
+  "battle_bot_remember_days": 30,
+  "battle_bot_ai_socket": ""
 }

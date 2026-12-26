@@ -31,8 +31,8 @@ if ! /usr/local/go/bin/go version 2>/dev/null | grep -q "go$GO_VER"; then
 fi
 export PATH=$PATH:/usr/local/go/bin
 
-# Firewall (SSH first so we never lock ourselves out)
-ufw allow 22/tcp
+# Firewall (SSH first so we never lock ourselves out, on the port it really uses)
+for p in $(sshd -T 2>/dev/null | awk '$1=="port"{print $2}' | sort -u | grep . || echo 22); do ufw allow "$p/tcp"; done
 for p in 80 28910 29900 29901 29920; do ufw allow $p/tcp; done
 for p in 27900 27901 27903 53; do ufw allow $p/udp; done
 ufw --force enable
@@ -49,17 +49,23 @@ sudo -u postgres psql -tAc "SELECT 1 FROM pg_database WHERE datname='wwfc'" | gr
   || sudo -u postgres createdb -O wwfc wwfc
 
 # Build
-[ -d $DIR/.git ] || git clone -b "$BRANCH" https://github.com/totomam/wfc-server-FFC $DIR
+# git and the build run as wwfc, who owns $DIR (as in update.sh), so this script can run again on the same machine.
+W() { sudo -u wwfc -H env PATH="$PATH" "$@"; }
+install -d -o wwfc -g wwfc $DIR && chown -R wwfc:wwfc $DIR
+[ -d $DIR/.git ] || W git clone -b "$BRANCH" https://github.com/totomam/wfc-server-FFC $DIR
 # FFC-DECOMP REPO-08 (#219, AGPL-3.0): only a commit that anyone can download from the PUBLIC fork may run publicly.
 # The unauthenticated GitHub API answers 404 for a private repo or an unpublished commit -> refuse. PUBLIC_REPO overrides.
 published() {   # published SHA -> 0 if github.com/$PUBLIC_REPO serves that commit to anyone
   curl -fsS -o /dev/null -H "Accept: application/vnd.github+json" "https://api.github.com/repos/${PUBLIC_REPO:-totomam/wfc-server-FFC}/commits/$1"
 }
-git -C $DIR fetch -q origin "$BRANCH" && git -C $DIR checkout -q "$COMMIT"
-SHA=$(git -C $DIR rev-parse HEAD)
+W git -C $DIR fetch -q origin "$BRANCH"
+W git -C $DIR checkout -q "$COMMIT"
+SHA=$(W git -C $DIR rev-parse HEAD)
 published "$SHA" || { echo "REFUSED: $SHA is not on the public fork ${PUBLIC_REPO:-totomam/wfc-server-FFC} (push it there first: AGPL source duty)"; exit 1; }
-(cd $DIR && go build -o wwfc .)
-PGPASSWORD=$DBPW psql -q -h 127.0.0.1 -U wwfc -d wwfc -f $DIR/schema.sql || true  # re-run safe-ish
+(cd $DIR && W go build -o wwfc.new . && W mv wwfc.new wwfc)
+# "wiilink" is upstream's role; the others come from tables that are there already (a second run). Anything else is shown.
+PGPASSWORD=$DBPW psql -q -h 127.0.0.1 -U wwfc -d wwfc -f $DIR/schema.sql 2>&1 \
+  | grep -vE 'role "wiilink" does not exist|already exists|multiple primary keys' || true
 
 # config.xml (only written once; edit by hand later)
 if [ ! -f $DIR/config.xml ]; then
@@ -119,9 +125,9 @@ sleep 3
 echo
 echo "== DONE"
 echo "IP:      $IP"
-echo "commit:  $(git -C $DIR log -1 --format='%h %s')"
+echo "commit:  $(W git -C $DIR log -1 --format='%h %s')"
 echo "service: $(systemctl is-active wwfc)   (logs: journalctl -u wwfc -f)"
 echo "DNS:     $(dig +short @$LOCAL_IP gpcm.gs.nintendowifi.net 2>/dev/null || echo 'install dnsutils to check')"
-echo "Also add these ports to the Vultr firewall group if you use one: TCP 22,80,28910,29900,29901,29920 UDP 53,27900,27901,27903"
+echo "Also add these ports to the Vultr firewall group if you use one: TCP 22 (or your SSH port),80,28910,29900,29901,29920 UDP 53,27900,27901,27903"
 echo "Not set up here: HTTPS for the consoles (enableHttps and enableHttpsExploitDS in config.xml, then open TCP 443), ffc_match.json, the battle bot's files (/opt/ffc-replay), the Discord bot (deploy/ffcbot.service) and the"
 echo "data from a backup. Copy ffc_match.example.json and restore those by hand."

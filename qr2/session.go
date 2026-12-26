@@ -68,6 +68,9 @@ var (
 // one IP (carrier-grade NAT, a hotspot) to each have their own session at once.
 const maxSessionsPerIP = 20
 
+// maxSessions caps the sessions of all addresses together; far above any number of players this server can hold.
+var maxSessions = 4000
+
 func (session *Session) noteExploitReceived() {
 	mutex.Lock()
 	defer mutex.Unlock()
@@ -186,6 +189,9 @@ func setSessionData(moduleName string, addr net.Addr, sessionId uint32, payload 
 			logging.Warn(moduleName, "Too many QR2 sessions from", aurora.Cyan(ip), "- refusing")
 			return Session{}, false
 		}
+		if len(sessions) >= maxSessions && !dropUnprovenSession() {
+			return Session{}, false
+		}
 
 		session = &Session{
 			SessionID:       sessionId,
@@ -229,6 +235,12 @@ func setSessionData(moduleName string, addr net.Addr, sessionId uint32, payload 
 		return *session, true
 	}
 
+	// Another game has to answer a challenge of its own.
+	if was := session.Data["gamename"]; session.Authenticated && was != "" && payload["gamename"] != "" && payload["gamename"] != was {
+		logging.Warn(moduleName, "Another game name in a running session; ignored")
+		return Session{}, false
+	}
+
 	// Save certain fields
 	for k, v := range session.Data {
 		if k[0] == '+' || k == "dwc_pid" {
@@ -240,6 +252,18 @@ func setSessionData(moduleName string, addr net.Addr, sessionId uint32, payload 
 	session.LastKeepAlive = time.Now().UTC().Unix()
 	session.SessionID = sessionId
 	return *session, true
+}
+
+// dropUnprovenSession removes one session that has not answered its challenge, to make room. Expects the global mutex to be
+// locked. false = there is none.
+func dropUnprovenSession() bool {
+	for addr, s := range sessions {
+		if !s.Authenticated {
+			removeSession(addr, false)
+			return true
+		}
+	}
+	return false
 }
 
 // Set the session's profile ID if it doesn't already exists.
@@ -293,11 +317,9 @@ func (session *Session) setProfileID(moduleName string, newPID string, gpcmIP st
 	}
 
 	if ratingError := checkValidRating(moduleName, session.Data); ratingError != "ok" {
-		profileId := loginInfo.ProfileID
-
-		mutex.Unlock()
-		gpErrorCallback(profileId, ratingError)
-		mutex.Lock()
+		if session.Authenticated { // nothing is proven before
+			go gpErrorCallback(loginInfo.ProfileID, ratingError)
+		}
 		return false
 	}
 

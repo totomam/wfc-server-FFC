@@ -220,18 +220,19 @@ func (b *Bot) onErrorModal(i *discordgo.InteractionCreate, g *GuildConfig, d dis
 		b.replyEphemeral(i, "The title and the steps can't be empty (title up to 100 characters, steps up to 1500).")
 		return
 	}
+	b.defer_(i, true) // batch 168
 	ctx, cancel := b.ctx()
 	defer cancel()
 	if err := b.store.SaveErrorRow(ctx, from, to, title, steps, i.Member.User.ID, b.now()); err != nil {
 		log.Printf("error edit: %v", err)
-		b.replyEphemeral(i, "Couldn't save that. Try again.")
+		b.editReply(i, "Couldn't save that. Try again.")
 		return
 	}
 	b.forgetErrorCache()
 	log.Printf("mod %s edited error %s", i.Member.User.ID, rangeText(from, to))
 	b.modAct(ctx, true, ModAction{Mod: i.Member.User.ID, Guild: g.GuildID, Kind: ActErrorEdit, Target: rangeText(from, to)}, fmt.Sprintf("%s edited the /help error text of %s: %s", mention(i.Member.User.ID), rangeText(from, to), escapeName(title))) // batch 54: a mod action
 	cfg := b.cfg()
-	b.replyEphemeral(i, truncRunes("Saved. /help error now says:\n\n"+ErrorTextFor(cfg, b.errorTable(), strconv.Itoa(from)), 1990))
+	b.editReply(i, truncRunes("Saved. /help error now says:\n\n"+ErrorTextFor(cfg, b.errorTable(), strconv.Itoa(from)), 1990))
 }
 
 // ErrorListText: /mod bot error-list.
