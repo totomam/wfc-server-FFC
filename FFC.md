@@ -274,8 +274,8 @@ relay), `relay/bot.go` + `relay/bot_ai.go` (the bot itself, side 1). Everything 
   battle or outside one, or whose setup stays incomplete for 20 s, is disconnected.
 - A move the confusion clause or the wasted-move check rules out is replaced by the first allowed one of: a weaker
   level's attack, another attack from the list (not for a wasted move), a weaker level's rotation or end turn, end turn.
-- Friend battles, which team (batch 155): with `battle_bot_remember_days` (0 = off) the bot draws from the 20 pool rosters that do best
-  against the five this player showed in their last friend battle, if that was at most so many days ago; none twice before all 20
+- Friend battles, which team (batch 155): with `battle_bot_remember_days` (0 = off) the bot draws from the 10 pool rosters that do best
+  against the five this player showed in their last friend battle, if that was at most so many days ago; none twice before all 10
   were used. `battle_bot_strong_teams` (""; ffc-assets `replay/bot_sets5.json`, lists "boss" and "daily") = when that five had two or
   more S or A tier vivosaurs, from the 10 best of these sets instead. The first battle with a player and Battle with Anyone go
   through all teams as before; the preview of the coming battle is never used for this. The fives are in
