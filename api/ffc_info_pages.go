@@ -100,7 +100,7 @@ stay with the old one.</div></div>
 connect again. If the game says a team or vivosaur name is not permitted, check the names in all three of your saved
 teams: one is enough to stop every battle. Is the name harmless? Tell us on Discord.</div></div>
 </div>
-<p id="none" class="mut" role="status" hidden>No entry for that code. Message us on Discord with the code and what you were doing.</p>
+<p id="none" class="mut" role="status"></p>
 <p class="mut">Still stuck? Ask in our Discord: <a href="https://discord.gg/Qrtjxj4" target="_blank" rel="noopener noreferrer">https://discord.gg/Qrtjxj4</a></p>
 <script>
 (function(){
@@ -110,7 +110,8 @@ function prefixMatch(key,v){if(!v)return true;var ks=key.split(" ");for(var i=0;
 q.addEventListener("input",function(){
  var v=norm(q.value),shown=0;
  for(var i=0;i<rows.length;i++){var ok=prefixMatch(rows[i].getAttribute("data-c"),v);rows[i].hidden=!ok;if(ok)shown++}
- none.hidden=shown>0;
+ var t=shown?"":"No entry for that code. Message us on Discord with the code and what you were doing.";
+ if(none.textContent!==t)none.textContent=t;
 });
 })();
 </script></body></html>
@@ -180,6 +181,7 @@ const ffcPrivacyHTML = `<!doctype html>
 <title>Privacy - Fossil Fighters: Champions server</title>
 <style>` + ffcInfoCSS + `</style></head><body>
 <h1>Privacy</h1>
+<p class="mut"><a href="#ja" lang="ja">日本語</a></p>
 <p>This is a small hobby server that lets Fossil Fighters: Champions play online again. Here is what it keeps
 about you, and for how long.</p>
 <h2>What we store</h2>
@@ -238,7 +240,53 @@ to run the server and to study battles. We don't sell your data.</li>
 </ul>
 <h2>Questions or deletion</h2>
 <p>Ask in our Discord: <a href="https://discord.gg/Qrtjxj4" target="_blank" rel="noopener noreferrer">https://discord.gg/Qrtjxj4</a></p>
-</body></html>
+` + ffcPrivacyJA + `</body></html>
+`
+
+// ffcPrivacyJA is the same notice in Japanese: change both together (TestFFCPrivacyJapanese compares the lists).
+const ffcPrivacyJA = `<div id="ja" lang="ja">
+<h1 style="margin-top:32px">プライバシー</h1>
+<p>ここは「スーパーカセキホリダー」と「Fossil Fighters: Champions」の通信をもう一度楽しむための、個人運営の小さなサーバーです。保存する情報と、その期間を説明します。内容が英語版と異なる場合は、英語版が優先されます。</p>
+<h2>保存する情報</h2>
+<ul>
+<li>プロフィール：「ともだちコード」のもとになる番号、本体の Wi-Fiコネクション ID、ソフトごとのコード。</li>
+<li>ゲーム内の名前と、最後に接続したときの IP アドレス。</li>
+<li>対戦の記録：対戦した相手、日時、使ったチーム、結果。</li>
+<li>「みんなのチームひろば」に登録したチームと、送信されたゲームの記録。</li>
+<li>通信対戦はこのサーバーを通るため、1 戦ごとにすべての内容を記録します。名前、ニックネーム、チーム、すべての行動、通信の状態（応答時間、失われたデータ、先に切断した側）が含まれます。</li>
+<li>対戦ボットとフレンド対戦をした場合：見せた 5 体のカセキの組み合わせ。ボットが次の対戦のチームを選ぶために使います。</li>
+<li>サーバーのログ：接続、ログイン、エラー、使用できなかった名前。IP アドレスも含まれます。</li>
+<li>1 日ごとのプレイ時間と、対戦相手を探した日時。</li>
+<li>Discord でゲームを連携した場合：どの Discord アカウントがどのプロフィールのものか。Discord ボットが保存する情報は、ボットの /help の「What the bot keeps」（英語）にあります。</li>
+<li>復旧ページを使った場合：入力した「ともだちコード」とゲーム内の名前、IP アドレス。</li>
+<li>2 つ目のアカウントに関するレートのルールのため：接続元ネットワークを変換した符号。IP アドレスの前半から作られ、サーバーの外の人が元に戻すことはできません。2 つのプロフィールが同じ家の回線を使ったかどうかを調べるために使います。</li>
+<li>本体ごと：ログイン情報から作った照合用の値、同じ値でログインした回数、最初と最後に確認した日時、実機かエミュレーターか。</li>
+{{COUNTRY_JA}}</ul>
+<h2>保存する期間</h2>
+<ul>
+<li>IP アドレス：{{IP_JA}}。プロフィールの IP アドレスは、最後のログインから数えます（利用停止中のプロフィールは、停止が終わるまで残します）。イベントの記録と復旧ページの記録も同じ期間です。</li>
+<li>ネットワークの符号：30 日後に削除します。</li>
+<li>ログイン情報が変わっていないかを調べる、本体ごとの照合用の値：{{CHECK_JA}}。</li>
+<li>対戦の全記録：サーバーには 90 日間残します。サーバーの運営チームだけが開ける非公開の保管場所にもコピーし、削除の依頼があるまで残します。Discord でモデレーターに依頼すれば、サーバーと保管場所の両方から削除します。</li>
+<li>対戦ボットが覚えている 5 体：最後のフレンド対戦のものだけを、最長 30 日間残します。モデレーターに依頼すれば、早く削除できます。</li>
+<li>「ともだちコード」、名前、対戦結果の報告、本体の ID、持ち主の確認の記録：残します。</li>
+{{COUNTRY_KEPT_JA}}<li>くわしい位置情報は保存しません。</li>
+<li>プレイ時間と対戦相手を探した記録：残します。Discord との連携：解除するまで残します。</li>
+<li>サーバーのログ：IP アドレスを約 30 日後に取り除いたうえで、期限なく残します。データの削除を依頼された場合も、古いログにゲーム内の名前とプロフィール番号が残ることがあります。</li>
+<li>バックアップ：約 2 週間残します。GitHub にある暗号化されたコピーは、削除までもう少しかかることがあります。</li>
+<li>「ともだちコード」、ともだちリスト、ランキングが使えるように、プロフィールと対戦結果は残します。</li>
+</ul>
+<h2>情報を見られる人</h2>
+<ul>
+<li>ゲーム内の名前と対戦結果は、公開ランキングや Discord の投稿に表示されることがあります。</li>
+<li>Discord の投稿に IP アドレスや本体の ID が載ることはありません。「ともだちコード」が表示されるのは、/code や対戦相手募集を使ったとき、対戦の申し込みが成立したとき（相手に表示）、大会の試合の投稿です。</li>
+<li>対戦の記録（ゲーム内の名前を含む）は、対戦シミュレーターの改善と、大会の対戦の予想にも使います。予想は公開することがありますが、記録は公開しません。</li>
+<li>Discord のモデレーターが見られるのは、連携したゲーム、「ともだちコード」、対戦、連携したプレイヤーが最後に遊んだ日時、復旧の依頼、2 人のプレイヤーが同じ本体や同じ家の Wi-Fi を使ったかどうかです。それ以外は、サーバーの管理者だけが見られます。</li>
+<li>暗号化されたバックアップと、対戦の記録の非公開の保管場所は GitHub にあります。運営チームは、サーバーの運営と対戦の研究に AI ツールを使います。情報を販売することはありません。</li>
+</ul>
+<h2>質問・削除の依頼</h2>
+<p>Discord でご連絡ください：<a href="https://discord.gg/Qrtjxj4" target="_blank" rel="noopener noreferrer">https://discord.gg/Qrtjxj4</a></p>
+</div>
 `
 
 func HandleFFCErrorsPage(w http.ResponseWriter, r *http.Request) {
@@ -272,6 +320,10 @@ const privacyCountryLine = `<li>How many logins came from each country per day: 
 log in and only the country's daily count is kept, never your address or your location.</li>
 `
 
+const privacyCountryKeptLineJA = "<li>国ごとの回数：1 日ごとの合計だけを残します。</li>\n"
+
+const privacyCountryLineJA = "<li>国ごとの 1 日のログイン回数：ログイン時に、サーバー内の一覧で IP アドレスから国を調べ、その日の回数だけを残します。IP アドレスや場所は残しません。</li>\n"
+
 // privacyRetentionDays is config.xml personalDataRetentionDays (set in StartServer; GetConfig fills the default).
 var privacyRetentionDays = 365
 
@@ -285,10 +337,19 @@ func ffcPrivacyPage(days int) string {
 		period = "1 year"
 	}
 	page := ffcPrivacyHTML
-	country, countryKept := "", ""
+	country, countryKept, countryJA, countryKeptJA := "", "", "", ""
 	if privacyCountryTotals {
 		country, countryKept = privacyCountryLine, privacyCountryKeptLine
+		countryJA, countryKeptJA = privacyCountryLineJA, privacyCountryKeptLineJA
 	}
+	ipJA, checkJA := strconv.Itoa(days)+" 日後に消去します", "最後のログインから "+strconv.Itoa(days)+" 日後に削除します"
+	switch {
+	case days == 365:
+		ipJA, checkJA = "1 年後に消去します", "最後のログインから 1 年後に削除します"
+	case days <= 0:
+		ipJA, checkJA = "現在、自動では消去していません", "現在、自動では削除していません"
+	}
+	page = strings.NewReplacer("{{COUNTRY_JA}}", countryJA, "{{COUNTRY_KEPT_JA}}", countryKeptJA, "{{IP_JA}}", ipJA, "{{CHECK_JA}}", checkJA).Replace(page)
 	page = strings.ReplaceAll(page, "{{COUNTRY}}", country)
 	page = strings.ReplaceAll(page, "{{COUNTRY_KEPT}}", countryKept)
 	if days <= 0 {
