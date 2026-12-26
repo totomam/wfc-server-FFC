@@ -132,6 +132,8 @@ type Config struct {
 	// BattleBotAttackRules (batch 155, a trial): in this percentage of its battles the bot attacks instead of using a status move
 	// without damage against several opponents, and before it ends a turn without an attack. 0 = never, 100 = always.
 	BattleBotAttackRules int `json:"battle_bot_attack_rules_pct"`
+	// BattleBotAvoid (batch 160): species (row numbers) the bot fields in friend battles only when its other choices are clearly worse.
+	BattleBotAvoid []int `json:"battle_bot_avoid"`
 	// BattleBotRememberDays (batch 155): in friend battles the bot chooses its team by the five the player showed last time, if that
 	// was at most this many days ago. 0 = off: it goes through all teams.
 	BattleBotRememberDays int `json:"battle_bot_remember_days"`

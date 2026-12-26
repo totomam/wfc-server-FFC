@@ -11,6 +11,7 @@ import (
 	"math/rand"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -219,12 +220,25 @@ func (m *TrioModel) Pick(mine, theirs [5]int) (float64, []TrioChoice) {
 	return v, mix
 }
 
+// avoidCost (batch 160) is what a trio with a species of battle_bot_avoid loses in the pick's comparison: it is still fielded when the
+// others are clearly worse. The model rates these species for their status moves, which do little for the bot.
+const avoidCost = 0.2
+
+func costOf(trio [3]int, avoid []int) float64 {
+	for _, r := range trio {
+		if slices.Contains(avoid, r) {
+			return avoidCost
+		}
+	}
+	return 0
+}
+
 // Best is the pure maximin trio of mine against theirs: the highest worst-case win probability over the host's ten
-// possible trios (ties: the higher average), and that worst case.
-func (m *TrioModel) Best(mine, theirs [5]int) ([3]int, float64) {
+// possible trios (ties: the higher average), and that worst case. avoid: see avoidCost.
+func (m *TrioModel) Best(mine, theirs [5]int, avoid ...int) ([3]int, float64) {
 	ta, tb := trios(mine), trios(theirs)
 	var best [3]int
-	bw, ba := -1.0, -1.0
+	bs, bw, ba := -2.0, 0.0, -1.0
 	for _, a := range ta {
 		w, sum := 2.0, 0.0
 		for _, b := range tb {
@@ -232,9 +246,9 @@ func (m *TrioModel) Best(mine, theirs [5]int) ([3]int, float64) {
 			w = math.Min(w, p)
 			sum += p
 		}
-		avg := sum / float64(len(tb))
-		if w > bw+1e-12 || (math.Abs(w-bw) <= 1e-12 && avg > ba) {
-			best, bw, ba = a, w, avg
+		avg, s := sum/float64(len(tb)), w-costOf(a, avoid)
+		if s > bs+1e-12 || (math.Abs(s-bs) <= 1e-12 && avg > ba) {
+			best, bs, bw, ba = a, s, w, avg
 		}
 	}
 	return best, bw
@@ -246,14 +260,14 @@ const habitFirstThree = 0.39
 
 // BestByHabit is the pick rule of ffc_replay 1.16: the trio with the highest average of its win probability against that habit and its
 // worst case. A preview of three or four has the plain Best. worst is the chosen trio's worst case. theirs is in the preview's order.
-func (m *TrioModel) BestByHabit(mine, theirs [5]int) (best [3]int, worst float64) {
+func (m *TrioModel) BestByHabit(mine, theirs [5]int, avoid ...int) (best [3]int, worst float64) {
 	first := [3]int{theirs[0], theirs[1], theirs[2]}
 	sortTrio(&first)
 	tb := trios(theirs)
 	if len(tb) != 10 {
-		return m.Best(mine, theirs)
+		return m.Best(mine, theirs, avoid...)
 	}
-	top := -1.0
+	top := -2.0
 	for _, a := range trios(mine) {
 		w, habit := 2.0, 0.0
 		for _, b := range tb {
@@ -265,7 +279,7 @@ func (m *TrioModel) BestByHabit(mine, theirs [5]int) (best [3]int, worst float64
 				habit += (1 - habitFirstThree) / 9 * p
 			}
 		}
-		if s := (habit + w) / 2; s > top+1e-12 {
+		if s := (habit+w)/2 - costOf(a, avoid); s > top+1e-12 {
 			best, worst, top = a, w, s
 		}
 	}
@@ -376,10 +390,11 @@ func CounterPick(mine, opp [5]int, rng *rand.Rand) ([3]int, string, error) {
 	// worst result against any three the host can field is highest (ties: the higher average). battle_bot_counterpick_mix
 	// samples the Nash mix instead (less predictable).
 	// Batch 154: people field their first three far more often than the others, and the default counts on that.
-	t, worst := m.BestByHabit(mine, opp)
+	avoid := ffcmatch.GetConfig().BattleBotAvoid
+	t, worst := m.BestByHabit(mine, opp, avoid...)
 	how := "habit"
 	if ffcmatch.GetConfig().BattleBotCounterPickWorst {
-		t, worst = m.Best(mine, opp)
+		t, worst = m.Best(mine, opp, avoid...)
 		how = "best"
 	}
 	if ffcmatch.GetConfig().BattleBotCounterPickMix {

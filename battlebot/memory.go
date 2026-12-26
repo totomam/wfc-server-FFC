@@ -269,6 +269,7 @@ func rostersAgainst(five [5]int) []Team {
 			teams, n = s, rememberStrong
 		}
 	}
+	avoid := ffcmatch.GetConfig().BattleBotAvoid
 	type scored struct {
 		t Team
 		v float64
@@ -276,8 +277,8 @@ func rostersAgainst(five [5]int) []Team {
 	var s []scored
 	for _, t := range teams {
 		if len(t.Bench) == 2 {
-			_, v := m.Best([5]int{t.Rows[0], t.Rows[1], t.Rows[2], t.Bench[0].Row, t.Bench[1].Row}, five)
-			s = append(s, scored{t, v})
+			trio, v := m.Best([5]int{t.Rows[0], t.Rows[1], t.Rows[2], t.Bench[0].Row, t.Bench[1].Row}, five, avoid...)
+			s = append(s, scored{t, v - costOf(trio, avoid)})
 		}
 	}
 	sort.SliceStable(s, func(i, j int) bool { return s[i].v > s[j].v })
