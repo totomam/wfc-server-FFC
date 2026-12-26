@@ -288,6 +288,12 @@ relay), `relay/bot.go` + `relay/bot_ai.go` (the bot itself, side 1). Everything 
   opponents are left, and when the AI ends a turn in which the bot has not attacked, the normal level's attack is played instead,
   if it has one. The relay record says which battles had them (`battle_bot_attack_rules`, one per battle).
 - Rank: the bot's 0x100ba has the rank from the host's (the lower of both players', at most 20), so both get the same FP.
+- The AI as its own service (batch 159, optional): install `deploy/ffc-bot-ai.socket`, `ffc-bot-ai@.service` and `ffc-bot-ai.slice`
+  (adjust the two file names in the service), `systemctl enable --now ffc-bot-ai.socket`, then set `battle_bot_ai_socket` to
+  `/run/ffc-bot-ai.sock` (read live; "" = the server starts the AI itself). One process per connection; it ends with the
+  connection. Limits and priority come from the units, not from `battle_bot_mem_mb`. `battle_bot_sim` and `battle_bot_pack` must
+  still name existing files, and the service must run the same ones. Not reachable = the self-test fails and the bot takes no
+  reservations.
 - Team: every battle, a rematch too, brings another pool entry; none comes twice before all have been used (kept
   over restarts in `state/bot_used_teams.json`; delete it to start over). `team` builds the bot's 0x100ba + 3x 0x100d1 (fielded `rows`/`kaseki`, the bot's name, a fresh seed per battle); the
   lobby 0x100b4 is the template header with the bot's name, (1,row) x5 at +0xd4 and the five 0x100d1 records at +0xf8:

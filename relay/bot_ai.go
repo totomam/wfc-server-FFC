@@ -162,10 +162,7 @@ func (d *aiDriver) run() {
 		case <-d.quit:
 			return
 		case op := <-d.ops:
-			err := d.do(op)
-			if err != nil && d.restart(err) {
-				err = d.do(op)
-			}
+			err := d.handle(op)
 			if err != nil {
 				d.fail(err.Error())
 				return
@@ -289,6 +286,19 @@ func buildLobbyTeam(simBody []byte, name string, rows [5]int, recs [5][]byte) []
 	return b
 }
 
+// handle does op; a failure that need not end the match gets a second try.
+func (d *aiDriver) handle(op aiOp) error {
+	err := d.do(op)
+	switch {
+	case errors.Is(err, battlebot.ErrAIBusy): // batch 159: its process is fine
+		d.askedAgain()
+		return d.do(op)
+	case err != nil && d.restart(err):
+		return d.do(op)
+	}
+	return err
+}
+
 // aiFighting is how many bot matches are in a battle: only those share the thinking time (batch 158; before, one in a lobby counted).
 var aiFighting atomic.Int32
 
@@ -309,7 +319,7 @@ const aiRestartWait = 3 * time.Second
 // so far. It keeps no other state, so the battle goes on.
 func (d *aiDriver) restart(cause error) bool {
 	d.mu.Lock()
-	old, closed, again := d.sim, d.closed, d.restarted != ""
+	old, closed, again := d.sim, d.closed || d.err != "", d.restarted != ""
 	if !closed && !again {
 		d.restarted = cause.Error()
 	}
@@ -330,7 +340,7 @@ func (d *aiDriver) restart(cause error) bool {
 		return false
 	}
 	d.mu.Lock()
-	d.sim, closed = sim, d.closed
+	d.sim, closed = sim, d.closed || d.err != ""
 	d.mu.Unlock()
 	if closed {
 		sim.Close()

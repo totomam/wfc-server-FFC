@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"os"
 	"os/exec"
 	"runtime"
@@ -58,7 +60,9 @@ var StartSim = startSimProcess
 
 var (
 	ErrSimFull = errors.New("all AI processes are busy")
-	simCount   atomic.Int32
+	// ErrAIBusy: a request got no turn on the AI; its process is fine.
+	ErrAIBusy = errors.New("waited too long for the AI (other bot matches busy)")
+	simCount  atomic.Int32
 )
 
 // SimsRunning is the number of AI processes alive now.
@@ -67,10 +71,16 @@ func SimsRunning() int { return int(simCount.Load()) }
 // simStartWait bounds the process start (exec + its "ready" line).
 var simStartWait = 10 * time.Second
 
+// simInput is the pipe or the connection to the process.
+type simInput interface {
+	io.WriteCloser
+	SetWriteDeadline(time.Time) error
+}
+
 type simProc struct {
-	exempt bool // batch 90: not a match's process (no seat, no aiSlot)
-	cmd    *exec.Cmd
-	stdin  *os.File
+	exempt bool      // batch 90: not a match's process (no seat, no aiSlot)
+	cmd    *exec.Cmd // nil: it runs in its own service (battle_bot_ai_socket)
+	stdin  simInput
 	lines  chan []byte
 	tmp    string
 	mu     sync.Mutex // one request at a time
@@ -117,6 +127,14 @@ func startSim(exempt bool) (Sim, error) {
 			simCount.Add(-1)
 		}
 	}()
+	if c.BattleBotAISocket != "" {
+		p, err := dialSim(c.BattleBotAISocket, exempt)
+		ok = err == nil
+		if err != nil {
+			return nil, err
+		}
+		return p.started()
+	}
 	path, args, env := (*simCommand.Load())(c)
 	tmp, err := os.MkdirTemp("", "ffc-bot-")
 	if err != nil {
@@ -180,6 +198,28 @@ func startSim(exempt bool) (Sim, error) {
 		close(p.exited)
 	}()
 	ok = true
+	return p.started()
+}
+
+// dialSim (batch 159) connects to the AI's own service (systemd: a socket with Accept=yes starts one process per connection, whose
+// limits are in the unit; deploy/ffc-bot-ai*). The process ends when the connection does.
+func dialSim(path string, exempt bool) (*simProc, error) {
+	conn, err := net.DialTimeout("unix", path, simDialWait)
+	if err != nil {
+		return nil, fmt.Errorf("the AI service: %v", err)
+	}
+	p := &simProc{exempt: exempt, stdin: conn, lines: make(chan []byte, 64), exited: make(chan struct{}), quit: make(chan struct{})}
+	go func() {
+		p.read(conn)
+		close(p.exited)
+	}()
+	return p, nil
+}
+
+const simDialWait = 3 * time.Second
+
+// started waits for the process's first line.
+func (p *simProc) started() (Sim, error) {
 	ready, err := p.next(time.Now().Add(simStartWait))
 	if err != nil {
 		p.Close()
@@ -192,7 +232,7 @@ func startSim(exempt bool) (Sim, error) {
 	return p, nil
 }
 
-func (p *simProc) read(r *os.File) {
+func (p *simProc) read(r io.ReadCloser) {
 	defer close(p.lines)
 	defer r.Close()
 	br := bufio.NewReaderSize(r, 64<<10)
@@ -252,7 +292,7 @@ func (p *simProc) Do(req map[string]any, timeout time.Duration) ([]Line, error) 
 		case <-p.quit:
 			return nil, errors.New("the AI process is closed")
 		case <-time.After(aiQueueWait):
-			return nil, errors.New("waited too long for the AI (other bot matches busy)")
+			return nil, ErrAIBusy
 		}
 	}
 	p.mu.Lock()
@@ -295,6 +335,12 @@ func (p *simProc) Close() {
 		p.closed.Store(true)
 		close(p.quit)
 		_ = p.stdin.Close() // a live process sees EOF and exits; a hung one is killed below
+		if p.cmd == nil {   // its service ends it
+			if !p.exempt {
+				simCount.Add(-1)
+			}
+			return
+		}
 		pid := p.cmd.Process.Pid
 		_ = syscall.Kill(-pid, syscall.SIGKILL)
 		_ = p.cmd.Process.Kill()

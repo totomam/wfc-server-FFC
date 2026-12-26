@@ -57,7 +57,8 @@ func TestBattleBotRealAI(t *testing.T) {
 	}
 	setBotTimingForTest(t)
 	ffcmatch.SetConfigForTest(ffcmatch.Config{BattleBot: true, BattleBotProfiles: []uint32{testBot}, BattleBotBattles: 2,
-		BattleBotTeams: []string{pool}, BattleBotDecisionMs: 8000,
+		BattleBotAISocket: os.Getenv("FFC_BOT_TEST_SOCKET"), // batch 159: through the AI's own service
+		BattleBotTeams:    []string{pool}, BattleBotDecisionMs: 8000,
 		BattleBotSim: sim, BattleBotPack: pack})
 	battlebot.ResetForTest()
 	battlebot.ResetPoolForTest()
