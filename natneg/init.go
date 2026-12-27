@@ -79,6 +79,9 @@ func (session *NATNEGSession) handleInit(conn net.PacketConn, addr net.Addr, buf
 			GameName:        "",
 		}
 		session.Clients[clientIndex] = sender
+	} else if !sameClient(addr, sender.NegotiateIP) || !sameClient(addr, sender.ServerIP) {
+		logging.Warn(moduleName, "INIT for client", aurora.BrightCyan(clientIndex), "from another network; ignored")
+		return
 	}
 
 	sender.GameName = gameName

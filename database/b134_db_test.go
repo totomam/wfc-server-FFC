@@ -62,4 +62,16 @@ func TestSakeFiltersKeepNoStatementsPostgres(t *testing.T) {
 	if recs, err := db.GetSakeRecords(game, []int32{owner}, table, nil, nil, ""); err != nil || len(recs) != 3 {
 		t.Errorf("without a filter: %d records, %v", len(recs), err)
 	}
+	// Batch 176: oldest first; over the cap the newest.
+	// The record ids of the game are random: here the newest record has the lowest one.
+	if _, err := db.pool.Exec(ctx, `UPDATE sake_records SET create_time = now() - (record_id - 934000) * interval '1 hour' WHERE game_id = $1 AND table_id = $2`, game, table); err != nil {
+		t.Fatal(err)
+	}
+	all, _ := db.GetSakeRecords(game, nil, table, nil, nil, "")
+	defer func(n int) { maxSakeRows = n }(maxSakeRows)
+	maxSakeRows = 2
+	if recs, err := db.GetSakeRecords(game, nil, table, nil, nil, ""); err != nil || len(all) != 3 || all[0].RecordId != 934003 ||
+		len(recs) != 2 || recs[0].RecordId != 934002 || recs[1].RecordId != 934001 {
+		t.Errorf("capped: %v of %v, %v", recs, all, err)
+	}
 }

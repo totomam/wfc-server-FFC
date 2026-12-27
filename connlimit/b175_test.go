@@ -15,7 +15,7 @@ func TestMaxPerServer(t *testing.T) {
 			t.Fatal("refused connection", i+1)
 		}
 	}
-	if Acquire("gpcm", "new") {
+	if Acquire("gpcm", "new") || !Full("gpcm") || Full("gpsp") {
 		t.Fatal("over the cap")
 	}
 	if !Acquire("gpsp", "new") {

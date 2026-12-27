@@ -46,8 +46,8 @@ func CallMatchCommandHookForTest(pid string, cmd byte) {
 	}
 }
 
-// senderApart: the server browser connection a match command came in on is not in the sender's network, by the rule of the QR2 IP
-// check. false for the server's own messages. Under mutex.
+// senderApart: the server browser connection a match command came in on has neither the address of the sender's QR2 session nor, in
+// the same network, that of its login. false for the server's own messages. Under mutex.
 func senderApart(senderIP string, sender *Session) bool {
 	if senderIP == "" {
 		return false
@@ -56,7 +56,10 @@ func senderApart(senderIP string, sender *Session) bool {
 	if host, _, err := net.SplitHostPort(senderIP); err == nil {
 		ip = host
 	}
-	return !sameNetwork(ip, sender.Addr.IP.String())
+	if ip == sender.Addr.IP.String() {
+		return false
+	}
+	return sender.login == nil || ip != strings.Split(sender.login.GPPublicIP, ":")[0] || !sameNetwork(ip, sender.Addr.IP.String())
 }
 
 func SendClientMessage(senderIP string, destSearchID uint64, message []byte) {
@@ -456,6 +459,9 @@ func processClientMessage(moduleName string, sender, receiver *Session, message 
 	cmd := message[8]
 	common.LogMatchCommand(moduleName, destPid, cmd, matchData)
 
+	// Batch 176: a RESV_OK the server does not take does not reach the other player either (Fossil Fighters: Champions).
+	stop := cmd == common.MatchResvOK && sender.Data["gamename"] == ffcmatch.GameName
+
 	switch cmd {
 	case common.MatchReservation:
 		logAnyoneResvFields(moduleName, matchData)
@@ -490,6 +496,7 @@ func processClientMessage(moduleName string, sender, receiver *Session, message 
 		if receiver.ReservationID != sender.SearchID || receiver.Reservation.Reservation == nil {
 			logging.Warn(moduleName, "Destination has no reservation with the sender")
 			if receiver.groupPointer == nil || receiver.groupPointer != sender.groupPointer {
+				refused = stop
 				return
 			}
 			// Allow the message through anyway to avoid a room deadlock
@@ -497,6 +504,7 @@ func processClientMessage(moduleName string, sender, receiver *Session, message 
 
 		if receiver.Reservation.Version != matchData.Version {
 			logging.Error(moduleName, "Reservation version mismatch")
+			refused = stop
 			return
 		}
 
@@ -508,9 +516,11 @@ func processClientMessage(moduleName string, sender, receiver *Session, message 
 			// in that case, so drop it instead; ResvDeny/ResvWait below never dereference this pointer.
 			if receiver.Reservation.Reservation == nil {
 				logging.Warn(moduleName, "Dropping RESV_OK: destination has no reservation data")
+				refused = stop
 				return
 			}
 			if !processResvOK(moduleName, matchData.Version, *receiver.Reservation.Reservation, *matchData.ResvOK, sender, receiver) {
+				refused = stop
 				return
 			}
 			noteAnyoneResvOK(sender, receiver, receiver.Reservation.Reservation.MatchType) // batch 89: ffc_battles row

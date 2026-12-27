@@ -48,8 +48,10 @@ type Session struct {
 	// SelfLookupDone: the owner's "dwc_pid = <own pid>" server-browser lookup has been answered with its own
 	// entry (NoteSelfLookup). A new session (new match setup) starts false again.
 	SelfLookupDone bool
-	SelfLookupAt   time.Time // when SelfLookupDone was set
-	challenging    bool      // a challenge resend loop is running for this session (challenge.go)
+	SelfLookupAt   time.Time    // when SelfLookupDone was set
+	next           *nextSession // batch 176: a new session ID that has not answered its challenge yet (next.go)
+	nextRunning    bool
+	challenging    bool // a challenge resend loop is running for this session (challenge.go)
 }
 
 var (
@@ -314,6 +316,13 @@ func (session *Session) setProfileID(moduleName string, newPID string, gpcmIP st
 		if !ipCheckAllows(moduleName, newPID, gpcmIP, gpPublicIP) {
 			return false
 		}
+	}
+
+	// Batch 176: a session at the address of the login is not replaced from a neighbouring address.
+	if cur := loginInfo.session; gpcmIP != "" && gpcmIP != gpPublicIP && cur != nil && cur != session && cur.Authenticated &&
+		cur.Addr.IP.String() == gpPublicIP && cur.LastKeepAlive >= time.Now().UTC().Unix()-60 {
+		logging.Warn(moduleName, "Profile", aurora.Cyan(newPID), "has a session at its login address; claim refused")
+		return false
 	}
 
 	if ratingError := checkValidRating(moduleName, session.Data); ratingError != "ok" {

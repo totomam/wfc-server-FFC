@@ -23,6 +23,7 @@ func TestProfileChangeWhileLookedUp(t *testing.T) {
 	a, b := loginAsSession(801381), loginAsSession(801382)
 	a.User.GsbrCode, b.User.GsbrCode = "VDEEAAAAAAA", "VDEEBBBBBBB"
 	b.User.ProfileId = 1900000938
+	a.FriendList = []uint32{b.User.ProfileId}
 	mutex.Lock()
 	sessions[a.User.ProfileId] = a
 	mutex.Unlock()

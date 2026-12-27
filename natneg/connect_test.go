@@ -71,7 +71,9 @@ func TestConnectResendCapped(t *testing.T) {
 	natnegConn = rc
 	oldF, oldS := connectResend, connectSlowResend
 	connectResend, connectSlowResend = 5*time.Millisecond, 10*time.Millisecond
-	defer func() { natnegConn, connectResend, connectSlowResend = old, oldF, oldS }()
+	oldAt := consoleAt
+	consoleAt = func(net.IP) bool { return true }
+	defer func() { natnegConn, connectResend, connectSlowResend, consoleAt = old, oldF, oldS, oldAt }()
 
 	s := &NATNEGSession{Open: true, Version: 3, Cookie: 0x1235, Clients: map[byte]*NATNEGClient{}}
 	for i := byte(0); i < 2; i++ {
