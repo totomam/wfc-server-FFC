@@ -12,7 +12,7 @@ func TestB167KickUnderLock(t *testing.T) {
 	setKickCallback()
 	mutex.Lock()
 	done := make(chan bool)
-	go func() { qr2.CallGPErrorForTest(9001, "bad"); close(done) }()
+	go func() { qr2.CallGPErrorForTest(4000009001, "bad"); close(done) }()
 	select {
 	case <-done:
 	case <-time.After(3 * time.Second):

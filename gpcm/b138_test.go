@@ -35,7 +35,7 @@ func TestProfileChangeWhileLookedUp(t *testing.T) {
 		takeSent(801381)
 		takeSent(801382)
 	}()
-	long := strings.Repeat("L", 900)
+	long := strings.Repeat("L", maxProfileName)
 	HandlePacket(801381, []byte(`\updatepro\\sesskey\1\firstname\S\final\`))
 	var wg sync.WaitGroup
 	wg.Add(1)

@@ -213,6 +213,8 @@ func (g *GameSpySession) removeFriend(command common.GameSpyCommand) {
 		}
 
 		if session, ok := sessions[delProfileID32]; ok && session.LoggedIn && session.isFriendAuthorized(g.User.ProfileId) {
+			// Batch 175: a friendship ends on both sides; adding each other again starts it again.
+			removeFromUint32Array(&session.AuthFriendList, session.getAuthorizedFriendIndex(g.User.ProfileId))
 			sendMessageToSession("100", g.User.ProfileId, session, logOutMessage)
 		}
 	}

@@ -10,12 +10,12 @@ import "strings"
 // owner: "I agree with your suggestions"); link codes expire after 15 minutes (wwfc FFC.md). If a period changes
 // in the code, change it here too. Helper agents' new /help (batch 17a) can call DataPolicyText().
 
-// DataPolicyText: "what the bot keeps and for how long" (batch 20: one short line per kind of data).
 // policyURL is the whole privacy policy: on the same site as the restore page.
 func policyURL(restore string) string {
 	return strings.TrimSuffix(restore, "/restore_fc") + "/privacy"
 }
 
+// DataPolicyText: "what the bot keeps and for how long" (batch 20: one short line per kind of data).
 func DataPolicyText() string {
 	return strings.Join([]string{
 		"**What the bot keeps** (all of it: <" + policyURL(DefaultRestoreURL) + ">)",

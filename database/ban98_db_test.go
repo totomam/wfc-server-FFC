@@ -49,6 +49,13 @@ func TestBanCoversConsolePostgres(t *testing.T) {
 			t.Errorf("%s: %v, want banned %v", tc.name, err, tc.banned)
 		}
 	}
+	// Batch 175: the same for GameStats.
+	if _, err := db.LoginUserToGameStats(console, "VDEE98NN"); !errors.Is(err, ErrProfileBannedTOS) {
+		t.Errorf("GameStats, banned console: %v", err)
+	}
+	if u, err := db.LoginUserToGameStats(other, "VDEE9802"); err != nil || u.ProfileId != 900019802 || u.Restricted {
+		t.Errorf("GameStats, another player: %+v %v", u, err)
+	}
 	var hit uint32
 	if err := db.pool.QueryRow(db.ctx, SearchBanByAddress, "192.0.2.10", "", 900019803, int64(family), time.Now().UTC()).Scan(&hit); err != nil || hit != 900019801 {
 		t.Fatalf("address match: %d %v", hit, err)
@@ -58,6 +65,9 @@ func TestBanCoversConsolePostgres(t *testing.T) {
 	}
 	if err := login(console, "VDEE98NN", "192.0.2.10"); err != nil {
 		t.Fatal("after the unban:", err)
+	}
+	if _, err := db.LoginUserToGameStats(console, "VDEE98NN"); err != nil {
+		t.Errorf("GameStats after the unban: %v", err)
 	}
 	if ok, err := db.UnbanUser(900019899); ok || err != nil {
 		t.Fatalf("unbanning a missing profile: %v %v", ok, err)
