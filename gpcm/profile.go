@@ -32,6 +32,12 @@ func (g *GameSpySession) getProfile(command common.GameSpyCommand) {
 		mutex.Unlock()
 		user = database.User{ProfileId: uint32(profileId), GsbrCode: g.User.GsbrCode}
 		locstring = "MO=1:NAME=" + battlebot.SeatName(uint32(profileId), g.GameCode == ffcmatch.GameCodeJP)
+	} else if g.GameName == ffcGameName && uint32(profileId) != g.User.ProfileId && !hasFriend(uint32(profileId), g.User.ProfileId) {
+		// Batch 176: the game looks up its own profile and friends who are online and have it on their list.
+		mutex.Unlock()
+		logging.Info(g.ModuleName, "Not a friend:", aurora.Cyan(profileId), "- lookup cancelled (0x0901)")
+		g.cancelLookup(command)
+		return
 	} else if session, ok := sessions[uint32(profileId)]; ok && session.LoggedIn {
 		locstring = ffcNameFor(g.GameCode, session.LocString)
 		user = session.User
@@ -45,8 +51,7 @@ func (g *GameSpySession) getProfile(command common.GameSpyCommand) {
 			// roster that has no profile here. 0x0901 carrying the request's \id\ makes the game cancel the lookup
 			// quietly; without the id it is never cancelled, and an empty \pi\ would read as a blank-named success.
 			logging.Info(g.ModuleName, "No profile", aurora.Cyan(profileId), "- lookup cancelled (0x0901)")
-			g.replyError(GPError{ErrorCode: ErrMessageNotFriends.ErrorCode, ErrorString: "The profile info was requested on is invalid.",
-				Fatal: false, ID: command.OtherValues["id"]})
+			g.cancelLookup(command)
 			return
 		}
 	}
@@ -92,6 +97,17 @@ func (g *GameSpySession) getProfile(command common.GameSpyCommand) {
 			},
 		})
 	}
+}
+
+func (g *GameSpySession) cancelLookup(command common.GameSpyCommand) {
+	g.replyError(GPError{ErrorCode: ErrMessageNotFriends.ErrorCode, ErrorString: "The profile info was requested on is invalid.",
+		Fatal: false, ID: command.OtherValues["id"]})
+}
+
+// hasFriend: profile is online and has friend on its list. Expects the mutex to be locked.
+func hasFriend(profile, friend uint32) bool {
+	s, ok := sessions[profile]
+	return ok && s.LoggedIn && s.isFriendAdded(friend)
 }
 
 // getProfileFromDB is db.GetProfile (a test replaces it).

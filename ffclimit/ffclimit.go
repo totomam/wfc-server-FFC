@@ -58,6 +58,9 @@ var (
 	GPCMErrorEvent = Rule{Name: "gpcm_error_event", Burst: 20, PerSec: 1.0 / 60, Quiet: true}
 	PveEvent       = Rule{Name: "pve_event", Burst: 20, PerSec: 1.0 / 60, Quiet: true} // local PvE events per profile (sake)
 
+	// New profiles per IP (batch 176); logins of existing ones are not counted.
+	NewProfile = Rule{Name: "new_profile", Burst: 30, PerSec: 1.0 / 1800, IdleExpiry: 16 * time.Hour, HideIPInLog: true}
+
 	SBPacket     = Rule{Name: "sb_packet", Burst: 120, PerSec: 10}             // server-browser packets per IP (a searcher asks every few s)
 	GPSPPacket   = Rule{Name: "gpsp_packet", Burst: 60, PerSec: 5}             // GPSP (player search) packets per IP
 	GStatsPacket = Rule{Name: "gstats_packet", Burst: 120, PerSec: 10}         // GameStats packets per IP

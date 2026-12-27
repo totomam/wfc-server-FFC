@@ -88,6 +88,10 @@ func heartbeat(moduleName string, conn net.PacketConn, addr net.UDPAddr, buffer 
 		return
 	}
 
+	if holdNextSession(moduleName, conn, addr, sessionId, buffer) {
+		return
+	}
+
 	if ratingError := checkValidRating(moduleName, payload); ratingError != "ok" {
 		mutex.Lock()
 		session, sessionExists := sessions[lookupAddr]

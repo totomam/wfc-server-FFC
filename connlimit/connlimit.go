@@ -40,6 +40,13 @@ func Acquire(server, ip string) bool {
 	return true
 }
 
+// Full reports whether server has reached MaxPerServer.
+func Full(server string) bool {
+	mu.Lock()
+	defer mu.Unlock()
+	return totals[server] >= MaxPerServer
+}
+
 // Release gives back one previously Acquire'd slot for (server, ip).
 func Release(server, ip string) {
 	mu.Lock()

@@ -932,7 +932,11 @@ func handleConnection(server serverInfo, conn net.Conn, index uint64) {
 	// connection is forwarded to the backend at all.
 	ip := strings.Split(conn.RemoteAddr().String(), ":")[0]
 	if !connlimit.Acquire(server.rpcName, ip) {
-		if ffclimit.Allow(ffclimit.RefusedConnLog, ip) {
+		if connlimit.Full(server.rpcName) {
+			if ffclimit.Allow(ffclimit.RefusedConnLog, "total "+server.rpcName) {
+				logging.Warn("FRONTEND", "The total connection limit of", aurora.Cyan(server.rpcName), "is reached - refusing new connections")
+			}
+		} else if ffclimit.Allow(ffclimit.RefusedConnLog, ip) {
 			logging.Warn("FRONTEND", "Too many connections from", aurora.Cyan(ip), "to", aurora.Cyan(server.rpcName), "- refusing")
 		}
 		return

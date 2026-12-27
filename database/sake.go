@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 	"wwfc/common"
@@ -90,6 +91,9 @@ const (
 		FROM sake_records 
 		WHERE owner_id = $1`
 )
+
+// maxSakeRows is far above the records of any table here (one per player and game version).
+var maxSakeRows = 5000
 
 var (
 	ErrSakeNotOwned           = errors.New("record is not owned by the specified owner ID")
@@ -247,6 +251,7 @@ func parseSakeFieldsFromJson(fieldsJson []byte) (map[string]SakeField, error) {
 	return fields, nil
 }
 
+// Oldest first; of more than maxSakeRows the newest.
 func (c *Connection) GetSakeRecords(gameId int, ownerIds []int32, tableId string, recordIds []int32, fields []string, filterExpr string) ([]SakeRecord, error) {
 	ctx, cancel := c.callCtx()
 	defer cancel()
@@ -285,6 +290,8 @@ func (c *Connection) GetSakeRecords(gameId int, ownerIds []int32, tableId string
 		query += " AND (" + filterQuery + ")"
 	}
 
+	query += " ORDER BY record_id DESC LIMIT " + strconv.Itoa(maxSakeRows)
+
 	rows, err := c.pool.Query(ctx, query, args...)
 	if err != nil {
 		return nil, err
@@ -314,6 +321,7 @@ func (c *Connection) GetSakeRecords(gameId int, ownerIds []int32, tableId string
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	slices.Reverse(records)
 	return records, nil
 }
 

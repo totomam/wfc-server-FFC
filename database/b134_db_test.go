@@ -62,4 +62,12 @@ func TestSakeFiltersKeepNoStatementsPostgres(t *testing.T) {
 	if recs, err := db.GetSakeRecords(game, []int32{owner}, table, nil, nil, ""); err != nil || len(recs) != 3 {
 		t.Errorf("without a filter: %d records, %v", len(recs), err)
 	}
+	// Batch 176: oldest first; over the cap the newest.
+	all, _ := db.GetSakeRecords(game, nil, table, nil, nil, "")
+	defer func(n int) { maxSakeRows = n }(maxSakeRows)
+	maxSakeRows = 2
+	if recs, err := db.GetSakeRecords(game, nil, table, nil, nil, ""); err != nil || len(all) < 3 || len(recs) != 2 ||
+		recs[0].RecordId != all[len(all)-2].RecordId || recs[1].RecordId != all[len(all)-1].RecordId || recs[0].RecordId > recs[1].RecordId {
+		t.Errorf("capped: %v of %v, %v", recs, all, err)
+	}
 }

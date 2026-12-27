@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 	"wwfc/common"
+	"wwfc/ffclimit"
 	"wwfc/logging"
 
 	"github.com/jackc/pgx/v5"
@@ -67,6 +68,7 @@ const (
 var (
 	ErrDeviceIDMismatch   = errors.New("NG device ID mismatch")
 	ErrProhibitedDeviceID = errors.New("used prohibited NG device ID in request")
+	ErrTooManyNewProfiles = errors.New("too many new profiles from one address")
 	ErrProfileBannedTOS   = errors.New("profile is banned for violating the Terms of Service")
 )
 
@@ -81,7 +83,7 @@ var (
 // this database already had duplicate (user_id, gsbrcd) rows from before this constraint existed, and
 // UpdateTables skipped adding it rather than fail the whole migration over it - this falls back to the
 // original check-then-insert behaviour, which is no worse than before.
-func (c *Connection) tryCreateGPCMUser(user *User, profileId uint32, ngDeviceId uint32) (bool, error) {
+func (c *Connection) tryCreateGPCMUser(user *User, profileId uint32, ngDeviceId uint32, ipAddress string) (bool, error) {
 	ctx, cancel := c.callCtx()
 	defer cancel()
 	user.NgDeviceId = []uint32{ngDeviceId}
@@ -100,6 +102,9 @@ func (c *Connection) tryCreateGPCMUser(user *User, profileId uint32, ngDeviceId 
 	exists, err := c.gpcmUserExists(user)
 	if err != nil || exists {
 		return false, err
+	}
+	if ipAddress != "" && !ffclimit.Allow(ffclimit.NewProfile, ipAddress) {
+		return false, ErrTooManyNewProfiles
 	}
 
 	if !usersUserIDGsbrcdUnique.Load() {
@@ -171,7 +176,7 @@ func (c *Connection) LoginUserToGPCM(userId uint64, gsbrcd string, profileId uin
 
 	var lastIPAddress *string
 
-	created, err := c.tryCreateGPCMUser(&user, profileId, ngDeviceId)
+	created, err := c.tryCreateGPCMUser(&user, profileId, ngDeviceId, ipAddress)
 	if err != nil {
 		logging.Error("DATABASE", "Error creating user:", aurora.Cyan(userId), aurora.Cyan(common.LogSaveCode(gsbrcd)), aurora.Cyan(user.ProfileId), "\nerror:", err.Error())
 		return User{}, err

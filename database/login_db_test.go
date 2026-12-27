@@ -31,7 +31,7 @@ func TestTryCreateGPCMUserFallback(t *testing.T) {
 	defer clean()
 
 	user := User{UserId: userID, GsbrCode: gsbrcd}
-	created, err := db.tryCreateGPCMUser(&user, 0, 0x12345678)
+	created, err := db.tryCreateGPCMUser(&user, 0, 0x12345678, "")
 	if err != nil {
 		t.Fatalf("first call: %v", err)
 	}
@@ -44,7 +44,7 @@ func TestTryCreateGPCMUserFallback(t *testing.T) {
 	}
 
 	user2 := User{UserId: userID, GsbrCode: gsbrcd}
-	created2, err := db.tryCreateGPCMUser(&user2, 0, 0x12345678)
+	created2, err := db.tryCreateGPCMUser(&user2, 0, 0x12345678, "")
 	if err != nil {
 		t.Fatalf("second call: %v", err)
 	}
@@ -87,7 +87,7 @@ func TestTryCreateGPCMUserOnConflict(t *testing.T) {
 	defer clean()
 
 	user := User{UserId: userID, GsbrCode: gsbrcd}
-	created, err := db.tryCreateGPCMUser(&user, 0, 0x12345678)
+	created, err := db.tryCreateGPCMUser(&user, 0, 0x12345678, "")
 	if err != nil {
 		t.Fatalf("first call: %v", err)
 	}
@@ -99,7 +99,7 @@ func TestTryCreateGPCMUserOnConflict(t *testing.T) {
 	}
 
 	user2 := User{UserId: userID, GsbrCode: gsbrcd}
-	created2, err := db.tryCreateGPCMUser(&user2, 0, 0x12345678)
+	created2, err := db.tryCreateGPCMUser(&user2, 0, 0x12345678, "")
 	if err != nil {
 		t.Fatalf("second call: %v", err)
 	}
@@ -148,7 +148,7 @@ func TestTryCreateGPCMUserConcurrentRace(t *testing.T) {
 		run := func(i int) {
 			defer wg.Done()
 			user := User{UserId: userID, GsbrCode: gsbrcd}
-			created[i], errs[i] = db.tryCreateGPCMUser(&user, 0, 0x12345678)
+			created[i], errs[i] = db.tryCreateGPCMUser(&user, 0, 0x12345678, "")
 		}
 		wg.Add(2)
 		go run(0)

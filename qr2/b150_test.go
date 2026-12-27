@@ -13,8 +13,8 @@ import (
 )
 
 func TestSenderApart(t *testing.T) {
-	s := &Session{Addr: net.UDPAddr{IP: net.ParseIP("192.0.2.7"), Port: 40000}}
-	for from, want := range map[string]bool{"": false, "192.0.2.7:5000": false, "192.0.2.200:5000": false, "192.0.2.7": false, "198.51.100.7:5000": true, "?": true} {
+	s := &Session{Addr: net.UDPAddr{IP: net.ParseIP("192.0.2.7"), Port: 40000}, login: &LoginInfo{GPPublicIP: "192.0.2.8:6000"}}
+	for from, want := range map[string]bool{"": false, "192.0.2.7:5000": false, "192.0.2.8:5000": false, "192.0.2.200:5000": true, "192.0.2.7": false, "198.51.100.7:5000": true, "?": true} {
 		if got := senderApart(from, s); got != want {
 			t.Errorf("%q: %v, want %v", from, got, want)
 		}

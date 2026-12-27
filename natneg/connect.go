@@ -28,6 +28,8 @@ var (
 	connectSlowResend = 500 * time.Millisecond
 	connectFastTries  = 10
 	connectMaxTries   = 25
+	// connectUnknownTries (batch 176): when an address has no console in matchmaking.
+	connectUnknownTries = 8
 )
 
 func (session *NATNEGSession) sendConnectRequests(moduleName string) {
@@ -72,6 +74,9 @@ func (session *NATNEGSession) sendConnectRequests(moduleName string) {
 			useLocal := att != nil && att.useLocal
 
 			fast, slow, fastTries, maxTries := connectResend, connectSlowResend, connectFastTries, connectMaxTries
+			if !consoleAt(hostIP(sender.NegotiateIP)) || !consoleAt(hostIP(destination.NegotiateIP)) {
+				maxTries = min(maxTries, connectUnknownTries)
+			}
 			go func(session *NATNEGSession, sender *NATNEGClient, destination *NATNEGClient) {
 				for try := 1; try <= maxTries; try++ {
 					mutex.RLock()
@@ -283,7 +288,7 @@ func (client *NATNEGClient) sendConnectRequestPacket(conn net.PacketConn, destin
 }
 
 func (session *NATNEGSession) handleConnectReply(conn net.PacketConn, addr net.Addr, buffer []byte, moduleName string, version byte) {
-	common.MaybeUnused(conn, addr, buffer, moduleName, version)
+	common.MaybeUnused(conn, version)
 
 	if len(buffer) < 2 {
 		logging.Error(moduleName, "Invalid packet size")
@@ -296,8 +301,18 @@ func (session *NATNEGSession) handleConnectReply(conn net.PacketConn, addr net.A
 	// localIPBytes := buffer[3:7]
 
 	if client, exists := session.Clients[clientIndex]; exists {
+		if !sameClient(addr, client.NegotiateIP) {
+			logging.Warn(moduleName, "CONNECT_ACK for client", aurora.BrightCyan(clientIndex), "from another network; ignored")
+			return
+		}
 		client.ConnectAck = true
 	}
+}
+
+// sameClient: addr is in the network of known, an address the client used before ("" = none yet).
+func sameClient(addr net.Addr, known string) bool {
+	a, b := hostIP(addr.String()), hostIP(known)
+	return a == nil || b == nil || common.SameNetwork(a.String(), b.String())
 }
 
 // hostIP is the IP of an "ip:port" address, or nil (batch 82: the relay pins each profile to it).
