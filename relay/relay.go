@@ -15,12 +15,12 @@ import (
 	"wwfc/relay/xplay"
 )
 
-// Package relay is the server-side cross-region relay (docs/online/CROSS_REGION_RELAY.md). For a match
-// between a stock US (VDEE) and JP (VDEJ) console, natneg rewrites each NN_CONNECT so both consoles aim
-// their GT2 connection at this relay instead of each other. The relay terminates GT2 as the acceptor on
-// each link (link.go / relay/gt2), pairs the two links by profile id, forwards application traffic
-// between them, and transcodes the one battle packet whose layout differs (relay/xplay). Same-region
-// matches never touch the relay. Nothing is ever sent to a console except standard GT2.
+// Package relay is the server-side relay (docs/online/CROSS_REGION_RELAY.md). For a relayed match natneg
+// rewrites each NN_CONNECT so both consoles aim at this relay instead of each other. The relay runs a GT2
+// connection with each console (link.go / relay/gt2), pairs the two links by profile id and forwards application
+// traffic between them. Between a US (VDEE) and a JP (VDEJ) console it also transcodes the messages whose layout
+// differs (relay/xplay). Matches between consoles of one version are relayed when relay_all is on. Nothing is
+// ever sent to a console except standard GT2.
 
 type netAddr = *net.UDPAddr
 

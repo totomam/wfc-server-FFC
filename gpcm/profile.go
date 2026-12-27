@@ -107,6 +107,14 @@ func (g *GameSpySession) updateProfile(command common.GameSpyCommand) {
 		}
 	}
 
+	// GameSpy's own limit for these names is 30 characters.
+	for _, k := range []string{"firstname", "lastname"} {
+		if v, ok := command.OtherValues[k]; ok && len(v) > maxProfileName {
+			logging.Warn(g.ModuleName, "Ignored a", k, "of", aurora.Cyan(len(v)), "bytes")
+			delete(command.OtherValues, k)
+		}
+	}
+
 	// Batch 138: the change is stored from a copy and taken over under the lock, like every other use of a session's User.
 	user := g.User
 	if err := saveProfile(&user, command.OtherValues); err != nil {
@@ -118,6 +126,9 @@ func (g *GameSpySession) updateProfile(command common.GameSpyCommand) {
 	g.User.FirstName, g.User.LastName, g.User.OpenHost = user.FirstName, user.LastName, user.OpenHost
 	mutex.Unlock()
 }
+
+// maxProfileName is the longest first or last name stored, in bytes.
+const maxProfileName = 64
 
 // saveProfile is db.UpdateProfile (a test replaces it).
 var saveProfile = func(user *database.User, data map[string]string) error { return db.UpdateProfile(user, data) }

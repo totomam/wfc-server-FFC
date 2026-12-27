@@ -41,7 +41,10 @@ func (g *GameSpySession) bestieMessage(command common.GameSpyCommand) {
 		return
 	}
 
-	if !g.isFriendAuthorized(uint32(toProfileId)) {
+	mutex.Lock()
+	friends := g.isFriendAuthorized(uint32(toProfileId))
+	mutex.Unlock()
+	if !friends {
 		logging.Error(g.ModuleName, "Destination", aurora.Cyan(toProfileId), "is not even on sender's friend list")
 		g.replyError(ErrMessageNotFriends)
 		return
@@ -355,6 +358,10 @@ func (g *GameSpySession) mungeMatchReservation(toSession *GameSpySession, msgMat
 func (g *GameSpySession) mungeMatchReservationResult(cmd byte, toSession *GameSpySession, msgMatchData *common.MatchCommandData, toProfileId uint32) bool {
 	if toSession.ReservationPID != g.User.ProfileId || toSession.Reservation.Reservation == nil {
 		logging.Error(g.ModuleName, "Destination", aurora.Cyan(toProfileId), "has no reservation with the sender")
+		if cmd == common.MatchResvOK && g.GameName == ffcGameName { // batch 175: it answers a reservation
+			g.dropMatchMessage("RESV_OK without a reservation")
+			return false
+		}
 		// Allow the message through anyway to avoid a room deadlock
 	}
 

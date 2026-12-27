@@ -14,10 +14,9 @@ import (
 	"wwfc/relay/xplay"
 )
 
-// A link is one console's GT2 connection to the relay. The relay is always the acceptor (GT2 host) on
-// every link: each console issues its own gt2Connect to the relay and sends a ClientChallenge, so the
-// relay only ever runs the recv-challenge -> server-challenge -> recv-response -> accept half
-// (GT2_WIRE_SPEC.md §6; topology confirmed from the decomp: both consoles are connectors). No
+// A link is one console's GT2 connection to the relay. Normally one console connects (it issues gt2Connect and
+// sends a ClientChallenge) and the relay accepts: recv-challenge -> server-challenge -> recv-response -> accept
+// (GT2_WIRE_SPEC.md §6). The other console waits for a connection, so the relay connects out to it. No
 // connect-string / profile-id check runs on the consoles in a relayed match, so the relay accepts on
 // correct challenge/response alone and owns pairing the two links itself (by the profile id the
 // console puts in its own connect string).

@@ -12,9 +12,13 @@ import "sync"
 // consoles sharing one IP (carrier-grade NAT, a hotspot) to each be mid-match at the same time.
 const MaxPerIP = 8
 
+// MaxPerServer caps the connections of all addresses together to one server, far above any number of players here.
+const MaxPerServer = 1000
+
 var (
 	mu     sync.Mutex
 	counts = map[string]map[string]int{} // server -> client IP -> active connection count
+	totals = map[string]int{}            // server -> active connection count
 )
 
 // Acquire reports whether ip may open one more connection to server, and reserves the slot if so. The caller
@@ -28,10 +32,11 @@ func Acquire(server, ip string) bool {
 		byIP = map[string]int{}
 		counts[server] = byIP
 	}
-	if byIP[ip] >= MaxPerIP {
+	if byIP[ip] >= MaxPerIP || totals[server] >= MaxPerServer {
 		return false
 	}
 	byIP[ip]++
+	totals[server]++
 	return true
 }
 
@@ -43,6 +48,9 @@ func Release(server, ip string) {
 	byIP := counts[server]
 	if byIP == nil {
 		return
+	}
+	if byIP[ip] > 0 && totals[server] > 0 {
+		totals[server]--
 	}
 	byIP[ip]--
 	if byIP[ip] <= 0 {

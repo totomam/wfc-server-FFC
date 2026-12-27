@@ -83,12 +83,28 @@ func handleOthersList(command common.GameSpyCommand) string {
 		return gpcm.ErrSearch.GetMessage()
 	}
 
-	payload := `\otherslist\`
-	for _, strOtherId := range opidsSplit {
-		payload += `\o\` + strOtherId
-		payload += `\uniquenick\` + uniqueNick
-	}
+	return othersListAnswer(opidsSplit, uniqueNick)
+}
 
-	payload += `\oldone\\final\`
-	return payload
+// maxOthers is far above the friend roster of any DS game.
+const maxOthers = 512
+
+// othersListAnswer lists each profile id once, in the order asked. Anything that is not a profile id is left out.
+func othersListAnswer(ids []string, uniqueNick string) string {
+	var b strings.Builder
+	b.WriteString(`\otherslist\`)
+	seen := map[uint64]bool{}
+	for _, s := range ids {
+		id, err := strconv.ParseUint(s, 10, 32)
+		if err != nil || id == 0 || seen[id] {
+			continue
+		}
+		if len(seen) >= maxOthers {
+			break
+		}
+		seen[id] = true
+		b.WriteString(`\o\` + s + `\uniquenick\` + uniqueNick)
+	}
+	b.WriteString(`\oldone\\final\`)
+	return b.String()
 }

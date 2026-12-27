@@ -1,6 +1,7 @@
 package database
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"time"
@@ -305,19 +306,10 @@ func (c *Connection) LoginUserToGPCM(userId uint64, gsbrcd string, profileId uin
 	}
 
 	// Find ban from the profile, its console or a device ID
-	var banExists bool
-	var banTOS bool
-	var bannedDeviceIdList []uint32
-	var banReason string
 	timeNow := time.Now().UTC()
-	err = c.pool.QueryRow(ctx, SearchUserBan, user.NgDeviceId, user.ProfileId, int64(user.UserId), timeNow).Scan(&banExists, &banTOS, &bannedDeviceIdList, &banReason)
-
+	banExists, banTOS, bannedDeviceIdList, banReason, err := c.findUserBan(ctx, &user, timeNow)
 	if err != nil {
-		if err != pgx.ErrNoRows {
-			return User{}, err
-		}
-
-		banExists = false
+		return User{}, err
 	}
 
 	if banExists {
@@ -389,5 +381,23 @@ func (c *Connection) LoginUserToGameStats(userId uint64, gsbrcd string) (User, e
 		user.LastName = *lastName
 	}
 
+	banExists, banTOS, _, banReason, err := c.findUserBan(ctx, &user, time.Now().UTC())
+	if err != nil {
+		return User{}, err
+	}
+	if banExists && banTOS {
+		return User{BanReason: banReason}, ErrProfileBannedTOS
+	}
+	user.Restricted, user.BanReason = banExists, banReason
+
 	return user, nil
+}
+
+// findUserBan looks for a running ban of the profile, its console or its device IDs.
+func (c *Connection) findUserBan(ctx context.Context, user *User, now time.Time) (exists, tos bool, devices []uint32, reason string, err error) {
+	err = c.pool.QueryRow(ctx, SearchUserBan, user.NgDeviceId, user.ProfileId, int64(user.UserId), now).Scan(&exists, &tos, &devices, &reason)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, false, nil, "", nil
+	}
+	return exists, tos, devices, reason, err
 }
