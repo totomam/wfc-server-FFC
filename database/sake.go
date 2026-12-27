@@ -251,7 +251,7 @@ func parseSakeFieldsFromJson(fieldsJson []byte) (map[string]SakeField, error) {
 	return fields, nil
 }
 
-// Oldest first; of more than maxSakeRows the newest.
+// Oldest first, by the time of creation (record ids are random); of more than maxSakeRows the newest.
 func (c *Connection) GetSakeRecords(gameId int, ownerIds []int32, tableId string, recordIds []int32, fields []string, filterExpr string) ([]SakeRecord, error) {
 	ctx, cancel := c.callCtx()
 	defer cancel()
@@ -290,7 +290,7 @@ func (c *Connection) GetSakeRecords(gameId int, ownerIds []int32, tableId string
 		query += " AND (" + filterQuery + ")"
 	}
 
-	query += " ORDER BY record_id DESC LIMIT " + strconv.Itoa(maxSakeRows)
+	query += " ORDER BY create_time DESC NULLS LAST, record_id DESC LIMIT " + strconv.Itoa(maxSakeRows)
 
 	rows, err := c.pool.Query(ctx, query, args...)
 	if err != nil {
