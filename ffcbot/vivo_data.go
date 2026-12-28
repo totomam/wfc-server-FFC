@@ -80,6 +80,7 @@ type VivoSkill struct {
 		Count string `json:"count"`
 	} `json:"target"`
 	Status *struct {
+		ID     int    `json:"id"` // the game's status number (statusIconKeys)
 		Name   string `json:"name"`
 		Chance int    `json:"chance"`
 		Param1 int    `json:"param1"` // Charge: next attack's damage in tenths (25 = 250%)
@@ -119,6 +120,7 @@ type VivoData struct {
 		Name        string `json:"name"`
 		Description string `json:"description"`
 		StartStatus *struct {
+			ID   int    `json:"id"`
 			Name string `json:"name"`
 		} `json:"start_status"`
 	} `json:"ability"`

@@ -23,7 +23,7 @@ import (
 //     silver arms), each with the fossil's "+bonus"; the support effect (Own or Enemy AZ, ↑/↓ %); the crit chance; the
 //     medal (gold rim with a gold fossil) as attachment://medal.png, 128 px nearest-neighbour.
 //   - Buttons "vivo:<page>:<row>:<rank>:<fossil>": Stats, Skills, More (the rank and fossil carry across pages); on
-//     the Stats and Skills pages a Rank select (1, 5, 10, 12, 15, 20: stats, support and skill power at that rank,
+//     the Stats and Skills pages a Rank select (every rank, 1 to 20: stats, support and skill power at that rank,
 //     the fossil's bonus added flat as in the game) and a Fossil select (only with more than one legal fossil). The
 //     bonus assumes a perfect clean ("· score 100"; owner: "No fossil score picker, just assume 100"). A press on the
 //     public card answers with a private card for whoever pressed; a press on a private card turns that card
@@ -49,8 +49,8 @@ var vivoCommand = &discordgo.ApplicationCommand{Name: "vivo", Description: "Stat
 
 func init() { commands = append(commands, vivoCommand) }
 
-// vivoRanks: the Rank select's choices.
-var vivoRanks = []int{1, 5, 10, 12, 15, 20}
+// vivoRanks: the Rank select's choices: every rank, so each newly learned skill shows up at its own rank.
+var vivoRanks = []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20}
 
 // vivoFossilScore: the cleaning score the card assumes (owner: "No fossil score picker, just assume 100"): a perfect
 // clean, shown as "· score 100" on the fossil line.
@@ -253,6 +253,9 @@ func VivoStatsEmbed(d *VivoData, v Vivosaur, st VivoState, tier *VivoTier, icons
 	} else {
 		lines = append(lines, "**Support effects:** none")
 	}
+	if g := teamGroupsText(d); g != "" {
+		lines = append(lines, g)
+	}
 	if tier != nil && tier.Note != "" {
 		lines = append(lines, "-# Tier note: "+escapeName(tier.Note))
 	}
@@ -335,6 +338,25 @@ var (
 	skillJoinRe    = regexp.MustCompile(`(\d+%)\s+([A-Z])`) // "Poison 30% Rotate 80%" -> "Poison 30% · Rotate 80%"
 )
 
+// statusIconKeys: the game's status number -> its icon (ui_icons.go). A status with two strengths has two numbers and
+// two icons; "gold" is the stronger one.
+var statusIconKeys = map[int]string{
+	2: "st_poison", 3: "st_poison_gold", 4: "st_venom", 5: "st_ensleep",
+	6: "st_ensleep_gold", 7: "st_scare", 8: "st_scare_gold", 9: "st_enrage",
+	10: "st_enrage_gold", 11: "st_confuse", 12: "st_confuse_gold", 13: "st_excite",
+	14: "st_excite_gold", 15: "st_counter", 16: "st_counter_gold", 17: "st_enflame",
+	18: "st_enflame_gold", 19: "st_harden", 20: "st_harden_gold", 21: "st_quicken",
+	22: "st_quicken_gold", 23: "st_charge",
+}
+
+// statusIcon: text with the status's icon in front, or text alone (no icon uploaded, or no such status).
+func statusIcon(status int, text string) string {
+	if k := statusIconKeys[status]; k != "" {
+		return iconText(k, text)
+	}
+	return text
+}
+
 // skillEffectText: what the skill does, in plain words ("" when the target says it all).
 func skillEffectText(s VivoSkill) string {
 	if s.Status != nil && s.Status.Name == "Charge" && s.Status.Param1 > 0 { // param1 25 = the next attack does 250%
@@ -399,8 +421,8 @@ func (d *VivoData) TeamGroups() []int {
 	return out
 }
 
-// teamSkillField: "Team: Name"; "280 FP · Power 174 / 104 / 52 (3 / 2 / 1 standing)", the target and effect line,
-// "Team groups: 1, 6".
+// teamSkillField: "Team: Name"; "280 FP · Power 174 / 104 / 52 (3 / 2 / 1 standing)", the target and effect line
+// (the team groups are on the stats card, teamGroupsText).
 func teamSkillField(d *VivoData, s VivoSkill, atk int) *discordgo.MessageEmbedField {
 	f := skillField(s, "Team", atk)
 	if skillDamages(s) {
@@ -409,14 +431,19 @@ func teamSkillField(d *VivoData, s VivoSkill, atk int) *discordgo.MessageEmbedFi
 			TeamShownPower(s.Power, atk, 2), TeamShownPower(s.Power, atk, 1))
 		f.Value = first + "\n" + rest
 	}
-	if gs := d.TeamGroups(); len(gs) > 0 {
-		var ns []string
-		for _, g := range gs {
-			ns = append(ns, strconv.Itoa(g))
-		}
-		f.Value = truncRunes(f.Value+"\nTeam groups: "+strings.Join(ns, ", "), 1024)
-	}
 	return f
+}
+
+// teamGroupsText: "**Team groups:** 1, 6" for the stats card ("" for a vivosaur in no group).
+func teamGroupsText(d *VivoData) string {
+	var ns []string
+	for _, g := range d.TeamGroups() {
+		ns = append(ns, strconv.Itoa(g))
+	}
+	if len(ns) == 0 {
+		return ""
+	}
+	return "**Team groups:** " + strings.Join(ns, ", ")
 }
 
 // skillDamages: the skill deals damage: it targets enemies and its attack_defs damage value (power, read by the
@@ -426,8 +453,8 @@ func teamSkillField(d *VivoData, s VivoSkill, atk int) *discordgo.MessageEmbedFi
 // owner: "Fix the powers not being shown at lower levels").
 func skillDamages(s VivoSkill) bool { return s.Target.Side == "enemy" && s.Power >= 1 }
 
-// skillField: one skill as a field: "Name · R3" and two short lines: "200 FP · Power 176" (damaging skills only,
-// skillDamages), then "1 enemy · Scare 40%" (target, effect, "can't be countered" for damaging skills that can't be). atk = the Attack at the card's
+// skillField: one skill as a field: "Name" and two short lines: "200 FP · Power 176"
+// (damaging skills only, skillDamages), then "1 enemy · Scare 40%" (target, effect, "can't be countered" for damaging skills that can't be). atk = the Attack at the card's
 // rank and fossil: the power shown is the skill's power + that Attack, as the game's info panel shows it (batch 26,
 // owner: "have the number accurate to whatever level is selected"; at rank 20 with the default fossil it equals the
 // data's shown_power_rank20; team skills get no team multiplier, as before).
@@ -435,8 +462,6 @@ func skillField(s VivoSkill, label string, atk int) *discordgo.MessageEmbedField
 	name := gameText(s.Name)
 	if label != "" {
 		name = label + ": " + name
-	} else if s.LearnRank > 0 {
-		name += fmt.Sprintf(" · R%d", s.LearnRank)
 	}
 	first := fmt.Sprintf("%d FP", s.FP)
 	if skillDamages(s) {
@@ -444,7 +469,11 @@ func skillField(s VivoSkill, label string, atk int) *discordgo.MessageEmbedField
 	}
 	second := []string{targetText(s)}
 	if e := skillEffectText(s); e != "" {
-		second = append(second, gameText(e))
+		e = gameText(e)
+		if s.Status != nil { // the text starts with the status ("Scare 50%")
+			e = statusIcon(s.Status.ID, e)
+		}
+		second = append(second, e)
 	}
 	if skillDamages(s) && !s.Counterable {
 		second = append(second, "can't be countered")
@@ -452,7 +481,7 @@ func skillField(s VivoSkill, label string, atk int) *discordgo.MessageEmbedField
 	return vivoField(name, first+"\n"+strings.Join(second, " · "))
 }
 
-// VivoSkillsEmbed: the Skills page, one field per skill unlocked at the card's rank (unlock rank in the name; FP and power, then target and
+// VivoSkillsEmbed: the Skills page, one field per skill unlocked at the card's rank (FP and power, then target and
 // effect), the team skill, and the link skill when it isn't the first skill (it never is in this data).
 func VivoSkillsEmbed(d *VivoData, v Vivosaur, st VivoState) *discordgo.MessageEmbed {
 	e := vivoEmbed(d, v, st, "")
@@ -521,7 +550,7 @@ func VivoMoreEmbed(d *VivoData, v Vivosaur, st VivoState, icons VivoIcons) *disc
 	case d.Ability.Description != "":
 		ability = gameText(d.Ability.Name) + ": " + gameText(d.Ability.Description)
 	case d.Ability.StartStatus != nil:
-		ability = gameText(d.Ability.Name) + ": " + startStatusText(d.Ability.StartStatus.Name) + "."
+		ability = gameText(d.Ability.Name) + ": " + statusIcon(d.Ability.StartStatus.ID, startStatusText(d.Ability.StartStatus.Name)) + "."
 	default:
 		ability = gameText(d.Ability.Name)
 	}

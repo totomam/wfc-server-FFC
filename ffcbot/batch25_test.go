@@ -41,7 +41,8 @@ func TestBatch25Blitzigon(t *testing.T) {
 	want := "**B** tier · Air · Mid-Range / Large\n" +
 		"**Rank 20** · Gold fossil · cleaning score 100\n" +
 		"LP **540** (440 + 100)\nAtk **86** (81 + 5)\nDef **41** (36 + 5)\nAcc **38** (33 + 5)\nSpd **12** (7 + 5)\nCrit chance **20%**\n" +
-		"**Support effects: Own AZ**\nAtk ↑20%\nDef ↓10%\nAcc ↑80%\nSpd ↓40%"
+		"**Support effects: Own AZ**\nAtk ↑20%\nDef ↓10%\nAcc ↑80%\nSpd ↓40%\n" +
+		"**Team groups:** 2, 6, 7, 8, 15, 17, 25, 26, 29"
 	if e.Title != "#121 Blitzigon" || e.Description != want || e.Thumbnail.URL != "attachment://medal.png" || e.Footer.Text != vivoCredit {
 		t.Fatalf("%q\n%s", e.Title, e.Description)
 	}
@@ -294,11 +295,11 @@ func TestBatch25Selects(t *testing.T) {
 	// Skills and More from the public card.
 	b.onInteraction(b.s, button(testMain, member("5"), "vivo:skills:159:20:gold"))
 	out = sentText(fd.take())
-	for _, w := range []string{`"name":"Blitzigon Blade · R1","value":"120 FP · Power 124\n1 enemy"`,
-		`"name":"Blitzigon Beam · R3","value":"200 FP · Power 146\n1 enemy · Rotate 80% · can't be countered"`,
-		`"name":"Blitzigon Bore · R5","value":"350 FP · Power 174\n1 enemy · Excite 100%"`,
-		`"name":"Harden · R7","value":"15 FP\n1 teammate · Harden: raises Defense"`,
-		`"name":"Team: Blitz Cleave","value":"810 FP · Power 250 / 150 / 75 (3 / 2 / 1 standing)\nAll enemies (AZ+SZ) · can't be countered\nTeam groups: 2, 6, 7, 8, 15, 17, 25, 26, 29"`,
+	for _, w := range []string{`"name":"Blitzigon Blade","value":"120 FP · Power 124\n1 enemy"`,
+		`"name":"Blitzigon Beam","value":"200 FP · Power 146\n1 enemy · Rotate 80% · can't be countered"`,
+		`"name":"Blitzigon Bore","value":"350 FP · Power 174\n1 enemy · Excite 100%"`,
+		`"name":"Harden","value":"15 FP\n1 teammate · Harden: raises Defense"`,
+		`"name":"Team: Blitz Cleave","value":"810 FP · Power 250 / 150 / 75 (3 / 2 / 1 standing)\nAll enemies (AZ+SZ) · can't be countered"`,
 		"Rank 20 · Gold fossil · Stats from the game data", `"custom_id":"vivo:rank-skills:159:20:gold"`, `"flags":64`, `"disabled":true`} {
 		if !strings.Contains(out, w) {
 			t.Fatal(w, out)
@@ -687,14 +688,14 @@ func TestBatch26SkillPower(t *testing.T) {
 		rank int
 		want string
 	}{
-		{"T-Rex", 1, "Tyrant's Roar · R1 = 100 FP · Power 38|Team: Tyrant's Breath = 280 FP · Power 102 / 61 / 30 (3 / 2 / 1 standing)"},
-		{"T-Rex", 5, "Tyrant's Roar · R1 = 100 FP · Power 55|Scare Tactics · R3 = 200 FP · Power 121|Frightful Assault · R5 = 300 FP · Power 144|" +
+		{"T-Rex", 1, "Tyrant's Roar = 100 FP · Power 38|Team: Tyrant's Breath = 280 FP · Power 102 / 61 / 30 (3 / 2 / 1 standing)"},
+		{"T-Rex", 5, "Tyrant's Roar = 100 FP · Power 55|Scare Tactics = 200 FP · Power 121|Frightful Assault = 300 FP · Power 144|" +
 			"Team: Tyrant's Breath = 280 FP · Power 119 / 71 / 35 (3 / 2 / 1 standing)"},
-		{"T-Rex", 12, "Tyrant's Roar · R1 = 100 FP · Power 74|Scare Tactics · R3 = 200 FP · Power 140|Frightful Assault · R5 = 300 FP · Power 163|" +
-			"Law of the Jungle · R7 = 50 FP|Team: Tyrant's Breath = 280 FP · Power 138 / 82 / 41 (3 / 2 / 1 standing)"},
-		{"T-Rex", 20, "Tyrant's Roar · R1 = 100 FP · Power 110|Scare Tactics · R3 = 200 FP · Power 176|Frightful Assault · R5 = 300 FP · Power 199|" +
-			"Law of the Jungle · R7 = 50 FP|Team: Tyrant's Breath = 280 FP · Power 174 / 104 / 52 (3 / 2 / 1 standing)"},
-		{"Blitzigon", 1, "Blitzigon Blade · R1 = 120 FP · Power 65|Team: Blitz Cleave = 810 FP · Power 191 / 114 / 57 (3 / 2 / 1 standing)"},
+		{"T-Rex", 12, "Tyrant's Roar = 100 FP · Power 74|Scare Tactics = 200 FP · Power 140|Frightful Assault = 300 FP · Power 163|" +
+			"Law of the Jungle = 50 FP|Team: Tyrant's Breath = 280 FP · Power 138 / 82 / 41 (3 / 2 / 1 standing)"},
+		{"T-Rex", 20, "Tyrant's Roar = 100 FP · Power 110|Scare Tactics = 200 FP · Power 176|Frightful Assault = 300 FP · Power 199|" +
+			"Law of the Jungle = 50 FP|Team: Tyrant's Breath = 280 FP · Power 174 / 104 / 52 (3 / 2 / 1 standing)"},
+		{"Blitzigon", 1, "Blitzigon Blade = 120 FP · Power 65|Team: Blitz Cleave = 810 FP · Power 191 / 114 / 57 (3 / 2 / 1 standing)"},
 	} {
 		if got := pages(c.name, c.rank); got != c.want {
 			t.Errorf("%s R%d:\n got %s\nwant %s", c.name, c.rank, got, c.want)
@@ -784,7 +785,7 @@ func TestBatch26SkillPower(t *testing.T) {
 	b.onInteraction(b.s, selectMenu(testMain, member("5"), "vivo:rank-skills:1:20:silver_arms", false, "5"))
 	out := sentText(fd.take())
 	r5, _ := d.StatsAt(5, "silver_arms", 100)
-	if !strings.Contains(out, `"name":"Scare Tactics · R3","value":"`+fmt.Sprintf("200 FP · Power %d", 67+r5.Atk)) || !strings.Contains(out, "Rank 5 · Silver fossil (arms)") ||
+	if !strings.Contains(out, `"name":"Scare Tactics","value":"`+fmt.Sprintf("200 FP · Power %d", 67+r5.Atk)) || !strings.Contains(out, "Rank 5 · Silver fossil (arms)") ||
 		!strings.Contains(out, `"custom_id":"vivo:rank-skills:1:5:silver_arms"`) || !strings.Contains(out, `"custom_id":"vivo:fossil-skills:1:5:silver_arms"`) ||
 		strings.Contains(out, "Support effects") || strings.Contains(out, "model.png") {
 		t.Fatal(out)
@@ -820,13 +821,13 @@ func TestBatch26SkillPower(t *testing.T) {
 		}
 		return strings.Join(out, "|")
 	}
-	if n := names(5); n != "Tyrant's Roar · R1|Scare Tactics · R3|Frightful Assault · R5|Team: Tyrant's Breath" {
+	if n := names(5); n != "Tyrant's Roar|Scare Tactics|Frightful Assault|Team: Tyrant's Breath" {
 		t.Fatal(n)
 	}
-	if n := names(20); n != "Tyrant's Roar · R1|Scare Tactics · R3|Frightful Assault · R5|Law of the Jungle · R7|Team: Tyrant's Breath" {
+	if n := names(20); n != "Tyrant's Roar|Scare Tactics|Frightful Assault|Law of the Jungle|Team: Tyrant's Breath" {
 		t.Fatal(n)
 	}
-	if n := names(1); n != "Tyrant's Roar · R1|Team: Tyrant's Breath" {
+	if n := names(1); n != "Tyrant's Roar|Team: Tyrant's Breath" {
 		t.Fatal(n)
 	}
 	for _, v := range roster.List { // every row has a skill at rank 1, and all of them at rank 20
@@ -882,8 +883,8 @@ func TestBatch26TeamSkills(t *testing.T) {
 	if TeamShownPower(9000, 5000, 3) != 9999 || TeamShownPower(100, 0, 2) != 60 || TeamShownPower(100, 0, 1) != 30 {
 		t.Fatal(TeamShownPower(100, 0, 2), TeamShownPower(100, 0, 1))
 	}
-	if d, v, _ := VivoByName("T-Rex"); !strings.HasSuffix(VivoSkillsEmbed(d, v, VivoState{Page: "skills", Row: 1, Rank: 20, Fossil: "silver_arms"}).Fields[4].Value,
-		"\nTeam groups: 1, 6") {
+	if d, v, _ := VivoByName("T-Rex"); !strings.HasSuffix(VivoStatsEmbed(d, v, VivoState{Page: "stats", Row: 1, Rank: 20, Fossil: "silver_arms"}, nil, nil).Description,
+		"\n**Team groups:** 1, 6") {
 		t.Fatal("T-Rex groups")
 	}
 	// The groups match the decomp's team_groups.tsv for every dex row; names never shown.
@@ -907,6 +908,12 @@ func TestBatch26TeamSkills(t *testing.T) {
 		if got := strings.Join(ns, ", "); got != want[v.Row] {
 			t.Fatalf("row %d: %q, want %q", v.Row, got, want[v.Row])
 		}
+		// On the stats card, as numbers only; no line for a vivosaur in no group.
+		card := VivoStatsEmbed(d, v, VivoState{Page: "stats", Row: v.Row, Rank: 20, Fossil: d.DefaultFossil}, nil, nil).Description
+		if line := "\n**Team groups:** " + want[v.Row]; want[v.Row] == "" && strings.Contains(card, "Team groups") ||
+			want[v.Row] != "" && !strings.HasSuffix(card, line) {
+			t.Fatalf("row %d: %q", v.Row, card)
+		}
 		if d.TeamSkill == nil {
 			continue
 		}
@@ -914,13 +921,8 @@ func TestBatch26TeamSkills(t *testing.T) {
 			for _, f := range d.Fossils() {
 				e := VivoSkillsEmbed(d, v, VivoState{Page: "skills", Row: v.Row, Rank: rank, Fossil: f})
 				team := e.Fields[len(e.Fields)-1]
-				if !strings.HasPrefix(team.Name, "Team: ") || strings.Count(team.Value, "\n") > 2 || utf8.RuneCountInString(team.Value) > 200 {
+				if !strings.HasPrefix(team.Name, "Team: ") || strings.Count(team.Value, "\n") > 1 || strings.Contains(team.Value, "Team groups") || utf8.RuneCountInString(team.Value) > 200 {
 					t.Fatalf("%s R%d %s: %q", v.Short, rank, f, team.Value)
-				}
-				for _, bad := range []string{"Fire", "Violent", "team", "Poison"} {
-					if strings.Contains(strings.SplitN(team.Value, "Team groups:", 2)[len(strings.SplitN(team.Value, "Team groups:", 2))-1], bad) {
-						t.Fatal("a group name:", team.Value)
-					}
 				}
 				if len(team.Value) > len(longest) {
 					longest = team.Value
@@ -929,4 +931,103 @@ func TestBatch26TeamSkills(t *testing.T) {
 		}
 	}
 	t.Logf("longest team field (%d characters):\n%s", utf8.RuneCountInString(longest), longest)
+}
+
+// The status icons on /vivo: every status in the data has an icon with art, the right one goes in front of the
+// status, and without the uploaded icons the text is unchanged.
+func TestVivoStatusIcons(t *testing.T) {
+	t.Cleanup(func() { uiIconSet.Store(nil) })
+	uiIconSet.Store(nil)
+	icons := map[string]string{}
+	for id, k := range statusIconKeys {
+		if uiIconPNG(k) == nil {
+			t.Fatalf("status %d: no art for %s", id, k)
+		}
+		icons[k] = "<:ffc_" + k + ":1234567890123456789>"
+	}
+	page := func(v Vivosaur, page string) string {
+		d, st := vivoByRow(v.Row), VivoState{Page: page, Row: v.Row, Rank: 20, Fossil: "gold"}
+		e := VivoMoreEmbed(d, v, st, nil)
+		if page == "skills" {
+			e = VivoSkillsEmbed(d, v, st)
+		}
+		var out []string
+		for _, f := range e.Fields {
+			if utf8.RuneCountInString(f.Value) > 1000 {
+				t.Fatalf("%s: a field of %d characters", v.Short, utf8.RuneCountInString(f.Value))
+			}
+			out = append(out, f.Name, f.Value)
+		}
+		return strings.Join(out, "\n")
+	}
+	// strip: the text without the icons.
+	strip := func(s string) string {
+		for _, ic := range icons {
+			s = strings.ReplaceAll(s, ic+" ", "")
+		}
+		return s
+	}
+	for _, v := range roster.List {
+		d := vivoByRow(v.Row)
+		skills := append([]VivoSkill{}, d.Skills...)
+		if d.TeamSkill != nil {
+			skills = append(skills, *d.TeamSkill)
+		}
+		n := 0
+		for _, s := range skills {
+			if s.Status != nil {
+				n++
+				if statusIconKeys[s.Status.ID] == "" {
+					t.Fatalf("%s %s: status %d has no icon", v.Short, s.Name, s.Status.ID)
+				}
+			}
+		}
+		if a := d.Ability.StartStatus; a != nil && statusIconKeys[a.ID] == "" {
+			t.Fatalf("%s: start status %d has no icon", v.Short, a.ID)
+		}
+		uiIconSet.Store(nil)
+		plainSkills, plainMore := page(v, "skills"), page(v, "more")
+		uiIconSet.Store(&icons)
+		withSkills, withMore := page(v, "skills"), page(v, "more")
+		if strings.Contains(plainSkills, "<:") || strip(withSkills) != plainSkills || strip(withMore) != plainMore ||
+			strings.Count(withSkills, "<:ffc_st_") != n {
+			t.Fatalf("%s (%d statuses):\n%s\n%s", v.Short, n, withSkills, withMore)
+		}
+	}
+	g, _, _ := VivoByName("Gorgo")
+	out := ""
+	for _, v := range roster.List {
+		if v.Row == g.Row {
+			out = page(v, "skills")
+		}
+	}
+	if !strings.Contains(out, "Nightmare Combo\n300 FP · Power 164\n1 enemy · <:ffc_st_scare:1234567890123456789> Scare 50%") {
+		t.Fatal(out)
+	}
+}
+
+// The Rank select offers every rank, and at each one the Skills page shows exactly the skills learned by then.
+func TestVivoEveryRank(t *testing.T) {
+	if len(vivoRanks) != 20 || vivoRanks[0] != 1 || vivoRanks[19] != 20 {
+		t.Fatal(vivoRanks)
+	}
+	for _, v := range roster.List {
+		d := vivoByRow(v.Row)
+		for _, rank := range vivoRanks {
+			var want, got []string
+			for _, s := range d.Skills {
+				if s.LearnRank <= rank {
+					want = append(want, gameText(s.Name))
+				}
+			}
+			for _, f := range VivoSkillsEmbed(d, v, VivoState{Page: "skills", Row: v.Row, Rank: rank, Fossil: d.DefaultFossil}).Fields {
+				if !strings.HasPrefix(f.Name, "Team: ") {
+					got = append(got, f.Name)
+				}
+			}
+			if strings.Join(got, "|") != strings.Join(want, "|") {
+				t.Fatalf("%s rank %d: %v, want %v", v.Short, rank, got, want)
+			}
+		}
+	}
 }

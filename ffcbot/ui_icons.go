@@ -28,6 +28,11 @@ var uiArt embed.FS
 var uiIconKeys = []string{
 	"ui_check", "ui_cross", "ui_warn", "ui_info", "ui_trophy", "ui_crown", "ui_first", "ui_second", "ui_third",
 	"ui_vs", "ui_timer", "ui_star", "ui_up", "ui_down", "ui_friend", "ui_online", "ui_lock", "ui_restore", "ui_new",
+	// The status icons of /vivo (statusIcon), from paleo.gg.
+	"st_poison", "st_poison_gold", "st_venom", "st_ensleep", "st_ensleep_gold", "st_scare",
+	"st_scare_gold", "st_enrage", "st_enrage_gold", "st_confuse", "st_confuse_gold", "st_excite",
+	"st_excite_gold", "st_counter", "st_counter_gold", "st_enflame", "st_enflame_gold", "st_harden",
+	"st_harden_gold", "st_quicken", "st_quicken_gold", "st_charge",
 }
 
 // uiTextIcons: keys shown as a plain text glyph instead of an uploaded picture (owner, 2026-12-15: a plain check
