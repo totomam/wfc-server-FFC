@@ -20,7 +20,7 @@ func final168(t *testing.T, b *Bot, s *Store, m *Match) {
 	b.mu.Unlock()
 }
 
-// A match that stops being final is rated again when it becomes final again: a dispute that mods turn down, an undone
+// A match that stops being final is rated again when it becomes final again: a contested one that mods keep (it counts all the time), an undone
 // decision, and "didn't finish" corrected to a score.
 func TestB168RatedAgainPostgres(t *testing.T) {
 	b, _, _, s := dbBot(t)
@@ -40,8 +40,8 @@ func TestB168RatedAgainPostgres(t *testing.T) {
 	final168(t, b, s, m)
 	first := rated(9101)
 	b.onInteraction(b.s, b31Prompt(testMain, member("222"), "rep:9101:disputeok"))
-	if x := rated(9101); x.Rated || x.Frozen {
-		t.Errorf("disputed: rated %v frozen %v", x.Rated, x.Frozen)
+	if x := rated(9101); x.Report.State != StateDisputed || !x.Rated || !x.Frozen || x.DeltaA != first.DeltaA { // batch 177: until a mod decides
+		t.Errorf("contested: %s, rated %v frozen %v", x.Report.State, x.Rated, x.Frozen)
 	}
 	b.settleDispute(g, "9", 9101, ClaimA)
 	if x := rated(9101); !first.Rated || !x.Rated || x.DeltaA != first.DeltaA || x.DeltaB != first.DeltaB {

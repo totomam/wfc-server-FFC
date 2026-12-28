@@ -105,6 +105,7 @@ type TConfSnap struct {
 	SwissRounds int       `json:"swiss_rounds"`
 	Reset       bool      `json:"reset"`
 	Seeding     string    `json:"seeding"`
+	TierLimit   string    `json:"tier_limit,omitempty"`
 }
 
 // TPlayerSnap: one player of a tournament, in it or not (M41, M46).
@@ -137,13 +138,13 @@ func sameTime(a, b time.Time) bool {
 func SameConf(a, b TConfSnap) bool {
 	return a.Name == b.Name && a.Format == b.Format && a.BestOf == b.BestOf && sameTime(a.Deadline, b.Deadline) &&
 		sameTime(a.StartsAt, b.StartsAt) && a.RoundHours == b.RoundHours && a.CheckIn == b.CheckIn && a.NoShow == b.NoShow &&
-		a.SwissRounds == b.SwissRounds && a.Reset == b.Reset && a.Seeding == b.Seeding
+		a.SwissRounds == b.SwissRounds && a.Reset == b.Reset && a.Seeding == b.Seeding && a.TierLimit == b.TierLimit
 }
 
 func confOf(t *Tournament, startsAt time.Time) TConfSnap {
 	return TConfSnap{TID: t.ID, Name: t.Name, Format: t.Format, BestOf: t.BestOf, Deadline: t.SignupDeadline, StartsAt: startsAt,
 		RoundHours: t.RoundHours, CheckIn: t.CheckInMinutes, NoShow: t.NoShowMinutes, SwissRounds: t.SwissRounds, Reset: t.BracketReset,
-		Seeding: t.Seeding}
+		Seeding: t.Seeding, TierLimit: t.TierLimit}
 }
 
 func (c TConfSnap) apply(t *Tournament) {
@@ -152,7 +153,7 @@ func (c TConfSnap) apply(t *Tournament) {
 	}
 	t.Name, t.Format, t.BestOf, t.SignupDeadline = c.Name, c.Format, c.BestOf, c.Deadline
 	t.RoundHours, t.CheckInMinutes, t.NoShowMinutes, t.SwissRounds = c.RoundHours, c.CheckIn, c.NoShow, c.SwissRounds
-	t.BracketReset, t.Seeding = c.Reset, c.Seeding
+	t.BracketReset, t.Seeding, t.TierLimit = c.Reset, c.Seeding, c.TierLimit
 }
 
 func setSnapOf(tid int64, m *TMatch) *TSetSnap {
@@ -165,9 +166,9 @@ func setSnapOf(tid int64, m *TMatch) *TSetSnap {
 // UpdateTournamentSettings writes t's editable settings, only while it hasn't started (ok=false: it has).
 func (s *Store) UpdateTournamentSettings(ctx context.Context, t *Tournament) (bool, error) {
 	tag, err := s.pool.Exec(ctx, `UPDATE tournaments SET name = $2, format = $3, best_of = $4, bracket_reset = $5, seeding = $6,
-		signup_deadline = $7, round_hours = $8, swiss_rounds = $9, check_in_minutes = $10, noshow_minutes = $11, checkin_ends = $12
+		signup_deadline = $7, round_hours = $8, swiss_rounds = $9, check_in_minutes = $10, noshow_minutes = $11, checkin_ends = $12, tier_limit = $13
 		WHERE id = $1 AND state IN ('signup', 'checkin')`, t.ID, t.Name, t.Format, t.BestOf, t.BracketReset, t.Seeding,
-		nullTime(t.SignupDeadline), t.RoundHours, t.SwissRounds, t.CheckInMinutes, t.NoShowMinutes, nullTime(t.CheckInEnds))
+		nullTime(t.SignupDeadline), t.RoundHours, t.SwissRounds, t.CheckInMinutes, t.NoShowMinutes, nullTime(t.CheckInEnds), t.TierLimit)
 	if err != nil {
 		return false, err
 	}
@@ -300,6 +301,9 @@ func ConfLines(c TConfSnap) (string, string) {
 		parts = append(parts, "sets: no time limit")
 	}
 	parts = append(parts, "check-in: "+minutesText(c.CheckIn, "none"), "Ready time: "+minutesText(c.NoShow, "off"))
+	if c.TierLimit != "" {
+		parts = append(parts, tierLimitText(c.TierLimit))
+	}
 	l2 := strings.Join(parts, " · ")
 	return l1, strings.ToUpper(l2[:1]) + l2[1:]
 }
@@ -375,7 +379,7 @@ func DraftCard(d tDraft, key int64, now time.Time, loc *time.Location, note stri
 			CustomID: draftID(kind, key, d.Mod), Placeholder: ph, Options: opts}}}
 	}
 	comps := []discordgo.MessageComponent{
-		sel("df", "Format", fo), sel("db", "Best of", bo), sel("dd", "Sign-ups close…", do),
+		sel("df", "Format", fo), sel("db", "Best of", bo), sel("dd", "Sign-ups close…", do), sel("dl", "Tier limit", tierLimitOptions(c.TierLimit)),
 		discordgo.ActionsRow{Components: []discordgo.MessageComponent{
 			discordgo.Button{Label: yes, Style: discordgo.SuccessButton, CustomID: draftID("dc", key, d.Mod)},
 			discordgo.Button{Label: "Name and times…", Style: discordgo.SecondaryButton, CustomID: draftID("dt", key, d.Mod)},
@@ -508,6 +512,7 @@ func (b *Bot) createCardFromCommand(i *discordgo.InteractionCreate, g *GuildConf
 		c.BestOf = t.BestOf
 	}
 	c.Seeding, c.RoundHours, c.SwissRounds, c.CheckIn, c.NoShow = t.Seeding, t.RoundHours, t.SwissRounds, t.CheckInMinutes, t.NoShowMinutes
+	c.TierLimit = t.TierLimit
 	if resetGiven {
 		c.Reset = t.BracketReset
 	}
@@ -570,6 +575,10 @@ func (b *Bot) draftPick(i *discordgo.InteractionCreate, kind string, key int64, 
 	case "db":
 		if n, err := strconv.Atoi(pickedValue(i)); err == nil && ValidBestOf(n) {
 			d.Conf.BestOf = n
+		}
+	case "dl": // batch 177
+		if t, ok := parseTierCode(pickedValue(i)); ok {
+			d.Conf.TierLimit = t
 		}
 	case "dd":
 		v := pickedValue(i)
@@ -721,6 +730,9 @@ func ConfChanges(a, c TConfSnap) []string {
 	}
 	if a.Seeding != c.Seeding {
 		out = append(out, "seeding: "+c.Seeding)
+	}
+	if a.TierLimit != c.TierLimit {
+		out = append(out, tierLimitText(c.TierLimit))
 	}
 	return out
 }
@@ -1935,7 +1947,7 @@ func (b *Bot) onB59Component(i *discordgo.InteractionCreate, g *GuildConfig, id 
 		return
 	}
 	want := map[string]int{"c": 2, "new": 2, "nm": 2, "k": 2,
-		"df": 3, "db": 3, "dd": 3, "dt": 3, "dtm": 3, "dm": 3, "dmm": 3, "dc": 3,
+		"df": 3, "db": 3, "dl": 3, "dd": 3, "dt": 3, "dtm": 3, "dm": 3, "dmm": 3, "dc": 3,
 		"ed": 3, "pl": 3, "pa": 3, "pd": 3, "pc": 3, "st": 3, "cx": 3, "nr": 3, "sp": 3, "fp": 3,
 		"ny": 4, "s": 4, "sx": 4, "sn": 4, "sny": 4, "sf": 4, "sr": 6, "sy": 6}
 	n, ok := want[parts[0]]
@@ -1964,7 +1976,7 @@ func (b *Bot) onB59Component(i *discordgo.InteractionCreate, g *GuildConfig, id 
 			return
 		}
 	}
-	draftKinds := map[string]bool{"df": true, "db": true, "dd": true, "dt": true, "dtm": true, "dm": true, "dmm": true, "dc": true, "k": true, "new": true}
+	draftKinds := map[string]bool{"df": true, "db": true, "dl": true, "dd": true, "dt": true, "dtm": true, "dm": true, "dmm": true, "dc": true, "k": true, "new": true}
 	if b.store == nil && !draftKinds[parts[0]] {
 		b.replyEphemeral(i, "Couldn't read the tournament. Try again.")
 		return
@@ -1992,7 +2004,7 @@ func (b *Bot) onB59Component(i *discordgo.InteractionCreate, g *GuildConfig, id 
 			return
 		}
 		b.openDraft(i, g, tDraft{Mod: user, Guild: g.GuildID, Conf: DefaultConf(truncRunes(name, 60))}, "")
-	case "df", "db", "dd", "dtm", "dmm":
+	case "df", "db", "dl", "dd", "dtm", "dmm":
 		b.draftPick(i, parts[0], num(1), user)
 	case "dt", "dm":
 		b.draftForm(i, parts[0], num(1), user)

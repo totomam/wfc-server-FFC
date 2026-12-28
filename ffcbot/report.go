@@ -287,9 +287,23 @@ func (r *Report) AutoFinal(claim string, now time.Time) bool {
 	return true
 }
 
-// CanDisputeAuto: a modded result can still be disputed by a player at now.
+// ServerFinal (batch 177, serverfinal.go): the score the game server saw becomes final. The time rules come first.
+func (r *Report) ServerFinal(claim string, now time.Time) bool {
+	r.evaluate(now)
+	if _, ok := ParseClaim(claim); !ok || !r.Open() {
+		return false
+	}
+	r.finish(claim, FinalByServer, now)
+	return true
+}
+
+// Contested (batch 177): a player says a result that finished by itself is wrong and the mods haven't decided. Until they do it
+// still counts, with the score in ClaimA (DisputeAuto).
+func (r *Report) Contested() bool { return r.State == StateDisputed && r.DisputedBy != "" }
+
+// CanDisputeAuto: a result that finished by itself (the modded ROM's or the game server's score) can still be disputed by a player at now.
 func (r *Report) CanDisputeAuto(now time.Time) bool {
-	return r.State == StateFinal && r.FinalBy == FinalByModded && now.Before(r.FinalAt.Add(AutoDisputeWindow))
+	return r.State == StateFinal && (r.FinalBy == FinalByModded || r.FinalBy == FinalByServer) && now.Before(r.FinalAt.Add(AutoDisputeWindow))
 }
 
 // DisputeAuto: player userID disputes a modded result: it goes to the mods, with the modded score as claim A (the

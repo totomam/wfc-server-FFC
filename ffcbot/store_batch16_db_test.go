@@ -24,7 +24,8 @@ func batch16Store(t *testing.T) *Store {
 	}
 	t.Cleanup(s.Close)
 	for _, tb := range []string{"tournament_matches", "tournament_players", "tournaments", "guild_settings", "posts", "matches",
-		"ratings", "ratings_tier", "member_settings", "season_results", "member_ranks", "member_levels", "meta", "home_servers", "restore_decisions"} {
+		"ratings", "ratings_tier", "member_settings", "season_results", "member_ranks", "member_levels", "meta", "home_servers", "restore_decisions",
+		"rating_same_person", "rating_allowed_pairs"} {
 		if _, err := s.pool.Exec(ctx, "DELETE FROM "+tb); err != nil {
 			t.Fatal(err)
 		}

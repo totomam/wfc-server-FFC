@@ -419,6 +419,7 @@ func reloaded(cur, nc *Config) *Config {
 	c.Guilds, c.MainInviteURL, c.AnnounceLinks, c.WeeklyPost = nc.Guilds, nc.MainInviteURL, nc.AnnounceLinks, nc.WeeklyPost
 	c.Batch22 = nc.Batch22   // batch 22: tier_labels, vivosaur_names
 	c.Batch125 = nc.Batch125 // batch 130: rating_modes; modesTick brings the panels and roles in line
+	c.Batch177 = nc.Batch177 // server_finals
 	return &c
 }
 

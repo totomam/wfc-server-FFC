@@ -81,8 +81,8 @@ func TestBatch59DraftCard(t *testing.T) {
 		}
 	}
 	rows := b59Rows(t, comps)
-	if len(rows) != 4 || rows[0][0] != "menu:Format=x59:df:4:9" || rows[1][0] != "menu:Best of=x59:db:4:9" || rows[2][0] != "menu:Sign-ups close…=x59:dd:4:9" ||
-		strings.Join(rows[3], "|") != "Create=x59:dc:4:9|Name and times…=x59:dt:4:9|More options…=x59:dm:4:9" {
+	if len(rows) != 5 || rows[3][0] != "menu:Tier limit=x59:dl:4:9" || rows[0][0] != "menu:Format=x59:df:4:9" || rows[1][0] != "menu:Best of=x59:db:4:9" || rows[2][0] != "menu:Sign-ups close…=x59:dd:4:9" ||
+		strings.Join(rows[4], "|") != "Create=x59:dc:4:9|Name and times…=x59:dt:4:9|More options…=x59:dm:4:9" {
 		t.Fatal(rows)
 	}
 	dd := comps[2].(discordgo.ActionsRow).Components[0].(discordgo.SelectMenu)
@@ -98,7 +98,7 @@ func TestBatch59DraftCard(t *testing.T) {
 		!strings.Contains(text, "Sets: 24 hours each") || !strings.Contains(text, "Swiss rounds: enough for a clear winner") || !strings.HasSuffix(text, "Pick another.") {
 		t.Fatal(text)
 	}
-	if rows := b59Rows(t, comps); rows[3][0] != "Save changes=x59:dc:5:9" {
+	if rows := b59Rows(t, comps); rows[4][0] != "Save changes=x59:dc:5:9" {
 		t.Fatal(rows)
 	}
 	dd = comps[2].(discordgo.ActionsRow).Components[0].(discordgo.SelectMenu)

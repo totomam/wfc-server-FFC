@@ -124,7 +124,7 @@ func CustomIDKind(id string) string {
 // knownIDPrefix: the first word of every custom id the bot routes (onInteraction, route17b, onB17Button's x17).
 var knownIDPrefix = map[string]bool{
 	"rep": true, "mod": true, "trn": true, "tci": true, "forget": true, "hist": true, "xfer": true, "rrv": true,
-	"ux": true, "ccx": true, "cch": true, "x17": true, "dns": true, "tl": true, "vivo": true, "lfb": true,
+	"ux": true, "ccx": true, "cch": true, "x17": true, "dns": true, "tl": true, "vivo": true, "vid": true, "lfb": true,
 	"rematch": true, "score": true, "errmod": true, "lfbtier": true, "x57": true, "x58": true, "x59": true, "x60": true,
 }
 

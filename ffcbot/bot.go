@@ -29,6 +29,7 @@ type Bot struct {
 	now     func() time.Time
 
 	battlesRead atomic.Pointer[time.Time] // batch 124: battlesReadAt (serverresults.go)
+	pastDue     atomic.Bool               // batch 177: older battles to add (pastbattles.go)
 
 	mu     sync.Mutex // match state changes (buttons, mod actions, ticker) one at a time
 	postMu sync.Mutex // battle posts one at a time (the poll loop and the retry in tick)
@@ -437,6 +438,8 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 			b.cmdTierList(i)
 		case "vivo": // batch 25: vivo.go
 			b.cmdVivo(i, d.Options)
+		case "video": // batch 178: video.go
+			b.cmdVideo(i)
 		}
 	case discordgo.InteractionApplicationCommandAutocomplete:
 		if d := i.ApplicationCommandData(); d.Name == "code" {
@@ -483,6 +486,8 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 			b.onDNSSelect(i)
 		case strings.HasPrefix(id, tierListPrefix):
 			b.onTierListButton(i) // batch 22 buttons on old messages: tierlist.go
+		case strings.HasPrefix(id, videoPrefix): // batch 178: video.go
+			b.onVideoPick(i)
 		case strings.HasPrefix(id, vivoPrefix):
 			b.onVivoComponent(i, id) // batch 25: vivo.go
 		}
@@ -1311,6 +1316,10 @@ func (b *Bot) onReportButton(i *discordgo.InteractionCreate, customID string) {
 	}
 	switch answer {
 	case "dispute": // batch 55 (U5): asks first
+		if m.Report.Contested() {
+			b.replyEphemeral(i, ContestedText)
+			return
+		}
 		if cp := m.Report; !cp.DisputeAuto(i.Member.User.ID, b.now()) {
 			b.replyEphemeral(i, DisputeTooLateText)
 			return
@@ -1569,7 +1578,7 @@ const DisputeTooLateText = "The 24 hours to flag this score are over. A mod can 
 
 // DisputePromptText: the Score is wrong prompt (batch 55, U5).
 func DisputePromptText(m *Match) string {
-	return fmt.Sprintf("**Send match `#%d` to the mods?** The modded ROM score stays until they decide: keep it, or cancel the match.", m.ID)
+	return fmt.Sprintf("**Send match `#%d` to the mods?** The %s score stays until they decide: keep it, correct it, or cancel the match.", m.ID, autoScoreBy(m))
 }
 
 // disputeModded: a player disputes a modded-ROM result within its 24 h window (after Send to mods on the prompt); it
@@ -1585,6 +1594,9 @@ func (b *Bot) disputeModded(i *discordgo.InteractionCreate, id int64) string {
 		return "Couldn't save that. Try again." // batch 51 (bot audit B2): was no answer after the ack
 	}
 	prev := m.Report.State
+	if m.Report.Contested() { // the other player was first
+		return ContestedText
+	}
 	if !m.Report.DisputeAuto(i.Member.User.ID, b.now()) {
 		return DisputeTooLateText
 	}
@@ -1593,7 +1605,7 @@ func (b *Bot) disputeModded(i *discordgo.InteractionCreate, id int64) string {
 	}
 	b.event(ctx, EventDisputed, m.ID, i.GuildID)
 	b.afterChange(ctx, m, prev)
-	return "Sent to the mods. They'll keep the modded ROM score or cancel the match; you'll see it on the post."
+	return "Sent to the mods. Until they decide, the score stays. You'll see their decision on the post."
 }
 
 // claimKeep: claimOf's answer for "save nothing"; the caller answers the player.
@@ -1623,6 +1635,7 @@ func (b *Bot) applyClaimWith(i *discordgo.InteractionCreate, id int64, side stri
 	if claim == claimKeep {
 		return false
 	}
+	claim = m.fitClaim(claim) // batch 177: the teams' tier
 	// Batch 21: 24 h for everyone; Answer keeps the window the session has (48 h only for matches recorded with
 	// long_window before batch 21).
 	if !m.Report.Answer(side, claim, b.now()) {
@@ -1701,7 +1714,7 @@ func (b *Bot) afterChangeLater(ctx context.Context, m *Match, prev string, force
 		b.postModQueue(ctx, m)
 	}
 	b.render(ctx, m)
-	if m.TID != 0 && (force || m.Report.State != prev) {
+	if m.TID != 0 && (force || m.Report.State != prev) && !m.Report.Contested() { // batch 177: the set waits for the mods
 		b.onTournamentSession(ctx, m, m.Report.State == StateVoid || strings.HasPrefix(m.Report.FinalBy, "mod:"))
 	}
 }
@@ -2053,6 +2066,7 @@ func (b *Bot) pollLinks() {
 		switch st.State {
 		case "linked":
 			b.event(ctx, EventLinkDone, 0, r.GuildID)
+			b.pastDue.Store(true)                                                         // batch 177: pastbattles.go
 			if _, err := b.store.SetHomeIfNone(ctx, r.DiscordID, r.GuildID); err != nil { // batch 21: home = where they linked
 				log.Printf("home server of %s: %v", r.DiscordID, err)
 			}

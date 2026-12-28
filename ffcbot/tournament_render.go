@@ -155,6 +155,9 @@ func tournamentHead(t *Tournament) string {
 		state = "sign-ups closed"
 	}
 	head := fmt.Sprintf("**%s** · %s · best of %d · %s · %s", escapeName(t.Name), FormatLabel(t.Format), t.BestOf, rated, state)
+	if t.TierLimit != "" { // batch 177
+		head += "\nT" + tierLimitText(t.TierLimit)[1:] + " (`/tierlist`)"
+	}
 	if t.Champion != "" {
 		head += "\n" + iconPrefix("ui_trophy") + "Champion: " + mention(t.Champion)
 	}

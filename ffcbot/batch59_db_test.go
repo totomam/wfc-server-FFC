@@ -55,6 +55,10 @@ func TestBatch59CreateCardPostgres(t *testing.T) {
 	if out := sent17(rd.take()); !strings.Contains(out, "Swiss · best of 5") {
 		t.Fatal(out)
 	}
+	b.onInteraction(b.s, selectMenu(testOff, omod, id("dl"), true, "B")) // batch 177
+	if out := sent17(rd.take()); !strings.Contains(out, "ier limit: B tier and lower") {
+		t.Fatal(out)
+	}
 	b.onInteraction(b.s, selectMenu(testOff, omod, id("dd"), true, "type"))
 	if out := sent17(rd.take()); !strings.Contains(out, `"type":9`) || !strings.Contains(out, id("dtm")) {
 		t.Fatal(out)
@@ -79,7 +83,7 @@ func TestBatch59CreateCardPostgres(t *testing.T) {
 	}
 	tr, _ := s.ActiveTournament(ctx, testOff)
 	if tr == nil || tr.Name != "Spring Cup" || tr.Format != FormatSwiss || tr.BestOf != 5 || tr.RoundHours != 24 || tr.NoShowMinutes != 15 ||
-		tr.SwissRounds != 3 || tr.BracketReset || tr.Rated || !sameTime(tr.SignupDeadline, at) {
+		tr.SwissRounds != 3 || tr.TierLimit != "B" || tr.BracketReset || tr.Rated || !sameTime(tr.SignupDeadline, at) {
 		t.Fatalf("%+v", tr)
 	}
 	if a := lastAction(t, s); a.Kind != ActTournament || a.Target != fmt.Sprint(tr.ID) || !strings.Contains(a.Summary, "created the tournament **Spring Cup**") {

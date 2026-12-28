@@ -178,7 +178,9 @@ func handleRequest(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if isAPI {
+	if isAPI && strings.HasPrefix(r.URL.Path, api.VideoUploadPath) {
+		r.Body = http.MaxBytesReader(w, r.Body, api.VideoPieceMax) // batch 178: signed, streamed to a file
+	} else if isAPI {
 		r.Body = http.MaxBytesReader(w, r.Body, maxAPIBodyBytes)
 	} else {
 		r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)

@@ -561,7 +561,7 @@ func TestBatch44FixScoreTier(t *testing.T) {
 
 func TestBatch44TextAndExport(t *testing.T) {
 	g := &GuildConfig{GuildID: "1"}
-	if h := HelpTopic(g, HelpRating); strings.Contains(strings.ToLower(h), "more battle wins") || !strings.Contains(h, "Pick the tier when you report; each tier has its own leaderboard (`/leaderboard tier:A`).") || strings.Contains(h, "Combined counts") {
+	if h := HelpTopic(g, HelpRating); strings.Contains(strings.ToLower(h), "more battle wins") || !strings.Contains(h, "The teams set the tier (or you do). Each has its own leaderboard (`/leaderboard tier:A`).") || strings.Contains(h, "Combined counts") {
 		t.Fatal(h)
 	}
 	if _, d, _ := HowToModAnswer("fix", ""); !strings.Contains(d, "Wrong tier: pick the tier, then the same winner.") { // batch 50; batch 58 (M24): the who-won card

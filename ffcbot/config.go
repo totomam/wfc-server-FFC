@@ -37,6 +37,8 @@ type Config struct {
 	Batch22              // tier_labels, vivosaur_names (config_batch22.go)
 	Batch27              // owner_contact_name (config_batch27.go)
 	Batch125             // rating_modes (modes.go)
+	Batch177             // server_finals (serverfinal.go)
+	Batch178             // replay_videos (video.go)
 	Batch42              // pair_weekly_rated, established_* (rules42.go)
 
 	dayOf   DayFunc    // from RatingDay, set by Validate
@@ -291,6 +293,7 @@ func (c *Config) Validate() error {
 	errs = append(errs, c.validateBatch22()...)
 	errs = append(errs, c.validateBatch27()...)
 	errs = append(errs, c.validateBatch42()...)
+	errs = append(errs, c.validateBatch177()...)
 	return errors.Join(errs...)
 }
 

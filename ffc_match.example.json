@@ -46,5 +46,17 @@
   "battle_bot_ai_socket": "",
   "browser_play": false,
   "browser_play_profiles": [],
-  "browser_play_key": ""
+  "browser_play_key": "",
+  "replay_videos": false,
+  "replay_video_jp": false,
+  "replay_video_per_day": 3,
+  "replay_video_per_player": 2,
+  "replay_video_waiting": 10,
+  "replay_video_lease_hours": 3,
+  "replay_video_hours": 72,
+  "replay_video_max_mb": 1500,
+  "replay_video_file_mb": 120,
+  "replay_video_downloads": 8,
+  "replay_video_downloads_each": 4,
+  "replay_video_kb_per_sec": 3000
 }

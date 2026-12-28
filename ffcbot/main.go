@@ -29,6 +29,7 @@ func main() {
 		log.Fatalf("config: %v", err)
 	}
 	RankXP = cfg.RankTable()
+	commands = commandsFor(cfg, commands) // batch 178: /video only with replay_videos
 	token, err := readSecret("discord-token", cfg.TokenFile)
 	if err != nil {
 		log.Fatalf("token: %v", err)
@@ -93,6 +94,7 @@ func main() {
 	go b.loop(stickyPollEvery, b.stickyLoop)           // batch 19: sticky.go
 	go b.loop(updatesEvery, b.updatesTick)             // batch 63: updates63.go
 	go b.loop(modesTickEvery, b.modesTick)             // batch 126: modes.go
+	b.pastDue.Store(true)                              // batch 177: links made while the bot was away
 	go b.loop(serverResultsEvery, b.pollServerResults) // batch 124: serverresults.go
 	go b.watchdog(cfg.Watchdog())                      // batch 14: watchdog.go
 

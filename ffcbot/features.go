@@ -422,7 +422,7 @@ func HelpTopic(g *GuildConfig, topic string) string {
 			"• Only **2+ minute** battles between **linked** players count.",
 			"• One **match** = every battle until one of you disconnects.",
 			"• Then a post appears in " + battleCh + ". It pings you only in your **home server** (where you linked; change it: `/settings home_server`).",
-			"1. Select **Report score** and pick who won.",
+			"1. Select **That's right** if it shows the server's score, else **Report score**.",
 			"2. The other player selects " + iconText("ui_check", "**Agree**") + ". Done!",
 			"• **My matches** (on the Get started panel or your `/profile`) lists matches waiting for your score.", // batch 56 (W105)
 			"• Late or different scores: " + HelpRef(HelpDeadlines) + "."}, "\n")
@@ -431,6 +431,7 @@ func HelpTopic(g *GuildConfig, topic string) string {
 			"• Only one of you reported? It becomes final after **24 h**.",
 			"• Nobody reports within **24 h**? The match is dropped.",
 			"• Scores differ? You get **Fix mine** or **Send to mods**. Still different when time is up: a mod decides.",
+			"• The server saw every battle end in a knockout? Its score can become final. Wrong? **That's wrong** within **24 h**.", // batch 177
 			"• Playing on the modded ROM? The score fills in by itself. Wrong? Select **Score is wrong** within **24 h**."}, "\n")
 	case HelpRating:
 		// Batch 53 (wording audit W99-W101, W115): plain words; the limits on two lines.
@@ -443,7 +444,7 @@ func HelpTopic(g *GuildConfig, topic string) string {
 			fmt.Sprintf("• Your first **%d** rated matches move it faster.", ProvisionalN),
 			fmt.Sprintf("• Leaderboard: after rated matches (%d+ min) vs **%d** different players; one every 30 days keeps you on.",
 				DefaultEstablishedMinMinutes, DefaultEstablishedOpponents),
-			"• Pick the tier when you report; each tier has its own leaderboard (`/leaderboard tier:A`)."}, "\n") // batch 44
+			"• The teams set the tier (or you do). Each has its own leaderboard (`/leaderboard tier:A`)."}, "\n") // batch 44
 	case HelpLevels:
 		return strings.Join([]string{"**Levels and seasons**",
 			fmt.Sprintf("• Earn XP: **36 XP** per hour you play (up to 4 h a day) and **%d XP** per rated match, win or lose.", XPMatch),
@@ -476,7 +477,7 @@ func HelpTopic(g *GuildConfig, topic string) string {
 			"Error code? `/help error:<code>` (or hold / right-click the message > Apps > **Explain FFC error**)."
 	case HelpData:
 		return strings.Join([]string{"**Your data**",
-			"• `/profile`: your card; **My matches** on it lists matches waiting for your score. `/leaderboard`.",
+			"• `/profile`: your card and matches (older ones too, not rated); **My matches** lists those waiting for your score. `/leaderboard`.",
 			"• `/profile player:@x`: their card and your record vs them.",
 			"• `/profile player:@x versus:@y`: x vs y.",
 			"• **My settings** on the panel (or `/settings`): hide from the leaderboards, home server, rank role (Bronze, Silver, Gold…), unlink a game.", // batch 56 (U1)
@@ -488,7 +489,7 @@ func HelpTopic(g *GuildConfig, topic string) string {
 		// Batch 53 (wording audit W112; owner: no head mods): the buttons' real names; no "head mods".
 		return strings.Join([]string{"**For mods**",
 			"• Everything that needs you is on the Mod dashboard post in #mod. Its **How to mod** button explains each case; **Mod tools** opens each tool.", // batch 57 (M0)
-			"• Score disagreements: select **Decide score**. The first mod to decide wins; another mod decides your own matches.",
+			"• Score disagreements, also a score a player says is wrong: select **Decide score**. The first mod to decide wins; another mod decides your own matches.",
 			"• `/mod match fix-score`, `cancel`, `enter`: fix a score, cancel a match, enter one the server missed. On a battle post: **Apps → " + FixMatchMenu + "**.", // batch 58 (M20)
 			"• `/mod restore`: lost friend codes; `check` lets a player prove which save is theirs.",
 			"• `/mod tournament`: run this server's tournament. `/mod rating`: siblings on one console or Wi-Fi, one player with two accounts, cancel a pair's matches.",

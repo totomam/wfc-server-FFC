@@ -66,7 +66,7 @@ with Nintendo or the game's makers.</p>
 <h3>When you use our web pages or Discord</h3>
 <div class="item"><b>Friend code restore</b><span>The friend code and in-game name you type, and your IP address.</span><span><i>Why:</i> to give the code back to the right person.</span><span><i>How long:</i> the request is kept as proof of who got which code; the IP address{{RESTORE_IP}}.</span></div>
 <div class="item"><b>Discord link and bot</b><span>If you link your game: your Discord account number, your matches and reported scores, rating, levels, tournament entries and settings.</span><span><i>Why:</i> profiles, rankings and tournaments.</span><span><i>How long:</i> until you unlink or use <code>/settings forget_me</code>. Matches stay, shown as "(deleted player)". <code>/help</code> has the details. The bot can't read your chat and never sends direct messages.</span></div>
-<div class="item"><b>Leaderboard name</b><span>A name you typed for our leaderboard.</span><span><i>Why:</i> to show it there.</span><span><i>How long:</i> until you ask us to delete it.</span></div>
+{{VIDEO}}<div class="item"><b>Leaderboard name</b><span>A name you typed for our leaderboard.</span><span><i>Why:</i> to show it there.</span><span><i>How long:</i> until you ask us to delete it.</span></div>
 <h3>Fair play and running the server</h3>
 <div class="item"><b>Bans and notes</b><span>The reason, dates and moderator of a ban. A note when moderators find that two profiles are one player.</span><span><i>Why:</i> to keep the game fair.</span><span><i>How long:</i> no end date.</span></div>
 <div class="item"><b>Server logs</b><span>Technical messages: connections, logins, errors and names our filter refused.</span><span><i>Why:</i> to find and fix problems.</span><span><i>How long:</i> no end date. IP addresses are removed after about 30 days; names and account numbers stay.</span></div>
@@ -88,7 +88,7 @@ results are added by us. We don't buy or collect data about you anywhere else.</
 <li><b>Everybody:</b> whether a friend code is or was banned, with the in-game name, reason and dates.</li>
 <li><b>Everybody, only if you use them:</b> your friend code through <code>/code</code>, the looking-for-battle board, accepted challenges and tournament sets.</li>
 <li><b>Your opponent:</b> your name and team. Battles go through our server, which hides your IP address from the other player. In rare cases two consoles connect directly, and then the other console gets your address.</li>
-<li><b>Moderators:</b> linked games, friend codes, matches, when a linked player last played, restore requests, and whether two players used the same console or home connection. Not your IP address.</li>
+{{VIDEO_SEEN}}<li><b>Moderators:</b> linked games, friend codes, matches, when a linked player last played, restore requests, and whether two players used the same console or home connection. Not your IP address.</li>
 <li><b>Server administrators:</b> the rest.</li></ul>
 
 <h2 id="share">6. Who we share it with</h2>
@@ -169,7 +169,7 @@ const privacyJA = `<h1>プライバシーポリシー</h1>
 <h3>ウェブページや Discord を使ったとき</h3>
 <div class="item"><b>「ともだちコード」の復旧</b><span>入力した「ともだちコード」とゲーム内の名前、IP アドレス。</span><span><i>目的：</i>コードを正しい持ち主に戻すため。</span><span><i>期間：</i>だれにどのコードを戻したかの証拠として、依頼の記録は残します。IP アドレス{{RESTORE_IP}}。</span></div>
 <div class="item"><b>Discord との連携とボット</b><span>ゲームを連携した場合：Discord アカウントの番号、対戦と報告した結果、レート、レベル、大会への参加、設定。</span><span><i>目的：</i>プロフィール、ランキング、大会のため。</span><span><i>期間：</i>連携を解除するか <code>/settings forget_me</code> を使うまで。対戦は「(deleted player)」という表示で残ります。くわしくは <code>/help</code>（英語）をご覧ください。ボットはチャットを読めず、ダイレクトメッセージも送りません。</span></div>
-<div class="item"><b>ランキング用の名前</b><span>ランキングのために入力した名前。</span><span><i>目的：</i>ランキングに表示するため。</span><span><i>期間：</i>削除の依頼があるまで。</span></div>
+{{VIDEO}}<div class="item"><b>ランキング用の名前</b><span>ランキングのために入力した名前。</span><span><i>目的：</i>ランキングに表示するため。</span><span><i>期間：</i>削除の依頼があるまで。</span></div>
 <h3>公平さとサーバーの運営のため</h3>
 <div class="item"><b>利用停止と記録</b><span>利用停止の理由、期間、担当したモデレーター。2 つのプロフィールが同じ人のものだとモデレーターが判断した場合は、その記録。</span><span><i>目的：</i>ゲームを公平に保つため。</span><span><i>期間：</i>期限なし。</span></div>
 <div class="item"><b>サーバーのログ</b><span>接続、ログイン、エラー、使用できなかった名前などの技術的な記録。</span><span><i>目的：</i>問題を見つけて直すため。</span><span><i>期間：</i>期限なし。IP アドレスは約 30 日後に取り除きます。名前と番号は残ります。</span></div>
@@ -190,7 +190,7 @@ const privacyJA = `<h1>プライバシーポリシー</h1>
 <li><b>だれでも：</b>その「ともだちコード」が利用停止中か、過去に停止されたか。ゲーム内の名前、理由、期間も表示されます。</li>
 <li><b>だれでも（使った場合のみ）：</b><code>/code</code>、対戦相手の募集、成立した対戦の申し込み、大会の試合での「ともだちコード」。</li>
 <li><b>対戦相手：</b>名前とチーム。対戦はこのサーバーを通るため、相手に IP アドレスは見えません。まれに本体どうしが直接つながることがあり、その場合は相手の本体にアドレスが伝わります。</li>
-<li><b>モデレーター：</b>連携したゲーム、「ともだちコード」、対戦、連携したプレイヤーが最後に遊んだ日時、復旧の依頼、2 人のプレイヤーが同じ本体や同じ家の回線を使ったかどうか。IP アドレスは見られません。</li>
+{{VIDEO_SEEN}}<li><b>モデレーター：</b>連携したゲーム、「ともだちコード」、対戦、連携したプレイヤーが最後に遊んだ日時、復旧の依頼、2 人のプレイヤーが同じ本体や同じ家の回線を使ったかどうか。IP アドレスは見られません。</li>
 <li><b>サーバーの管理者：</b>それ以外の情報。</li></ul>
 
 <h2 id="ja-share">6. 情報の提供先</h2>
@@ -244,6 +244,24 @@ var (
 	privacyEmail         = ""
 )
 
+// privacyVideo is the part about replay videos (batch 178), empty while they are off. The policy promises to announce a change like
+// this one first: replay_videos goes on after that, with the page's version and date.
+func privacyVideo() (en, enSeen, ja, jaSeen string) {
+	c := videoStore.Settings()
+	if !c.On {
+		return
+	}
+	e, j := strconv.Itoa(int(c.Keep.Hours()))+" hours", strconv.Itoa(int(c.Keep.Hours()))+" 時間"
+	if d := int(c.Keep.Hours()); d%24 == 0 && d > 24 {
+		e, j = strconv.Itoa(d/24)+" days", strconv.Itoa(d/24)+" 日間"
+	}
+	return `<div class="item"><b>Replay video</b><span>If one of the two players asks for a video of a battle: the video, made from its battle record, and who asked and when (Discord account number).</span><span><i>Why:</i> so the player can watch, save and share the battle.</span><span><i>How long:</i> the video ` + e + `, or less if the server needs the room; the request about 2 days longer.</span></div>
+`, `<li><b>Anyone with the link of a replay video:</b> the battle, with the in-game names, vivosaur nicknames and teams of both players. Only the two players of a battle can ask for its video, but they can pass the link on.</li>
+`, `<div class="item"><b>対戦の動画</b><span>対戦した 2 人のどちらかが動画を依頼した場合：対戦の記録から作った動画と、依頼した人（Discord のアカウント番号）と日時。</span><span><i>目的：</i>対戦を見たり、保存したり、共有したりできるようにするため。</span><span><i>期間：</i>動画は ` + j + `（空き容量が足りないときは、それより短くなります）。依頼の記録は、その後およそ 2 日間。</span></div>
+`, `<li><b>対戦の動画のリンクを知っている人：</b>対戦の内容、2 人のゲーム内の名前、ニックネーム、チーム。動画を依頼できるのは対戦した 2 人だけですが、リンクをほかの人に渡すことはできます。</li>
+`
+}
+
 func HandleFFCPrivacyPage(w http.ResponseWriter, r *http.Request) {
 	if !staticPageMethodOK(w, r) {
 		return
@@ -268,6 +286,7 @@ func ffcPrivacyPage(days int) string {
 	if privacyCountryTotals {
 		en["COUNTRY"], ja["COUNTRY"] = privacyCountryEN, privacyCountryJA
 	}
+	en["VIDEO"], en["VIDEO_SEEN"], ja["VIDEO"], ja["VIDEO_SEEN"] = privacyVideo()
 	if days > 0 {
 		e, j := strconv.Itoa(days)+" days", strconv.Itoa(days)+" 日"
 		switch days {

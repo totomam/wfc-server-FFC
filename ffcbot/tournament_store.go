@@ -64,6 +64,8 @@ ALTER TABLE tournament_players ADD COLUMN IF NOT EXISTS checked_in boolean NOT N
 -- 2026-12-12 batch 14: no-show auto-forfeit (0 = off) and its double no-show flag.
 ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS noshow_minutes int NOT NULL DEFAULT 0;
 ALTER TABLE tournament_matches ADD COLUMN IF NOT EXISTS noshow_flagged boolean NOT NULL DEFAULT false;
+-- batch 177: the highest tier allowed ('' = no limit).
+ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS tier_limit text NOT NULL DEFAULT '';
 `
 
 const (
@@ -102,7 +104,8 @@ type Tournament struct {
 	CheckInEnds    time.Time // during TStateCheckIn
 	CheckInChannel string
 	CheckInMsg     string
-	NoShowMinutes  int // 0 = off; else a player not Ready this long after the set opened forfeits (NoShowAction)
+	NoShowMinutes  int    // 0 = off; else a player not Ready this long after the set opened forfeits (NoShowAction)
+	TierLimit      string // batch 177: the highest format tier allowed ("" = no limit; tierlimit.go)
 
 	SignupsOver bool // not stored: the sign-up deadline has passed (noteSignups, before a post is written)
 }
@@ -123,14 +126,14 @@ type TPlayer struct {
 
 const tCols = `id, guild_id, name, format, best_of, rated, bracket_reset, seeding, state, signup_deadline, round_hours, swiss_rounds,
 	round, created_by, created_at, started_at, finished_at, champion, bracket_channel, bracket_msg, check_in_minutes, checkin_ends,
-	checkin_channel, checkin_msg, noshow_minutes`
+	checkin_channel, checkin_msg, noshow_minutes, tier_limit`
 
 func scanTournament(row pgx.Row) (*Tournament, error) {
 	var t Tournament
 	var sd, st, fi, ce *time.Time
 	if err := row.Scan(&t.ID, &t.GuildID, &t.Name, &t.Format, &t.BestOf, &t.Rated, &t.BracketReset, &t.Seeding, &t.State, &sd,
 		&t.RoundHours, &t.SwissRounds, &t.Round, &t.CreatedBy, &t.CreatedAt, &st, &fi, &t.Champion, &t.BracketChannel, &t.BracketMsg,
-		&t.CheckInMinutes, &ce, &t.CheckInChannel, &t.CheckInMsg, &t.NoShowMinutes); err != nil {
+		&t.CheckInMinutes, &ce, &t.CheckInChannel, &t.CheckInMsg, &t.NoShowMinutes, &t.TierLimit); err != nil {
 		return nil, err
 	}
 	if ce != nil {
@@ -169,10 +172,10 @@ func (s *Store) CreateTournament(ctx context.Context, t *Tournament) error {
 		return ErrActiveTournament
 	}
 	err = tx.QueryRow(ctx, `INSERT INTO tournaments (guild_id, name, format, best_of, rated, bracket_reset, seeding, signup_deadline,
-		round_hours, swiss_rounds, created_by, check_in_minutes, noshow_minutes) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+		round_hours, swiss_rounds, created_by, check_in_minutes, noshow_minutes, tier_limit) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 		RETURNING id, created_at`,
 		t.GuildID, t.Name, t.Format, t.BestOf, t.Rated, t.BracketReset, t.Seeding, nullTime(t.SignupDeadline), t.RoundHours, t.SwissRounds,
-		t.CreatedBy, t.CheckInMinutes, t.NoShowMinutes).Scan(&t.ID, &t.CreatedAt)
+		t.CreatedBy, t.CheckInMinutes, t.NoShowMinutes, t.TierLimit).Scan(&t.ID, &t.CreatedAt)
 	if err != nil {
 		return err
 	}

@@ -26,7 +26,8 @@ const howToModPick = b17Prefix + "dh"
 // howToModTopics: the menu, in order. Answer lines use {DNS} for the configured DNS.
 var howToModTopics = []struct{ Value, Label, Answer string }{
 	{"scores", "Players reported different scores",
-		"On the **Mod dashboard** post in #mod, select **Decide score** and pick the right score."},
+		"On the **Mod dashboard** post in #mod, select **Decide score** and pick the right score.\n" +
+			"It shows what the server saw. **That's wrong** on a finished score comes here too."},
 	{"fix", "A score or tier is wrong",
 		// Batch 58 (U12, M20, M24): the who-won card, from the post itself.
 		"Battle post → **Apps → " + FixMatchMenu + "**, or `/mod match fix-score`.\nWrong tier: pick the tier, then the same winner."},
@@ -44,7 +45,7 @@ var howToModTopics = []struct{ Value, Label, Answer string }{
 	{"cheat", "Cheating or alt accounts",
 		"On the **Mod dashboard** post in #mod, select **Suspicious matches: details** for the unusual matches.\nOne person with two accounts: `/mod rating same-person`."},
 	{"tset", "Tournament: a player leaves or a set is wrong",
-		"Mod tools → **Tournament**: sets, players.\nWrong set result: `/mod tournament set-result`."}, // batch 59
+		"Mod tools → **Tournament**: sets, players.\nWrong set result: `/mod tournament set-result`. Over the tier limit: a note in #mod."}, // batch 59, 177
 	{"tiers", "Tier list changes",
 		"One vivosaur: `/mod tier-set` or `/mod tier-remove`.\nNew picture: `/mod tier-image`."},
 	{"connect", "Player can't connect or has an error code",

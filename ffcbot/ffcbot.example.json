@@ -5,6 +5,7 @@
   "api_key_file": "/etc/ffc/bot-api-key",
   "database_url": "postgres:///ffcbot?host=/var/run/postgresql",
   "announce_links": true,
+  "server_finals": "auto",
   "main_invite_url": "",
   "weekly_post": {"enabled": true, "weekday": "Monday", "hour": 13, "zone": "America/New_York"},
   "rating_day": {"zone": "America/New_York", "reset_hour": 6},

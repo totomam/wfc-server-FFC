@@ -47,11 +47,14 @@ func ServerClaim(m *Match, tier string) (claim string, guess, ok bool) {
 	if _, ok := ParseClaim(claim); !ok { // more battles than a claim holds
 		return "", false, false
 	}
+	if t, known := m.TeamTier(); known { // batch 177
+		tier = t
+	}
 	return ClaimWithTier(claim, tier), s.GA+s.GB > 0, true
 }
 
 // saidWinner: the other player's answer theirs only says who won ("I won" is saved as 1–0) and the server's claim names the
-// same winner. Confirming the exact score would then turn two answers that agree into "Scores differ" and a mod's work, so
+// same winner. Batch 177: with a clear server score the answer has become that score (fitClaim); this is for a guess. Confirming the exact score would then turn two answers that agree into "Scores differ" and a mod's work, so
 // Agree is the only button, as before batch 172. A tournament set has no such card: a 1–0 there is a score.
 func saidWinner(m *Match, theirs, claim string) bool {
 	sc, ok := ParseClaim(theirs)
@@ -145,12 +148,12 @@ func sawClaim(side, shown string, note *string) func(m *Match) string {
 			return shown // Answer refuses it and says so
 		case mine != ClaimNone:
 			*note = SawAnsweredText
-		case !ok || claim != shown:
+		case !ok || claim != shown && !SameScore(claim, shown):
 			*note = SawUpdatedText
 		case !SameScore(claim, theirs) && saidWinner(m, theirs, claim):
 			*note = SawOtherText
 		default:
-			return shown
+			return claim
 		}
 		return claimKeep
 	}
@@ -202,13 +205,15 @@ func (b *Bot) pickServerScore(i *discordgo.InteractionCreate, id int64, side, ti
 	b.editReplyComps(i, note+"\n"+text, comps)
 }
 
-// SettledSaw: open matches whose newest server score isn't shown yet, with no battle stored by the server after settled.
+// SettledSaw: matches whose newest server score isn't handled yet (settleSaw), with no battle stored by the server after
+// settled. Not those a mod has decided.
 func (s *Store) SettledSaw(ctx context.Context, settled time.Time) ([]*Match, error) {
-	return s.queryMatches(ctx, `WHERE state IN ('pending', 'waiting') AND server_saw <> server_shown
+	return s.queryMatches(ctx, `WHERE (state IN ('pending', 'waiting', 'disputed') OR state = 'final' AND final_by NOT LIKE 'mod:%')
+		AND server_saw <> server_shown
 		AND NOT EXISTS (SELECT 1 FROM server_games g WHERE g.match_id = matches.id AND g.computed_at > $1) ORDER BY id LIMIT 100`, settled)
 }
 
-// showSettledSaw puts settled server scores on the posts of open matches: an edit, so no new ping.
+// showSettledSaw puts settled server scores on the posts of matches: an edit, so no new ping.
 func (b *Bot) showSettledSaw() {
 	ctx, cancel := b.ctx()
 	ms, err := b.store.SettledSaw(ctx, b.now().Add(-serverResultsSettle))
@@ -218,20 +223,59 @@ func (b *Bot) showSettledSaw() {
 		return
 	}
 	for _, m := range ms {
-		b.showSaw(m.ID, m.ServerSaw)
+		b.settleSaw(m.ID, m.ServerSaw)
 	}
 }
 
-func (b *Bot) showSaw(id int64, saw string) {
+// settleSaw takes over the settled server score saw of match id: the teams' tier (teamtier.go), the
+// score itself when it is clear (serverfinal.go), then the post.
+func (b *Bot) settleSaw(id int64, saw string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	ctx, cancel := b.ctx()
 	defer cancel()
-	if _, err := b.store.pool.Exec(ctx, `UPDATE matches SET server_shown = $2 WHERE id = $1 AND server_saw = $2`, id, saw); err != nil {
+	tier, err := b.teamsTier(ctx, id)
+	if err != nil {
+		log.Printf("server results: tier of %d: %v", id, err)
+		return // the next poll tries again
+	}
+	if _, err := b.store.pool.Exec(ctx, `UPDATE matches SET server_shown = $2, server_tier = $3 WHERE id = $1 AND server_saw = $2`, id, saw, tier); err != nil {
 		log.Printf("server results: show %d: %v", id, err)
 		return
 	}
-	if m, err := b.store.Match(ctx, id); err == nil && m.Report.Open() && m.ServerShown == saw {
-		b.render(ctx, m)
+	m, err := b.store.Match(ctx, id)
+	if err != nil || m.ServerShown != saw {
+		return
 	}
+	b.checkTierLimit(ctx, m) // batch 177: a tournament set
+	if m.Decided() {
+		return
+	}
+	prev, was := m.Report.State, m.Report
+	m.fitReport(b.now())
+	if b.serverFinal(ctx, m) && prev != StateFinal { // batch 177: serverfinal.go
+		b.event(ctx, EventServerFinal, m.ID, "")
+	}
+	if m.Report == was {
+		if m.Report.Open() {
+			b.render(ctx, m)
+		}
+		return
+	}
+	if err := b.store.SaveReport(ctx, m); err != nil {
+		log.Printf("server results: save %d: %v", id, err)
+		return
+	}
+	b.afterChangeForce(ctx, m, prev, prev == StateFinal)
+}
+
+// Decided: a mod decided m, or it never counts (skipped, void, expired): the server's results change nothing.
+func (m *Match) Decided() bool {
+	switch m.Report.State {
+	case StatePending, StateWaiting, StateDisputed:
+		return false
+	case StateFinal:
+		return strings.HasPrefix(m.Report.FinalBy, "mod:")
+	}
+	return true
 }

@@ -254,6 +254,7 @@ func (b *Bot) pollServerResults() {
 	}
 	b.checkServerResults()
 	b.showSettledSaw() // batch 172
+	b.pastTick()       // batch 177
 }
 
 // serverResultsPage handles one page: more = there may be another one, clean = it was handled to its end.
