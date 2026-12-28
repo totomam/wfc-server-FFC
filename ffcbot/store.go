@@ -274,9 +274,9 @@ func (s *Store) DisputedMatches(ctx context.Context) ([]*Match, error) {
 	return s.queryMatches(ctx, `WHERE state = 'disputed' ORDER BY id`)
 }
 
-// AutoWindowOpen: modded results whose dispute window hasn't been closed yet.
+// AutoWindowOpen: results that finished by themselves whose dispute window hasn't been closed yet.
 func (s *Store) AutoWindowOpen(ctx context.Context) ([]*Match, error) {
-	return s.queryMatches(ctx, `WHERE state = 'final' AND final_by = $1 AND NOT auto_window_done ORDER BY id`, FinalByModded)
+	return s.queryMatches(ctx, `WHERE state = 'final' AND final_by IN ($1, $2) AND NOT auto_window_done ORDER BY id`, FinalByModded, FinalByServer)
 }
 
 // NeedsReplay: a final session whose rated status isn't frozen yet (a replay failed or hasn't run).
@@ -461,9 +461,19 @@ func (s *Store) OpenMatches(ctx context.Context) ([]*Match, error) {
 	return s.queryMatches(ctx, `WHERE state IN ('pending', 'waiting') ORDER BY id`)
 }
 
+// Batch 177: with the contested ones (Report.Contested), whose score still counts.
 func (s *Store) FinalMatches(ctx context.Context) ([]*Match, error) {
-	return s.queryMatches(ctx, `WHERE state = 'final' ORDER BY id`)
+	ms, err := s.queryMatches(ctx, `WHERE `+countsSQL+` ORDER BY id`)
+	for _, m := range ms {
+		if m.Report.Contested() {
+			m.Report.Outcome = m.Report.ClaimA
+		}
+	}
+	return ms, err
 }
+
+// countsSQL: a matches row whose score counts: final, or contested.
+const countsSQL = `(state = 'final' OR state = 'disputed' AND disputed_by <> '')`
 
 // MatchesOf: every session of a player (any state), oldest first.
 func (s *Store) MatchesOf(ctx context.Context, id string) ([]*Match, error) {
@@ -531,7 +541,7 @@ func (s *Store) SaveReplay(ctx context.Context, players map[string]*PlayerRating
 	// Sessions no longer final (voided, disputed) lose their numbers, and are rated anew if they become final again.
 	if _, err := tx.Exec(ctx, `UPDATE matches SET rated = false, frozen = false, delta_a = 0, delta_b = 0, capped = false, cap_kind = '', new_side = '',
 		new_opps = 0, new_need = 0, tier_delta_a = 0, tier_delta_b = 0, tier_after_a = 0, tier_after_b = 0
-		WHERE state <> 'final' AND (rated OR capped OR frozen)`); err != nil {
+		WHERE NOT `+countsSQL+` AND (rated OR capped OR frozen)`); err != nil {
 		return nil, err
 	}
 	return changed, tx.Commit(ctx)
@@ -757,10 +767,12 @@ const PairDailyDrawXP = 3
 func (s *Store) RatedSessionXP(ctx context.Context, from, to time.Time) (map[string]int, error) {
 	// outcome is "s<A battle wins>-<B battle wins>-<draws>" from A's side (score.go); per side: more wins = XPWin,
 	// fewer = XPLoss, equal = XPDraw.
-	rows, err := s.pool.Query(ctx, `WITH r AS (
+	rows, err := s.pool.Query(ctx, `WITH c AS (
+		SELECT a_discord, b_discord, started_at, id, rated, CASE WHEN state = 'final' THEN outcome ELSE claim_a END AS outcome
+		FROM matches WHERE `+countsSQL+`), r AS (
 		SELECT a_discord, b_discord, split_part(substr(outcome, 2), '-', 1)::int AS aw, split_part(substr(outcome, 2), '-', 2)::int AS bw,
 			started_at, id
-		FROM matches WHERE state = 'final' AND rated AND outcome LIKE 's%' AND ($1::timestamptz IS NULL OR started_at >= $1) AND started_at < $2), n AS (
+		FROM c WHERE rated AND outcome LIKE 's%' AND ($1::timestamptz IS NULL OR started_at >= $1) AND started_at < $2), n AS (
 		SELECT *, row_number() OVER (PARTITION BY least(a_discord, b_discord), greatest(a_discord, b_discord), aw = bw,
 			((started_at AT TIME ZONE 'America/New_York') - interval '6 hours')::date ORDER BY started_at, id) AS nth FROM r),
 	k AS (SELECT * FROM n WHERE aw <> bw OR nth <= $6)

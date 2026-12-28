@@ -1312,6 +1312,10 @@ func (b *Bot) onReportButton(i *discordgo.InteractionCreate, customID string) {
 	}
 	switch answer {
 	case "dispute": // batch 55 (U5): asks first
+		if m.Report.Contested() {
+			b.replyEphemeral(i, ContestedText)
+			return
+		}
 		if cp := m.Report; !cp.DisputeAuto(i.Member.User.ID, b.now()) {
 			b.replyEphemeral(i, DisputeTooLateText)
 			return
@@ -1570,7 +1574,7 @@ const DisputeTooLateText = "The 24 hours to flag this score are over. A mod can 
 
 // DisputePromptText: the Score is wrong prompt (batch 55, U5).
 func DisputePromptText(m *Match) string {
-	return fmt.Sprintf("**Send match `#%d` to the mods?** The modded ROM score stays until they decide: keep it, or cancel the match.", m.ID)
+	return fmt.Sprintf("**Send match `#%d` to the mods?** The %s score stays until they decide: keep it, correct it, or cancel the match.", m.ID, autoScoreBy(m))
 }
 
 // disputeModded: a player disputes a modded-ROM result within its 24 h window (after Send to mods on the prompt); it
@@ -1586,6 +1590,9 @@ func (b *Bot) disputeModded(i *discordgo.InteractionCreate, id int64) string {
 		return "Couldn't save that. Try again." // batch 51 (bot audit B2): was no answer after the ack
 	}
 	prev := m.Report.State
+	if m.Report.Contested() { // the other player was first
+		return ContestedText
+	}
 	if !m.Report.DisputeAuto(i.Member.User.ID, b.now()) {
 		return DisputeTooLateText
 	}
@@ -1594,7 +1601,7 @@ func (b *Bot) disputeModded(i *discordgo.InteractionCreate, id int64) string {
 	}
 	b.event(ctx, EventDisputed, m.ID, i.GuildID)
 	b.afterChange(ctx, m, prev)
-	return "Sent to the mods. They'll keep the modded ROM score or cancel the match; you'll see it on the post."
+	return "Sent to the mods. Until they decide, the score stays. You'll see their decision on the post."
 }
 
 // claimKeep: claimOf's answer for "save nothing"; the caller answers the player.
@@ -1703,7 +1710,7 @@ func (b *Bot) afterChangeLater(ctx context.Context, m *Match, prev string, force
 		b.postModQueue(ctx, m)
 	}
 	b.render(ctx, m)
-	if m.TID != 0 && (force || m.Report.State != prev) {
+	if m.TID != 0 && (force || m.Report.State != prev) && !m.Report.Contested() { // batch 177: the set waits for the mods
 		b.onTournamentSession(ctx, m, m.Report.State == StateVoid || strings.HasPrefix(m.Report.FinalBy, "mod:"))
 	}
 }

@@ -156,3 +156,147 @@ func TestServerFinalsAutoPostgres(t *testing.T) {
 		t.Fatal("on after a contested one was cancelled")
 	}
 }
+
+// "That's wrong": either player, within 24 hours, once. The mods get it with what the server saw; the rating and the XP stay
+// until a mod decides, and follow the decision.
+func TestContestServerScorePostgres(t *testing.T) {
+	b, fd, s, serve, now := serverResultsBot(t)
+	ctx := context.Background()
+	finalsMode(b, "on")
+	if err := s.AddPost(ctx, Post{MatchID: 9003, GuildID: testMain, Kind: "battle", ChannelID: "70", MessageID: "80"}); err != nil {
+		t.Fatal(err)
+	}
+	get := func() *Match {
+		t.Helper()
+		m, err := s.Match(ctx, 9003)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	xp := func() int {
+		t.Helper()
+		x, err := s.RatedSessionXP(ctx, time.Time{}, now.Add(time.Hour))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return x["111"]
+	}
+	serve(result(1, 9003, 1, 5, 6, 5, "ko", "02:15"), result(2, 9003, 2, 5, 6, 5, "ko", "02:15"))
+	b.pollBattles()
+	b.pollServerResults()
+	if out := sent17(fd.take()); !strings.Contains(out, "Select **That's wrong** by") || !strings.Contains(out, `"label":"That's wrong"`) || !strings.Contains(out, "rep:9003:dispute") {
+		t.Fatal(out)
+	}
+	first, firstXP := get(), xp()
+	press := func(user, id string) string {
+		b.onInteraction(b.s, button(testMain, member(user), id))
+		return sent17(fd.take())
+	}
+	if out := press("333", "rep:9003:dispute"); !strings.Contains(out, "This isn't your match") {
+		t.Fatal(out)
+	}
+	if out := press("222", "rep:9003:dispute"); !strings.Contains(out, "The game server score stays until they decide") || get().Report.State != StateFinal {
+		t.Fatal(out)
+	}
+	b.onInteraction(b.s, b31Prompt(testMain, member("222"), "rep:9003:disputeok"))
+	out := sent17(fd.take())
+	m := get()
+	if !strings.Contains(out, "Sent to the mods.") || !strings.Contains(out, "says the game server score is wrong: waiting for a mod") {
+		t.Fatal(out)
+	}
+	if q := ModQueueText(m); !strings.Contains(q, "• The game server score: <@111> 2–0 <@222>") || !strings.Contains(q, "<@222> says it's wrong.") ||
+		!strings.Contains(q, "The game server saw <@111> 2–0 <@222>") || !strings.Contains(q, "Is the game server score right?") {
+		t.Fatal(q)
+	}
+	if !m.Report.Contested() || m.Report.DisputedBy != "222" || !m.Rated || m.DeltaA != first.DeltaA || m.AfterA != first.AfterA || xp() != firstXP || firstXP == 0 {
+		t.Fatalf("contested: %+v rated %v %d xp %d/%d", m.Report, m.Rated, m.DeltaA, xp(), firstXP)
+	}
+	b.mu.Lock()
+	b.replay(ctx)
+	b.mu.Unlock()
+	if m := get(); !m.Rated || m.DeltaA != first.DeltaA {
+		t.Fatal("a replay took the rating away")
+	}
+	for _, u := range []string{"111", "222"} { // once
+		if out := press(u, "rep:9003:dispute"); !strings.Contains(out, "The mods already have this match") {
+			t.Fatal(out)
+		}
+	}
+	// A mod keeps it: the same numbers, and no button any more.
+	g := b.guild(testMain)
+	if _, msg := b.settleDispute(g, "9", 9003, ClaimA); msg != "" {
+		t.Fatal(msg)
+	}
+	if m := get(); m.Report.State != StateFinal || m.Report.FinalBy != "mod:9" || m.Report.Outcome != "s2-0-0" || m.DeltaA != first.DeltaA || len(BattleButtons(m, "a", "b")) != 0 {
+		t.Fatalf("kept: %+v", m.Report)
+	}
+	if out := press("111", "rep:9003:dispute"); !strings.Contains(out, "24 hours") {
+		t.Fatal(out)
+	}
+}
+
+// A mod corrects a contested score, or cancels the match: the rating follows, and "auto" stops.
+func TestContestDecidedPostgres(t *testing.T) {
+	for _, void := range []bool{false, true} {
+		b, fd, s, serve, now := serverResultsBot(t)
+		ctx := context.Background()
+		finalsMode(b, "on")
+		serve(result(1, 9003, 1, 5, 6, 5, "ko", "02:15"))
+		b.pollBattles()
+		b.pollServerResults()
+		b.onInteraction(b.s, b31Prompt(testMain, member("222"), "rep:9003:disputeok"))
+		m, _ := s.Match(ctx, 9003)
+		prev := m.Report.State
+		if prev != StateDisputed {
+			t.Fatal(prev, sent17(fd.take()))
+		}
+		if void {
+			b.settleDispute(b.guild(testMain), "9", 9003, StateVoid)
+		} else {
+			m.Report.SetScore("s0-1-0", "9", *now)
+			if err := s.SaveReport(ctx, m); err != nil {
+				t.Fatal(err)
+			}
+			b.mu.Lock()
+			b.afterChangeForce(ctx, m, prev, true)
+			b.mu.Unlock()
+			b.checkServerResults()
+		}
+		m, _ = s.Match(ctx, 9003)
+		if void && (m.Rated || m.DeltaA != 0) || !void && (!m.Rated || m.DeltaA >= 0) {
+			t.Errorf("void %v: rated %v %d", void, m.Rated, m.DeltaA)
+		}
+		if _, differ, err := s.ServerProof(ctx); err != nil || differ == 0 {
+			t.Errorf("void %v: %d differ %v", void, differ, err)
+		}
+	}
+}
+
+// After 24 hours the button goes.
+func TestContestWindowPostgres(t *testing.T) {
+	b, fd, s, serve, now := serverResultsBot(t)
+	ctx := context.Background()
+	finalsMode(b, "on")
+	if err := s.AddPost(ctx, Post{MatchID: 9003, GuildID: testMain, Kind: "battle", ChannelID: "70", MessageID: "80"}); err != nil {
+		t.Fatal(err)
+	}
+	serve(result(1, 9003, 1, 5, 6, 5, "ko", "02:15"))
+	b.pollBattles()
+	b.pollServerResults()
+	fd.take()
+	at := now.Add(AutoDisputeWindow)
+	b.tickAutoWindows(at.Add(-time.Minute))
+	if out := sent17(fd.take()); out != "" {
+		t.Fatal(out)
+	}
+	b.tickAutoWindows(at)
+	if out := sent17(fd.take()); !strings.Contains(out, "PATCH") || strings.Contains(out, "That's wrong") {
+		t.Fatal(out)
+	}
+	*now = at
+	b.onInteraction(b.s, button(testMain, member("111"), "rep:9003:dispute"))
+	if out := sent17(fd.take()); !strings.Contains(out, "24 hours") {
+		t.Fatal(out)
+	}
+}

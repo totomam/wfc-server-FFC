@@ -100,3 +100,28 @@ func (b *Bot) serverFinal(ctx context.Context, m *Match) bool {
 	}
 	return b.serverFinalsOn(ctx) && r.ServerFinal(claim, b.now())
 }
+
+// ContestedText: a second press on "That's wrong".
+const ContestedText = "The mods already have this match. Until they decide, the score stays."
+
+// wrongLabel: the button on a result that finished by itself.
+func wrongLabel(finalBy string) string {
+	if finalBy == FinalByServer {
+		return "That's wrong"
+	}
+	return "Score is wrong"
+}
+
+// autoScoreBy: whose score a result that finished by itself has, for "the ... score". Once it is contested its FinalBy is gone:
+// a score the server saw is called the server's.
+func autoScoreBy(m *Match) string {
+	server := m.Report.FinalBy == FinalByServer
+	if m.Report.DisputedBy != "" {
+		s, ok := ParseServerSaw(m.ServerShown)
+		server = ok && s.Unclear+s.GA+s.GB == 0 && SameScore(s.Score.Claim(), m.Report.ClaimA)
+	}
+	if server {
+		return "game server"
+	}
+	return "modded ROM"
+}

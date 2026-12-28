@@ -1660,10 +1660,14 @@ func (b *Bot) onTournamentSession(ctx context.Context, m *Match, byMod bool) {
 	var ss []SetSession
 	games, playS := 0, 0 // batch 38: for the set-done event
 	for _, x := range sessions {
-		if x.Report.State != StateFinal {
+		if x.Report.State != StateFinal && !x.Report.Contested() {
 			continue
 		}
-		if sc, ok := ParseClaim(x.Report.Outcome); ok {
+		out := x.Report.Outcome
+		if x.Report.Contested() { // batch 177: it counts until a mod decides
+			out = x.Report.ClaimA
+		}
+		if sc, ok := ParseClaim(out); ok {
 			ss = append(ss, SetSession{ID: x.ID, A: x.A, Score: sc})
 			games, playS = games+sc.Total(), playS+x.DurationS
 		}

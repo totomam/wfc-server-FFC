@@ -176,7 +176,7 @@ func dashSections(d DashData) []dashSection {
 			if m.Report.DisputedBy == m.A {
 				other = m.B
 			}
-			l = d.name(m.Report.DisputedBy) + " says the modded ROM score vs " + d.name(other) + " is wrong"
+			l = d.name(m.Report.DisputedBy) + " says the " + autoScoreBy(m) + " score vs " + d.name(other) + " is wrong"
 		}
 		if !m.Report.DisputedAt.IsZero() {
 			l += " · " + ts(m.Report.DisputedAt, "R")

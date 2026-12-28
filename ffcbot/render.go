@@ -133,7 +133,7 @@ func BattleText(m *Match) string {
 		return t
 	case StateDisputed:
 		if r.DisputedBy != "" {
-			return iconPrefix("ui_warn") + vs + " · " + mention(r.DisputedBy) + " says the modded ROM score is wrong: waiting for a mod" + ref
+			return iconPrefix("ui_warn") + vs + " · " + mention(r.DisputedBy) + " says the " + autoScoreBy(m) + " score is wrong: waiting for a mod" + ref
 		}
 		return iconPrefix("ui_warn") + vs + " · scores differ: waiting for a mod" + ref
 	case StateExpired:
@@ -181,7 +181,11 @@ func finalNotes(m *Match) string {
 		notes = append(notes, t)
 	}
 	if r.FinalBy == FinalByServer { // batch 177
-		notes = append(notes, "Score from the game server.")
+		t := "Score from the game server."
+		if !m.AutoWindowDone {
+			t += " Not right? Select **" + wrongLabel(r.FinalBy) + "** by " + ts(r.FinalAt.Add(AutoDisputeWindow), "f") + "."
+		}
+		notes = append(notes, t)
 	}
 	if strings.HasPrefix(r.FinalBy, "mod:") && r.ClaimA == ClaimNone && r.ClaimB == ClaimNone {
 		notes = append(notes, "Entered by a mod.")
@@ -251,9 +255,9 @@ func CapText(kind string) string {
 
 func BattleButtons(m *Match, nameA, nameB string) []discordgo.MessageComponent {
 	id := strconv.FormatInt(m.ID, 10)
-	if m.Report.State == StateFinal && m.Report.FinalBy == FinalByModded && !m.AutoWindowDone {
+	if by := m.Report.FinalBy; m.Report.State == StateFinal && (by == FinalByModded || by == FinalByServer) && !m.AutoWindowDone {
 		return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
-			discordgo.Button{Label: "Score is wrong", Style: discordgo.DangerButton, CustomID: "rep:" + id + ":dispute"},
+			discordgo.Button{Label: wrongLabel(by), Style: discordgo.DangerButton, CustomID: "rep:" + id + ":dispute"},
 		}}}
 	}
 	if !m.Report.Open() {
@@ -410,8 +414,8 @@ func ModQueueTextIn(m *Match, where string) string {
 		ts(m.StartedAt, "f"), minutes(m.DurationS), mention(m.A), claimTextVs(m, m.Report.ClaimA, m.Report.ClaimB), mention(m.B),
 		claimTextVs(m, m.Report.ClaimB, m.Report.ClaimA))
 	if m.Report.DisputedBy != "" {
-		base = fmt.Sprintf("**Score disagreement:** %s vs %s · played %s · %s\n• The modded ROM reported %s\n• %s says it's wrong.",
-			mention(m.A), mention(m.B), ts(m.StartedAt, "f"), minutes(m.DurationS), claimText(m, m.Report.ClaimA), mention(m.Report.DisputedBy))
+		base = fmt.Sprintf("**Score disagreement:** %s vs %s · played %s · %s\n• The %s score: %s\n• %s says it's wrong.",
+			mention(m.A), mention(m.B), ts(m.StartedAt, "f"), minutes(m.DurationS), autoScoreBy(m), claimText(m, m.Report.ClaimA), mention(m.Report.DisputedBy))
 	}
 	base += ServerSawLine(m)
 	in := ""
@@ -421,7 +425,7 @@ func ModQueueTextIn(m *Match, where string) string {
 	switch m.Report.State {
 	case StateDisputed:
 		if m.Report.DisputedBy != "" {
-			return base + "\nIs the modded ROM score right?"
+			return base + "\nIs the " + autoScoreBy(m) + " score right? Another score: Mod tools → **Fix a score**."
 		}
 		return base + "\nWhich score is right?"
 	case StateFinal:
@@ -467,7 +471,7 @@ func ModQueueButtons(m *Match, nameA, nameB string) []discordgo.MessageComponent
 	cancel := discordgo.Button{Label: "Cancel the match", Style: discordgo.SecondaryButton, CustomID: "mod:" + id + ":void", Disabled: off}
 	if m.Report.DisputedBy != "" {
 		return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
-			discordgo.Button{Label: "Modded ROM score is right", Style: discordgo.PrimaryButton, CustomID: "mod:" + id + ":a", Disabled: off},
+			discordgo.Button{Label: label("The " + autoScoreBy(m) + " score is right"), Style: discordgo.PrimaryButton, CustomID: "mod:" + id + ":a", Disabled: off},
 			cancel,
 		}}}
 	}

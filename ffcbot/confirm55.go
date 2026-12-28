@@ -169,7 +169,7 @@ func SettlePromptHead(m *Match, pick string) string {
 	case pick == StateVoid:
 		return fmt.Sprintf("**Cancel match `#%d` (%s vs %s)?** It won't count and ratings are recalculated.", m.ID, mention(m.A), mention(m.B))
 	case m.Report.DisputedBy != "":
-		return fmt.Sprintf("**Is the modded ROM score right: %s?** It becomes final.", claimText(m, m.Report.ClaimA))
+		return fmt.Sprintf("**Is the %s score right: %s?** It becomes final.", autoScoreBy(m), claimText(m, m.Report.ClaimA))
 	}
 	who, claim := m.A, m.Report.ClaimA
 	if pick == ClaimB {
