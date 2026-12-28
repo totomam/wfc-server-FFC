@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"image"
 	"image/png"
 	"io"
 	"net/http"
@@ -466,8 +467,7 @@ func TestBatch25Help(t *testing.T) {
 	}
 }
 
-// The model picture (batch 25 addition): the main card's big image, 256x256, for every dex row (the super evolutions
-// are the decomp's fixed re-renders, all distinct); the private-card update sends both files again.
+// The model picture (batch 25 addition): the main card's big image for every dex row, all distinct, 220x180 since batch 180; the private-card update sends both files again.
 func TestBatch25Model(t *testing.T) {
 	seen := map[string]int{}
 	for _, v := range roster.List {
@@ -476,7 +476,7 @@ func TestBatch25Model(t *testing.T) {
 			t.Fatal("no model picture", v.Row, v.Short)
 		}
 		img, err := png.Decode(bytes.NewReader(raw))
-		if err != nil || img.Bounds().Dx() != 256 || img.Bounds().Dy() != 256 {
+		if err != nil || img.Bounds().Size() != image.Pt(220, 180) {
 			t.Fatal(v.Row, err, img.Bounds())
 		}
 		if r, dup := seen[string(raw)]; dup {

@@ -34,7 +34,7 @@ var vivoArt embed.FS
 //go:embed data/model/*.png
 var vivoModels embed.FS
 
-// VivoModelPNG: the row's model picture (256x256 PNG); false for a row without one.
+// VivoModelPNG: the row's model picture (220x180 PNG); false for a row without one.
 func VivoModelPNG(row int) ([]byte, bool) {
 	b, err := vivoModels.ReadFile(fmt.Sprintf("data/model/%d.png", row))
 	return b, err == nil
