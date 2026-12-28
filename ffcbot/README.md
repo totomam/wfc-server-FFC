@@ -979,14 +979,14 @@ or locations, self-hosted, no privileged intents.
   (or "Not on the tier list"), element, range and size (`Mid-Range / Large`); rank 20 with the default fossil (gold
   where the game allows it, else silver arms), each stat's total and, in brackets, `without the fossil + the fossil's bonus`; the crit chance right
   under the stats (and the one with type advantage when it differs); the support effect (Own or Enemy AZ, ↑/↓ %), one
-  stat per line; the tier note; the medal as
+  stat per line; the team groups; the tier note; the medal as
   the thumbnail (`attachment://medal.png`, 128 px nearest-neighbour, gold rim with a gold fossil); footer "Stats from
   the game data (FFC decomp project)".
 - **Model picture**: the main card's big image is the vivosaur's 3D model (`attachment://model.png`), embedded in
   `data/model/<row>.png` (204 files, one per dex row, about 2 MB). Since batch 180 these are 220x180 pictures in the style of
   paleo.gg, where Gorgo, Cerato, Carno and Oloro come from. The Skills and More pages carry the medal only.
-- **Buttons** (`vivo:<page>:<row>:<rank>:<fossil>`): Stats, Skills, More; on the stats page a Rank select (1, 5, 10,
-  12, 15, 20: stats and support at that rank, e.g. Blitzigon rank 1 gold "LP **157** (57 + 100)") and a Fossil select (only when the vivosaur can
+- **Buttons** (`vivo:<page>:<row>:<rank>:<fossil>`): Stats, Skills, More; on the stats page a Rank select (every rank,
+  1 to 20: stats and support at that rank, e.g. Blitzigon rank 1 gold "LP **157** (57 + 100)") and a Fossil select (only when the vivosaur can
   hold more than one). A press on the public card answers with a private card for whoever pressed; a press on a
   private card turns it (like /help). Old or bad ids answer privately "This card is out of date".
 - **Fossil bonus** (game code, confirmed by the decomp): the stats of the current rank are built first
@@ -1004,9 +1004,9 @@ or locations, self-hosted, no privileged intents.
 - **Inferred, marked "≈"** (only where it could mislead): the silver fossil part names (head/body/arms/legs) and the
   immunities other than Infection and Instant KO; a footnote explains ≈ on the More page.
 - **Icons as application emojis**: at start (background) the bot lists its application's emojis and creates the
-  missing ones of `ffc_rank ffc_lp ffc_atk ffc_def ffc_acc ffc_spd ffc_fire ffc_air ffc_earth ffc_water ffc_neutral
+  missing ones of `ffc_rank ffc_lp ffc_atk ffc_def ffc_acc ffc_spd ffc_crit ffc_fire ffc_air ffc_earth ffc_water ffc_neutral
   ffc_legendary` (the game's icons, nearest-neighbour upscaled); ids in meta `vivo_emojis` ("name=id,..."); log `vivo
-  emojis: 12 ready (N created)`. Any failure (no permission, Discord down) logs once and the card uses plain labels
+  emojis: 13 ready (N created)`. Any failure (no permission, Discord down) logs once and the card uses plain labels
   (❤️ LP, ⚔️ Atk, 🛡️ Def, 🎯 Acc, 👟 Spd, ⭐ rank, the element in words); emojis are used only when all 13 exist.
 - **/tierlist** is the mods' image only: the `vivosaur:` option is gone (`/vivo` shows one vivosaur with its tier);
   the image caption reads "Community tier list · `/vivo` for one vivosaur".
@@ -1065,8 +1065,8 @@ errorcodes_db.go, features.go, help_card.go, data_policy.go, bot.go. No emoji an
 ## Batch 26: cleaner /vivo Skills and More pages, no emoji (owner, 2026-12-13)
 Owner: "Can you reformat the skills and other pages to be much cleaner?" (a phone screenshot of T-Rex's Skills page: a
 text wall with a 3-line legend); "No emojis, they are cringe. Use only in game elements". Code: vivo.go, vivo_emoji.go.
-- **Skills page**: one field per skill (inline=false, top-down on phones), no legend. Name `Tyrant's Roar · R1`
-  (unlock rank); value two short lines: `200 FP · Power 176` (power left out for 0/1-power and utility skills), then the target and the effect in plain words (`1 enemy · Scare 40%`, `All enemies (AZ+SZ)`, `Allies ·
+- **Skills page**: one field per skill (inline=false, top-down on phones), no legend. Name `Tyrant's Roar` (no learn rank: the Rank select shows what is known at each rank); a status has its icon in front (data/ui/st_*.png);
+  value two short lines: `200 FP · Power 176` (power left out for 0/1-power and utility skills), then the target and the effect in plain words (`1 enemy · Scare 40%`, `All enemies (AZ+SZ)`, `Allies ·
   heals from ally LP`, `1 teammate · Harden: raises Defense`), and `can't be countered` only on damaging hits on
   enemies that can't be. The team skill is its own field, `Team: Tyrant's Breath`.
 - **Power at the selected rank** (owner: "Instead of giving the stat at rank 20 why not just have the number accurate
@@ -1084,13 +1084,13 @@ text wall with a 3-line legend); "No emojis, they are cringe. Use only in game e
   rank 1 and 110 at rank 20), at every rank, team skill included; heals, buffs and power-0 status/FP/LP skills show
   none. This matches the data's shown_power_rank20 for every skill.
 - **Team skills** (the decomp's rules, StdDinoBattle_Run5.cpp:305-311, DinoBattle_GetTeamSkillDamageScale.c): the
-  field reads `Team: Tyrant's Breath`, `280 FP · Power 174 / 104 / 52 (3 / 2 / 1 standing)`, the target/effect line,
-  and `Team groups: 1, 6`. Shown power = min(9999, floor((power + Attack) x factor)) with the game's fixed point
+  field reads `Team: Tyrant's Breath`, `280 FP · Power 174 / 104 / 52 (3 / 2 / 1 standing)`, the target/effect line.
+  The stats card ends with `Team groups: 1, 6`. Shown power = min(9999, floor((power + Attack) x factor)) with the game's fixed point
   (4096 / 2458 / 1229 over 4096 for 3 / 2 / 1 vivosaurs standing, rounded to 1/4096 then the fraction dropped);
   Attack = rank stat + fossil bonus at score 100, at the card's rank and fossil. Team groups are the bits of
   creature_defs +0x5C (group N = bit N-1), numbers only (owner: "The groups just have a number not a name"); a team
   skill works when all three vivosaurs share a group. Tests: the three worked examples, the groups against the
-  decomp's team_groups.tsv (testdata/) for all 204 rows, every team field within 3 lines and 200 characters at
+  decomp's team_groups.tsv (testdata/) for all 204 rows, every team field within 2 lines and 200 characters at
   every rank and fossil.
 - **Cross-check fixes** (paleo.gg on all 204 rows agrees with the data): Charge! (status param1 25 = the next attack
   does 250%) reads `Self · Charge: next attack 250%`; the ten abilities that start battles with a status have no
