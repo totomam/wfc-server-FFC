@@ -39,6 +39,7 @@ var Versions = []string{"nogaps", "gaps"}
 const (
 	maxAttempts = 3
 	waitMax     = 7 * 24 * time.Hour // nobody made it: given up
+	doneAgain   = 15 * time.Minute   // a "done" whose answer was lost can be repeated this long
 	keepNote    = 48 * time.Hour     // an expired or failed job is remembered this long
 	cleanEvery  = 3 * time.Minute
 	freeMin     = 2 << 30 // the disk keeps this much for everything else
@@ -98,24 +99,26 @@ type Asked struct {
 
 // Job is one battle's video.
 type Job struct {
-	ID       string           `json:"id"`  // in the link; only the players get it
-	Key      string           `json:"key"` // names the job for the worker, the files and the log
-	Record   string           `json:"record"`
-	Battle   int              `json:"battle"`
-	Names    [2]string        `json:"names"`
-	Started  time.Time        `json:"started"`
-	State    string           `json:"state"`
-	Asked    []Asked          `json:"asked"`
-	Created  time.Time        `json:"created"`
-	Code     string           `json:"code,omitempty"` // signs the uploads while the job is being made
-	LeaseEnd time.Time        `json:"lease_end,omitzero"`
-	Attempts int              `json:"attempts,omitempty"`
-	Why      string           `json:"why,omitempty"`
-	Finished time.Time        `json:"finished,omitzero"` // ready, failed or expired
-	Expires  time.Time        `json:"expires,omitzero"`
-	Files    map[string]int64 `json:"files,omitempty"` // version -> size
-	Parts    map[string]Part  `json:"parts,omitempty"` // versions that are on their way in
-	View     int              `json:"view"`            // whose side the video shows: index in Names
+	ID       string            `json:"id"`  // in the link; only the players get it
+	Key      string            `json:"key"` // names the job for the worker, the files and the log
+	Record   string            `json:"record"`
+	Battle   int               `json:"battle"`
+	Names    [2]string         `json:"names"`
+	Started  time.Time         `json:"started"`
+	State    string            `json:"state"`
+	Asked    []Asked           `json:"asked"`
+	Created  time.Time         `json:"created"`
+	Code     string            `json:"code,omitempty"` // signs the uploads while the job is being made
+	LeaseEnd time.Time         `json:"lease_end,omitzero"`
+	Attempts int               `json:"attempts,omitempty"`
+	Why      string            `json:"why,omitempty"`
+	Finished time.Time         `json:"finished,omitzero"` // ready, failed or expired
+	Expires  time.Time         `json:"expires,omitzero"`
+	Files    map[string]int64  `json:"files,omitempty"`    // version -> size
+	Sums     map[string]string `json:"sums,omitempty"`     // version -> SHA-256 of the file
+	OldCode  string            `json:"old_code,omitempty"` // of a ready job: "done" may be said again for doneAgain
+	Parts    map[string]Part   `json:"parts,omitempty"`    // versions that are on their way in
+	View     int               `json:"view"`               // whose side the video shows: index in Names
 }
 
 // Part is a file that arrives in pieces.
@@ -132,7 +135,7 @@ func (j *Job) clone() Job {
 	for k, v := range j.Files {
 		c.Files[k] = v
 	}
-	c.Parts = maps.Clone(j.Parts)
+	c.Parts, c.Sums = maps.Clone(j.Parts), maps.Clone(j.Sums)
 	return c
 }
 
@@ -240,7 +243,7 @@ func (s *Store) drop(j *Job) {
 	for v := range j.Parts {
 		_ = os.Remove(s.file(j, v) + ".part")
 	}
-	j.Files, j.Parts = nil, nil
+	j.Files, j.Parts, j.Sums = nil, nil, nil
 }
 
 func (s *Store) finish(j *Job, state, why string) {
@@ -250,10 +253,10 @@ func (s *Store) finish(j *Job, state, why string) {
 		s.drop(j)
 		return
 	}
-	files := j.Files // a version that never arrived in full is left out
+	files, sums := j.Files, j.Sums // a version that never arrived in full is left out
 	j.Files = nil
 	s.drop(j)
-	j.Files = files
+	j.Files, j.Sums = files, sums
 }
 
 // sweep moves on everything whose time has come. Under mu; reports a change.
@@ -535,12 +538,20 @@ func (s *Store) GiveUp(key, why string) error {
 	return ErrJob
 }
 
-// Making is the job of an upload request ("" as its code never fits a signature).
+// Making is the job of an upload request ("" as its code never fits a signature). For doneAgain that is also a job that has just
+// become ready: its answers can be asked for again, but nothing can be changed any more.
 func (s *Store) Making(key string) (Job, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if j := s.leased(key); j != nil {
 		return j.clone(), true
+	}
+	for _, j := range s.jobs {
+		if j.Key == key && j.State == Ready && j.OldCode != "" && s.Now().Sub(j.Finished) < doneAgain {
+			c := j.clone()
+			c.Code = j.OldCode
+			return c, true
+		}
 	}
 	return Job{}, false
 }
@@ -574,12 +585,19 @@ func (s *Store) Fail(key, code, why string) error {
 	return s.save()
 }
 
-// Done shows the video; at least one version has to be there.
+// Done shows the video; at least one version has to be there. Said again, it gives the same answer.
 func (s *Store) Done(key, code string) (time.Time, error) {
 	keep := s.Settings().Keep
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	j := s.leased(key)
+	if j == nil {
+		for _, o := range s.jobs {
+			if o.Key == key && o.State == Ready && code != "" && o.OldCode == code && s.Now().Sub(o.Finished) < doneAgain {
+				return o.Expires, nil
+			}
+		}
+	}
 	if j == nil || j.Code != code {
 		return time.Time{}, ErrLease
 	}
@@ -590,7 +608,7 @@ func (s *Store) Done(key, code string) (time.Time, error) {
 		return time.Time{}, ErrFile
 	}
 	s.finish(j, Ready, "")
-	j.Expires = j.Finished.Add(keep)
+	j.OldCode, j.Expires = code, j.Finished.Add(keep)
 	logging.Notice("VIDEO", "Job", j.Key, "is ready")
 	return j.Expires, s.save()
 }
@@ -662,7 +680,7 @@ func (s *Store) Put(p Piece, body io.Reader) (have int64, err error) {
 	part, began := j.Parts[p.Version]
 	if p.At == 0 {
 		delete(j.Parts, p.Version)
-		old, had := j.Files[p.Version]
+		old, had := j.Files[p.Version] // its entry in Sums stays: it counts only together with Files
 		delete(j.Files, p.Version)
 		if err := s.room(p.Size, cfg.MaxBytes); err != nil {
 			if had {
@@ -738,6 +756,10 @@ func (s *Store) Put(p Piece, body io.Reader) (have int64, err error) {
 			j.Files = map[string]int64{}
 		}
 		j.Files[p.Version] = p.Size
+		if j.Sums == nil {
+			j.Sums = map[string]string{}
+		}
+		j.Sums[p.Version] = p.Sum
 	}
 	return part.Have, s.save()
 }

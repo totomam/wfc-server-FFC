@@ -290,11 +290,27 @@ func TestVideoFromRequestToPage(t *testing.T) {
 	if j, _, _ := videoStore.Of(videoRec, 1); j.State != replayvideo.Rendering {
 		t.Error("shown before it is done:", j.State)
 	}
-	if code, out := videoSend(t, srv, job, "POST", "/done", nil); code != 200 || out["expires_at"] == nil {
+	if code, out = videoSend(t, srv, job, "POST", "/done", nil); code != 200 || out["expires_at"] == nil {
 		t.Error("done", code, out)
 	}
-	if res, _ := videoDo(t, videoSigned(srv, job.Code, "POST", VideoUploadPath+job.Job+"/beat", nil)); res.StatusCode != 403 {
-		t.Error("the code works after the job:", res.StatusCode)
+	// The answer to "done" can get lost: it and the status can be asked for again, and nothing else.
+	h := sha256.Sum256(movie)
+	if code, st := videoSend(t, srv, job, "GET", "", nil); code != 200 || st["files"].(map[string]any)["gaps"].(map[string]any)["sha256"] != hex.EncodeToString(h[:]) {
+		t.Error("status of a ready job", code, st)
+	}
+	if code, again := videoSend(t, srv, job, "POST", "/done", nil); code != 200 || again["expires_at"] != out["expires_at"] {
+		t.Error("done again", code, again, out)
+	}
+	for _, c := range []struct {
+		method, op string
+		body       []byte
+	}{{"POST", "/beat", nil}, {"POST", "/fail", []byte("{}")}, {"PUT", videoPiece("gaps", 0, movie), movie[:half]}} {
+		if code, o := videoSend(t, srv, job, c.method, c.op, c.body); code != 410 {
+			t.Error("the job is over:", c.op, code, o)
+		}
+	}
+	if j, _, _ := videoStore.Of(videoRec, 1); j.State != replayvideo.Ready || j.Files["gaps"] != int64(len(movie)) {
+		t.Errorf("changed after done: %+v", j)
 	}
 
 	_, b = videoGet(t, page)
