@@ -237,34 +237,34 @@ func VivoStatsEmbed(d *VivoData, v Vivosaur, st VivoState, tier *VivoTier, icons
 		l := fossilStatText(icons.Icon(s.key), s.name, s.v, s.b)
 		lines = append(lines, l)
 	}
+	crit := withIcon(icons.Icon("crit"), fmt.Sprintf("Crit chance **%d%%**", d.Crit))
+	if d.CritAdv != d.Crit {
+		crit += fmt.Sprintf(" (%d%% with type advantage)", d.CritAdv)
+	}
+	lines = append(lines, crit)
 	if az, own, ok := d.SupportAt(st.Rank); ok {
 		zone := "Enemy AZ"
 		if own {
 			zone = "Own AZ"
 		}
 		lines = append(lines, "**Support effects: "+zone+"**",
-			supportText(icons, "atk", "Atk", az.Atk)+" · "+supportText(icons, "def", "Def", az.Def),
-			supportText(icons, "acc", "Acc", az.Acc)+" · "+supportText(icons, "spd", "Spd", az.Spd))
+			supportText(icons, "atk", "Atk", az.Atk), supportText(icons, "def", "Def", az.Def),
+			supportText(icons, "acc", "Acc", az.Acc), supportText(icons, "spd", "Spd", az.Spd))
 	} else {
 		lines = append(lines, "**Support effects:** none")
 	}
-	crit := fmt.Sprintf("**Crit chance:** %d%%", d.Crit)
-	if d.CritAdv != d.Crit {
-		crit += fmt.Sprintf(" (%d%% with type advantage)", d.CritAdv)
-	}
-	lines = append(lines, crit)
 	if tier != nil && tier.Note != "" {
 		lines = append(lines, "-# Tier note: "+escapeName(tier.Note))
 	}
 	return vivoEmbed(d, v, st, strings.Join(lines, "\n"))
 }
 
-// fossilStatText: one stat line, "LP **540** +100": the total with the fossil's bonus, the bonus after it (the same at
-// every rank: the game adds it flat, vivo_data.go StatsAt).
+// fossilStatText: one stat line, "LP **540** (440 + 100)": the total, then what it is made of: the stat without the
+// fossil + the fossil's bonus (the same at every rank: the game adds it flat, vivo_data.go StatsAt).
 func fossilStatText(icon, name string, total, bonus int) string {
 	l := withIcon(icon, fmt.Sprintf("%s **%d**", name, total))
 	if bonus != 0 {
-		l += fmt.Sprintf(" %+d", bonus)
+		l += fmt.Sprintf(" (%d + %d)", total-bonus, bonus)
 	}
 	return l
 }

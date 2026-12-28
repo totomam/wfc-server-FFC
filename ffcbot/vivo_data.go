@@ -14,7 +14,7 @@ import (
 // The vivosaur stat data for /vivo (batch 25, owner: "we need to have a stat command instead that can also include
 // the tier"; "we should include even more info"). Everything comes from the game's ROM through the FFC decomp project
 // (vivo_pack): data/vivo/vivosaur_stats.json (one object per creature_defs row 1..210; FIELDS.md in the pack says
-// which fields are confirmed and which inferred), the 12 icons and the 32x32 medal pictures (medal/<row>.png,
+// which fields are confirmed and which inferred), the 13 icons and the 32x32 medal pictures (medal/<row>.png,
 // medal_gold/<row>.png). All embedded with go:embed.
 //   - The roster (roster.go) is the list of dex vivosaurs (204); rows 193..198 of the JSON are story duplicates and are
 //     never shown. At start every roster row must have its JSON row with the same id and short name (a bad file
