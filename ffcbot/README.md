@@ -971,21 +971,22 @@ Code: vivo.go, vivo_data.go, vivo_emoji.go (+ data/vivo/), tierlist.go, features
 or locations, self-hosted, no privileged intents.
 - **Data** (embedded with go:embed, `data/vivo/`): `vivosaur_stats.json` (from the game's ROM through the FFC decomp
   project, one object per creature row; the pack's FIELDS.md says which fields are confirmed and which inferred), the
-  12 icons (`icons/`) and the 32x32 medals (`medal/`, `medal_gold/`, 210 each). At start every roster row (204) must
+  13 icons (`icons/`, the crit one from paleo.gg) and the 32x32 medals (`medal/`, `medal_gold/`, 210 each). At start every roster row (204) must
   have its JSON row with the same number and short name; rows 193-198 (story duplicates) are never shown. The tier
   is NOT the JSON's: it comes from `vivosaur_tiers` (the mods' list, `/mod tier-set`).
 - **/vivo name:<vivosaur>** (public, 10 s per-user cooldown like /leaderboard; autocomplete: the roster by short or
   long name, with the tier; the value is the short name). The card: title `#<number> <Short> (<Long>)`; the tier
   (or "Not on the tier list"), element, range and size (`Mid-Range / Large`); rank 20 with the default fossil (gold
-  where the game allows it, else silver arms), each stat with the fossil's `+bonus`; the support effect (Own or
-  Enemy AZ, ↑/↓ %); the crit chance (and the one with type advantage when it differs); the tier note; the medal as
+  where the game allows it, else silver arms), each stat's total and, in brackets, `without the fossil + the fossil's bonus`; the crit chance right
+  under the stats (and the one with type advantage when it differs); the support effect (Own or Enemy AZ, ↑/↓ %), one
+  stat per line; the tier note; the medal as
   the thumbnail (`attachment://medal.png`, 128 px nearest-neighbour, gold rim with a gold fossil); footer "Stats from
   the game data (FFC decomp project)".
 - **Model picture**: the main card's big image is the vivosaur's 3D model (`attachment://model.png`), embedded in
   `data/model/<row>.png` (204 files, one per dex row, about 2 MB). Since batch 180 these are 220x180 pictures in the style of
   paleo.gg, where Gorgo, Cerato, Carno and Oloro come from. The Skills and More pages carry the medal only.
 - **Buttons** (`vivo:<page>:<row>:<rank>:<fossil>`): Stats, Skills, More; on the stats page a Rank select (1, 5, 10,
-  12, 15, 20: stats and support at that rank, e.g. Blitzigon rank 1 gold "LP **157** +100") and a Fossil select (only when the vivosaur can
+  12, 15, 20: stats and support at that rank, e.g. Blitzigon rank 1 gold "LP **157** (57 + 100)") and a Fossil select (only when the vivosaur can
   hold more than one). A press on the public card answers with a private card for whoever pressed; a press on a
   private card turns it (like /help). Old or bad ids answer privately "This card is out of date".
 - **Fossil bonus** (game code, confirmed by the decomp): the stats of the current rank are built first
@@ -1006,7 +1007,7 @@ or locations, self-hosted, no privileged intents.
   missing ones of `ffc_rank ffc_lp ffc_atk ffc_def ffc_acc ffc_spd ffc_fire ffc_air ffc_earth ffc_water ffc_neutral
   ffc_legendary` (the game's icons, nearest-neighbour upscaled); ids in meta `vivo_emojis` ("name=id,..."); log `vivo
   emojis: 12 ready (N created)`. Any failure (no permission, Discord down) logs once and the card uses plain labels
-  (❤️ LP, ⚔️ Atk, 🛡️ Def, 🎯 Acc, 👟 Spd, ⭐ rank, the element in words); emojis are used only when all 12 exist.
+  (❤️ LP, ⚔️ Atk, 🛡️ Def, 🎯 Acc, 👟 Spd, ⭐ rank, the element in words); emojis are used only when all 13 exist.
 - **/tierlist** is the mods' image only: the `vivosaur:` option is gone (`/vivo` shows one vivosaur with its tier);
   the image caption reads "Community tier list · `/vivo` for one vivosaur".
 - **Text.** /help topic "Vivosaurs and tier list": "`/vivo`: stats, skills and tier for any vivosaur", the card's
@@ -1100,7 +1101,7 @@ text wall with a 3-line legend); "No emojis, they are cringe. Use only in game e
   fossil)` / None); Growth (one line, with the game's stat icons when the emojis exist); Immune to (only if any);
   Era · Diet · Length (one line, the parts known); Found at (dig site or how to obtain it); Dex (at most 2
   sentences). The ≈ footnote moves to the footer and appears only when an ≈-marked immunity is shown.
-- **No Unicode emoji** on any /vivo page: only the game's 12 icons as application emojis; without them, the plain
+- **No Unicode emoji** on any /vivo page: only the game's 13 icons as application emojis; without them, the plain
   words (LP, Atk, Def, Acc, Spd, Rank, the element). Arrows (↑ ↓ →) and "·" stay (punctuation).
 - **Fossil select**: `Gold`, `Silver (arms)`; the ≈ on the silver part names stays only on the Stats page's fossil
   line. The Stats page is otherwise unchanged (its ❤️/⚔️… fallback labels are gone with the emoji rule).

@@ -56,7 +56,7 @@ func TestBatch25EmojiMetaPostgres(t *testing.T) {
 	b.cfgp.Store(&cfg)
 	b.prepareVivoEmojis(ctx)
 	v, err := s.Meta(ctx, metaVivoEmojis)
-	if err != nil || !strings.Contains(v, "ffc_lp=501") || strings.Count(v, "=") != 12 || len(fe.created) != 11 {
+	if err != nil || !strings.Contains(v, "ffc_lp=501") || strings.Count(v, "=") != 13 || len(fe.created) != 12 {
 		t.Fatal(v, err, fe.created)
 	}
 	// Refused: nothing changes in meta.

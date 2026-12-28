@@ -11,18 +11,19 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
-// The game's icons as application emojis (batch 25): the 6 stat icons (rank, LP, Atk, Def, Acc, Spd) and the 6
+// The game's icons as application emojis (batch 25): the 7 stat icons (rank, LP, Atk, Def, Acc, Spd, crit) and the 6
 // element icons are uploaded once as emojis of the bot's application ("ffc_lp", "ffc_fire", ...), so /vivo shows the
 // game's own pictures. At start (in the background): list the application's emojis, create only the missing ones
 // (idempotent), keep their ids in memory and in meta (vivo_emojis, "name=id,..."), log the result. If listing or a
 // creation fails (no permission, Discord down), /vivo uses the plain words instead (LP, Atk, Def, Acc, Spd, Rank,
-// the element; batch 26: no Unicode emoji): the card always works. All or nothing: the emojis are used only when all 12 exist.
+// the element; batch 26: no Unicode emoji): the card always works. All or nothing: the emojis are used only when all 13 exist.
 
 const metaVivoEmojis = "vivo_emojis"
 
 // vivoIconKeys: icon key -> embedded file.
 var vivoIconKeys = map[string]string{
 	"rank": "stat_rank", "lp": "stat_lp", "atk": "stat_atk", "def": "stat_def", "acc": "stat_acc", "spd": "stat_spd",
+	"crit": "stat_crit",
 	"fire": "element_fire", "air": "element_air", "earth": "element_earth", "water": "element_water",
 	"neutral": "element_neutral", "legendary": "element_legendary",
 }
@@ -55,7 +56,7 @@ func (b *Bot) vivoIcons() VivoIcons {
 	return nil
 }
 
-// prepareVivoEmojis (at start, in the background): the 12 icon emojis, created when missing. Failures are logged;
+// prepareVivoEmojis (at start, in the background): the 13 icon emojis, created when missing. Failures are logged;
 // the card then uses plain labels.
 func (b *Bot) prepareVivoEmojis(ctx context.Context) {
 	appID := b.cfg().AppID

@@ -13,7 +13,7 @@ import (
 )
 
 // In-game UI icons (2026-12-14, ops): the game's own check, cross, warning, trophy, ... icons (from the
-// decompilation) as application emojis, next to the vivo icons (vivo_emoji.go). Unlike those (all 12 or none), each
+// decompilation) as application emojis, next to the vivo icons (vivo_emoji.go). Unlike those (all 13 or none), each
 // key works on its own: a key whose PNG is embedded (data/ui/<key>.png, see data/ui/README.md) is uploaded at start
 // as the application emoji "ffc_<key>" when missing; uiIcon(key) is then "<:ffc_ui_check:id>", else "" (nothing).
 // The text around an icon reads the same without it (iconText, never a stray space). No Unicode emoji anywhere
