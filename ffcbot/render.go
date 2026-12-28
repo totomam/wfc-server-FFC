@@ -180,6 +180,9 @@ func finalNotes(m *Match) string {
 		}
 		notes = append(notes, t)
 	}
+	if r.FinalBy == FinalByServer { // batch 177
+		notes = append(notes, "Score from the game server.")
+	}
 	if strings.HasPrefix(r.FinalBy, "mod:") && r.ClaimA == ClaimNone && r.ClaimB == ClaimNone {
 		notes = append(notes, "Entered by a mod.")
 	}
@@ -672,7 +675,8 @@ var eventLabels = map[string]string{
 	EventLinkStarted: "Link attempts started", EventLinkDone: "Links completed", EventLinkExpired: "Link codes expired",
 	EventReportPosted: "Battle posts", EventReportAnswered: "Score reports", EventFinal: "Matches made final",
 	EventDisputed: "Score disagreements", EventExpired: "Matches dropped (no reports)", EventVoided: "Cancelled by mods",
-	EventAutoFinal: "Made final by the modded ROM", EventModCreated: "Entered by mods", EventModScore: "Scores corrected by mods",
+	EventServerFinal: "Made final by the game server's score",
+	EventAutoFinal:   "Made final by the modded ROM", EventModCreated: "Entered by mods", EventModScore: "Scores corrected by mods",
 	EventServerAgree: "Final scores the game server saw too", EventServerDiffer: "Final scores the game server saw differently",
 }
 

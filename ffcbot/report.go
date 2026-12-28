@@ -287,6 +287,16 @@ func (r *Report) AutoFinal(claim string, now time.Time) bool {
 	return true
 }
 
+// ServerFinal (batch 177, serverfinal.go): the score the game server saw becomes final. The time rules come first.
+func (r *Report) ServerFinal(claim string, now time.Time) bool {
+	r.evaluate(now)
+	if _, ok := ParseClaim(claim); !ok || !r.Open() {
+		return false
+	}
+	r.finish(claim, FinalByServer, now)
+	return true
+}
+
 // CanDisputeAuto: a modded result can still be disputed by a player at now.
 func (r *Report) CanDisputeAuto(now time.Time) bool {
 	return r.State == StateFinal && r.FinalBy == FinalByModded && now.Before(r.FinalAt.Add(AutoDisputeWindow))

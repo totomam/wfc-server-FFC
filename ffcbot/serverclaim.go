@@ -227,7 +227,8 @@ func (b *Bot) showSettledSaw() {
 	}
 }
 
-// settleSaw takes over the settled server score saw of match id: the teams' tier (teamtier.go), then the post.
+// settleSaw takes over the settled server score saw of match id: the teams' tier (teamtier.go), the
+// score itself when it is clear (serverfinal.go), then the post.
 func (b *Bot) settleSaw(id int64, saw string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -248,6 +249,9 @@ func (b *Bot) settleSaw(id int64, saw string) {
 	}
 	prev, was := m.Report.State, m.Report
 	m.fitReport(b.now())
+	if b.serverFinal(ctx, m) && prev != StateFinal { // batch 177: serverfinal.go
+		b.event(ctx, EventServerFinal, m.ID, "")
+	}
 	if m.Report == was {
 		if m.Report.Open() {
 			b.render(ctx, m)

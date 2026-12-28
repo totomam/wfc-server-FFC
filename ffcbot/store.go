@@ -648,7 +648,7 @@ const (
 
 // EventKinds in display order.
 var EventKinds = []string{EventLinkStarted, EventLinkDone, EventLinkExpired, EventReportPosted, EventReportAnswered, EventFinal,
-	EventAutoFinal, EventDisputed, EventExpired, EventVoided, EventModCreated, EventModScore, EventServerAgree, EventServerDiffer}
+	EventAutoFinal, EventServerFinal, EventDisputed, EventExpired, EventVoided, EventModCreated, EventModScore, EventServerAgree, EventServerDiffer}
 
 // AddEvent records one event (matchID 0 = none).
 func (s *Store) AddEvent(ctx context.Context, kind string, matchID int64, guildID string) error {
