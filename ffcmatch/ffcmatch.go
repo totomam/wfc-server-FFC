@@ -205,6 +205,22 @@ type Config struct {
 	BrowserPlayProfiles []uint32 `json:"browser_play_profiles"`
 	// BrowserPlayKey: a long random word that must be in the page's link (?key=...).
 	BrowserPlayKey string `json:"browser_play_key"`
+
+	// Replay videos (batch 178, package replayvideo). A player asks for a video of a battle; the operator hands the job to a
+	// machine that makes it and uploads it here; it is kept for a while.
+	ReplayVideos          bool `json:"replay_videos"`
+	ReplayVideoJP         bool `json:"replay_video_jp"`          // also battles with a player on the Japanese version
+	ReplayVideoHours      int  `json:"replay_video_hours"`       // how long a video is kept
+	ReplayVideoMaxMB      int  `json:"replay_video_max_mb"`      // all videos together; the oldest go first
+	ReplayVideoFileMB     int  `json:"replay_video_file_mb"`     // one file
+	ReplayVideoPerDay     int  `json:"replay_video_per_day"`     // new videos in a server day, all players together
+	ReplayVideoPerPlayer  int  `json:"replay_video_per_player"`  // new videos for one player in 24 hours
+	ReplayVideoWaiting    int  `json:"replay_video_waiting"`     // videos that are not ready yet, all players together
+	ReplayVideoLeaseHours int  `json:"replay_video_lease_hours"` // a job without news for this long goes back to the queue
+	// Downloads: how many at once (all, and for one address) and how fast all of them together.
+	ReplayVideoDownloads     int `json:"replay_video_downloads"`
+	ReplayVideoDownloadsEach int `json:"replay_video_downloads_each"`
+	ReplayVideoKBPerSec      int `json:"replay_video_kb_per_sec"`
 }
 
 // Battle bot defaults (used when a key is missing or <= 0).
@@ -376,6 +392,8 @@ func (c Config) HoldLimit() int {
 var Default = Config{
 	Enabled: true, RankWindow: 2, RankWidenPerSec: 0.5, RegionSec: 20, RematchSec: 30, RematchMemory: 600,
 	OpenAfterSec: 60, DefaultRank: 10,
+	ReplayVideoHours: 72, ReplayVideoMaxMB: 1500, ReplayVideoFileMB: 120, ReplayVideoPerDay: 3, ReplayVideoPerPlayer: 2, ReplayVideoWaiting: 10, ReplayVideoLeaseHours: 3,
+	ReplayVideoDownloads: 8, ReplayVideoDownloadsEach: 4, ReplayVideoKBPerSec: 3000,
 	// WidenHostState, HoldEmptyMs and the friend-match keys stay off by default: a missing key (or a missing ffc_match.json) never turns
 	// them on, so a deploy keeps whatever the live file says (ops review S1).
 }

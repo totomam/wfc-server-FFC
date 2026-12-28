@@ -321,6 +321,50 @@ relay), `relay/bot.go` + `relay/bot_ai.go` (the bot itself, side 1). Everything 
   team) expects host`, `battle bot ... ending the session: AI: ...`, `battle bot AI stopped after N decisions`.
 
 
+## Replay videos (batch 178; off by default)
+
+A player picks one of their last online battles with `/video` in Discord and gets a link. A video of the battle in the real game appears
+there later, stays for a while and is deleted. This server only keeps the queue and the files; the video is made on another machine.
+
+How a video comes to be:
+1. `/video` (ffcbot, `replay_videos` in its own config) lists the last 10 battles of the player's linked profiles and asks for one. Only the
+   two players of a battle can. The same battle asked twice is the same video. The link works at once and says how far it is.
+2. The operator looks for work: `./wwfc replay-videos list` in the server's directory, as its user (no output = nothing to do). It prints no
+   link and no player.
+3. `./wwfc replay-videos take JOB` starts one: record file, battle number and a one-time code for the uploads of this job. The code works
+   until the job is done or `replay_video_lease_hours` are over; then the job goes back to the queue (three times, then it failed).
+   `take -again JOB` makes a new code (the old one and what it uploaded are gone), `give-up JOB WHY` ends a job.
+4. The machine that made the videos uploads them (without and with the time to think; one of them is enough) and says "done".
+
+Uploads, plain http: `GET /api/ffc/video-upload/JOB` says what has arrived; `PUT /api/ffc/video-upload/JOB/VERSION?at=N&size=N&sha256=H` sends
+the next piece (up to 8 MB; VERSION = `nogaps` or `gaps`; `at` has to be what has arrived, 0 = from the start); `POST .../done`, `/beat`
+(more time), `/fail {"why"}`. The code is never sent: every request is signed with it (HMAC-SHA256 over method, path and query, time, nonce
+and the SHA-256 of the body; replayvideo/sign.go), a request works once and for two minutes, and the answers are signed too. A file is
+checked as a whole (SHA-256, complete MP4) before it counts, and nobody sees anything before "done".
+
+Keys (ffc_match.json, read live):
+
+| Key | Default | |
+|---|---|---|
+| `replay_videos` | false | off: every page and route answers 404 |
+| `replay_video_jp` | false | also battles with a player on the Japanese version |
+| `replay_video_per_day` | 3 | new videos in a server day (6 AM in New York), all players together |
+| `replay_video_per_player` | 2 | new videos for one player in 24 hours |
+| `replay_video_waiting` | 10 | videos that are not ready yet, all players together |
+| `replay_video_lease_hours` | 3 | a job without news for this long goes back to the queue |
+| `replay_video_hours` | 72 | how long a video is kept |
+| `replay_video_max_mb` | 1500 | all videos together; the oldest go first |
+| `replay_video_file_mb` | 120 | one file |
+| `replay_video_downloads`, `replay_video_downloads_each` | 8, 4 | downloads at the same time, all and for one address |
+| `replay_video_kb_per_sec` | 3000 | speed of all downloads together |
+
+- Files and queue: `state/replay-videos/` (`queue.json`, `<job>-<version>.mp4`, `.part` while it arrives). Only files with these names are
+  deleted, at start and every 3 minutes, also while the feature is off. An upload is refused when the disk would have less than 2 GB left.
+- The queue has the Discord account of who asked and when; it is forgotten about 2 days after the video is gone.
+- /ffc/privacy speaks about the videos only while `replay_videos` is true. The policy promises to announce such a change first, so
+  announce it, give the page a new version and date, and then turn it on.
+- The video shows side 0's view of the battle; the page says whose side that is.
+
 ## Play in the browser (batch 173, first stage; off by default)
 A person on the page `/ffc/play?key=...` plays the server's seat of a friend battle against a player on a DS. The console side is the
 battle bot's; the simulator is the referee: it says whose turn it is and which moves there are, and the person picks one of those

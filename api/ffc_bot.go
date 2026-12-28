@@ -37,6 +37,7 @@ import (
 //   GET  /api/ffc/bot/status                                           -> counts only: online, in battle, rooms, commit, uptime (ffc_bot_status.go, batch 14)
 //   POST /api/ffc/bot/owner_check/start, GET owner_check/status, GET owner_checks       -> ffc_bot_owner_check.go (batch 14)
 //   GET  /api/ffc/bot/battle_results?after=SEQ&limit=N                 -> replayed per-battle results, seq order (batch 89, shadow)
+//   GET  /api/ffc/bot/videos, POST /api/ffc/bot/video                  -> ffc_video.go (batch 178)
 
 const BotKeyHeader = "X-Bot-Key"
 

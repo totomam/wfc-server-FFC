@@ -89,6 +89,11 @@ func main() {
 		os.Exit(importBattleResultsMain(args[1:], os.Stdout))
 	}
 
+	// Batch 178: "replay-videos list | take | give-up" (replay_videos_cli.go), then exit.
+	if len(args) > 0 && args[0] == "replay-videos" {
+		os.Exit(replayVideosMain(args[1:], "http://127.0.0.1:"+config.NASPort, config.APISecret, os.Stdout))
+	}
+
 	// Start the backend instead of the frontend if the first argument is "backend"
 	if len(args) > 0 && args[0] == "backend" {
 		backendMain(noSignal, noReload)
@@ -236,6 +241,9 @@ func importBattleResultsArgs(args []string, out io.Writer) (paths []string, code
 //
 // ok = false: not an offline command (normal server start).
 func cliMain(args []string, stdin *os.File, out io.Writer) (code int, ok bool) {
+	if len(args) > 1 && args[0] == "replay-videos" && args[1] == "list" { // reads one file (replay_videos_cli.go)
+		return replayVideosMain(args[1:], "", "", out), true
+	}
 	if len(args) == 0 || (args[0] != "-ffco-check" && args[0] != "-editor-passwd") {
 		return 0, false
 	}

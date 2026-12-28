@@ -92,9 +92,11 @@ func StartServer(reload bool) {
 	})
 
 	db.RegisterEvents(config, registeredEventTypes)
+	startVideos() // batch 178 (ffc_video.go)
 }
 
 func Shutdown() {
+	stopVideos()
 	db.Close()
 }
 
@@ -150,9 +152,12 @@ func RegisterHandlers(mux *http.ServeMux) {
 	mux.HandleFunc("/ffc/bans", HandleFFCBansPage)                 // ban lookup (uses /api/baninfo)
 	mux.HandleFunc("/ffc/crossplay", HandleFFCCrossplayPage)       // US-Japan play, English and Japanese
 	mux.HandleFunc("/ffc/jp", HandleFFCJapanRedirect)
-	mux.HandleFunc("/api/ffc/crosscode", ffcLimited(HandleFFCCrossCode))  // friend code for the other version
-	mux.HandleFunc("/ffc/play", HandleFFCPlayPage)                        // batch 173: play in the browser (off by default)
-	mux.HandleFunc("/api/ffc/play", HandleFFCPlay)                        // has its own limits, not ffcLimited
+	mux.HandleFunc("/api/ffc/crosscode", ffcLimited(HandleFFCCrossCode)) // friend code for the other version
+	mux.HandleFunc("/ffc/play", HandleFFCPlayPage)                       // batch 173: play in the browser (off by default)
+	mux.HandleFunc("/api/ffc/play", HandleFFCPlay)                       // has its own limits, not ffcLimited
+	mux.HandleFunc(videoPagePath, HandleFFCVideo)                        // batch 178: replay videos (off by default)
+	mux.HandleFunc(VideoUploadPath, HandleFFCVideoUpload)                // signed requests, its own limit
+	mux.HandleFunc("/api/ffc/admin/videos", loopbackOnly(HandleFFCAdminVideos))
 	mux.HandleFunc("/ffc/privacy", HandleFFCPrivacyPage)                  // privacy notice
 	mux.HandleFunc("/api/ffc/admin/alts", adminGuard(HandleFFCAlts))      // shared console / IP groups
 	mux.HandleFunc("/api/ffc/admin/bans", adminGuard(HandleFFCAdminBans)) // active bans
@@ -178,4 +183,6 @@ func RegisterHandlers(mux *http.ServeMux) {
 	mux.HandleFunc("/api/ffc/bot/owner_check/start", botGuard(HandleFFCBotOwnerCheckStart)) // batch 14 (ffc_bot_owner_check.go)
 	mux.HandleFunc("/api/ffc/bot/owner_check/status", botGuard(HandleFFCBotOwnerCheckStatus))
 	mux.HandleFunc("/api/ffc/bot/owner_checks", botGuard(HandleFFCBotOwnerChecks))
+	mux.HandleFunc("/api/ffc/bot/videos", botGuard(HandleFFCBotVideos)) // batch 178 (ffc_video.go)
+	mux.HandleFunc("/api/ffc/bot/video", botGuard(HandleFFCBotVideo))
 }

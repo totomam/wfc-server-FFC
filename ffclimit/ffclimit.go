@@ -97,6 +97,9 @@ var (
 	FFCPatchDownload = Rule{Name: "ffc_patch_download", Burst: 3, PerSec: 1.0 / 600, IdleExpiry: 2 * time.Hour, HideIPInLog: true}
 	FFCPatchGlobal   = Rule{Name: "ffc_patch_global", Burst: 100, PerSec: 1.0 / 6, IdleExpiry: 2 * time.Hour}
 
+	// VideoUpload: upload requests of replay videos per IP (batch 178): a video is about 20 pieces.
+	VideoUpload = Rule{Name: "video_upload", Burst: 60, PerSec: 1, HideIPInLog: true}
+
 	// longShards holds the buckets of the rules with their own IdleExpiry: there are few of them, and traffic of the game
 	// protocols must not push them out before they expire (batch 167).
 	longShards [shardCount]shard
