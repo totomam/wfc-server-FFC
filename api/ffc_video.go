@@ -341,7 +341,7 @@ func HandleFFCVideoUpload(w http.ResponseWriter, r *http.Request) {
 		files := map[string]any{}
 		for _, v := range replayvideo.Versions {
 			if n, ok := j.Files[v]; ok {
-				files[v] = map[string]any{"have": n, "size": n, "complete": true}
+				files[v] = map[string]any{"have": n, "size": n, "sha256": j.Sums[v], "complete": true}
 			} else {
 				p := j.Parts[v]
 				files[v] = map[string]any{"have": p.Have, "size": p.Size, "sha256": p.Sum, "complete": false}

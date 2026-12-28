@@ -33,7 +33,7 @@ p{margin:0 0 10px}ul,ol{margin:0 0 10px;padding-left:20px}li{margin:3px 0}a{colo
 
 const privacyEN = `<h1>Privacy Policy</h1>
 <p><a href="#ja" lang="ja">日本語</a></p>
-<p class="mut">Fossil Fighters: Champions server and FFC BOT &middot; Version 2 &middot; Last updated December 26, 2026</p>
+<p class="mut">Fossil Fighters: Champions server and FFC BOT &middot; {{VERSION}}</p>
 <div class="box"><b>In short</b>
 <ul><li>We keep what is needed to run the game online, keep it fair, and make the server and its battle bot better.</li>
 <li>No ads, no tracking, and we never sell your data. The server makes no money.</li>
@@ -65,7 +65,7 @@ with Nintendo or the game's makers.</p>
 <div class="item"><b>Battle bot memory</b><span>The five vivosaurs you showed in your last friend battle against our bot.</span><span><i>Why:</i> the bot uses them to choose its team for your next battle.</span><span><i>How long:</i> up to 30 days.</span></div>
 <h3>When you use our web pages or Discord</h3>
 <div class="item"><b>Friend code restore</b><span>The friend code and in-game name you type, and your IP address.</span><span><i>Why:</i> to give the code back to the right person.</span><span><i>How long:</i> the request is kept as proof of who got which code; the IP address{{RESTORE_IP}}.</span></div>
-<div class="item"><b>Discord link and bot</b><span>If you link your game: your Discord account number, your matches and reported scores, rating, levels, tournament entries and settings.</span><span><i>Why:</i> profiles, rankings and tournaments.</span><span><i>How long:</i> until you unlink or use <code>/settings forget_me</code>. Matches stay, shown as "(deleted player)". <code>/help</code> has the details. The bot can't read your chat and never sends direct messages.</span></div>
+<div class="item"><b>Discord link and bot</b><span>If you link your game: your Discord account number, your matches (recorded ones from before you linked, too) and reported scores, rating, levels, tournament entries and settings.</span><span><i>Why:</i> profiles, rankings and tournaments.</span><span><i>How long:</i> until you unlink or use <code>/settings forget_me</code>. Matches stay, shown as "(deleted player)". <code>/help</code> has the details. The bot can't read your chat and never sends direct messages.</span></div>
 {{VIDEO}}<div class="item"><b>Leaderboard name</b><span>A name you typed for our leaderboard.</span><span><i>Why:</i> to show it there.</span><span><i>How long:</i> until you ask us to delete it.</span></div>
 <h3>Fair play and running the server</h3>
 <div class="item"><b>Bans and notes</b><span>The reason, dates and moderator of a ban. A note when moderators find that two profiles are one player.</span><span><i>Why:</i> to keep the game fair.</span><span><i>How long:</i> no end date.</span></div>
@@ -133,10 +133,10 @@ If a leak puts you at risk, we'll announce it in Discord and on our web pages.</
 
 <h2 id="change">12. Changes to this policy</h2>
 <p>When something important changes, we change the date at the top and post it in our Discord before it takes effect.</p>
-<p class="mut">Version 2, December 26, 2026: new structure; contact address, legal reasons, rights and children's section added; login history limited to 2 years.</p>`
+<p class="mut">Version 2, December 26, 2026: new structure; contact address, legal reasons, rights and children's section added; login history limited to 2 years.</p>{{VERSION_NEW}}`
 
 const privacyJA = `<h1>プライバシーポリシー</h1>
-<p class="mut">スーパーカセキホリダー／Fossil Fighters: Champions サーバー、FFC BOT &middot; 第 2 版 &middot; 最終更新：2026 年 12 月 26 日</p>
+<p class="mut">スーパーカセキホリダー／Fossil Fighters: Champions サーバー、FFC BOT &middot; {{VERSION}}</p>
 <p class="mut">英語版と内容が異なる場合は、英語版が優先されます。</p>
 <div class="box"><b>要点</b>
 <ul><li>ゲームをオンラインで動かし、公平に保ち、サーバーと対戦ボットを改良するために必要な情報を保存します。</li>
@@ -168,7 +168,7 @@ const privacyJA = `<h1>プライバシーポリシー</h1>
 <div class="item"><b>対戦ボットの記憶</b><span>最後にボットとフレンド対戦をしたときに見せた 5 体の組み合わせ。</span><span><i>目的：</i>ボットが次の対戦のチームを選ぶため。</span><span><i>期間：</i>最長 30 日。</span></div>
 <h3>ウェブページや Discord を使ったとき</h3>
 <div class="item"><b>「ともだちコード」の復旧</b><span>入力した「ともだちコード」とゲーム内の名前、IP アドレス。</span><span><i>目的：</i>コードを正しい持ち主に戻すため。</span><span><i>期間：</i>だれにどのコードを戻したかの証拠として、依頼の記録は残します。IP アドレス{{RESTORE_IP}}。</span></div>
-<div class="item"><b>Discord との連携とボット</b><span>ゲームを連携した場合：Discord アカウントの番号、対戦と報告した結果、レート、レベル、大会への参加、設定。</span><span><i>目的：</i>プロフィール、ランキング、大会のため。</span><span><i>期間：</i>連携を解除するか <code>/settings forget_me</code> を使うまで。対戦は「(deleted player)」という表示で残ります。くわしくは <code>/help</code>（英語）をご覧ください。ボットはチャットを読めず、ダイレクトメッセージも送りません。</span></div>
+<div class="item"><b>Discord との連携とボット</b><span>ゲームを連携した場合：Discord アカウントの番号、対戦（連携する前に記録されたものも含みます）と報告した結果、レート、レベル、大会への参加、設定。</span><span><i>目的：</i>プロフィール、ランキング、大会のため。</span><span><i>期間：</i>連携を解除するか <code>/settings forget_me</code> を使うまで。対戦は「(deleted player)」という表示で残ります。くわしくは <code>/help</code>（英語）をご覧ください。ボットはチャットを読めず、ダイレクトメッセージも送りません。</span></div>
 {{VIDEO}}<div class="item"><b>ランキング用の名前</b><span>ランキングのために入力した名前。</span><span><i>目的：</i>ランキングに表示するため。</span><span><i>期間：</i>削除の依頼があるまで。</span></div>
 <h3>公平さとサーバーの運営のため</h3>
 <div class="item"><b>利用停止と記録</b><span>利用停止の理由、期間、担当したモデレーター。2 つのプロフィールが同じ人のものだとモデレーターが判断した場合は、その記録。</span><span><i>目的：</i>ゲームを公平に保つため。</span><span><i>期間：</i>期限なし。</span></div>
@@ -226,7 +226,7 @@ const privacyJA = `<h1>プライバシーポリシー</h1>
 
 <h2 id="ja-change">12. このポリシーの変更</h2>
 <p>大切な変更があるときは、上の日付を変え、変更が始まる前に Discord でお知らせします。</p>
-<p class="mut">第 2 版、2026 年 12 月 26 日：構成を新しくしました。連絡先、法的な根拠、権利、お子さまについての項目を追加し、接続の履歴を 2 年までにしました。</p>`
+<p class="mut">第 2 版、2026 年 12 月 26 日：構成を新しくしました。連絡先、法的な根拠、権利、お子さまについての項目を追加し、接続の履歴を 2 年までにしました。</p>{{VERSION_NEW}}`
 
 const privacyCountryEN = `<div class="item"><b>Country totals</b><span>One number per country and day, such as "Japan: 5 logins". It isn't linked to you or your profile, and we don't store your location.</span><span><i>Why:</i> to decide which languages and regions to support.</span><span><i>How long:</i> no end date.</span></div>
 `
@@ -243,6 +243,16 @@ var (
 	privacyCountryTotals = false
 	privacyEmail         = ""
 )
+
+// privacyVersion: the version at the top and the line about the newest change. Version 3 is the one with replay videos.
+func privacyVersion() (en, enNew, ja, jaNew string) {
+	if !videoStore.Settings().On {
+		return "Version 2 &middot; Last updated December 26, 2026", "", "第 2 版 &middot; 最終更新：2026 年 12 月 26 日", ""
+	}
+	return "Version 3 &middot; Last updated December 30, 2026", `
+<p class="mut">Version 3, December 30, 2026: replay videos added.</p>`, "第 3 版 &middot; 最終更新：2026 年 12 月 30 日", `
+<p class="mut">第 3 版、2026 年 12 月 30 日：対戦の動画についての説明を追加しました。</p>`
+}
 
 // privacyVideo is the part about replay videos (batch 178), empty while they are off. The policy promises to announce a change like
 // this one first: replay_videos goes on after that, with the page's version and date.
@@ -287,6 +297,7 @@ func ffcPrivacyPage(days int) string {
 		en["COUNTRY"], ja["COUNTRY"] = privacyCountryEN, privacyCountryJA
 	}
 	en["VIDEO"], en["VIDEO_SEEN"], ja["VIDEO"], ja["VIDEO_SEEN"] = privacyVideo()
+	en["VERSION"], en["VERSION_NEW"], ja["VERSION"], ja["VERSION_NEW"] = privacyVersion()
 	if days > 0 {
 		e, j := strconv.Itoa(days)+" days", strconv.Itoa(days)+" 日"
 		switch days {

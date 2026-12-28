@@ -290,11 +290,27 @@ func TestVideoFromRequestToPage(t *testing.T) {
 	if j, _, _ := videoStore.Of(videoRec, 1); j.State != replayvideo.Rendering {
 		t.Error("shown before it is done:", j.State)
 	}
-	if code, out := videoSend(t, srv, job, "POST", "/done", nil); code != 200 || out["expires_at"] == nil {
+	if code, out = videoSend(t, srv, job, "POST", "/done", nil); code != 200 || out["expires_at"] == nil {
 		t.Error("done", code, out)
 	}
-	if res, _ := videoDo(t, videoSigned(srv, job.Code, "POST", VideoUploadPath+job.Job+"/beat", nil)); res.StatusCode != 403 {
-		t.Error("the code works after the job:", res.StatusCode)
+	// The answer to "done" can get lost: it and the status can be asked for again, and nothing else.
+	h := sha256.Sum256(movie)
+	if code, st := videoSend(t, srv, job, "GET", "", nil); code != 200 || st["files"].(map[string]any)["gaps"].(map[string]any)["sha256"] != hex.EncodeToString(h[:]) {
+		t.Error("status of a ready job", code, st)
+	}
+	if code, again := videoSend(t, srv, job, "POST", "/done", nil); code != 200 || again["expires_at"] != out["expires_at"] {
+		t.Error("done again", code, again, out)
+	}
+	for _, c := range []struct {
+		method, op string
+		body       []byte
+	}{{"POST", "/beat", nil}, {"POST", "/fail", []byte("{}")}, {"PUT", videoPiece("gaps", 0, movie), movie[:half]}} {
+		if code, o := videoSend(t, srv, job, c.method, c.op, c.body); code != 410 {
+			t.Error("the job is over:", c.op, code, o)
+		}
+	}
+	if j, _, _ := videoStore.Of(videoRec, 1); j.State != replayvideo.Ready || j.Files["gaps"] != int64(len(movie)) {
+		t.Errorf("changed after done: %+v", j)
 	}
 
 	_, b = videoGet(t, page)
@@ -505,6 +521,10 @@ func TestPrivacyVideo(t *testing.T) {
 	if n := len(regexp.MustCompile(`<div class="item"><b>(Replay video|対戦の動画)</b>`).FindAllString(on, -1)); n != 2 || !strings.Contains(on, "the video 3 days") || !strings.Contains(on, "動画は 3 日間") ||
 		!strings.Contains(on, "<b>Anyone with the link of a replay video:</b>") || !strings.Contains(on, "<b>対戦の動画のリンクを知っている人：</b>") || strings.Contains(on, "{{") {
 		t.Error("missing while on", n)
+	}
+	if strings.Count(off, "Version 2 ") != 1 || strings.Contains(off, "Version 3") || strings.Contains(off, "第 3 版") || strings.Count(on, "Version 3") != 2 ||
+		strings.Count(on, "第 3 版") != 2 || !strings.Contains(on, "Version 2, December 26") {
+		t.Error("the version of the policy")
 	}
 	cfg.On, cfg.Keep = true, 30*time.Hour
 	if p := ffcPrivacyPage(365); !strings.Contains(p, "the video 30 hours") {
