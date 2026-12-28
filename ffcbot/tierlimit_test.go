@@ -89,7 +89,7 @@ func TestServerScoreInSetPostgres(t *testing.T) {
 		t.Fatalf("%+v", x)
 	}
 	over := roster.shortOf(4) + " (S tier), " + roster.shortOf(6) + " (Nigo)"
-	if n := strings.Count(out, "/channels/990/messages"); n == 0 || strings.Count(out, "Tier limit: B tier and lower, but the game server saw:\n• <@222>: "+over) != 2 || // the mod queue and the mod log
+	if n := strings.Count(out, "/channels/990/messages"); n == 0 || strings.Count(out, "Tier limit: B tier and lower, but the game server saw:\\n• <@222>: "+over) != 2 || // the mod queue and the mod log
 
 		strings.Contains(out, "• <@111>: ") {
 		t.Fatal(n, out)

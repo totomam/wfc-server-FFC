@@ -329,7 +329,7 @@ func (b *Bot) onQuickPick(i *discordgo.InteractionCreate, rest string) {
 		b.replyEphemeral(i, StaleButtonText)
 		return
 	}
-	claim, adopted, changed := ClaimDNF, false, false
+	claim, adopted, changed, exact := ClaimDNF, false, false, false
 	b.ackUpdate(i)       // the card is updated with the result below
 	if pick == pickSaw { // batch 172
 		b.pickServerScore(i, id, side, tier, shown)
@@ -370,7 +370,18 @@ func (b *Bot) onQuickPick(i *discordgo.InteractionCreate, rest string) {
 	}
 	actx, acancel := b.ctx() // Batch 51 (bot audit B2): fresh; ctx may have run out while applyClaim waited for b.mu
 	defer acancel()
+	if fresh, err := b.store.Match(actx, id); err == nil { // batch 177: as it was saved (fitClaim)
+		was := claim
+		claim = fresh.Report.ClaimA
+		if side == ClaimB {
+			claim = fresh.Report.ClaimB
+		}
+		exact = !SameScore(was, claim) && claim != ClaimDNF
+	}
 	saved := QuickSavedText(side, pick, claim, adopted, mention(OtherPlayer(m, side)))
+	if exact && !adopted {
+		saved = "Saved: " + claimFromSide(side, claim) + " (the exact score, from the game server)."
+	}
 	if t := ClaimTier(claim); t != "" { // batch 44: "Saved: you won, A tier."
 		saved = strings.TrimSuffix(saved, ".") + ", " + TierName(t) + "."
 	}

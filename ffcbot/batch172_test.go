@@ -254,12 +254,12 @@ func TestB172SaidWinner(t *testing.T) {
 func TestB172SaidWinnerPostgres(t *testing.T) {
 	b, fd, s, serve, now := serverResultsBot(t)
 	ctx := context.Background()
-	serve(result(1, 9003, 1, 5, 6, 5, "ko", "02:15"), result(2, 9003, 2, 5, 6, 5, "ko", "02:15"))
+	serve(result(1, 9003, 1, 5, 6, 5, "ko", "02:15"), result(2, 9003, 2, 5, 6, 5, "giveup", "02:15")) // batch 177: only a guess; a clear score is taken (TestExactScorePostgres)
 	*now = time.Date(2026, 12, 23, 3, 0, 0, 0, time.UTC)
 	b.pollBattles()
 	b.pollServerResults()
 	m, err := s.Match(ctx, 9003)
-	if err != nil || m.ServerShown != "2-0-0-0-0-0" {
+	if err != nil || m.ServerShown != "1-0-0-0-1-0" {
 		t.Fatal(m, err)
 	}
 	b.onInteraction(b.s, button(testMain, member("111"), "ux:q:9003:won:none"))

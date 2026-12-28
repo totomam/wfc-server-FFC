@@ -54,7 +54,7 @@ func ServerClaim(m *Match, tier string) (claim string, guess, ok bool) {
 }
 
 // saidWinner: the other player's answer theirs only says who won ("I won" is saved as 1–0) and the server's claim names the
-// same winner. Confirming the exact score would then turn two answers that agree into "Scores differ" and a mod's work, so
+// same winner. Batch 177: with a clear server score the answer has become that score (fitClaim); this is for a guess. Confirming the exact score would then turn two answers that agree into "Scores differ" and a mod's work, so
 // Agree is the only button, as before batch 172. A tournament set has no such card: a 1–0 there is a score.
 func saidWinner(m *Match, theirs, claim string) bool {
 	sc, ok := ParseClaim(theirs)

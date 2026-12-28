@@ -29,15 +29,19 @@ func (m *Match) TeamTier() (tier string, known bool) {
 	return t, ok
 }
 
-// fitClaim is claim with the teams' tier when it is known.
+// fitClaim is claim with the teams' tier when it is known, and with the exact score when it only says who won (or a draw) and
+// the server's clear score says the same.
 func (m *Match) fitClaim(claim string) string {
+	if exact, guess, ok := ServerClaim(m, ClaimTier(claim)); ok && !guess && saidWinner(m, claim, exact) {
+		return exact
+	}
 	if t, known := m.TeamTier(); known {
 		return ClaimWithTier(claim, t)
 	}
 	return claim
 }
 
-// fitReport puts the teams' tier in the answers and the result m has. Answers that only had different tiers agree then.
+// fitReport brings the answers and the result m has in line with fitClaim. Answers that only had different tiers agree then.
 func (m *Match) fitReport(now time.Time) {
 	r := &m.Report
 	r.ClaimA, r.ClaimB = m.fitClaim(r.ClaimA), m.fitClaim(r.ClaimB)
