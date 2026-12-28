@@ -981,11 +981,9 @@ or locations, self-hosted, no privileged intents.
   Enemy AZ, ↑/↓ %); the crit chance (and the one with type advantage when it differs); the tier note; the medal as
   the thumbnail (`attachment://medal.png`, 128 px nearest-neighbour, gold rim with a gold fossil); footer "Stats from
   the game data (FFC decomp project)".
-- **Model picture** (added before release): the main card's big image is the vivosaur's 3D model as rendered by the
-  decomp (about 45° from the side, 18° from above, transparent; `attachment://model.png`), downscaled offline from
-  512 to 256 px with a 2x2 box average and embedded in `data/model/<row>.png` (204 files, one per dex row, about
-  7 MB). The super evolutions (rows 150-179) are the decomp's fixed re-renders (the first renders repeated one
-  picture across several rows); every vivosaur shows its own model. The Skills and More pages carry the medal only.
+- **Model picture**: the main card's big image is the vivosaur's 3D model (`attachment://model.png`), embedded in
+  `data/model/<row>.png` (204 files, one per dex row, about 2 MB). Since batch 180 these are 220x180 pictures in the style of
+  paleo.gg, where Gorgo, Cerato, Carno and Oloro come from. The Skills and More pages carry the medal only.
 - **Buttons** (`vivo:<page>:<row>:<rank>:<fossil>`): Stats, Skills, More; on the stats page a Rank select (1, 5, 10,
   12, 15, 20: stats and support at that rank, e.g. Blitzigon rank 1 gold "LP **157** +100") and a Fossil select (only when the vivosaur can
   hold more than one). A press on the public card answers with a private card for whoever pressed; a press on a
