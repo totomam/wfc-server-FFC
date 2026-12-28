@@ -1067,8 +1067,8 @@ Owner: "Can you reformat the skills and other pages to be much cleaner?" (a phon
 text wall with a 3-line legend); "No emojis, they are cringe. Use only in game elements". Code: vivo.go, vivo_emoji.go.
 - **Skills page**: one field per skill (inline=false, top-down on phones), no legend. Name `Tyrant's Roar` (no learn rank: the Rank select shows what is known at each rank); a status has its icon in front (data/ui/st_*.png);
   value two short lines: `200 FP · Power 176` (power left out for 0/1-power and utility skills), then the target and the effect in plain words (`1 enemy · Scare 40%`, `All enemies (AZ+SZ)`, `Allies ·
-  heals from ally LP`, `1 teammate · Harden: raises Defense`), and `can't be countered` only on damaging hits on
-  enemies that can't be. The team skill is its own field, `Team: Tyrant's Breath`.
+  heals from ally LP`, `1 teammate · Harden: raises Defense`), and `Counterable` only on damaging hits on
+  enemies that can be countered. The team skill is its own field, `Team: Tyrant's Breath`.
 - **Power at the selected rank** (owner: "Instead of giving the stat at rank 20 why not just have the number accurate
   to whatever level is selected? The default is 20"): one number per skill, the skill's power + the Attack at the
   card's rank and fossil (score 100), as the game's info panel shows it (= the data's shown_power_rank20 at rank 20
@@ -1105,7 +1105,7 @@ text wall with a 3-line legend); "No emojis, they are cringe. Use only in game e
   words (LP, Atk, Def, Acc, Spd, Rank, the element). Arrows (↑ ↓ →) and "·" stay (punctuation).
 - **Fossil select**: `Gold`, `Silver (arms)`; the ≈ on the silver part names stays only on the Stats page's fossil
   line. The Stats page is otherwise unchanged (its ❤️/⚔️… fallback labels are gone with the emoji rule).
-- **Dropped**: the Skills legend; the "counterable (not by Auto Counter)" nuances (only "can't be countered" for
+- **Dropped**: the Skills legend; the "counterable (not by Auto Counter)" nuances (only "Counterable" for
   damaging hits); the More page's museum line and the item name "Miraculous Fossil Rock" / "a silver fossil turns it
   back" (the field says "gold fossil"); dex text past 2 sentences.
 - Tests: batch25_test.go TestBatch26Pages (every dex row x 3 pages x emojis on/off: limits, Skills/More as fields of at
