@@ -29,6 +29,7 @@ type Bot struct {
 	now     func() time.Time
 
 	battlesRead atomic.Pointer[time.Time] // batch 124: battlesReadAt (serverresults.go)
+	pastDue     atomic.Bool               // batch 177: older battles to add (pastbattles.go)
 
 	mu     sync.Mutex // match state changes (buttons, mod actions, ticker) one at a time
 	postMu sync.Mutex // battle posts one at a time (the poll loop and the retry in tick)
@@ -2054,6 +2055,7 @@ func (b *Bot) pollLinks() {
 		switch st.State {
 		case "linked":
 			b.event(ctx, EventLinkDone, 0, r.GuildID)
+			b.pastDue.Store(true)                                                         // batch 177: pastbattles.go
 			if _, err := b.store.SetHomeIfNone(ctx, r.DiscordID, r.GuildID); err != nil { // batch 21: home = where they linked
 				log.Printf("home server of %s: %v", r.DiscordID, err)
 			}
