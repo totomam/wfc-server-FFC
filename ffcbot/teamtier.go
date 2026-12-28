@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// Batch 177 (bot overhaul step 5, owner 2026-12-21: "session tier = highest-tier vivosaur on either team"): once the game
+// Batch 177 (bot overhaul step 5): the tier of a match is that of the highest-tier vivosaur on either team. Once the game
 // server's results of a match have settled, the match's tier comes from the teams that battled, by the mods' tier list. It
 // takes the place of the tier the players pick, so two answers with the same score and another tier are the same answer.
 // Without the server's results everything is as before. A mod's own choice (fix a score) always stays.

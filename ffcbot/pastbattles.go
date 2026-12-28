@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// Batch 177 (owner 2026-12-21: "backfill results when a player links Discord later"): once both players of an older match are
+// Batch 177: once both players of an older match are
 // linked, the match is added to their match list and casual record, with what the game server saw. Like every casual match it
 // is not posted, asks for no score, pings nobody and gives no rating or XP. Only matches the server recorded and replayed.
 //
