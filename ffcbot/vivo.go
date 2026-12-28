@@ -454,7 +454,7 @@ func teamGroupsText(d *VivoData) string {
 func skillDamages(s VivoSkill) bool { return s.Target.Side == "enemy" && s.Power >= 1 }
 
 // skillField: one skill as a field: "Name" and two short lines: "200 FP · Power 176"
-// (damaging skills only, skillDamages), then "1 enemy · Scare 40%" (target, effect, "can't be countered" for damaging skills that can't be). atk = the Attack at the card's
+// (damaging skills only, skillDamages), then "1 enemy · Scare 40%" (target, effect, "Counterable" for damaging skills that can be countered). atk = the Attack at the card's
 // rank and fossil: the power shown is the skill's power + that Attack, as the game's info panel shows it (batch 26,
 // owner: "have the number accurate to whatever level is selected"; at rank 20 with the default fossil it equals the
 // data's shown_power_rank20; team skills get no team multiplier, as before).
@@ -475,8 +475,8 @@ func skillField(s VivoSkill, label string, atk int) *discordgo.MessageEmbedField
 		}
 		second = append(second, e)
 	}
-	if skillDamages(s) && !s.Counterable {
-		second = append(second, "can't be countered")
+	if skillDamages(s) && s.Counterable {
+		second = append(second, "Counterable")
 	}
 	return vivoField(name, first+"\n"+strings.Join(second, " · "))
 }

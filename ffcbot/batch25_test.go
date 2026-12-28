@@ -295,11 +295,11 @@ func TestBatch25Selects(t *testing.T) {
 	// Skills and More from the public card.
 	b.onInteraction(b.s, button(testMain, member("5"), "vivo:skills:159:20:gold"))
 	out = sentText(fd.take())
-	for _, w := range []string{`"name":"Blitzigon Blade","value":"120 FP · Power 124\n1 enemy"`,
-		`"name":"Blitzigon Beam","value":"200 FP · Power 146\n1 enemy · Rotate 80% · can't be countered"`,
-		`"name":"Blitzigon Bore","value":"350 FP · Power 174\n1 enemy · Excite 100%"`,
+	for _, w := range []string{`"name":"Blitzigon Blade","value":"120 FP · Power 124\n1 enemy · Counterable"`,
+		`"name":"Blitzigon Beam","value":"200 FP · Power 146\n1 enemy · Rotate 80%"`,
+		`"name":"Blitzigon Bore","value":"350 FP · Power 174\n1 enemy · Excite 100% · Counterable"`,
 		`"name":"Harden","value":"15 FP\n1 teammate · Harden: raises Defense"`,
-		`"name":"Team: Blitz Cleave","value":"810 FP · Power 250 / 150 / 75 (3 / 2 / 1 standing)\nAll enemies (AZ+SZ) · can't be countered"`,
+		`"name":"Team: Blitz Cleave","value":"810 FP · Power 250 / 150 / 75 (3 / 2 / 1 standing)\nAll enemies (AZ+SZ)"`,
 		"Rank 20 · Gold fossil · Stats from the game data", `"custom_id":"vivo:rank-skills:159:20:gold"`, `"flags":64`, `"disabled":true`} {
 		if !strings.Contains(out, w) {
 			t.Fatal(w, out)
@@ -666,7 +666,7 @@ func TestBatch26SkillPower(t *testing.T) {
 		}
 		return ""
 	}
-	if f := field(20, "silver_arms", "Scare Tactics"); !strings.HasPrefix(f, "200 FP · Power 176\n1 enemy · Scare 40%|Rank 20 · Silver fossil (arms) · Stats from") {
+	if f := field(20, "silver_arms", "Scare Tactics"); !strings.HasPrefix(f, "200 FP · Power 176\n1 enemy · Scare 40% · Counterable|Rank 20 · Silver fossil (arms) · Stats from") {
 		t.Fatal(f)
 	}
 	r1, _ := d.StatsAt(1, "silver_arms", 100)
@@ -718,7 +718,7 @@ func TestBatch26SkillPower(t *testing.T) {
 			tot, _ := d.StatsAt(20, d.DefaultFossil, 100)
 			f := skillField(s, "", tot.Atk)
 			if s.Power != 1 || !skillDamages(s) || !strings.Contains(f.Value, fmt.Sprintf(" · Power %d\n", s.ShownPowerRank20)) ||
-				strings.Contains(f.Value, "can't be countered") == s.Counterable {
+				strings.Contains(f.Value, "Counterable") != s.Counterable {
 				t.Fatal(name, skill, f.Value)
 			}
 		}
@@ -1001,7 +1001,7 @@ func TestVivoStatusIcons(t *testing.T) {
 			out = page(v, "skills")
 		}
 	}
-	if !strings.Contains(out, "Nightmare Combo\n300 FP · Power 164\n1 enemy · <:ffc_st_scare:1234567890123456789> Scare 50%") {
+	if !strings.Contains(out, "Nightmare Combo\n300 FP · Power 164\n1 enemy · <:ffc_st_scare:1234567890123456789> Scare 50% · Counterable") {
 		t.Fatal(out)
 	}
 }
