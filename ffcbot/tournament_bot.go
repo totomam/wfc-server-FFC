@@ -55,6 +55,7 @@ var tournamentAdminCommand = &discordgo.ApplicationCommand{
 				{Type: discordgo.ApplicationCommandOptionBoolean, Name: "bracket_reset", Description: "Double elimination: play the grand final again if the losers-bracket player wins it"},
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "check_in_minutes", Description: "Check-in before the start (0 = none)", MinValue: ptrF(0), MaxValue: 1440},
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "noshow_minutes", Description: "Minutes to select Ready once a set opens; a no-show loses to a ready opponent (0 = off)", MinValue: ptrF(0), MaxValue: 1440},
+				{Type: discordgo.ApplicationCommandOptionString, Name: "tier_limit", Description: "The highest tier allowed; mods are told if a team breaks it", Choices: tierChoices("No limit")}, // batch 177
 			}},
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "start", Description: "Close sign-ups, seed and post the bracket (asks first)"},
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "manage", Description: "The tournament card: edit, players, check-in, sets (step by step)"}, // batch 59
@@ -154,6 +155,7 @@ func (b *Bot) tCreate(i *discordgo.InteractionCreate, g *GuildConfig, opts []*di
 	if t.Seeding == "" {
 		t.Seeding = "elo"
 	}
+	t.TierLimit, _ = parseTierCode(optString(opts, "tier_limit"))
 	if t.Name != "" && (t.Format == "" || t.BestOf == 0) {
 		b.createCardFromCommand(i, g, t, optString(opts, "signup_deadline"), optString(opts, "starts_at"), hasOpt(opts, "bracket_reset"))
 		return

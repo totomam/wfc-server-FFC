@@ -244,7 +244,11 @@ func (b *Bot) settleSaw(id int64, saw string) {
 		return
 	}
 	m, err := b.store.Match(ctx, id)
-	if err != nil || m.ServerShown != saw || m.Decided() {
+	if err != nil || m.ServerShown != saw {
+		return
+	}
+	b.checkTierLimit(ctx, m) // batch 177: a tournament set
+	if m.Decided() {
 		return
 	}
 	prev, was := m.Report.State, m.Report

@@ -15,6 +15,8 @@ import (
 const schemaTeamTier = `
 -- server_tier: '' = not known, 'none' = no format tier, else the tier (tiers44.go FormatTiers).
 ALTER TABLE matches ADD COLUMN IF NOT EXISTS server_tier text NOT NULL DEFAULT '';
+-- tier_flagged: the mods were told that a team broke the tournament's tier limit (tierlimit.go).
+ALTER TABLE matches ADD COLUMN IF NOT EXISTS tier_flagged boolean NOT NULL DEFAULT false;
 `
 
 // TeamTier: the tier of the teams the server saw in m ("" = no format tier); known=false: the players' pick counts. A
