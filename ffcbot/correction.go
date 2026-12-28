@@ -159,6 +159,9 @@ func FixTier(m *Match, opt string) string {
 	if _, ok := ParseClaim(m.Report.Outcome); ok {
 		return ClaimTier(m.Report.Outcome)
 	}
+	if t, known := m.TeamTier(); known { // batch 177
+		return t
+	}
 	if ta := ClaimTier(m.Report.ClaimA); ta != "" && ta == ClaimTier(m.Report.ClaimB) {
 		return ta
 	}

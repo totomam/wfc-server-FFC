@@ -90,13 +90,19 @@ func ResultPicker(m *Match) (string, []discordgo.MessageComponent) {
 
 // ResultPickerTier: the who-won card with tier selected ("" = no tier): the pick buttons, then the tier select.
 func ResultPickerTier(m *Match, tier string) (string, []discordgo.MessageComponent) {
+	if t, known := m.TeamTier(); known { // batch 177: also for a card from before it was known
+		tier = t
+	}
 	id := strconv.FormatInt(m.ID, 10)
 	btn := func(label, pick string, style discordgo.ButtonStyle) discordgo.MessageComponent {
 		return discordgo.Button{Label: label, Style: style, CustomID: uxPrefix + "q:" + id + ":" + pick + ":" + tierCode(tier)}
 	}
 	// Owner (batch 44): plain and short; the post the card belongs to already names the match.
 	text := "**Who won?**\n"
+	_, known := m.TeamTier()
 	switch {
+	case known: // batch 177: nothing to pick
+		text += "Tier: **" + TierName(tier) + "** (from the teams)"
 	case tier == "":
 		text += "Tier: none (pick one below if you played a tier)"
 	case tier == m.BoardTier:
@@ -105,7 +111,7 @@ func ResultPickerTier(m *Match, tier string) (string, []discordgo.MessageCompone
 		text += "Tier: **" + tier + "**"
 	}
 	text += "\n-# Optional: add the exact battle score after."
-	return text, []discordgo.MessageComponent{
+	comps := []discordgo.MessageComponent{
 		discordgo.ActionsRow{Components: []discordgo.MessageComponent{
 			btn("I won", pickWon, discordgo.SuccessButton),
 			btn("They won", pickLost, discordgo.PrimaryButton),
@@ -117,6 +123,10 @@ func ResultPickerTier(m *Match, tier string) (string, []discordgo.MessageCompone
 			Options: TierSelectOptions(tier),
 		}}},
 	}
+	if known {
+		comps = comps[:1]
+	}
+	return text, comps
 }
 
 // ResultPickerFor: the who-won card for side, with tier; when the other player (otherName) already answered something
@@ -177,6 +187,9 @@ func countsButtonTier(id int64, tier string) discordgo.MessageComponent {
 func ReportTier(m *Match, side string) string {
 	if m.TID != 0 {
 		return ""
+	}
+	if t, known := m.TeamTier(); known { // batch 177
+		return t
 	}
 	mine, other := m.Report.ClaimA, m.Report.ClaimB
 	if side == ClaimB {

@@ -1623,6 +1623,7 @@ func (b *Bot) applyClaimWith(i *discordgo.InteractionCreate, id int64, side stri
 	if claim == claimKeep {
 		return false
 	}
+	claim = m.fitClaim(claim) // batch 177: the teams' tier
 	// Batch 21: 24 h for everyone; Answer keeps the window the session has (48 h only for matches recorded with
 	// long_window before batch 21).
 	if !m.Report.Answer(side, claim, b.now()) {
