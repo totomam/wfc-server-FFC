@@ -29,6 +29,7 @@ func main() {
 		log.Fatalf("config: %v", err)
 	}
 	RankXP = cfg.RankTable()
+	commands = commandsFor(cfg, commands) // batch 178: /video only with replay_videos
 	token, err := readSecret("discord-token", cfg.TokenFile)
 	if err != nil {
 		log.Fatalf("token: %v", err)

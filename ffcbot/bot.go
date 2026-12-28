@@ -438,6 +438,8 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 			b.cmdTierList(i)
 		case "vivo": // batch 25: vivo.go
 			b.cmdVivo(i, d.Options)
+		case "video": // batch 178: video.go
+			b.cmdVideo(i)
 		}
 	case discordgo.InteractionApplicationCommandAutocomplete:
 		if d := i.ApplicationCommandData(); d.Name == "code" {
@@ -484,6 +486,8 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 			b.onDNSSelect(i)
 		case strings.HasPrefix(id, tierListPrefix):
 			b.onTierListButton(i) // batch 22 buttons on old messages: tierlist.go
+		case strings.HasPrefix(id, videoPrefix): // batch 178: video.go
+			b.onVideoPick(i)
 		case strings.HasPrefix(id, vivoPrefix):
 			b.onVivoComponent(i, id) // batch 25: vivo.go
 		}
