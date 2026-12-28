@@ -522,6 +522,10 @@ func TestPrivacyVideo(t *testing.T) {
 		!strings.Contains(on, "<b>Anyone with the link of a replay video:</b>") || !strings.Contains(on, "<b>対戦の動画のリンクを知っている人：</b>") || strings.Contains(on, "{{") {
 		t.Error("missing while on", n)
 	}
+	if strings.Count(off, "Version 2 ") != 1 || strings.Contains(off, "Version 3") || strings.Contains(off, "第 3 版") || strings.Count(on, "Version 3") != 2 ||
+		strings.Count(on, "第 3 版") != 2 || !strings.Contains(on, "Version 2, December 26") {
+		t.Error("the version of the policy")
+	}
 	cfg.On, cfg.Keep = true, 30*time.Hour
 	if p := ffcPrivacyPage(365); !strings.Contains(p, "the video 30 hours") {
 		t.Error("30 hours")
