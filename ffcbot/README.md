@@ -4,7 +4,7 @@ Separate Go module (own `go.mod`, so the game server never links discordgo). It 
 through the loopback bot API (`/api/ffc/bot/*`, FFC.md "Discord bot data") and keeps its state in its own Postgres
 database. No privileged gateway intents; it cannot read chat.
 
-## Now (batch 168); everything below is the history, oldest first
+## Now (batch 177); everything below is the history, oldest first
 - **Players**: `/link`, `/settings` (unlink, Ranked or Casual, delete my data), `/profile`, `/code`, `/leaderboard`, `/tournament`,
   `/help` and the buttons on the bot's posts. There is no `/unlink` or `/forget-me` command any more.
 - **Mods** (the server's mod role, or Administrator): everything under `/mod`, also in the parts below that say "head mods" or
@@ -12,6 +12,16 @@ database. No privileged gateway intents; it cannot read chat.
   their own match, pair or tournament set, and can't unlink their own banned game.
 - **Owner only**: `/admin export` and `/admin mod-role`.
 - **What is stored**: `DataPolicyText()` in `data_policy.go`.
+- **The game server's results** (`serverresults.go`; a few minutes after a match, only for battles it recorded):
+  - The post shows the score, with **That's right** (`serverclaim.go`). "I won" becomes the exact score when the server's is clear.
+  - The tier is the highest tier of a vivosaur on either team, by the mods' tier list (`teamtier.go`). Nigo or a vivosaur that isn't
+    listed = no tier. Without results the players pick it.
+  - `server_finals` (`serverfinal.go`): a match whose battles all ended in a knockout becomes final by itself. `"auto"` (default) starts
+    after 10 decided matches that agree with the server and none that differs, and stops at the first one that differs; `"on"`,
+    `"off"`. Changed with SIGHUP.
+  - **That's wrong** on such a score: either player, 24 hours, once per match. It counts until a mod decides.
+  - Older matches of two linked players join their match lists as casual ones (`pastbattles.go`).
+  - A tournament can have a tier limit (`tierlimit.go`): the mods are told when a team is above it.
 - **Dates**: a mod can enter a match of the last 7 days. A set's deadline goes by **Ready** only while nothing was played; after that
   the mods decide.
 

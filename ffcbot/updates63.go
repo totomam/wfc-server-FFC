@@ -26,6 +26,7 @@ const FeatureListText = `Here is everything the FFC BOT can do. This post stays 
 
 **Playing**
 • Battles between linked players post by themselves. Just select **Agree**, or **Report score** if it's off.
+• The game server watches the battle, so the bot knows the score and the tier. Just select **That's right**.
 • Playing on the modded ROM? Your scores fill in on their own.
 • Looking for someone to play? Hop on the **Looking for a battle** board for 30 minutes to 2 hours, or turn on battle pings.
 • Want a specific opponent? Hold their name, then **Apps → Challenge to a battle**.
@@ -40,7 +41,7 @@ const FeatureListText = `Here is everything the FFC BOT can do. This post stays 
 • A weekly post shows the top players, the biggest upsets and new badges.
 
 **Tournaments**
-• Sign up right from the tournament post. Double elimination, Swiss and round robin.
+• Sign up right from the tournament post. Double elimination, Swiss and round robin, with a tier limit if the mods want one.
 • **My next set** tells you who you play and by when.
 • Turn on the **Tournament news** role to hear when sign-ups open.
 
