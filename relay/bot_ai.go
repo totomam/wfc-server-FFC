@@ -75,6 +75,8 @@ type aiDriver struct {
 	jp      bool // batch 91: the host is a JP console (nicknames up to 8 characters)
 	team    battlebot.Team
 	extras  [2]battlebot.Extra
+	names   map[int]string // batch 189: the vivosaurs' names by row number, for the current team (only the driver's goroutine); nil = a person plays
+	colours map[int]colour // batch 191: the same for their colours
 	name    string
 	ops     chan aiOp
 	quit    chan struct{}
@@ -82,6 +84,7 @@ type aiDriver struct {
 	mu       sync.Mutex
 	sim      battlebot.Sim
 	ready    bool
+	due      int      // batch 190: teams asked for (newTeam) and not built yet; what is ready until then is an older one
 	lobby    []byte   // 0x100b4 frame
 	setup    [][]byte // 0x100ba + 3x 0x100d1 bodies
 	err      string
@@ -189,10 +192,9 @@ func (d *aiDriver) teamTimeout() time.Duration { return max(2*d.timeout, 10*time
 func (d *aiDriver) teamRecords(rows, kaseki [3]int, seed uint32) ([][]byte, []byte, error) {
 	req := map[string]any{"op": "team", "side": botSide, "rows": rows[:], "kaseki": kaseki[:], "rank": 20,
 		"formation": d.team.Formation, "name": d.name, "seed": seed, "team_skill": 1}
-	// Batch 91 (owner): the vivosaurs carry the tournament player's name; ffc_replay 1.8 keeps the characters the DS
-	// font can draw, cuts to the region's length and falls back to the species' short name (older versions ignore it).
-	if d.team.Credit != "" {
-		req["nickname"] = d.team.Credit
+	// Batch 189: character names (bot_names.go). ffc_replay 1.8 keeps the characters the DS font can draw and cuts to the region's length.
+	if d.names != nil {
+		req["nicknames"] = []string{d.names[rows[0]], d.names[rows[1]], d.names[rows[2]]}
 	}
 	if d.jp {
 		req["region"] = "JP"
@@ -233,6 +235,11 @@ func (d *aiDriver) teamRecords(rows, kaseki [3]int, seed uint32) ([][]byte, []by
 			if i == 0 && len(b) != 0x34 || i > 0 && len(b) != 0x78 {
 				return nil, nil, fmt.Errorf("the AI's team message %d has length %#x", i, len(b))
 			}
+			if i > 0 {
+				if c, ok := d.colours[rows[i-1]]; ok {
+					c.paint(b)
+				}
+			}
 			out = append(out, b)
 		}
 		return out, lobby, nil
@@ -243,6 +250,9 @@ func (d *aiDriver) teamRecords(rows, kaseki [3]int, seed uint32) ([][]byte, []by
 // buildTeam makes the bot's setup messages and lobby preview for the match's team.
 func (d *aiDriver) buildTeam() error {
 	rng := rand.New(rand.NewSource(time.Now().UnixNano()))
+	if !d.person {
+		d.names, d.colours = newNames(d.five(), d.jp, rng), newColours(d.five(), rng)
+	}
 	setup, simLobby, err := d.teamRecords(d.team.Rows, d.team.Kaseki, rng.Uint32()|1)
 	if err != nil {
 		return err
@@ -429,7 +439,12 @@ func (d *aiDriver) do(op aiOp) error {
 		d.mu.Lock()
 		d.team, d.extras = op.team, op.extras
 		d.mu.Unlock()
-		return d.buildTeam()
+		if err := d.buildTeam(); err != nil {
+			return err
+		}
+		d.mu.Lock()
+		d.due--
+		d.mu.Unlock()
 	case aiChoose:
 		start := time.Now()
 		ask := map[string]any{"op": "choose", "side": botSide, "level": d.level,
@@ -752,6 +767,7 @@ func (d *aiDriver) msg(side int, body []byte) {
 func (d *aiDriver) newTeam(team battlebot.Team, extras [2]battlebot.Extra) {
 	d.mu.Lock()
 	d.ready = false
+	d.due++
 	d.mu.Unlock()
 	d.queue(aiOp{kind: aiTeam, team: team, extras: extras})
 }
@@ -808,7 +824,8 @@ func (d *aiDriver) take() *aiAnswer {
 func (d *aiDriver) teamReady() (lobby []byte, setup [][]byte, ok, setupOK bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.lobby, d.setup, d.ready, d.ready && !d.picking
+	ok = d.ready && d.due == 0
+	return d.lobby, d.setup, ok, ok && !d.picking
 }
 
 // pick queues a counter-pick against the host's lobby preview rows. The setup is held until it is made.

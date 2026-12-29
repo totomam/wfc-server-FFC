@@ -288,8 +288,9 @@ relay), `relay/bot.go` + `relay/bot_ai.go` (the bot itself, side 1). Everything 
 - Teams by tier (batch 184): `battle_bot_tier_teams` (""; ffc-assets `replay/bot_sets5.json`, lists "limit_F" to "limit_S+") = the bot
   brings a team of the tier the player used last, in friend battles and Battle with Anyone. A team's tier is that of its highest-tier
   vivosaur (the mods' list, `battlebot/tiers.go`: change it there when the mods change theirs). A player the bot has not seen (or not for
-  `battle_bot_remember_days`) gets B tier teams in Battle with Anyone and the whole pool in a friend battle. The change comes with the
-  next battle, a rematch included, never in the one being played. From Battle with Anyone only the tier is kept, in the same file. Read
+  `battle_bot_remember_days`) gets B tier teams in Battle with Anyone and the whole pool in a friend battle. Since batch 190 that is only
+  the team it has ready: the console shows its five first, and when they are of another tier the bot brings a team of theirs in that same
+  battle (by the tier alone, not by the vivosaurs). From Battle with Anyone only the tier is kept, in the same file. Read
   live; it goes before `battle_bot_strong_teams`. The privacy page describes it.
 - `battle_bot_avoid` (batch 160; [] = none): species (row numbers) that cost a three 20 points in the friend-battle pick and in the
   choice among remembered players' rosters. For species the bot does much worse with than the model says. Battle with Anyone keeps
@@ -309,7 +310,9 @@ relay), `relay/bot.go` + `relay/bot_ai.go` (the bot itself, side 1). Everything 
   over restarts in `state/bot_used_teams.json`; delete it to start over). `team` builds the bot's 0x100ba + 3x 0x100d1 (fielded `rows`/`kaseki`, the bot's name, a fresh seed per battle); the
   lobby 0x100b4 is the AI's own (batch 86) with the bot's name, (1,row) x5 at +0xd4 and the five 0x100d1 records at +0xf8:
   the fielded three first, then the roster's other two (`roster_rows`), or two borrowed from other pool teams. The
-  vivosaurs carry the team owner's bracket name (`credit_name`, else `player`) as their nickname.
+  vivosaurs carry names of characters from the game, drawn anew for every battle (batch 189, `relay/bot_names.go`;
+  `battle_bot_nicknames` and `battle_bot_nicknames_jp` = other lists, read live) and random colours (batch 191, off with
+  `battle_bot_plain_colours`): the recipe word at +0x10 of 0x100d1, the first of each lobby record.
 - Friend battles: GP status 6 (hosting) with a bot friend -> after the delay, the bot joins; a (human) mutual
   friend who is online gets 30 s to join first ("waiting to join: mutual friend N is online ..."). It never joins a room
   that has somebody in it. It looks every second for up to 10 minutes while the host keeps hosting (an old match with

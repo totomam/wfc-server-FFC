@@ -210,3 +210,38 @@ func TestTierRealFile(t *testing.T) {
 	}
 	t.Log("read in", time.Since(start))
 }
+
+// Batch 190: the five just shown decide, by their tier alone; a team of that tier that is ready stays.
+func TestSameTier(t *testing.T) {
+	tierSetup(t)
+	rng := rand.New(rand.NewSource(1))
+	ready := func(rows ...int) Team { return Team{Rows: [3]int(rows[:3]), Lobby: [5]int(rows)} }
+	b := ready(2, 6, 10, 33, 9)
+	for name, c := range map[string]struct {
+		five  [5]int
+		ready Team
+		want  string // "" = the one that is ready stays
+	}{
+		"the same tier":        {[5]int{45, 46, 40, 0, 0}, b, ""},
+		"an A team":            {[5]int{1, 2, 40, 6, 10}, b, "limit_A/1"},
+		"a C team":             {[5]int{9, 12, 40, 0, 0}, b, "limit_C/1"},
+		"one S+ vivosaur":      {[5]int{23, 2, 6, 10, 33}, b, "limit_S+/1"},
+		"no team of that tier": {[5]int{8, 2, 6, 10, 33}, b, ""}, // S: not in the test's file
+		"nothing readable":     {[5]int{}, b, ""},
+		"down again":           {[5]int{9, 12, 15, 17, 18}, ready(23, 93, 114, 117, 119), "limit_C/1"},
+	} {
+		got, extras, ok := SameTier(c.five, c.ready, rng)
+		if ok != (c.want != "") || got.ID != c.want {
+			t.Errorf("%s: %q, %v", name, got.ID, ok)
+		}
+		if ok && (got.Lobby != [5]int{got.Rows[0], got.Rows[1], got.Rows[2], extras[0].Row, extras[1].Row} || TierOf(got.Lobby[:]...) != TierOf(c.five[:]...)) {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+	c := ffcmatch.GetConfig()
+	c.BattleBotTierTeams = ""
+	ffcmatch.SetConfigForTest(c)
+	if _, _, ok := SameTier([5]int{1, 2, 40, 6, 10}, b, rng); ok {
+		t.Error("switched although off")
+	}
+}

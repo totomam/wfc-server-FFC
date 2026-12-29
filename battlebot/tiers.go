@@ -13,8 +13,10 @@ import (
 )
 
 // Batch 184: the bot brings a team of the tier its opponent plays. A team's tier is that of its highest-tier vivosaur, as in the
-// Discord bot. The bot goes by the last team it saw of a player, in a friend battle or Battle with Anyone, never by the one it is about
-// to play. A player it has not seen gets the B tier teams in Battle with Anyone and the whole pool in a friend battle.
+// Discord bot. The bot has a team ready before the player shows theirs, by the last team it saw of them, in a friend battle or Battle with
+// Anyone; a player it has not seen gets the B tier teams in Battle with Anyone and the whole pool in a friend battle.
+// Batch 190 (owner): the console shows its five before the bot has to. If they are of another tier than the team that is ready, the bot
+// brings one of theirs (SameTier). It goes by the tier alone, not by the vivosaurs.
 
 // anyoneTier is the tier for Battle with Anyone against a player the bot has not seen.
 const anyoneTier = "B"
@@ -176,4 +178,21 @@ func tierTeam(host uint32, rng *rand.Rand, anyone bool) (Team, bool) {
 		return Team{}, false
 	}
 	return nextTeam(teams, rng), true
+}
+
+// SameTier is a team of the tier of five, the vivosaurs the player has just shown, to bring instead of ready. ok = false: ready is of that
+// tier, or the file has no such team, or battle_bot_tier_teams is off.
+func SameTier(five [5]int, ready Team, rng *rand.Rand) (t Team, extras [2]Extra, ok bool) {
+	tier := TierOf(five[:]...)
+	if tier == "" || tier == TierOf(ready.Lobby[:]...) {
+		return t, extras, false
+	}
+	teams := teamsOfTier(tier)
+	if len(teams) == 0 {
+		return t, extras, false
+	}
+	t = nextTeam(teams, rng)
+	extras = [2]Extra{t.Bench[0], t.Bench[1]}
+	t.Lobby = [5]int{t.Rows[0], t.Rows[1], t.Rows[2], extras[0].Row, extras[1].Row}
+	return t, extras, true
 }
