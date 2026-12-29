@@ -83,6 +83,7 @@ type aiDriver struct {
 	mu       sync.Mutex
 	sim      battlebot.Sim
 	ready    bool
+	due      int      // batch 190: teams asked for (newTeam) and not built yet; what is ready until then is an older one
 	lobby    []byte   // 0x100b4 frame
 	setup    [][]byte // 0x100ba + 3x 0x100d1 bodies
 	err      string
@@ -432,7 +433,12 @@ func (d *aiDriver) do(op aiOp) error {
 		d.mu.Lock()
 		d.team, d.extras = op.team, op.extras
 		d.mu.Unlock()
-		return d.buildTeam()
+		if err := d.buildTeam(); err != nil {
+			return err
+		}
+		d.mu.Lock()
+		d.due--
+		d.mu.Unlock()
 	case aiChoose:
 		start := time.Now()
 		ask := map[string]any{"op": "choose", "side": botSide, "level": d.level,
@@ -755,6 +761,7 @@ func (d *aiDriver) msg(side int, body []byte) {
 func (d *aiDriver) newTeam(team battlebot.Team, extras [2]battlebot.Extra) {
 	d.mu.Lock()
 	d.ready = false
+	d.due++
 	d.mu.Unlock()
 	d.queue(aiOp{kind: aiTeam, team: team, extras: extras})
 }
@@ -811,7 +818,8 @@ func (d *aiDriver) take() *aiAnswer {
 func (d *aiDriver) teamReady() (lobby []byte, setup [][]byte, ok, setupOK bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.lobby, d.setup, d.ready, d.ready && !d.picking
+	ok = d.ready && d.due == 0
+	return d.lobby, d.setup, ok, ok && !d.picking
 }
 
 // pick queues a counter-pick against the host's lobby preview rows. The setup is held until it is made.

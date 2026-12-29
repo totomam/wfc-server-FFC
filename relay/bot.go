@@ -339,12 +339,13 @@ func (b *botSession) game(out *[]outPacket, id uint32, body []byte, now time.Tim
 			// host's real setup). Battle with Anyone has no pick screen: the pool's strongest three, as listed.
 			if b.person != nil {
 				b.askThree(body)
-			} else if !b.m.Anyone {
-				if opp, ok := battlebot.LobbyRows(body); ok {
+			} else if opp, ok := battlebot.LobbyRows(body); ok {
+				b.sameTier(opp) // batch 190
+				if !b.m.Anyone {
 					b.ai.pick(b.p.pidA, opp)
-				} else {
-					b.ai.setPickNote("no counter-pick: the host's preview was not readable")
 				}
+			} else if !b.m.Anyone {
+				b.ai.setPickNote("no counter-pick: the host's preview was not readable")
 			}
 			b.sendWanted(out)
 		}
@@ -747,6 +748,26 @@ func (b *botSession) nextTeam() {
 		rc.botRows, rc.botLobby, rc.botRoster = append([]int(nil), team.Rows[:]...), append([]int(nil), team.Lobby[:]...), team.Roster
 	}
 	logging.Info("RELAY", b.label(), aurora.Cyan(b.p.pidB), "brings team", team.ID, "for the rematch")
+}
+
+// sameTier brings a team of the tier of five, which the host has just shown, if the one that is ready is of another.
+func (b *botSession) sameTier(five [5]int) {
+	team, extras, ok := battlebot.SameTier(five, b.team, b.rng)
+	if !ok {
+		return
+	}
+	logging.Info("RELAY", b.label(), aurora.Cyan(b.p.pidB), "brings team", team.ID, "instead of", b.team.ID+": the host's tier")
+	b.team = team
+	b.ai.newTeam(team, extras)
+	if rc := b.p.rec; rc != nil {
+		if n := len(rc.botTeams); n > 0 {
+			rc.botTeams = append(rc.botTeams[:n-1:n-1], team.ID)
+		}
+		if rc.botTeam != "" && len(rc.botTeams) == 1 {
+			rc.botTeam = team.ID
+		}
+		rc.botRows, rc.botLobby, rc.botRoster = append([]int(nil), team.Rows[:]...), append([]int(nil), team.Lobby[:]...), team.Roster
+	}
 }
 
 // closeLater ends the session with a GT2 Close after botCloseDelay.
