@@ -137,6 +137,7 @@ type botSession struct {
 	actorKnown bool      // whose command it is, once known
 	botActs    bool      // ... and it is the bot's
 	hostSetup  int       // host 0x100d1 seen in this battle
+	hostRows   [3]int    // the species of those (0x100d1)
 	setupAt    time.Time // the host's 0x100ba of this battle
 	rank       byte      // the rank in it: the lower of both players' (decomp); it sets the FP per turn
 	plan       [][]byte  // AI-chosen messages still to send, one per bot command
@@ -364,8 +365,12 @@ func (b *botSession) game(out *[]outPacket, id uint32, body []byte, now time.Tim
 			return
 		}
 		b.ai.msg(0, body)
+		b.hostRows[b.hostSetup] = setupRow(body)
 		b.hostSetup++
 		if b.hostSetup == 3 {
+			if b.person == nil && b.m.Anyone { // batch 184: for the next team; a friend battle has the preview
+				battlebot.Saw(b.p.pidA, b.hostRows[:]...)
+			}
 			b.bundleWanted = true
 			b.sendWanted(out)
 		}
@@ -476,6 +481,14 @@ func (b *botSession) roundLimit(out *[]outPacket) bool {
 // hostActs records that the current command is the host's.
 func (b *botSession) hostActs() {
 	b.actorKnown, b.botActs, b.cmdOpen = true, false, false
+}
+
+// setupRow is the species in a 0x100d1 body, the low byte of the word 16 bytes before its end (US +0x68, JP +0x58); 0 = not readable.
+func setupRow(body []byte) int {
+	if len(body) < 0x60 {
+		return 0
+	}
+	return int(body[len(body)-16])
 }
 
 // startBattle takes the host's 0x100ba (the start of its setup) and resets the battle state. The bot answers with its

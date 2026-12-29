@@ -1,0 +1,179 @@
+package battlebot
+
+import (
+	"encoding/json"
+	"math/rand"
+	"os"
+	"slices"
+	"strconv"
+	"sync"
+
+	"wwfc/ffcmatch"
+	"wwfc/logging"
+)
+
+// Batch 184: the bot brings a team of the tier its opponent plays. A team's tier is that of its highest-tier vivosaur, as in the
+// Discord bot. The bot goes by the last team it saw of a player, in a friend battle or Battle with Anyone, never by the one it is about
+// to play. A player it has not seen gets the B tier teams in Battle with Anyone and the whole pool in a friend battle.
+
+// anyoneTier is the tier for Battle with Anyone against a player the bot has not seen.
+const anyoneTier = "B"
+
+// tierRows are the vivosaurs (row numbers) of each tier, lowest tier first: the mods' tier list of December 2026. D* counts as D; Nigo,
+// which is above every limit, as S+.
+var tierRows = []struct {
+	tier string
+	rows []int
+}{
+	{"F", []int{40, 42, 43, 185, 186, 188, 189, 198}},
+	{"E", []int{5, 7, 29, 30, 32, 62, 76, 88, 127, 146, 181, 182, 183, 184, 187, 192, 205, 206, 207, 208}},
+	{"D", []int{3, 4, 11, 13, 14, 19, 20, 21, 24, 26, 31, 34, 35, 51, 52, 54, 70, 71, 74, 83, 86, 89, 96, 105, 110, 149, 168, 169,
+		170, 191, 195, 197, 199, 204, 209}},
+	{"C", []int{9, 12, 15, 17, 18, 27, 28, 37, 38, 39, 41, 44, 59, 82, 84, 95, 100, 106, 107, 108, 125, 126, 131, 134, 171, 200}},
+	{"B", []int{2, 6, 10, 33, 45, 46, 49, 50, 53, 55, 61, 67, 68, 69, 75, 78, 80, 81, 85, 87, 91, 97, 103, 109, 112, 118, 122, 124,
+		130, 138, 139, 140, 144, 147, 148, 151, 159, 193, 194, 202, 203}},
+	{"A", []int{1, 22, 25, 36, 47, 48, 56, 60, 63, 64, 66, 72, 77, 90, 94, 98, 99, 101, 102, 111, 116, 121, 129, 132, 135, 136, 141, 143,
+		150, 153, 155, 157, 163, 164, 165, 166, 167, 173, 174, 175, 176, 177, 180, 190, 196}},
+	{"S", []int{8, 16, 57, 58, 65, 73, 79, 92, 104, 113, 115, 120, 123, 128, 133, 142, 145, 154, 156, 158, 161, 172, 179, 201, 210}},
+	{"S+", []int{23, 93, 114, 117, 119, 137, 152, 160, 162, 178}},
+}
+
+// tierIndex: row number -> position in tierRows.
+var tierIndex = func() map[int]int {
+	m := map[int]int{}
+	for i, t := range tierRows {
+		for _, r := range t.rows {
+			m[r] = i
+		}
+	}
+	return m
+}()
+
+// TierOf is the tier of a team: that of its highest-tier vivosaur. Empty slots (0) and unknown rows don't count; "" = none known.
+func TierOf(rows ...int) string {
+	best := -1
+	for _, r := range rows {
+		if i, ok := tierIndex[r]; ok {
+			best = max(best, i)
+		}
+	}
+	if best < 0 {
+		return ""
+	}
+	return tierRows[best].tier
+}
+
+var (
+	tierMu    sync.Mutex
+	tierKey   string
+	tierTeams map[string][]Team
+)
+
+// teamsOfTier are the teams of battle_bot_tier_teams for tier (ffc-assets replay/bot_sets5.json, the lists "limit_F" to "limit_S+").
+// nil = switched off, not readable or no such list. The file is read again when it changes.
+func teamsOfTier(tier string) []Team {
+	c := ffcmatch.GetConfig()
+	if c.BattleBotTierTeams == "" || tier == "" {
+		return nil
+	}
+	st, err := os.Stat(c.BattleBotTierTeams)
+	if err != nil {
+		logging.Warn("BATTLEBOT", "Tier teams:", err)
+		return nil
+	}
+	key := c.BattleBotTierTeams + "\x00" + st.ModTime().String() + "\x00" + c.BattleBotCounterPickPath()
+	tierMu.Lock()
+	defer tierMu.Unlock()
+	if key != tierKey {
+		tierKey, tierTeams = key, readTierTeams(c.BattleBotTierTeams)
+	}
+	return tierTeams[tier]
+}
+
+func readTierTeams(path string) map[string][]Team {
+	data, err := os.ReadFile(path)
+	var lists map[string]json.RawMessage
+	if err == nil {
+		err = json.Unmarshal(data, &lists)
+	}
+	if err != nil {
+		logging.Warn("BATTLEBOT", "Tier teams:", err)
+		return nil
+	}
+	m, err := LoadTrioModel(ffcmatch.GetConfig().BattleBotCounterPickPath())
+	if err != nil {
+		m = nil // the first three of each team then
+	}
+	out, n := map[string][]Team{}, 0
+	for _, tr := range tierRows {
+		var sets []struct{ Rows, Kaseki []int }
+		if json.Unmarshal(lists["limit_"+tr.tier], &sets) != nil {
+			continue
+		}
+		var fives [][5]int
+		for _, s := range sets {
+			if len(s.Rows) == 5 {
+				fives = append(fives, [5]int(s.Rows))
+			}
+		}
+		for i, s := range sets {
+			if len(s.Rows) != 5 || TierOf(s.Rows...) != tr.tier {
+				logging.Warn("BATTLEBOT", "Tier teams: limit_"+tr.tier, "entry", i+1, "is not a team of five of that tier; skipped")
+				continue
+			}
+			if t, ok := strongTeam(s.Rows, s.Kaseki, bestThree(m, [5]int(s.Rows), fives)); ok {
+				t.ID = "limit_" + tr.tier + "/" + strconv.Itoa(i+1)
+				out[tr.tier] = append(out[tr.tier], t)
+				n++
+			}
+		}
+	}
+	logging.Notice("BATTLEBOT", "Tier teams:", n)
+	return out
+}
+
+// bestThree are the three of five, in its order, that do best on average against every three of fives: what the bot fields where it has
+// no preview to go by (Battle with Anyone). Without a model: the first three.
+func bestThree(m *TrioModel, five [5]int, fives [][5]int) []int {
+	if m == nil {
+		return five[:3]
+	}
+	avoid := ffcmatch.GetConfig().BattleBotAvoid
+	var best [3]int
+	top := -1e9
+	for _, a := range trios(five) {
+		sum, n := 0.0, 0
+		for _, f := range fives {
+			for _, b := range trios(f) {
+				sum += m.Predict(a, b)
+				n++
+			}
+		}
+		if v := sum/float64(max(n, 1)) - costOf(a, avoid); v > top {
+			best, top = a, v
+		}
+	}
+	var out []int
+	for _, r := range five {
+		if slices.Contains(best[:], r) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// tierTeam draws a team for host by the tier it plays; ok = false: switched off, or nothing to go by.
+func tierTeam(host uint32, rng *rand.Rand, anyone bool) (Team, bool) {
+	if ffcmatch.GetConfig().BattleBotTierTeams == "" {
+		return Team{}, false
+	}
+	tier := seenTier(host)
+	if tier == "" && anyone {
+		tier = anyoneTier
+	}
+	teams := teamsOfTier(tier)
+	if len(teams) == 0 {
+		return Team{}, false
+	}
+	return nextTeam(teams, rng), true
+}

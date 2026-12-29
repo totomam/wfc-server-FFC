@@ -1,0 +1,159 @@
+package battlebot
+
+import (
+	"math/rand"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"wwfc/ffcmatch"
+)
+
+// tierSetup is memorySetup with teams for the tiers C, B, A and S+.
+func tierSetup(t *testing.T) {
+	t.Helper()
+	memorySetup(t, 30, false)
+	c := ffcmatch.GetConfig()
+	p := filepath.Join(t.TempDir(), "tiers.json")
+	if err := os.WriteFile(p, []byte(`{"boss":[{"rows":[93,128,137,162,117],"kaseki":[904,904,904,904,904],"base_trio":[128,93,137]}],
+		"limit_C":[{"rows":[9,12,15,17,18],"kaseki":[904,904,904,904,900]}],
+		"limit_B":[{"rows":[2,6,10,33,9],"kaseki":[904,904,904,904,904]},{"rows":[45,46,49,50,53],"kaseki":[904,904,904,904,904]},{"rows":[55,61,67,68,12],"kaseki":[904,904,904,904,904]},
+			{"rows":[1,2,6,10,33],"kaseki":[904,904,904,904,904]},{"rows":[2,6,10],"kaseki":[904,904,904]},{"rows":[2,2,6,10,33],"kaseki":[904,904,904,904,904]}],
+		"limit_A":[{"rows":[1,22,25,36,2],"kaseki":[904,904,904,904,904]}],
+		"limit_S+":[{"rows":[23,93,114,117,119],"kaseki":[904,904,904,904,904]}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c.BattleBotTierTeams = p
+	ffcmatch.SetConfigForTest(c)
+}
+
+func TestTierOf(t *testing.T) {
+	for _, c := range []struct {
+		want string
+		rows []int
+	}{{"", nil}, {"", []int{0, 0, 999}}, {"F", []int{40, 42, 43}}, {"B", []int{40, 2, 0}}, {"A", []int{1, 2, 40}}, {"S+", []int{8, 23, 40}}} {
+		if got := TierOf(c.rows...); got != c.want {
+			t.Errorf("%v: %q, want %q", c.rows, got, c.want)
+		}
+	}
+	if len(tierIndex) != 210 {
+		t.Errorf("%d vivosaurs have a tier", len(tierIndex))
+	}
+	n := 0
+	for _, tr := range tierRows {
+		n += len(tr.rows)
+	}
+	if n != len(tierIndex) {
+		t.Error("a vivosaur is in two tiers")
+	}
+}
+
+func from(t *testing.T, host uint32, anyone bool, n int) map[string]int {
+	t.Helper()
+	rng := rand.New(rand.NewSource(1))
+	got := map[string]int{}
+	for i := 0; i < n; i++ {
+		tm := pickFor(t, host, rng, anyone)
+		got[tm.ID[:strings.Index(tm.ID, "/")]]++
+	}
+	return got
+}
+
+func only(t *testing.T, what string, got map[string]int, want string) {
+	t.Helper()
+	if len(got) != 1 || got[want] == 0 {
+		t.Errorf("%s: %v, want only %s", what, got, want)
+	}
+}
+
+func TestTierTeams(t *testing.T) {
+	tierSetup(t)
+	if n := len(teamsOfTier("B")); n != 3 { // the broken ones and the one with an A tier vivosaur don't count
+		t.Errorf("%d B teams", n)
+	}
+	only(t, "Anyone, not seen", from(t, 7, true, 6), "limit_B")
+	only(t, "friend, not seen", from(t, 7, false, 6), "pool")
+
+	Saw(7, 1, 2, 40)
+	only(t, "Anyone, after an A team", from(t, 7, true, 4), "limit_A")
+	only(t, "friend, after an A team in Anyone", from(t, 7, false, 4), "limit_A")
+	only(t, "Anyone, somebody else", from(t, 8, true, 4), "limit_B")
+	Saw(7, 9, 12, 40)
+	only(t, "Anyone, after a C team", from(t, 7, true, 4), "limit_C")
+	Saw(7, 0, 0, 0) // not readable: nothing changes
+	only(t, "Anyone, after an unreadable team", from(t, 7, true, 2), "limit_C")
+
+	Remember(7, [5]int{23, 2, 6, 10, 33})
+	only(t, "friend, after an S+ five", from(t, 7, false, 4), "limit_S+")
+	only(t, "Anyone, after an S+ five", from(t, 7, true, 4), "limit_S+")
+	Saw(7, 2, 6, 10) // back to B: the friend battle rosters change too
+	only(t, "friend, after a B team in Anyone", from(t, 7, false, 6), "limit_B")
+
+	Remember(9, [5]int{8, 2, 6, 10, 33}) // S: the file has no list for it
+	only(t, "friend, no teams for the tier", from(t, 9, false, 4), "pool")
+	only(t, "Anyone, no teams for the tier", from(t, 9, true, 4), "pool")
+
+	// what was kept before batch 184 has no tier
+	memMu.Lock()
+	memories[10] = &memory{Five: [5]int{1, 2, 6, 10, 33}, At: Now().Unix()}
+	memMu.Unlock()
+	only(t, "an old memory", from(t, 10, true, 3), "limit_A")
+}
+
+func TestTierTeamsOff(t *testing.T) {
+	tierSetup(t)
+	c := ffcmatch.GetConfig()
+	c.BattleBotTierTeams = ""
+	ffcmatch.SetConfigForTest(c)
+	Saw(7, 1, 2, 40)
+	if len(memories) != 0 {
+		t.Error("remembered while off")
+	}
+	Remember(7, [5]int{1, 2, 6, 10, 33})
+	only(t, "Anyone, off", from(t, 7, true, 4), "pool")
+	only(t, "friend, off", from(t, 7, false, 4), "pool")
+	c.BattleBotTierTeams = filepath.Join(t.TempDir(), "missing.json")
+	ffcmatch.SetConfigForTest(c)
+	only(t, "Anyone, no file", from(t, 7, true, 4), "pool")
+	only(t, "friend, no file", from(t, 7, false, 4), "pool")
+}
+
+func TestTierTeamsForgotten(t *testing.T) {
+	memorySetup(t, 30, false)
+	now := Now()
+	tierSetup(t)
+	Saw(7, 1, 2, 40)
+	only(t, "fresh", from(t, 7, true, 2), "limit_A")
+	Now = func() time.Time { return now.AddDate(0, 0, 31) }
+	only(t, "after 31 days", from(t, 7, true, 2), "limit_B")
+}
+
+// Battle with Anyone has no preview: the three with the best chance against the tier's other teams, in the file's order.
+func TestTierBestThree(t *testing.T) {
+	tierSetup(t)
+	if tm := teamsOfTier("B")[0]; tm.Rows != [3]int{10, 33, 9} || len(tm.Bench) != 2 || tm.ID != "limit_B/1" {
+		t.Errorf("%+v", tm) // in the test's model a higher row number is stronger
+	}
+}
+
+// With FFC_TIER_TEAMS (the real file): every list loads whole.
+func TestTierRealFile(t *testing.T) {
+	path := os.Getenv("FFC_TIER_TEAMS")
+	if path == "" {
+		t.Skip("FFC_TIER_TEAMS not set")
+	}
+	ffcmatch.SetConfigForTest(ffcmatch.Config{BattleBotTierTeams: path, BattleBotCounterPick: os.Getenv("FFC_PICK_MODEL_NPZ")})
+	ResetMemoryForTest()
+	defer func() { ffcmatch.SetConfigForTest(ffcmatch.Default); ResetMemoryForTest() }()
+	start := time.Now()
+	for tier, want := range map[string]int{"F": 2, "E": 2, "D": 3, "C": 13, "B": 13, "A": 21, "S": 19, "S+": 7} {
+		teams := teamsOfTier(tier)
+		if len(teams) != want {
+			t.Errorf("%s: %d teams, want %d", tier, len(teams), want)
+		}
+		t.Log(tier, len(teams), teams[0].Rows, teams[0].Bench)
+	}
+	t.Log("read in", time.Now().Sub(start))
+}

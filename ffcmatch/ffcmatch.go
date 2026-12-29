@@ -138,6 +138,10 @@ type Config struct {
 	// BattleBotStrongTeams (batch 155): the file with stronger teams (ffc-assets replay/bot_sets5.json) for players whose last five
 	// had two or more S or A tier vivosaurs; needs battle_bot_remember_days. "" = off.
 	BattleBotStrongTeams string `json:"battle_bot_strong_teams"`
+	// BattleBotTierTeams (batch 184): the file with teams for each tier limit (ffc-assets replay/bot_sets5.json, "limit_F" to
+	// "limit_S+"). The bot then brings a team of the tier the player used last (needs battle_bot_remember_days), and B tier teams to
+	// players it does not know in Battle with Anyone. "" = off. It goes before battle_bot_strong_teams.
+	BattleBotTierTeams string `json:"battle_bot_tier_teams"`
 	// BattleBotAISocket (batch 159): the unix socket of the AI's own service (deploy/ffc-bot-ai.socket). "" = the server starts
 	// battle_bot_sim itself. The service names its own program and data file.
 	BattleBotAISocket string `json:"battle_bot_ai_socket"`
