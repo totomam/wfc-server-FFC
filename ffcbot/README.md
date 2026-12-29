@@ -974,7 +974,7 @@ or locations, self-hosted, no privileged intents.
   13 icons (`icons/`, the crit one from paleo.gg) and the 32x32 medals (`medal/`, `medal_gold/`, 210 each). At start every roster row (204) must
   have its JSON row with the same number and short name; rows 193-198 (story duplicates) are never shown. The tier
   is NOT the JSON's: it comes from `vivosaur_tiers` (the mods' list, `/mod tier-set`).
-- **/vivo name:<vivosaur>** (public, 10 s per-user cooldown like /leaderboard; autocomplete: the roster by short or
+- **/vivo name:<vivosaur> [page:Stats|Skills|More]** (batch 192: the page everyone sees; Stats without it) (public, 10 s per-user cooldown like /leaderboard; autocomplete: the roster by short or
   long name, with the tier; the value is the short name). The card: title `#<number> <Short> (<Long>)`; the tier
   (or "Not on the tier list"), element, range and size (`Mid-Range / Large`); rank 20 with the default fossil (gold
   where the game allows it, else silver arms), each stat's total and, in brackets, `without the fossil + the fossil's bonus`; the crit chance right
