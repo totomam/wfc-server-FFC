@@ -11,6 +11,7 @@ import (
 func TestB164PlazaFill(t *testing.T) {
 	old := getPlazaTeams
 	defer func() { getPlazaTeams = old; ffcmatch.SetConfigForTest(ffcmatch.Default) }()
+	plazaForTest(t)
 	var all []database.SakeRecord
 	for i := int32(1); i <= 40; i++ {
 		all = append(all, plazaTeam(i, 100+i, 762, ""))

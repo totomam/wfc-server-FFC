@@ -5,7 +5,7 @@ Fork of [WiiLink24/wfc-server](https://github.com/WiiLink24/wfc-server) (AGPL-3.
 
 The branch `release` is what runs. It began as upstream `main` + two FFC patches and has grown far past them (this file is the guide):
 1. `nas`: fix the `/pr` name check for DS games (any DS game).
-2. `sake`: Team Plaza support (Sake ops, tables `dental2ds/tbl_main_na` (US) and `dental2ds/tbl_main` (Japan), one shared Plaza: `sake/ffc_plaza_shared.go`, off with `plaza_separate` in ffc_match.json; `plaza_fill` = how many teams a search is filled up to, 0 = 24; game ID 3026).
+2. `sake`: Team Plaza support (Sake ops, tables `dental2ds/tbl_main_na` (US) and `dental2ds/tbl_main` (Japan), one shared Plaza: `sake/ffc_plaza_shared.go`, off with `plaza_separate` in ffc_match.json; `plaza_fill` = how many teams a search is filled up to, 0 = 24; teams the player has not battled yet come first, and the added ones take turns per player and day (batch 186); game ID 3026).
 
 Admin API (`/api/ffc/admin/*`, `/api/ban` ...): GET sends the apiSecret in header `X-API-Secret` (no `?secret=`),
 POST in that header or the JSON `"secret"`; 10 failed auths/min per IP -> 429. Keep it behind an SSH tunnel.
@@ -249,7 +249,9 @@ search ID, NATNEG cookie push), `qr2/battlebot_anyone.go` (Battle with Anyone), 
 relay), `relay/bot.go` + `relay/bot_ai.go` (the bot itself, side 1). Everything sent to a console is standard protocol.
 - Keys (ffc_match.json, read live): `battle_bot` (false), `battle_bot_profiles` ([]; only ids 999000000..999099999
   count, a range no player can hold; one is enough), `battle_bot_max` (3: bot matches AND AI processes at once),
-  `battle_bot_join_delay_ms` (2000), `battle_bot_battles` (3: then the bot answers "quit"), `battle_bot_level`
+  `battle_bot_join_delay_ms` (2000), `battle_bot_battles` (3: then the bot answers "quit"),
+  `battle_bot_minutes` (0; batch 188: past that number it still agrees to a rematch while the session is younger than this and a seat is
+  free, at most 60), `battle_bot_pause_ms` (1800, batch 188: the wait before each of its commands, 500 to 5000), `battle_bot_level`
   ("hard"; easy | normal | hard, "boss" = hard), `battle_bot_name` ("FFC Bot", ASCII, max 8), `battle_bot_sim`
   (/opt/ffc-replay/ffc_replay117; 1.15 is the oldest that should run: 1.11 to 1.14 drop a rotation with an attack), `battle_bot_pack` (/opt/ffc-replay/ffc_replay_usa.pack2), `battle_bot_teams`
   ([/opt/ffc-replay/repo/replay/tournament_teams_150.json]), `battle_bot_team_lists` ([] = every list),
@@ -396,6 +398,12 @@ Every game message of a relayed match is checked against what a stock DS sends (
 - **Enforced:** the framing, and the sizes and fixed values of the messages the relay re-lays (`relay/xplay`). The match
   ends for both consoles with `end_reason` `invalid_message`. Unreliable packets other than DWC's match commands are
   dropped and the match goes on. Batch 93: DWC messages of kinds 1-4 only, within the DS's own sizes.
+- Sent twice (batch 188, `relay_send_twice`, read live): "weak" = game messages to a console whose connection lost something in the last
+  2 minutes go out again 60 ms later, "all" = to every console, "" = off (the default). Keepalives never. Counted as `sent_twice` in the
+  record, not in `retransmits`.
+- A player who left (batch 187, `relay/left.go`; `relay_left_off` = off, read live): when a player's login connection closed and the
+  console fell silent with it, for 3 s, the relay ends the match for the other one instead of letting it wait 20 s; `end_reason` `left`,
+  `end_leg` = who left. Not when only one of the two signs is there, when both have gone, or against the bot.
 - **Enforced since batch 121** (`relay_value_rules_off` = log only, read live): values the game doesn't have, such as a
   side, vivosaur, zone or skill number out of range (`valueRules`). The match ends in the same way.
   Batch 150: for both versions of the game, and also a message type, name, rank 0 or give-up the game doesn't send, and a

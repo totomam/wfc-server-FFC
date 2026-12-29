@@ -42,6 +42,7 @@ func plazaTeam(id, owner int32, rank int, updated string) database.SakeRecord {
 func TestAddPlazaTeams(t *testing.T) {
 	old := getPlazaTeams
 	defer func() { getPlazaTeams = old }()
+	plazaForTest(t)
 	near := []database.SakeRecord{plazaTeam(1, 11, 789, ""), plazaTeam(2, 12, 799, "")}
 	all := append([]database.SakeRecord{plazaTeam(3, 13, 117, ""), plazaTeam(4, 14, 879, ""), plazaTeam(5, 99, 882, ""), plazaTeam(6, 16, 362, ""), plazaTeam(7, 17, 1100, "")}, near...)
 	getPlazaTeams = func(_ int, _ *SakeTable, _ string, _ []string, expr string) ([]database.SakeRecord, error) {

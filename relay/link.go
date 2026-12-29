@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"wwfc/ffclimit"
+	"wwfc/ffcmatch"
 	"wwfc/logging"
 	"wwfc/relay/gt2"
 	"wwfc/relay/xplay"
@@ -33,6 +34,7 @@ type outMsg struct {
 	firstSent time.Time // for round-trip samples (batch 75)
 	nackSent  time.Time // when a Nack last had it resent (batch 137)
 	resent    bool      // a resent message's ack is ambiguous, so it gives no sample (Karn)
+	again     time.Time // batch 188: when it goes out a second time unasked (zero = not)
 	typ       byte      // GT2 type: handshake messages resend sooner (batch 81)
 }
 
@@ -62,6 +64,8 @@ type link struct {
 
 	dwc    dwcReasm    // reassembles DWC reliable messages arriving from this link's console
 	queued []queuedMsg // messages held for this link's console before it finished its handshake
+
+	lossAt time.Time // batch 188: when something last had to be sent to this console again
 
 	nackFrom  time.Time // batch 137: messages resent for Nacks since then (resendRange)
 	nackCount int
@@ -483,7 +487,7 @@ func (l *link) resendRange(out *[]outPacket, lo, hi uint16) {
 		}
 		if gt2.SNDiff(m.seq, lo) >= 0 && gt2.SNDiff(hi, m.seq) >= 0 && now.Sub(m.nackSent) >= nackAgain {
 			l.nackCount++
-			m.nackSent, m.lastSent, m.resent = now, now, true
+			m.nackSent, m.lastSent, m.resent, m.again, l.lossAt = now, now, true, time.Time{}, now
 			l.rec().resent(l.idx, m.lastSent) // batch 81: Nack-triggered resends count too
 			l.refreshAck(m)
 			*out = append(*out, outPacket{data: m.data, addr: l.addr})
@@ -730,6 +734,7 @@ func (l *link) sendDWC(out *[]outPacket, kind uint16, data []byte) {
 	binary.LittleEndian.PutUint32(hdr[0:4], uint32(len(data)))
 	binary.LittleEndian.PutUint16(hdr[4:6], kind)
 	hdr[6], hdr[7] = 'D', 'T'
+	defer l.sendAgain(len(l.pending), kind, data)
 	l.enqueueReliable(out, gt2.TypeAppReliable, hdr)
 	for i := 0; i < len(data); i += dwcChunk {
 		end := i + dwcChunk
@@ -737,6 +742,37 @@ func (l *link) sendDWC(out *[]outPacket, kind uint16, data []byte) {
 			end = len(data)
 		}
 		l.enqueueReliable(out, gt2.TypeAppReliable, append([]byte(nil), data[i:end]...))
+	}
+}
+
+// Batch 188: a lost game message stops the battle for the player until it is noticed and sent again, up to a second or two on a weak
+// connection. A copy sent twiceAfter the first one makes up for most single losses at once. The console drops a message it already
+// has, as it does with every resend.
+const (
+	twiceAfter  = 60 * time.Millisecond // a disturbance often takes neighbouring packets, so not right behind the first one
+	twiceWindow = 2 * time.Minute       // "weak": this long after the last loss
+)
+
+// sendAgain has the messages queued since from, the parts of one DWC message, sent once more if relay_send_twice says so.
+func (l *link) sendAgain(from int, kind uint16, data []byte) {
+	if kind == 1 && len(data) == 4 && data[0] == frameKindApp && data[1] == 1 {
+		return // the game's keepalive: the next one comes anyway
+	}
+	now := time.Now()
+	switch ffcmatch.GetConfig().RelaySendTwice {
+	case "all":
+	case "weak":
+		if l.lossAt.IsZero() || now.Sub(l.lossAt) > twiceWindow {
+			return
+		}
+	default:
+		return
+	}
+	if l.dead || now.Sub(l.lastSeen) > silentAfter || from > len(l.pending) {
+		return // nobody is listening
+	}
+	for _, m := range l.pending[from:] {
+		m.again = now.Add(twiceAfter)
 	}
 }
 
@@ -767,13 +803,23 @@ func (l *link) flushQueued(out *[]outPacket) {
 // retransmit resends unacked reliable messages older than the timeout.
 func (l *link) retransmit(out *[]outPacket, now time.Time, timeout time.Duration) {
 	for _, m := range l.pending {
+		if !m.again.IsZero() && !now.Before(m.again) {
+			m.again, m.resent = time.Time{}, true
+			l.rec().sentTwice(l.idx)
+			l.refreshAck(m)
+			*out = append(*out, outPacket{data: m.data, addr: l.addr})
+			continue
+		}
 		wait := timeout
 		if m.typ != gt2.TypeAppReliable && m.typ != gt2.TypeClose {
 			wait = handshakeResend // batch 81: the DS answers handshake messages at once
 		}
 		if now.Sub(m.lastSent) >= wait {
-			m.lastSent = now
+			m.lastSent, m.again = now, time.Time{}
 			m.resent = true
+			if m.typ == gt2.TypeAppReliable {
+				l.lossAt = now
+			}
 			l.rec().resent(l.idx, now)
 			l.refreshAck(m)
 			*out = append(*out, outPacket{data: m.data, addr: l.addr})

@@ -60,8 +60,16 @@ const (
 	plazaSrc = "decomp: Sake result codes (x55 = connection error) and ov000/CPSi_SslPeriodical (119.8 s); ops notes 2026-12-25"
 )
 
-// openWiFiFix: codes starting with 5, but not 52 (there the console has joined the Wi-Fi).
+// openWiFiFix: codes starting with 5, but not 52 to 54 (there the console has joined the Wi-Fi).
 const openWiFiFix = "Your Wi-Fi. Use an open or WEP network (not WPA), close to the router."
+
+// droppedWiFiFix (batch 185): the console was on the Wi-Fi and lost it, for example during a Team Plaza battle (54010).
+const droppedWiFiFix = "Your console lost its Wi-Fi while you were online.\n" +
+	"1. Connect again\n" +
+	"2. Play close to the router\n" +
+	"3. Keep the console charged and its lid open\n" +
+	"4. On a phone hotspot, keep the phone's screen on: some switch off when idle\n" +
+	"Still happening? Try another network. If you get it there too, tell us here with the time and what you play on."
 
 // ErrorTable: the built-in table (the seed and fallback of the mods' copy, errorcodes_db.go).
 var ErrorTable = []ErrorEntry{
@@ -120,9 +128,12 @@ var ErrorTable = []ErrorEntry{
 	{52000, 52999, "Joined the Wi-Fi, but no internet",
 		"Recheck the DNS, then your router.",
 		true, "owner 2026-12-25 (the console is on the Wi-Fi already); DSi manual 05xxxx"},
-	{53000, 54299, "Wi-Fi connection dropped",
-		openWiFiFix,
-		false, "owner's join instructions 2026-12-13 (codes starting with 5); DSi manual 05xxxx"},
+	{53000, 53299, "Joined the Wi-Fi, but no internet",
+		"Recheck the DNS, then your router.",
+		true, "decomp: ov000/GetNotFoundInet (53000/53100/53200 = the connection test failed, as 52xxx)"},
+	{53000, 54299, "Wi-Fi connection dropped", // 54000-54299: 53xxx has its own row above; the range stays, as the live table has it
+		droppedWiFiFix,
+		false, "DSi manual 054000-054299; decomp: ov000/DWC_UpdateConnection (54000 + connection: the access point is gone); ops notes 2026-12-29 (54010 in Plaza battles)"},
 	{50000, 59999, "Wi-Fi/router problem",
 		openWiFiFix,
 		false, "owner's join instructions 2026-12-13 (codes starting with 5)"},

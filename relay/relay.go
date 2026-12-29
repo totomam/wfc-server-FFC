@@ -42,10 +42,11 @@ type pair struct {
 	hasCookie   bool
 	firstAccept time.Time
 	dialed      bool
-	fellBack    bool        // batch 79: this pair was marked to go direct next time
-	ipA, ipB    net.IP      // batch 82: the public IP natneg saw for each profile (nil = not known)
-	bot         *botSession // batch 83: the relay itself plays slot 1 (pidB, a battle bot); nil for two consoles
-	checks      matchChecks // batch 92: message checks (msgcheck.go)
+	fellBack    bool         // batch 79: this pair was marked to go direct next time
+	ipA, ipB    net.IP       // batch 82: the public IP natneg saw for each profile (nil = not known)
+	bot         *botSession  // batch 83: the relay itself plays slot 1 (pidB, a battle bot); nil for two consoles
+	checks      matchChecks  // batch 92: message checks (msgcheck.go)
+	loginClosed [2]time.Time // batch 187: when each player's login connection closed (left.go)
 }
 
 // Batch 76 safety switch for relay_all. Same-region matches only go through the relay to be recorded, so if
@@ -518,6 +519,7 @@ func (r *Relay) tickLocked(now time.Time) (out []outPacket) {
 		}
 		r.maybeDial(p, now, &out)
 		r.checkGTUp(p, now)
+		r.endLeft(p, now, &out)
 		r.judge(p, now)
 		if p.links[0] != nil || p.links[1] != nil {
 			continue

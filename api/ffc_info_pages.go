@@ -14,7 +14,9 @@ import (
 //   20100 / 20110  DNS wrong or still on auto (Nintendo support pages a_id 4279 / 4522: can't reach WFC / WFC ended)
 //   23502          seen here only from DNS left on auto (ops notes 2026-11-28)
 //   other 23xxx    DSi manual: 023000-025999 = servers busy or under maintenance
-//   51xxx/52xxx/54xxx  Wi-Fi: security key, connection test (DHCP/DNS/firewall), router (DSi manual, Nintendo WFC booklet)
+//   51xxx/52xxx/53xxx  Wi-Fi: security key, connection test (DHCP/DNS/firewall) (DSi manual, Nintendo WFC booklet; 53000/53100/53200
+//                  are connection test results too, decomp: ov000/GetNotFoundInet)
+//   54xxx          the Wi-Fi was lost while online (decomp: ov000/DWC_UpdateConnection; ops notes 2026-12-29: 54010 in Plaza battles)
 //   40755/40455/41155  Team Plaza: no usable answer (55 = connection error). The game forgets its connection 119.8 s after its last
 //                  use (decomp: ov000/CPSi_SslPeriodical) and Plaza can't make a new one; a login does (ops notes 2026-12-25)
 //   80430          no opponent could be reached; two consoles on one home network (FFC.md same-home NATNEG, ops notes)
@@ -62,10 +64,14 @@ us on Discord with the code.</div></div>
 <div class="row" data-c="51 51000 51099"><div class="code">Codes starting with 51</div>
 <div>The console couldn't join your Wi-Fi: wrong security key, or a network type DS games can't use. DS games on
 every system (DS, DSi, 3DS, 2DS) need an open or WEP network. WPA and WPA2 don't work for them, even on a 3DS.</div></div>
-<div class="row" data-c="52 52000 52099"><div class="code">Codes starting with 52</div>
+<div class="row" data-c="52 53 52000 52099"><div class="code">Codes starting with 52 or 53</div>
 <div>Joined the Wi-Fi, but the connection test failed: address (DHCP), DNS or a firewall. Recheck the DNS, and that
 your router lets the console out.</div></div>
-<div class="row" data-c="5 50 53 54 55 56 57 58 59"><div class="code">Other codes starting with 5</div>
+<div class="row" data-c="54"><div class="code">Codes starting with 54</div>
+<div>The console lost its Wi-Fi while you were online, for example during a Team Plaza battle (54010). Connect again, play
+close to the router, and keep the console charged and its lid open. On a phone hotspot, keep the phone's screen on: some
+switch off when idle. If it keeps happening, try another network.</div></div>
+<div class="row" data-c="50 55 56 57 58 59"><div class="code">Other codes starting with 5</div>
 <div>A Wi-Fi or router problem: signal, security type or router settings. Move closer to the router and check
 it is open or WEP.</div></div>
 <div class="row" data-c="40755 40455 41155"><div class="code">40755, 40455, 41155 (Team Plaza)</div>
