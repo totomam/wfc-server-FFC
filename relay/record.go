@@ -344,7 +344,7 @@ type Summary struct {
 	BotPicks   []string       `json:"battle_bot_picks,omitempty"`        // batch 87: each battle's counter-pick (friend battles)
 	BotEnd     string         `json:"battle_bot_end,omitempty"`          // batch 158: why the bot's side ended (end_reason is the console's answer to that)
 	BotAI      *BotAI         `json:"battle_bot_ai,omitempty"`           // batch 158
-	EndReason  string         `json:"end_reason"`                        // batch 81: close | closed | idle | stopped_acking | shutdown
+	EndReason  string         `json:"end_reason"`                        // batch 81: close | closed | idle | stopped_acking | shutdown | left (batch 187: login closed and silent)
 	EndLeg     int            `json:"end_leg"`                           // batch 81: the leg whose console ended it (-1 none)
 	EndMs      float64        `json:"end_ms"`
 	Events     int            `json:"events"`
@@ -480,6 +480,9 @@ const vanishedAfter = 5 * time.Second
 
 // vanished is the profile whose console vanished, 0 = none or not known (batch 150).
 func (s *Summary) vanished() uint32 {
+	if s.EndReason == "left" && s.EndLeg >= 0 && s.EndLeg < len(s.Legs) {
+		return s.Legs[s.EndLeg].PID // batch 187: known, and too soon for the figures below
+	}
 	a, b := s.Legs[0], s.Legs[1]
 	if a.LastHeardMs <= 0 || b.LastHeardMs <= 0 {
 		return 0

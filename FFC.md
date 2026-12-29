@@ -396,6 +396,9 @@ Every game message of a relayed match is checked against what a stock DS sends (
 - **Enforced:** the framing, and the sizes and fixed values of the messages the relay re-lays (`relay/xplay`). The match
   ends for both consoles with `end_reason` `invalid_message`. Unreliable packets other than DWC's match commands are
   dropped and the match goes on. Batch 93: DWC messages of kinds 1-4 only, within the DS's own sizes.
+- A player who left (batch 187, `relay/left.go`; `relay_left_off` = off, read live): when a player's login connection closed and the
+  console fell silent with it, for 3 s, the relay ends the match for the other one instead of letting it wait 20 s; `end_reason` `left`,
+  `end_leg` = who left. Not when only one of the two signs is there, when both have gone, or against the bot.
 - **Enforced since batch 121** (`relay_value_rules_off` = log only, read live): values the game doesn't have, such as a
   side, vivosaur, zone or skill number out of range (`valueRules`). The match ends in the same way.
   Batch 150: for both versions of the game, and also a message type, name, rank 0 or give-up the game doesn't send, and a

@@ -112,6 +112,10 @@ type Config struct {
 	// ending the match (relay/msgcheck.go, valueRules). Read live.
 	RelayValueRulesOff bool `json:"relay_value_rules_off"`
 
+	// RelayLeftOff (batch 187): don't end a match when a player's login has closed and the console is silent; the other console then
+	// waits its own 20 s (relay/left.go). Read live.
+	RelayLeftOff bool `json:"relay_left_off"`
+
 	// NNCookieGroupOnly (batch 132): how NATNEG cookies are matched to a match group (qr2/message.go). Read live.
 	NNCookieGroupOnly bool `json:"nn_cookie_group_only"`
 

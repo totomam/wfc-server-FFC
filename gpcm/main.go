@@ -13,6 +13,7 @@ import (
 	"wwfc/ffcplay"
 	"wwfc/logging"
 	"wwfc/qr2"
+	"wwfc/relay"
 
 	"github.com/linkdata/deadlock"
 	"github.com/logrusorgru/aurora/v3"
@@ -196,6 +197,7 @@ func CloseConnection(index uint64) {
 		})
 		session.presenceOffline()
 		ffcplay.Closed(session.User.ProfileId)
+		relay.Default().LoginClosed(session.User.ProfileId)
 		session.noteLoginWithoutStatus()
 	}
 
