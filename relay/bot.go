@@ -597,19 +597,37 @@ func (b *botSession) onAnswer(out *[]outPacket, a *aiAnswer, now time.Time) {
 	}
 }
 
+// botPauses are the waits before the bot opens its menu and before it acts (battle_bot_pause_ms, read live).
+func botPauses() (menu, act time.Duration) {
+	if act = ffcmatch.GetConfig().BattleBotPause(); act > 0 {
+		return min(botMenuDelay, act*2/5), act
+	}
+	return botMenuDelay, botActDelay
+}
+
+// mayGoOn: another battle after this one. Batch 188: past the number of battles, by time, as long as a seat is free for somebody else.
+func (b *botSession) mayGoOn(now time.Time) bool {
+	if b.battles < b.maxBattles {
+		return true
+	}
+	c := ffcmatch.GetConfig()
+	return b.person == nil && now.Sub(b.started) < c.BattleBotSession() && battlebot.SimsRunning() < c.BattleBotLimit()
+}
+
 // botCommand runs the bot's open command: its menu, then the AI's next message.
 func (b *botSession) botCommand(out *[]outPacket, now time.Time) {
 	if !b.cmdOpen || !b.actorKnown || !b.botActs || (b.simOver && len(b.plan) == 0) {
 		return
 	}
+	menu, act := botPauses()
 	if !b.menuSent {
-		if len(b.plan) == 0 || now.Before(b.cmdAt.Add(botMenuDelay)) {
+		if len(b.plan) == 0 || now.Before(b.cmdAt.Add(menu)) {
 			return // batch 96: not before the AI has a command; its answer may be that the battle is over
 		}
 		b.menuSent, b.menuAt = true, now
 		b.sendGame(out, botMsg(idMenu, 1))
 	}
-	if len(b.plan) == 0 || now.Before(b.cmdAt.Add(botActDelay)) || now.Before(b.menuAt.Add(botActDelay-botMenuDelay)) {
+	if len(b.plan) == 0 || now.Before(b.cmdAt.Add(act)) || now.Before(b.menuAt.Add(act-menu)) {
 		return
 	}
 	w := b.plan[0]
@@ -642,7 +660,7 @@ func (b *botSession) endBattle(out *[]outPacket, body []byte) {
 	b.ai.fight(false)
 	b.queue = b.queue[:0]
 	b.plan, b.cmdOpen = nil, false
-	b.rematch = !b.gaveUp && b.battles < b.maxBattles && b.ai.failed() == ""
+	b.rematch = !b.gaveUp && b.mayGoOn(time.Now()) && b.ai.failed() == ""
 	b.sentPost, b.sentPost2 = false, false
 	if b.person != nil {
 		b.showEnd(body)

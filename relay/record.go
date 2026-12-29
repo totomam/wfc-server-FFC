@@ -48,6 +48,7 @@ var (
 type legStats struct {
 	rttMs       []float64 // relay -> console -> relay, from acks of messages sent once (Karn: resent ones are skipped)
 	retransmits int       // reliable messages the relay had to resend to this console
+	twice       int       // batch 188: messages sent a second time unasked (relay_send_twice)
 	dupIn       int       // reliable messages from this console that arrived again (it resent: our ack or its send was lost)
 	futureIn    int       // reliable messages from this console held because they arrived ahead of a gap (each once, batch 81)
 	gaps        int       // distinct gaps in this console's stream (batch 81)
@@ -222,6 +223,13 @@ func (rc *recorder) resent(idx int, now time.Time) {
 	}
 }
 
+// sentTwice counts a message sent a second time unasked.
+func (rc *recorder) sentTwice(idx int) {
+	if rc != nil && idx >= 0 && idx <= 1 {
+		rc.legs[idx].twice++
+	}
+}
+
 // nackIn notes that the console asked for a resend.
 func (rc *recorder) nackIn(idx int, now time.Time) {
 	if rc == nil || idx < 0 || idx > 1 {
@@ -305,6 +313,7 @@ type LegSummary struct {
 	Role              string  `json:"role"`                         // connected (called the relay) or dialed (the relay called it)
 	DialMs            float64 `json:"dial_ms"`                      // when the relay dialled it (dialed role only)
 	RetransmitsSilent int     `json:"retransmits_silent,omitempty"` // resent after the console went silent (batch 104)
+	SentTwice         int     `json:"sent_twice,omitempty"`         // batch 188: a second copy sent unasked, not in retransmits
 	Retransmits       int     `json:"retransmits"`
 	DuplicatesIn      int     `json:"duplicates_in"`
 	GapsIn            int     `json:"gaps_in"`
@@ -376,7 +385,7 @@ func (rc *recorder) summary(end time.Time) Summary {
 		g := rc.legs[i]
 		s.Legs[i] = LegSummary{PID: rc.pids[i], Region: regionName(rc.regs[i]), RTTSamples: len(g.rttMs),
 			RTTMinMs: minOf(g.rttMs), RTTP50Ms: pct(g.rttMs, .5), RTTP95Ms: pct(g.rttMs, .95), RTTMaxMs: pct(g.rttMs, 1),
-			Retransmits: g.retransmits, RetransmitsSilent: g.resentSilent, DuplicatesIn: g.dupIn, GapsIn: g.futureIn, MessagesIn: g.msgsIn, BytesIn: g.bytesIn,
+			Retransmits: g.retransmits, RetransmitsSilent: g.resentSilent, SentTwice: g.twice, DuplicatesIn: g.dupIn, GapsIn: g.futureIn, MessagesIn: g.msgsIn, BytesIn: g.bytesIn,
 			ConnectedMs: rc.ms(g.connected), FirstMsgMs: rc.ms(g.firstMsg), LastMsgMs: rc.ms(g.lastMsg), LastHeardMs: rc.ms(g.lastHeard),
 			PingSamples: len(g.pingMs), PingMinMs: minOf(g.pingMs), PingP50Ms: pct(g.pingMs, .5), PingP95Ms: pct(g.pingMs, .95),
 			Gaps: g.gaps, NacksIn: g.nacksIn, NacksOut: g.nacksOut, Keepalives: len(g.keepalives), Role: "connected"}

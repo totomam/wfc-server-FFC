@@ -112,6 +112,10 @@ type Config struct {
 	// ending the match (relay/msgcheck.go, valueRules). Read live.
 	RelayValueRulesOff bool `json:"relay_value_rules_off"`
 
+	// RelaySendTwice (batch 188): the relay sends each game message (not the keepalives) a second time a moment later: "weak" = to
+	// consoles whose connection lost something in the last two minutes, "all" = to every console. "" = never. Read live.
+	RelaySendTwice string `json:"relay_send_twice"`
+
 	// RelayLeftOff (batch 187): don't end a match when a player's login has closed and the console is silent; the other console then
 	// waits its own 20 s (relay/left.go). Read live.
 	RelayLeftOff bool `json:"relay_left_off"`
@@ -156,6 +160,11 @@ type Config struct {
 	BattleBotJoinDelayMs int `json:"battle_bot_join_delay_ms"`
 	// BattleBotBattles: battles per session; after that many the bot answers "quit" instead of "rematch". <= 0 = 3.
 	BattleBotBattles int `json:"battle_bot_battles"`
+	// BattleBotMinutes (batch 188): after battle_bot_battles battles the bot still agrees to a rematch while the session is younger than
+	// this and a seat is free for somebody else. 0 = the number of battles alone decides. At most 60: the bot gives up at 90 minutes.
+	BattleBotMinutes int `json:"battle_bot_minutes"`
+	// BattleBotPauseMs (batch 188): the bot sends a command at the earliest this long after the console asked for it. 0 = 1800; 500 to 5000.
+	BattleBotPauseMs int `json:"battle_bot_pause_ms"`
 
 	// Batch 84: real AI moves, a random team from a pool, Battle with Anyone. Every key read live.
 	// BattleBotSim / BattleBotPack: the ffc_replay binary run in serve mode (one process per bot match) and its data
@@ -364,6 +373,19 @@ func (c Config) BattleBotBattlesPerSession() int {
 		return DefaultBattleBotBattles
 	}
 	return c.BattleBotBattles
+}
+
+// BattleBotSession is the effective battle_bot_minutes (0 = no time rule).
+func (c Config) BattleBotSession() time.Duration {
+	return time.Duration(max(0, min(c.BattleBotMinutes, 60))) * time.Minute
+}
+
+// BattleBotPause is the effective battle_bot_pause_ms (0 = the default pause).
+func (c Config) BattleBotPause() time.Duration {
+	if c.BattleBotPauseMs <= 0 {
+		return 0
+	}
+	return time.Duration(max(500, min(c.BattleBotPauseMs, 5000))) * time.Millisecond
 }
 
 // RelayAllShare is the percentage of same-region battles to relay when relay_all is on (100 when unset).
