@@ -60,13 +60,13 @@ func TestTeamRequestNickname(t *testing.T) {
 func TestBotNames(t *testing.T) {
 	for limit, list := range map[int][]string{16: botNames, 8: botNamesJP} {
 		for _, n := range list {
-			if n == "" || len(n) > limit || strings.ContainsAny(n, "$@\\") {
+			if n == "" || len([]rune(n)) > limit || strings.ContainsAny(n, "$@\\") {
 				t.Errorf("%q", n)
 			}
 		}
 	}
 	rows, seen := [5]int{2, 138, 159, 53, 61}, map[string]bool{}
-	for seed := int64(0); seed < 200; seed++ {
+	for seed := int64(0); seed < 1500; seed++ {
 		got := newNames(rows, false, rand.New(rand.NewSource(seed)))
 		if len(got) != 5 {
 			t.Fatal(got)
@@ -123,6 +123,13 @@ func TestBotNamesRealAI(t *testing.T) {
 				if i < 3 && nameAt(d.setup[i+1][0x40:]) != n {
 					t.Errorf("jp %v: %q in the preview, %q in the battle", jp, n, nameAt(d.setup[i+1][0x40:]))
 				}
+				rec, row := d.lobby[4+0xf8+0x60*i:][:0x60], d.five()[i]
+				if w := binary.LittleEndian.Uint32(rec); w != d.colours[row].recipe || w == 0 || rec[0x5b]>>4 != d.colours[row].medal {
+					t.Errorf("jp %v: preview colour %#x, want %+v", jp, w, d.colours[row])
+				}
+				if i < 3 && string(d.setup[i+1][0x10:0x70]) != string(rec) {
+					t.Errorf("jp %v: vivosaur %d differs between the preview and the battle", jp, i)
+				}
 				set += n + "|"
 			}
 			all[set] = true
@@ -132,5 +139,41 @@ func TestBotNamesRealAI(t *testing.T) {
 			t.Error("the same names every time")
 		}
 		sim.Close()
+	}
+}
+
+// Every recipe is one the game knows how to use, none is nearly black, and they differ.
+func TestBotColours(t *testing.T) {
+	defer ffcmatch.SetConfigForTest(ffcmatch.Default)
+	ffcmatch.SetConfigForTest(ffcmatch.Config{})
+	rows, seen, tint := [5]int{2, 138, 159, 53, 61}, map[uint32]bool{}, 0
+	for seed := int64(0); seed < 2000; seed++ {
+		got := newColours(rows, rand.New(rand.NewSource(seed)))
+		if len(got) != 5 {
+			t.Fatal(got)
+		}
+		for _, c := range got {
+			seen[c.recipe] = true
+			mix, r, g, b := c.recipe&31, c.recipe>>5&511, c.recipe>>14&511, c.recipe>>23
+			if mix < 1 || mix > 27 || min(r, g, b) < 25 || max(r, g, b) > 225 || max(r, g, b) < 80 || c.medal > 4 {
+				t.Fatalf("%#x: mix %d, %d %d %d, medal %d", c.recipe, mix, r, g, b, c.medal)
+			}
+			if mix == recipeTint {
+				tint++
+			}
+		}
+	}
+	if len(seen) < 9900 || tint < 2000 || tint > 3500 {
+		t.Errorf("%d different of 10000, %d in shades of one colour", len(seen), tint)
+	}
+	b := make([]byte, vivosaurLen)
+	b[vivosaurMedal] = 0x97
+	colour{0x32190c86, 4}.paint(b)
+	if binary.LittleEndian.Uint32(b[0x10:]) != 0x32190c86 || b[vivosaurMedal] != 0xc7 {
+		t.Errorf("%x", b)
+	}
+	ffcmatch.SetConfigForTest(ffcmatch.Config{BattleBotPlainColours: true})
+	if got := newColours(rows, rand.New(rand.NewSource(1))); len(got) != 0 {
+		t.Error("colours although switched off")
 	}
 }

@@ -167,6 +167,8 @@ type Config struct {
 	// 16 and 8 characters are shown). Empty = the lists in relay/bot_names.go.
 	BattleBotNicknames   []string `json:"battle_bot_nicknames"`
 	BattleBotNicknamesJP []string `json:"battle_bot_nicknames_jp"`
+	// BattleBotPlainColours (batch 191): no random colours for the bot's vivosaurs.
+	BattleBotPlainColours bool `json:"battle_bot_plain_colours"`
 	// BattleBotPauseMs (batch 188): the bot sends a command at the earliest this long after the console asked for it. 0 = 1800; 500 to 5000.
 	BattleBotPauseMs int `json:"battle_bot_pause_ms"`
 

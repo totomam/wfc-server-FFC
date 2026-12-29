@@ -76,6 +76,7 @@ type aiDriver struct {
 	team    battlebot.Team
 	extras  [2]battlebot.Extra
 	names   map[int]string // batch 189: the vivosaurs' names by row number, for the current team (only the driver's goroutine); nil = a person plays
+	colours map[int]colour // batch 191: the same for their colours
 	name    string
 	ops     chan aiOp
 	quit    chan struct{}
@@ -234,6 +235,11 @@ func (d *aiDriver) teamRecords(rows, kaseki [3]int, seed uint32) ([][]byte, []by
 			if i == 0 && len(b) != 0x34 || i > 0 && len(b) != 0x78 {
 				return nil, nil, fmt.Errorf("the AI's team message %d has length %#x", i, len(b))
 			}
+			if i > 0 {
+				if c, ok := d.colours[rows[i-1]]; ok {
+					c.paint(b)
+				}
+			}
 			out = append(out, b)
 		}
 		return out, lobby, nil
@@ -245,7 +251,7 @@ func (d *aiDriver) teamRecords(rows, kaseki [3]int, seed uint32) ([][]byte, []by
 func (d *aiDriver) buildTeam() error {
 	rng := rand.New(rand.NewSource(time.Now().UnixNano()))
 	if !d.person {
-		d.names = newNames(d.five(), d.jp, rng)
+		d.names, d.colours = newNames(d.five(), d.jp, rng), newColours(d.five(), rng)
 	}
 	setup, simLobby, err := d.teamRecords(d.team.Rows, d.team.Kaseki, rng.Uint32()|1)
 	if err != nil {
