@@ -34,11 +34,12 @@ var topTier = idSet(1, 8, 16, 22, 23, 25, 36, 47, 48, 56, 57, 58, 60, 63, 64, 65
 
 // memory is what the bot knows about one player.
 type memory struct {
-	Five [5]int   `json:"five"`           // the last preview of a friend battle (zeros: none yet)
-	Tier string   `json:"tier,omitempty"` // batch 184: the tier of the last team seen, friend battle or Battle with Anyone
-	At   int64    `json:"at"`             // when (unix time)
-	Met  []string `json:"met,omitempty"`  // Team.ID of the rosters brought since all good ones were used
-	best []Team   // the rosters that do best against Five; not saved
+	Five   [5]int   `json:"five"`              // the last preview of a friend battle (zeros: none yet)
+	FiveAt int64    `json:"five_at,omitempty"` // when (unix time); 0 = At, from before batch 184
+	Tier   string   `json:"tier,omitempty"`    // batch 184: the tier of the last team seen, friend battle or Battle with Anyone
+	At     int64    `json:"at"`                // when the last team was seen (unix time)
+	Met    []string `json:"met,omitempty"`     // Team.ID of the rosters brought since all good ones were used
+	best   []Team   // the rosters that do best against Five; not saved
 }
 
 var (
@@ -46,6 +47,7 @@ var (
 	memMu       sync.Mutex
 	memories    = map[uint32]*memory{}
 	memRead     bool
+	memDropped  bool // something old went and the file may still have it
 	memFileMu   sync.Mutex
 	memSaves    sync.WaitGroup // saves under way (tests wait for them)
 	strongMu    sync.Mutex
@@ -77,16 +79,22 @@ func readMemories() { // under memMu
 	}
 }
 
-// forgetOld drops what is older than the setting allows and keeps the list short; true = something went. Under memMu.
+// forgetOld drops what is older than the setting allows and keeps the list short; true = something went. Under memMu. The five have
+// their own age: Battle with Anyone keeps only the tier fresh.
 func forgetOld() bool {
-	before := len(memories)
+	before, fives := len(memories), 0
 	oldest := Now().AddDate(0, 0, -ffcmatch.GetConfig().BattleBotRememberDays).Unix()
 	var hosts []uint32
 	for host, m := range memories {
 		if m.At < oldest {
 			delete(memories, host)
-		} else {
-			hosts = append(hosts, host)
+			continue
+		}
+		hosts = append(hosts, host)
+		if m.Five != [5]int{} && m.FiveAt != 0 && m.FiveAt < oldest {
+			m.Tier = m.tier()
+			m.Five, m.FiveAt, m.Met, m.best = [5]int{}, 0, nil, nil
+			fives++
 		}
 	}
 	if len(hosts) > rememberMax {
@@ -95,7 +103,9 @@ func forgetOld() bool {
 			delete(memories, host)
 		}
 	}
-	return len(memories) != before
+	went := fives > 0 || len(memories) != before
+	memDropped = memDropped || went
+	return went
 }
 
 // forgetEvery: how often old entries are looked for when nobody plays (the privacy page promises at most 30 days).
@@ -118,7 +128,8 @@ func forgetNow() {
 	}
 	memMu.Lock()
 	readMemories()
-	dropped := forgetOld()
+	forgetOld() // or a battle did it since the last save
+	dropped := memDropped
 	memMu.Unlock()
 	if dropped {
 		saveMemories()
@@ -131,6 +142,7 @@ func saveMemories() {
 	memMu.Lock()
 	file := MemoryFile
 	data, err := json.Marshal(memories)
+	memDropped = false
 	memMu.Unlock()
 	if file == "" || ffcmatch.GetConfig().BattleBotRememberDays <= 0 {
 		return
@@ -141,6 +153,9 @@ func saveMemories() {
 		}
 	}
 	if err != nil {
+		memMu.Lock()
+		memDropped = true // the next hour tries again
+		memMu.Unlock()
 		logging.Warn("BATTLEBOT", "Remembered teams not saved:", err)
 	}
 }
@@ -160,6 +175,7 @@ func Remember(host uint32, five [5]int) {
 		m.Met = slices.Clone(m.Met[n-1:]) // other rosters now, but not the last one twice in a row
 	}
 	m.Five, m.Tier, m.At, m.best = five, tier, Now().Unix(), best
+	m.FiveAt = m.At
 	forgetOld()
 	memMu.Unlock()
 	if MemoryFile != "" {
@@ -190,6 +206,9 @@ func Saw(host uint32, rows ...int) {
 	m := memoryOf(host)
 	if m.tier() != tier {
 		m.best = nil // the friend battle rosters were for the other tier
+	}
+	if m.FiveAt == 0 && m.Five != [5]int{} {
+		m.FiveAt = m.At // kept before batch 184
 	}
 	m.Tier, m.At = tier, Now().Unix()
 	forgetOld()

@@ -130,6 +130,59 @@ func TestTierTeamsForgotten(t *testing.T) {
 	only(t, "after 31 days", from(t, 7, true, 2), "limit_B")
 }
 
+// Battle with Anyone doesn't make the five of an old friend battle last longer, also not five kept before batch 184.
+func TestTierFiveHasItsOwnAge(t *testing.T) {
+	for _, old := range []bool{false, true} {
+		memorySetup(t, 30, false)
+		start := Now()
+		tierSetup(t)
+		Remember(7, [5]int{23, 2, 6, 10, 33})
+		if old {
+			memories[7].FiveAt, memories[7].Tier = 0, ""
+		}
+		Now = func() time.Time { return start.AddDate(0, 0, 20) }
+		Saw(7, 1, 2, 40)
+		if forgottenFive(7) || memories[7].Five[0] != 23 {
+			t.Error(old, "the five are gone too early")
+		}
+		Now = func() time.Time { return start.AddDate(0, 0, 31) }
+		if !forgetOld() || !forgottenFive(7) {
+			t.Error(old, "the five are still there after 31 days:", memories[7])
+		}
+		only(t, "the tier stays", from(t, 7, false, 3), "limit_A")
+		if forgetOld() {
+			t.Error(old, "something went twice")
+		}
+		Now = func() time.Time { return start.AddDate(0, 0, 51) }
+		if !forgetOld() || memories[7] != nil {
+			t.Error(old, "the tier is still there 31 days after the last battle")
+		}
+	}
+}
+
+// What goes while a team is picked leaves the file too, within the hour.
+func TestTierForgottenInTheFile(t *testing.T) {
+	memorySetup(t, 30, false)
+	start := Now()
+	tierSetup(t)
+	MemoryFile = filepath.Join(t.TempDir(), "memory.json")
+	defer func() { memSaves.Wait(); MemoryFile = "" }()
+	memRead = true
+	Saw(7, 1, 2, 40)
+	memSaves.Wait()
+	Now = func() time.Time { return start.AddDate(0, 0, 31) }
+	only(t, "after 31 days", from(t, 7, true, 2), "limit_B")
+	forgetNow()
+	if data, err := os.ReadFile(MemoryFile); err != nil || string(data) != "{}" {
+		t.Errorf("%s %v", data, err)
+	}
+}
+
+func forgottenFive(host uint32) bool {
+	m := memories[host]
+	return m == nil || m.Five == [5]int{} && m.FiveAt == 0 && m.Met == nil
+}
+
 // Battle with Anyone has no preview: the three with the best chance against the tier's other teams, in the file's order.
 func TestTierBestThree(t *testing.T) {
 	tierSetup(t)
@@ -155,5 +208,5 @@ func TestTierRealFile(t *testing.T) {
 		}
 		t.Log(tier, len(teams), teams[0].Rows, teams[0].Bench)
 	}
-	t.Log("read in", time.Now().Sub(start))
+	t.Log("read in", time.Since(start))
 }
