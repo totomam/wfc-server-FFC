@@ -461,7 +461,8 @@ func HelpTopic(g *GuildConfig, topic string) string {
 	case HelpTierList:
 		return strings.Join([]string{"**Vivosaurs and tier list**",
 			"• `/vivo`: stats, skills and tier for any vivosaur. Type its short or long name (T-Rex or Tyrannosaurus).",
-			"• On the card, select **Skills** or **More** (ability, super evolution, dex), or another rank or fossil.",
+			"• On the card, select **Skills** or **More** (ability, super evolution, dex), or another rank or fossil. Only you see that.",
+			"• To show everyone another page, choose it with the command: `/vivo name:Gorgo page:Skills`.",
 			"• `/tierlist`: the mods' tier-list picture. For one vivosaur, use `/vivo`.",
 			"• Mods keep the tiers up to date."}, "\n")
 	case HelpTournaments:

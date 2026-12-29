@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -13,7 +14,7 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
-// /vivo name:<vivosaur> (batch 25, owner: "We don't need an individual vivo tierlist command, we need to have a stat
+// /vivo name:<vivosaur> [page:<page>] (batch 25; page: batch 192; owner: "We don't need an individual vivo tierlist command, we need to have a stat
 // command instead that can also include the tier"; "we should include even more info"; plan "Looks good"). Data:
 // vivo_data.go (the game's data through the FFC decomp project), icons: vivo_emoji.go.
 //   - Public, with the per-user cooldown of the other public answers. Autocomplete: the roster (204 dex vivosaurs, no
@@ -45,7 +46,19 @@ var vivoCommand = &discordgo.ApplicationCommand{Name: "vivo", Description: "Stat
 	Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionString, Name: "name", Description: "The vivosaur (short or long name)",
 			Required: true, Autocomplete: true, MaxLength: vivoNameMax},
+		{Type: discordgo.ApplicationCommandOptionString, Name: "page", Description: "The page everyone sees first (Stats if you leave it out)",
+			Choices: vivoPageChoices()},
 	}}
+
+// vivoPages: the card's pages, in the order of its buttons.
+var vivoPages = []struct{ page, label string }{{"stats", "Stats"}, {"skills", "Skills"}, {"more", "More"}}
+
+func vivoPageChoices() (c []*discordgo.ApplicationCommandOptionChoice) {
+	for _, p := range vivoPages {
+		c = append(c, &discordgo.ApplicationCommandOptionChoice{Name: p.label, Value: p.page})
+	}
+	return c
+}
 
 func init() { commands = append(commands, vivoCommand) }
 
@@ -611,7 +624,7 @@ func VivoMoreEmbed(d *VivoData, v Vivosaur, st VivoState, icons VivoIcons) *disc
 // change) and, on the Stats and Skills pages, the Rank and Fossil (more than one legal fossil) selects.
 func VivoComponents(d *VivoData, st VivoState) []discordgo.MessageComponent {
 	var btns []discordgo.MessageComponent
-	for _, p := range []struct{ page, label string }{{"stats", "Stats"}, {"skills", "Skills"}, {"more", "More"}} {
+	for _, p := range vivoPages {
 		btns = append(btns, discordgo.Button{Label: p.label, Style: discordgo.SecondaryButton, CustomID: st.ID(p.page), Disabled: p.page == st.Page})
 	}
 	out := []discordgo.MessageComponent{discordgo.ActionsRow{Components: btns}}
@@ -684,7 +697,8 @@ func (b *Bot) vivoTier(short string) *VivoTier {
 	return &t
 }
 
-// cmdVivo: /vivo name:<vivosaur>, the public card.
+// cmdVivo: /vivo name:<vivosaur> [page:<page>], the public card, on the page asked for (a press on it opens a private card, so
+// this is the only way to show everyone another page than Stats).
 func (b *Bot) cmdVivo(i *discordgo.InteractionCreate, opts []*discordgo.ApplicationCommandInteractionDataOption) {
 	raw := SanitizeVivoName(optString(opts, "name"))
 	d, v, ok := VivoByName(raw)
@@ -693,6 +707,9 @@ func (b *Bot) cmdVivo(i *discordgo.InteractionCreate, opts []*discordgo.Applicat
 		return
 	}
 	st := VivoState{Page: "stats", Row: v.Row, Rank: 20, Fossil: d.DefaultFossil}
+	if page := optString(opts, "page"); slices.ContainsFunc(vivoPages, func(p struct{ page, label string }) bool { return p.page == page }) {
+		st.Page = page
+	}
 	e, comps, files, err := VivoCard(d, v, st, b.vivoTier(v.Short), b.vivoIcons())
 	if err != nil {
 		log.Printf("vivo card: %v", err)
