@@ -18,6 +18,7 @@ import (
 // Batch 155 (owner: "remember your last team", "stronger teams against S-tier players"): in friend battles the bot chooses its five
 // by the five this player showed in their last friend battle against it, as a returning rival would. It never uses the preview of
 // the battle it is about to play for that. The first battle with a player, and Battle with Anyone, go through all teams as before.
+// Batch 184 (tiers.go): with battle_bot_tier_teams it also keeps the tier of the last team a player used, in Battle with Anyone too.
 
 const (
 	rememberBest   = 10   // the bot draws one of this many best rosters (batch 165: was 20; 1.7 points more by the model on recorded battles)
@@ -33,10 +34,12 @@ var topTier = idSet(1, 8, 16, 22, 23, 25, 36, 47, 48, 56, 57, 58, 60, 63, 64, 65
 
 // memory is what the bot knows about one player.
 type memory struct {
-	Five [5]int   `json:"five"`          // the last preview of a friend battle
-	At   int64    `json:"at"`            // when (unix time)
-	Met  []string `json:"met,omitempty"` // Team.ID of the rosters brought since all good ones were used
-	best []Team   // the rosters that do best against Five; not saved
+	Five   [5]int   `json:"five"`              // the last preview of a friend battle (zeros: none yet)
+	FiveAt int64    `json:"five_at,omitempty"` // when (unix time); 0 = At, from before batch 184
+	Tier   string   `json:"tier,omitempty"`    // batch 184: the tier of the last team seen, friend battle or Battle with Anyone
+	At     int64    `json:"at"`                // when the last team was seen (unix time)
+	Met    []string `json:"met,omitempty"`     // Team.ID of the rosters brought since all good ones were used
+	best   []Team   // the rosters that do best against Five; not saved
 }
 
 var (
@@ -44,6 +47,7 @@ var (
 	memMu       sync.Mutex
 	memories    = map[uint32]*memory{}
 	memRead     bool
+	memDropped  bool // something old went and the file may still have it
 	memFileMu   sync.Mutex
 	memSaves    sync.WaitGroup // saves under way (tests wait for them)
 	strongMu    sync.Mutex
@@ -75,16 +79,22 @@ func readMemories() { // under memMu
 	}
 }
 
-// forgetOld drops what is older than the setting allows and keeps the list short; true = something went. Under memMu.
+// forgetOld drops what is older than the setting allows and keeps the list short; true = something went. Under memMu. The five have
+// their own age: Battle with Anyone keeps only the tier fresh.
 func forgetOld() bool {
-	before := len(memories)
+	before, fives := len(memories), 0
 	oldest := Now().AddDate(0, 0, -ffcmatch.GetConfig().BattleBotRememberDays).Unix()
 	var hosts []uint32
 	for host, m := range memories {
 		if m.At < oldest {
 			delete(memories, host)
-		} else {
-			hosts = append(hosts, host)
+			continue
+		}
+		hosts = append(hosts, host)
+		if m.Five != [5]int{} && m.FiveAt != 0 && m.FiveAt < oldest {
+			m.Tier = m.tier()
+			m.Five, m.FiveAt, m.Met, m.best = [5]int{}, 0, nil, nil
+			fives++
 		}
 	}
 	if len(hosts) > rememberMax {
@@ -93,7 +103,9 @@ func forgetOld() bool {
 			delete(memories, host)
 		}
 	}
-	return len(memories) != before
+	went := fives > 0 || len(memories) != before
+	memDropped = memDropped || went
+	return went
 }
 
 // forgetEvery: how often old entries are looked for when nobody plays (the privacy page promises at most 30 days).
@@ -116,7 +128,8 @@ func forgetNow() {
 	}
 	memMu.Lock()
 	readMemories()
-	dropped := forgetOld()
+	forgetOld() // or a battle did it since the last save
+	dropped := memDropped
 	memMu.Unlock()
 	if dropped {
 		saveMemories()
@@ -129,6 +142,7 @@ func saveMemories() {
 	memMu.Lock()
 	file := MemoryFile
 	data, err := json.Marshal(memories)
+	memDropped = false
 	memMu.Unlock()
 	if file == "" || ffcmatch.GetConfig().BattleBotRememberDays <= 0 {
 		return
@@ -139,6 +153,9 @@ func saveMemories() {
 		}
 	}
 	if err != nil {
+		memMu.Lock()
+		memDropped = true // the next hour tries again
+		memMu.Unlock()
 		logging.Warn("BATTLEBOT", "Remembered teams not saved:", err)
 	}
 }
@@ -149,24 +166,80 @@ func Remember(host uint32, five [5]int) {
 		forgetAll()
 		return
 	}
-	best := rostersAgainst(five)
+	tier := TierOf(five[:]...)
+	best := rostersAgainst(five, tier)
 	memMu.Lock()
 	readMemories()
-	m := memories[host]
-	if m == nil {
-		m = &memory{}
-		memories[host] = m
-	}
+	m := memoryOf(host)
 	if n := len(m.Met); n > 1 && !sameFive(m.Five, five) {
 		m.Met = slices.Clone(m.Met[n-1:]) // other rosters now, but not the last one twice in a row
 	}
-	m.Five, m.At, m.best = five, Now().Unix(), best
+	m.Five, m.Tier, m.At, m.best = five, tier, Now().Unix(), best
+	m.FiveAt = m.At
 	forgetOld()
 	memMu.Unlock()
 	if MemoryFile != "" {
 		memSaves.Add(1)
 		go func() { defer memSaves.Done(); saveMemories() }()
 	}
+}
+
+// memoryOf is host's memory, a new one if there is none. Under memMu.
+func memoryOf(host uint32) *memory {
+	m := memories[host]
+	if m == nil {
+		m = &memory{}
+		memories[host] = m
+	}
+	return m
+}
+
+// Saw keeps the tier of the vivosaurs host fielded in Battle with Anyone, for the bot's next team against them. Only the tier is kept.
+func Saw(host uint32, rows ...int) {
+	c := ffcmatch.GetConfig()
+	tier := TierOf(rows...)
+	if c.BattleBotRememberDays <= 0 || c.BattleBotTierTeams == "" || tier == "" {
+		return
+	}
+	memMu.Lock()
+	readMemories()
+	m := memoryOf(host)
+	if m.tier() != tier {
+		m.best = nil // the friend battle rosters were for the other tier
+	}
+	if m.FiveAt == 0 && m.Five != [5]int{} {
+		m.FiveAt = m.At // kept before batch 184
+	}
+	m.Tier, m.At = tier, Now().Unix()
+	forgetOld()
+	memMu.Unlock()
+	if MemoryFile != "" {
+		memSaves.Add(1)
+		go func() { defer memSaves.Done(); saveMemories() }()
+	}
+}
+
+// tier is the tier of the last team seen. What was kept before batch 184 has only the five.
+func (m *memory) tier() string {
+	if m.Tier != "" {
+		return m.Tier
+	}
+	return TierOf(m.Five[:]...)
+}
+
+// seenTier is the tier host played last ("" = not seen, or too long ago).
+func seenTier(host uint32) string {
+	if ffcmatch.GetConfig().BattleBotRememberDays <= 0 {
+		return ""
+	}
+	memMu.Lock()
+	defer memMu.Unlock()
+	readMemories()
+	forgetOld()
+	if m := memories[host]; m != nil {
+		return m.tier()
+	}
+	return ""
 }
 
 // forgetAll drops everything, the file too: the setting was switched off. Settings that could not be read are no reason for it.
@@ -205,14 +278,14 @@ func rememberedTeam(host uint32, rng *rand.Rand) (t Team, ok bool) {
 	readMemories()
 	forgetOld()
 	m := memories[host]
-	if m == nil {
+	if m == nil || m.Five == [5]int{} {
 		memMu.Unlock()
 		return t, false
 	}
-	five, best := m.Five, m.best
+	five, tier, best := m.Five, m.tier(), m.best
 	memMu.Unlock()
 	if best == nil { // after a restart
-		best = rostersAgainst(five)
+		best = rostersAgainst(five, tier)
 	}
 	if len(best) == 0 {
 		return t, false
@@ -222,7 +295,7 @@ func rememberedTeam(host uint32, rng *rand.Rand) (t Team, ok bool) {
 	if m = memories[host]; m == nil {
 		return t, false
 	}
-	if sameFive(m.Five, five) {
+	if sameFive(m.Five, five) && m.tier() == tier {
 		m.best = best
 	}
 	var left []Team
@@ -233,7 +306,7 @@ func rememberedTeam(host uint32, rng *rand.Rand) (t Team, ok bool) {
 	}
 	if len(left) == 0 {
 		left = best
-		if last := m.Met[len(m.Met)-1]; len(best) > 1 {
+		if last := m.Met[len(m.Met)-1]; len(best) > 1 { // some of best are in Met, so it is not empty
 			left = slices.DeleteFunc(slices.Clone(best), func(b Team) bool { return b.ID == last })
 		}
 		m.Met = nil
@@ -247,9 +320,10 @@ func rememberedTeam(host uint32, rng *rand.Rand) (t Team, ok bool) {
 	return t, true
 }
 
-// rostersAgainst are the rosters of five whose best three have the highest worst case against five, best first: of the pool, or of the
-// stronger sets when five has several top tier vivosaurs. nil = no model, no pool or an unreadable preview.
-func rostersAgainst(five [5]int) []Team {
+// rostersAgainst are the rosters of five whose best three have the highest worst case against five, best first: of the teams of
+// tier (batch 184), else of the pool, or of the stronger sets when five has several top tier vivosaurs. nil = no model, no pool or an
+// unreadable preview.
+func rostersAgainst(five [5]int, tier string) []Team {
 	m, err := LoadTrioModel(ffcmatch.GetConfig().BattleBotCounterPickPath())
 	if err != nil || len(trios(five)) == 0 {
 		return nil
@@ -264,7 +338,9 @@ func rostersAgainst(five [5]int) []Team {
 			top++
 		}
 	}
-	if top >= strongTier {
+	if s := teamsOfTier(tier); len(s) > 0 {
+		teams = s
+	} else if top >= strongTier {
 		if s := strongPool(); len(s) > 0 {
 			teams, n = s, rememberStrong
 		}
@@ -357,7 +433,8 @@ func strongTeam(rows, kaseki, trio []int) (t Team, ok bool) {
 	return t, n == 3
 }
 
-// PickTeamFor is PickTeam for a friend battle with host: by the five it showed last time, when the bot knows it.
+// PickTeamFor is PickTeam for a battle with host: in a friend battle by the five it showed last time, when the bot knows it, else by the
+// tier it plays (batch 184, battle_bot_tier_teams).
 func PickTeamFor(host uint32, rng *rand.Rand, anyone bool) (Team, [2]Extra, error) {
 	if !anyone {
 		if t, ok := rememberedTeam(host, rng); ok {
@@ -365,6 +442,11 @@ func PickTeamFor(host uint32, rng *rand.Rand, anyone bool) (Team, [2]Extra, erro
 			t.Lobby = [5]int{t.Rows[0], t.Rows[1], t.Rows[2], extras[0].Row, extras[1].Row}
 			return t, extras, nil
 		}
+	}
+	if t, ok := tierTeam(host, rng, anyone); ok {
+		extras := [2]Extra{t.Bench[0], t.Bench[1]}
+		t.Lobby = [5]int{t.Rows[0], t.Rows[1], t.Rows[2], extras[0].Row, extras[1].Row}
+		return t, extras, nil
 	}
 	return PickTeam(rng, anyone)
 }
@@ -378,4 +460,7 @@ func ResetMemoryForTest() {
 	strongMu.Lock()
 	strongKey, strongTeams = "", nil
 	strongMu.Unlock()
+	tierMu.Lock()
+	tierKey, tierTeams = "", nil
+	tierMu.Unlock()
 }

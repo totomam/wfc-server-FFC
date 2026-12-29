@@ -62,7 +62,7 @@ with Nintendo or the game's makers.</p>
 <div class="item"><b>Battle records</b><span>Who played whom and when, names and nicknames, teams, every move, the result and how good the connection was. All online battles pass through our server.</span><span><i>Why:</i> results, rankings and tournaments; finding bugs and cheating; making the battle bot and our battle simulator better.</span><span><i>How long:</i> 90 days on the server; results, and a copy of the full record in a private archive, with no end date or until you ask us to delete them.</span></div>
 <div class="item"><b>Team Plaza</b><span>The teams, ratings and game records you upload.</span><span><i>Why:</i> so other players can find and battle them.</span><span><i>How long:</i> until you remove the team or ask us to.</span></div>
 <div class="item"><b>Playtime and searches</b><span>How long you play each day, and when you look for an opponent.</span><span><i>Why:</i> your level, better matchmaking, and showing the best times to find a battle.</span><span><i>How long:</i> no end date, or until you ask us to delete them.</span></div>
-<div class="item"><b>Battle bot memory</b><span>The five vivosaurs you showed in your last friend battle against our bot.</span><span><i>Why:</i> the bot uses them to choose its team for your next battle.</span><span><i>How long:</i> up to 30 days.</span></div>
+<div class="item"><b>Battle bot memory</b><span>The five vivosaurs you showed in your last friend battle against our bot, and the tier of the last team you used against it, in Battle with Anyone too.</span><span><i>Why:</i> the bot uses them to choose its team for your next battle.</span><span><i>How long:</i> up to 30 days.</span></div>
 <h3>When you use our web pages or Discord</h3>
 <div class="item"><b>Friend code restore</b><span>The friend code and in-game name you type, and your IP address.</span><span><i>Why:</i> to give the code back to the right person.</span><span><i>How long:</i> the request is kept as proof of who got which code; the IP address{{RESTORE_IP}}.</span></div>
 <div class="item"><b>Discord link and bot</b><span>If you link your game: your Discord account number, your matches (recorded ones from before you linked, too) and reported scores, rating, levels, tournament entries and settings.</span><span><i>Why:</i> profiles, rankings and tournaments.</span><span><i>How long:</i> until you unlink or use <code>/settings forget_me</code>. Matches stay, shown as "(deleted player)". <code>/help</code> has the details. The bot can't read your chat and never sends direct messages.</span></div>
@@ -165,7 +165,7 @@ const privacyJA = `<h1>プライバシーポリシー</h1>
 <div class="item"><b>対戦の記録</b><span>対戦した相手と日時、名前とニックネーム、チーム、すべての行動、結果、通信の状態。通信対戦はすべてこのサーバーを通ります。</span><span><i>目的：</i>結果、ランキング、大会のため。不具合や不正を見つけるため。対戦ボットと対戦シミュレーターを改良するため。</span><span><i>期間：</i>サーバーでは 90 日。結果と、非公開の保管場所にある全記録のコピーは期限なし、または削除の依頼があるまで。</span></div>
 <div class="item"><b>みんなのチームひろば</b><span>登録したチーム、評価、送信されたゲームの記録。</span><span><i>目的：</i>ほかのプレイヤーが見つけて対戦できるようにするため。</span><span><i>期間：</i>チームを削除するまで、または削除の依頼があるまで。</span></div>
 <div class="item"><b>プレイ時間と対戦相手の検索</b><span>1 日ごとのプレイ時間と、対戦相手を探した日時。</span><span><i>目的：</i>レベルの計算、対戦相手探しの改善、対戦しやすい時間帯の案内のため。</span><span><i>期間：</i>期限なし、または削除の依頼があるまで。</span></div>
-<div class="item"><b>対戦ボットの記憶</b><span>最後にボットとフレンド対戦をしたときに見せた 5 体の組み合わせ。</span><span><i>目的：</i>ボットが次の対戦のチームを選ぶため。</span><span><i>期間：</i>最長 30 日。</span></div>
+<div class="item"><b>対戦ボットの記憶</b><span>最後にボットとフレンド対戦をしたときに見せた 5 体の組み合わせと、最後にボットに対して使ったチームのランク帯（ティア）。「だれとでも Wi-Fi たいせん」も含みます。</span><span><i>目的：</i>ボットが次の対戦のチームを選ぶため。</span><span><i>期間：</i>最長 30 日。</span></div>
 <h3>ウェブページや Discord を使ったとき</h3>
 <div class="item"><b>「ともだちコード」の復旧</b><span>入力した「ともだちコード」とゲーム内の名前、IP アドレス。</span><span><i>目的：</i>コードを正しい持ち主に戻すため。</span><span><i>期間：</i>だれにどのコードを戻したかの証拠として、依頼の記録は残します。IP アドレス{{RESTORE_IP}}。</span></div>
 <div class="item"><b>Discord との連携とボット</b><span>ゲームを連携した場合：Discord アカウントの番号、対戦（連携する前に記録されたものも含みます）と報告した結果、レート、レベル、大会への参加、設定。</span><span><i>目的：</i>プロフィール、ランキング、大会のため。</span><span><i>期間：</i>連携を解除するか <code>/settings forget_me</code> を使うまで。対戦は「(deleted player)」という表示で残ります。くわしくは <code>/help</code>（英語）をご覧ください。ボットはチャットを読めず、ダイレクトメッセージも送りません。</span></div>
@@ -244,14 +244,19 @@ var (
 	privacyEmail         = ""
 )
 
-// privacyVersion: the version at the top and the line about the newest change. Version 3 is the one with replay videos.
+// privacyVersion: the version at the top and the line about the newest change. Version 3 is the one with the battle bot's
+// memory of Battle with Anyone (batch 184), version 4 the one with replay videos.
 func privacyVersion() (en, enNew, ja, jaNew string) {
+	enNew = `
+<p class="mut">Version 3, December 29, 2026: the battle bot also remembers the tier of your last team from Battle with Anyone.</p>`
+	jaNew = `
+<p class="mut">第 3 版、2026 年 12 月 29 日：対戦ボットが「だれとでも Wi-Fi たいせん」で最後に使ったチームのランク帯（ティア）も記憶することを追加しました。</p>`
 	if !videoStore.Settings().On {
-		return "Version 2 &middot; Last updated December 26, 2026", "", "第 2 版 &middot; 最終更新：2026 年 12 月 26 日", ""
+		return "Version 3 &middot; Last updated December 29, 2026", enNew, "第 3 版 &middot; 最終更新：2026 年 12 月 29 日", jaNew
 	}
-	return "Version 3 &middot; Last updated December 30, 2026", `
-<p class="mut">Version 3, December 30, 2026: replay videos added.</p>`, "第 3 版 &middot; 最終更新：2026 年 12 月 30 日", `
-<p class="mut">第 3 版、2026 年 12 月 30 日：対戦の動画についての説明を追加しました。</p>`
+	return "Version 4 &middot; Last updated December 30, 2026", enNew + `
+<p class="mut">Version 4, December 30, 2026: replay videos added.</p>`, "第 4 版 &middot; 最終更新：2026 年 12 月 30 日", jaNew + `
+<p class="mut">第 4 版、2026 年 12 月 30 日：対戦の動画についての説明を追加しました。</p>`
 }
 
 // privacyVideo is the part about replay videos (batch 178), empty while they are off. The policy promises to announce a change like

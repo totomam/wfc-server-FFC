@@ -221,7 +221,7 @@ func TestB155RealFiles(t *testing.T) {
 		for i := 0; i < n; i++ {
 			opp := five(k.from[rng.Intn(len(k.from))])
 			start := time.Now()
-			b := rostersAgainst(opp)
+			b := rostersAgainst(opp, "")
 			took += time.Since(start)
 			for _, x := range teams {
 				_, v := m.Best(five(x), opp)
