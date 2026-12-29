@@ -136,7 +136,7 @@ your game or your name. This is new, so tell {{OWNER}} on Discord if a battle do
 <details><summary>Other codes starting with 23, 24 or 25</summary>
 <p>The server is busy or down for maintenance. Wait a few minutes and try again. If it keeps happening, tell {{OWNER}} the code on Discord.</p></details>
 <details><summary>Codes starting with 5</summary>
-<p>A Wi-Fi or router problem. Starting with 51: check that your network is open or WEP. Starting with 52: check the DNS settings too. Starting with 53 or 54: the console lost its Wi-Fi while you were online. Connect again, play close to the router, and keep the console charged and its lid open.</p></details>
+<p>A Wi-Fi or router problem. Starting with 51: check that your network is open or WEP. Starting with 52 or 53: check the DNS settings too. Starting with 54: the console lost its Wi-Fi while you were online. Connect again, play close to the router, and keep the console charged and its lid open.</p></details>
 <details><summary>40755, 40455, 41155 (Team Plaza)</summary>
 <p>Team Plaza lost its connection to the server. Your team is safe. Go Back until the game disconnects from Nintendo Wi-Fi Connection, connect again, and search, check or remove your team within about 2 minutes. A Plaza battle takes longer than that, so reconnect after each one.</p></details>
 <details><summary>80430, 86420</summary>
@@ -187,7 +187,7 @@ your game or your name. This is new, so tell {{OWNER}} on Discord if a battle do
 <details><summary>23・24・25 で始まるコード（上記以外）</summary>
 <p>サーバーが混み合っているか、メンテナンス中です。数分待ってから、もう一度お試しください。続く場合は、Discord で {{OWNER}} にコードを教えてください。</p></details>
 <details><summary>5 で始まるコード</summary>
-<p>Wi-Fi やルーターの問題です。51 で始まる場合は、ネットワークが「セキュリティなし」か「WEP」になっているかを確認してください。52 で始まる場合は、DNS の設定も確認してください。53・54 で始まる場合は、通信中に Wi-Fi が切れています。もう一度接続し、ルーターの近くで、本体を充電し、閉じずに遊んでください。</p></details>
+<p>Wi-Fi やルーターの問題です。51 で始まる場合は、ネットワークが「セキュリティなし」か「WEP」になっているかを確認してください。52・53 で始まる場合は、DNS の設定も確認してください。54 で始まる場合は、通信中に Wi-Fi が切れました。もう一度接続してください。本体を十分に充電し、ルーターの近くで、本体を閉じずに遊んでください。</p></details>
 <details><summary>40755・40455・41155（みんなのチームひろば）</summary>
 <p>「みんなのチームひろば」とサーバーの接続が切れました。登録したチームは消えていません。「もどる」で Wi-Fiコネクションを切断してから、もう一度接続し、約 2 分以内に検索、チームの確認、またはチームの削除をしてください。「みんなのチームひろば」でバトルをした後も、一度接続し直してください。</p></details>
 <details><summary>80430・86420</summary>
