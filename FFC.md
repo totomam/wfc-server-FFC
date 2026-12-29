@@ -309,7 +309,8 @@ relay), `relay/bot.go` + `relay/bot_ai.go` (the bot itself, side 1). Everything 
   over restarts in `state/bot_used_teams.json`; delete it to start over). `team` builds the bot's 0x100ba + 3x 0x100d1 (fielded `rows`/`kaseki`, the bot's name, a fresh seed per battle); the
   lobby 0x100b4 is the AI's own (batch 86) with the bot's name, (1,row) x5 at +0xd4 and the five 0x100d1 records at +0xf8:
   the fielded three first, then the roster's other two (`roster_rows`), or two borrowed from other pool teams. The
-  vivosaurs carry the team owner's bracket name (`credit_name`, else `player`) as their nickname.
+  vivosaurs carry names of characters from the game, drawn anew for every battle (batch 189, `relay/bot_names.go`;
+  `battle_bot_nicknames` and `battle_bot_nicknames_jp` = other lists, read live).
 - Friend battles: GP status 6 (hosting) with a bot friend -> after the delay, the bot joins; a (human) mutual
   friend who is online gets 30 s to join first ("waiting to join: mutual friend N is online ..."). It never joins a room
   that has somebody in it. It looks every second for up to 10 minutes while the host keeps hosting (an old match with

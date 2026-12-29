@@ -163,6 +163,10 @@ type Config struct {
 	// BattleBotMinutes (batch 188): after battle_bot_battles battles the bot still agrees to a rematch while the session is younger than
 	// this and a seat is free for somebody else. 0 = the number of battles alone decides. At most 60: the bot gives up at 90 minutes.
 	BattleBotMinutes int `json:"battle_bot_minutes"`
+	// BattleBotNicknames, BattleBotNicknamesJP (batch 189): the names the bot's vivosaurs get at random, for US and Japanese consoles (at most
+	// 16 and 8 characters are shown). Empty = the lists in relay/bot_names.go.
+	BattleBotNicknames   []string `json:"battle_bot_nicknames"`
+	BattleBotNicknamesJP []string `json:"battle_bot_nicknames_jp"`
 	// BattleBotPauseMs (batch 188): the bot sends a command at the earliest this long after the console asked for it. 0 = 1800; 500 to 5000.
 	BattleBotPauseMs int `json:"battle_bot_pause_ms"`
 

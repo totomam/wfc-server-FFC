@@ -75,6 +75,7 @@ type aiDriver struct {
 	jp      bool // batch 91: the host is a JP console (nicknames up to 8 characters)
 	team    battlebot.Team
 	extras  [2]battlebot.Extra
+	names   map[int]string // batch 189: the vivosaurs' names by row number, for the current team (only the driver's goroutine); nil = a person plays
 	name    string
 	ops     chan aiOp
 	quit    chan struct{}
@@ -189,10 +190,9 @@ func (d *aiDriver) teamTimeout() time.Duration { return max(2*d.timeout, 10*time
 func (d *aiDriver) teamRecords(rows, kaseki [3]int, seed uint32) ([][]byte, []byte, error) {
 	req := map[string]any{"op": "team", "side": botSide, "rows": rows[:], "kaseki": kaseki[:], "rank": 20,
 		"formation": d.team.Formation, "name": d.name, "seed": seed, "team_skill": 1}
-	// Batch 91 (owner): the vivosaurs carry the tournament player's name; ffc_replay 1.8 keeps the characters the DS
-	// font can draw, cuts to the region's length and falls back to the species' short name (older versions ignore it).
-	if d.team.Credit != "" {
-		req["nickname"] = d.team.Credit
+	// Batch 189: character names (bot_names.go). ffc_replay 1.8 keeps the characters the DS font can draw and cuts to the region's length.
+	if d.names != nil {
+		req["nicknames"] = []string{d.names[rows[0]], d.names[rows[1]], d.names[rows[2]]}
 	}
 	if d.jp {
 		req["region"] = "JP"
@@ -243,6 +243,9 @@ func (d *aiDriver) teamRecords(rows, kaseki [3]int, seed uint32) ([][]byte, []by
 // buildTeam makes the bot's setup messages and lobby preview for the match's team.
 func (d *aiDriver) buildTeam() error {
 	rng := rand.New(rand.NewSource(time.Now().UnixNano()))
+	if !d.person {
+		d.names = newNames(d.five(), d.jp, rng)
+	}
 	setup, simLobby, err := d.teamRecords(d.team.Rows, d.team.Kaseki, rng.Uint32()|1)
 	if err != nil {
 		return err
