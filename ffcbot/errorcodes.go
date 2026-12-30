@@ -61,7 +61,10 @@ const (
 )
 
 // openWiFiFix: codes starting with 5, but not 52 to 54 (there the console has joined the Wi-Fi).
-const openWiFiFix = "Your Wi-Fi. Use an open or WEP network (not WPA), close to the router."
+const openWiFiFix = "Your Wi-Fi. Check the password and stay close to the router. A DS or DS Lite needs an open or WEP network; a DSi or 3DS can also use WPA/WPA2."
+
+// openWiFiFix193: the text before batch 193 (UpdateWiFiTexts).
+const openWiFiFix193 = "Your Wi-Fi. Use an open or WEP network (not WPA), close to the router."
 
 // droppedWiFiFix (batch 185): the console was on the Wi-Fi and lost it, for example during a Team Plaza battle (54010).
 const droppedWiFiFix = "Your console lost its Wi-Fi while you were online.\n" +
@@ -168,8 +171,8 @@ var ErrorTable = []ErrorEntry{
 
 // threeDSEntry: 003-xxxx codes come from the 3DS's own connection test, not the DS game.
 var threeDSEntry = ErrorEntry{Title: "3DS system error (not the DS game)",
-	Fix: "003-xxxx comes from the 3DS's own internet settings. DS games on a 3DS use their own settings: System Settings > Internet Settings > " +
-		"Nintendo DS Connections > Connection 1. Put the DNS there and test it there. Set your normal 3DS connection's DNS back to Auto.",
+	Fix: "003-xxxx comes from the 3DS's own connection test, before the game reaches us. Recheck the DNS: System Settings > Internet Settings > " +
+		"Connection Settings (the big button, not Nintendo DS Connections) > Connection 1. Then save and test again.",
 	DNS: true, Src: "wwfc /ffc/errors page; Nintendo a_id 939 (003-1100..1199)"}
 
 // discordInvite: the FFC Discord (same link as the server's pages).

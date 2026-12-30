@@ -28,7 +28,7 @@ const (
 	// DefaultDNSPadded: the owner's DNS as the DS takes it, when the config has no dns_ip.
 	DefaultDNSPadded = "066.042.113.101"
 	// dnsNeeds: the owner's first line.
-	dnsNeeds = "Needs: Multiplayer unlocked in story. Every system needs an open or WEP Wi-Fi network (WPA won't work, even on 3DS). melonDS uses your computer's own connection."
+	dnsNeeds = "Needs: Multiplayer unlocked in story. DS and DS Lite need open or WEP Wi-Fi. DSi and 3DS can use normal WPA/WPA2 Wi-Fi. melonDS uses your computer's own connection."
 	// dnsBonus: the owner's news line.
 	dnsBonus = "Bonus Data: The original gifts are back."
 )
@@ -94,12 +94,12 @@ func DNSSection(section, dns, restoreURL, owner string) string {
 	case "dsi":
 		lines = append([]string{"**DSi**",
 			"Use the console's System Settings, not the game's:",
-			"1. System Settings > Internet > Connection Settings > Connection 1, 2 or 3 (not 4-6)",
+			"1. System Settings > Internet > Connection Settings > Advanced Setup > Connection 4, 5 or 6 (1-3 only work with open or WEP)",
 			"2. Set up your network"}, dnsSteps...)
 	case "3ds":
 		lines = append([]string{"**3DS / 2DS**",
 			"Use the console's System Settings, not the game's:",
-			"1. System Settings > Internet Settings > Nintendo DS Connections > Connection 1",
+			"1. System Settings > Internet Settings > Connection Settings (the big button, NOT Nintendo DS Connections) > Connection 1",
 			"2. Set up your network"}, dnsSteps...)
 	case "melonds":
 		lines = append([]string{"**Emulator: melonDS**",
@@ -117,7 +117,8 @@ func DNSSection(section, dns, restoreURL, owner string) string {
 		lines = []string{"**Other errors**",
 			"20100 / 20110: DNS wrong or still on auto. Recheck the DNS.",
 			"23502: Usually DNS too. Recheck it first.",
-			"Starts with 5: Wi-Fi/router problem.",
+			"52xxx, 53xxx, 003-xxxx (3DS): Recheck the DNS first.",
+			"50xxx, 51xxx: Wi-Fi/router problem.",
 			"Other codes starting with 23: Verify you have read the directions carefully, then message " + owner + " directly",
 			"Any code: `/help error:<code>`"}
 	default:

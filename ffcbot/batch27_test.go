@@ -19,7 +19,7 @@ func TestBatch27DNSSections(t *testing.T) {
 		t.Fatal(DNSPadded("66.42.113.101"))
 	}
 	main := DNSText("66.42.113.101")
-	if !strings.HasPrefix(main, "Needs: Multiplayer unlocked in story. Every system needs an open or WEP Wi-Fi network (WPA won't work, even on 3DS). melonDS uses your computer's own connection.\n") ||
+	if !strings.HasPrefix(main, "Needs: Multiplayer unlocked in story. DS and DS Lite need open or WEP Wi-Fi. DSi and 3DS can use normal WPA/WPA2 Wi-Fi. melonDS uses your computer's own connection.\n") ||
 		!strings.Contains(main, "DNS: `066.042.113.101` for Primary and Secondary DNS, with Auto-obtain DNS: No.") ||
 		!strings.Contains(main, "Select your system") || !strings.Contains(main, "Bonus Data: The original gifts are back.") {
 		t.Fatal(main)
@@ -29,15 +29,15 @@ func TestBatch27DNSSections(t *testing.T) {
 			"2. In the game's Settings: Nintendo Wi-Fi Connection Settings > Connection 1 > Search for an Access Point (do NOT hit manual) > your network",
 			"3. Auto-obtain DNS: No", "Primary and Secondary DNS: `066.042.113.101`", "4. Save > Test Connection"},
 		"dsi": {"**DSi**", "Use the console's System Settings, not the game's:",
-			"1. System Settings > Internet > Connection Settings > Connection 1, 2 or 3 (not 4-6)", "2. Set up your network", "Auto-obtain DNS: No"},
+			"1. System Settings > Internet > Connection Settings > Advanced Setup > Connection 4, 5 or 6 (1-3 only work with open or WEP)", "2. Set up your network", "Auto-obtain DNS: No"},
 		"3ds": {"**3DS / 2DS**", "Use the console's System Settings, not the game's:",
-			"1. System Settings > Internet Settings > Nintendo DS Connections > Connection 1", "2. Set up your network", "4. Save > Test Connection"},
+			"1. System Settings > Internet Settings > Connection Settings (the big button, NOT Nintendo DS Connections) > Connection 1", "2. Set up your network", "4. Save > Test Connection"},
 		"melonds": {"**Emulator: melonDS**", "> Search for an Access Point > melonAP", "Primary and Secondary DNS: `066.042.113.101`"},
 		"restore": {"Don't erase anything. You keep your old friend code.", "1. Connect once. You'll get error 60000, that's expected.",
 			"2. Within 24 hours, and before battling anyone, put your friend code and in-game name here: https://r.example/fc", "3. Connect again",
 			"If the page says it didn't work, message @totomam"},
 		"errors": {"20100 / 20110: DNS wrong or still on auto. Recheck the DNS.", "23502: Usually DNS too. Recheck it first.",
-			"Starts with 5: Wi-Fi/router problem.",
+			"52xxx, 53xxx, 003-xxxx (3DS): Recheck the DNS first.", "50xxx, 51xxx: Wi-Fi/router problem.",
 			"Other codes starting with 23: Verify you have read the directions carefully, then message @totomam directly"},
 	}
 	for _, sec := range dnsSections {
@@ -139,7 +139,7 @@ func TestBatch27OwnerNotMod(t *testing.T) {
 		t.Fatal(s)
 	}
 	for _, code := range []string{"50010", "51110", "59999"} {
-		if s := ErrorTextFor(cfg, ErrorTable, code); !strings.Contains(s, "Use an open or WEP network (not WPA)") || strings.Contains(s, "Delta") || strings.Contains(s, "hotspot") {
+		if s := ErrorTextFor(cfg, ErrorTable, code); !strings.Contains(s, "A DS or DS Lite needs an open or WEP network") || strings.Contains(s, "Delta") || strings.Contains(s, "hotspot") {
 			t.Fatal(code, s)
 		}
 	}
@@ -189,7 +189,7 @@ func TestBatch27Commands(t *testing.T) {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, selectMenu(testMain, member("1"), dnsSelectID, true, "dsi"))
-	if out := sentText(fd.take()); !strings.Contains(out, `"type":7`) || !strings.Contains(out, "Connection 1, 2 or 3 (not 4-6)") {
+	if out := sentText(fd.take()); !strings.Contains(out, `"type":7`) || !strings.Contains(out, "Connection 4, 5 or 6 (1-3 only work with open or WEP)") {
 		t.Fatal(out)
 	}
 	// /help "DNS and Wi-Fi": the same text and the same select.
