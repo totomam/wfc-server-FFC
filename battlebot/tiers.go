@@ -135,10 +135,16 @@ func readTierTeams(path string) map[string][]Team {
 }
 
 // bestThree are the three of five, in its order, that do best on average against every three of fives: what the bot fields where it has
-// no preview to go by (Battle with Anyone). Without a model: the first three.
-func bestThree(m *TrioModel, five [5]int, fives [][5]int) []int {
+// no preview to go by (Battle with Anyone). Without a model: the first three. rest: see restThree.
+func bestThree(m *TrioModel, five [5]int, fives [][5]int, rest ...int) []int {
 	if m == nil {
-		return five[:3]
+		out := slices.DeleteFunc(slices.Clone(five[:]), func(r int) bool { return slices.Contains(rest, r) })
+		for _, r := range five {
+			if len(out) < 3 && slices.Contains(rest, r) {
+				out = append(out, r)
+			}
+		}
+		return out[:3]
 	}
 	avoid := ffcmatch.GetConfig().BattleBotAvoid
 	var best [3]int
@@ -151,7 +157,7 @@ func bestThree(m *TrioModel, five [5]int, fives [][5]int) []int {
 				n++
 			}
 		}
-		if v := sum/float64(max(n, 1)) - costOf(a, avoid); v > top {
+		if v := sum/float64(max(n, 1)) - costOf(a, avoid) - restCost*float64(restingIn(a, rest)); v > top {
 			best, top = a, v
 		}
 	}
@@ -177,12 +183,12 @@ func tierTeam(host uint32, rng *rand.Rand, anyone bool) (Team, bool) {
 	if len(teams) == 0 {
 		return Team{}, false
 	}
-	return nextTeam(teams, rng), true
+	return nextFor(host, teams, rng), true
 }
 
-// SameTier is a team of the tier of five, the vivosaurs the player has just shown, to bring instead of ready. ok = false: ready is of that
+// SameTier is a team of the tier of five, the vivosaurs host has just shown, to bring instead of ready. ok = false: ready is of that
 // tier, or the file has no such team, or battle_bot_tier_teams is off.
-func SameTier(five [5]int, ready Team, rng *rand.Rand) (t Team, extras [2]Extra, ok bool) {
+func SameTier(host uint32, five [5]int, ready Team, rng *rand.Rand) (t Team, extras [2]Extra, ok bool) {
 	tier := TierOf(five[:]...)
 	if tier == "" || tier == TierOf(ready.Lobby[:]...) {
 		return t, extras, false
@@ -191,7 +197,7 @@ func SameTier(five [5]int, ready Team, rng *rand.Rand) (t Team, extras [2]Extra,
 	if len(teams) == 0 {
 		return t, extras, false
 	}
-	t = nextTeam(teams, rng)
+	t = nextFor(host, teams, rng)
 	extras = [2]Extra{t.Bench[0], t.Bench[1]}
 	t.Lobby = [5]int{t.Rows[0], t.Rows[1], t.Rows[2], extras[0].Row, extras[1].Row}
 	return t, extras, true

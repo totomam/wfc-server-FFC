@@ -291,7 +291,9 @@ func Pool() ([]Team, error) {
 
 // PickTeam returns a random team of the pool and two more vivosaurs (rows not in the team, taken from other pool
 // teams) for the lobby preview, which shows five.
-func PickTeam(rng *rand.Rand, anyone bool) (Team, [2]Extra, error) {
+func PickTeam(rng *rand.Rand, anyone bool) (Team, [2]Extra, error) { return pickTeam(0, rng, anyone) }
+
+func pickTeam(host uint32, rng *rand.Rand, anyone bool) (Team, [2]Extra, error) {
 	teams, err := Pool()
 	if err != nil {
 		return Team{}, [2]Extra{}, err
@@ -300,7 +302,7 @@ func PickTeam(rng *rand.Rand, anyone bool) (Team, [2]Extra, error) {
 	if anyone {
 		n0 = ffcmatch.GetConfig().BattleBotAnyoneTopN()
 	}
-	t := nextTeam(strongest(teams, n0), rng)
+	t := nextFor(host, strongest(teams, n0), rng)
 	var extras [2]Extra
 	n := 0
 	used := map[int]bool{t.Rows[0]: true, t.Rows[1]: true, t.Rows[2]: true}

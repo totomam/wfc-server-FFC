@@ -236,9 +236,14 @@ func costOf(trio [3]int, avoid []int) float64 {
 // Best is the pure maximin trio of mine against theirs: the highest worst-case win probability over the host's ten
 // possible trios (ties: the higher average), and that worst case. avoid: see avoidCost.
 func (m *TrioModel) Best(mine, theirs [5]int, avoid ...int) ([3]int, float64) {
+	return m.best(mine, theirs, avoid, nil)
+}
+
+// best is Best without the vivosaurs of rest, if three others are there (batch 194).
+func (m *TrioModel) best(mine, theirs [5]int, avoid, rest []int) ([3]int, float64) {
 	ta, tb := trios(mine), trios(theirs)
 	var best [3]int
-	bs, bw, ba := -2.0, 0.0, -1.0
+	bs, bw, ba := math.Inf(-1), 0.0, -1.0
 	for _, a := range ta {
 		w, sum := 2.0, 0.0
 		for _, b := range tb {
@@ -246,7 +251,7 @@ func (m *TrioModel) Best(mine, theirs [5]int, avoid ...int) ([3]int, float64) {
 			w = math.Min(w, p)
 			sum += p
 		}
-		avg, s := sum/float64(len(tb)), w-costOf(a, avoid)
+		avg, s := sum/float64(len(tb)), w-costOf(a, avoid)-restCost*float64(restingIn(a, rest))
 		if s > bs+1e-12 || (math.Abs(s-bs) <= 1e-12 && avg > ba) {
 			best, bs, bw, ba = a, s, w, avg
 		}
@@ -260,14 +265,18 @@ const habitFirstThree = 0.39
 
 // BestByHabit is the pick rule of ffc_replay 1.16: the trio with the highest average of its win probability against that habit and its
 // worst case. A preview of three or four has the plain Best. worst is the chosen trio's worst case. theirs is in the preview's order.
-func (m *TrioModel) BestByHabit(mine, theirs [5]int, avoid ...int) (best [3]int, worst float64) {
+func (m *TrioModel) BestByHabit(mine, theirs [5]int, avoid ...int) ([3]int, float64) {
+	return m.bestByHabit(mine, theirs, avoid, nil)
+}
+
+func (m *TrioModel) bestByHabit(mine, theirs [5]int, avoid, rest []int) (best [3]int, worst float64) {
 	first := [3]int{theirs[0], theirs[1], theirs[2]}
 	sortTrio(&first)
 	tb := trios(theirs)
 	if len(tb) != 10 {
-		return m.Best(mine, theirs, avoid...)
+		return m.best(mine, theirs, avoid, rest)
 	}
-	top := -2.0
+	top := math.Inf(-1)
 	for _, a := range trios(mine) {
 		w, habit := 2.0, 0.0
 		for _, b := range tb {
@@ -279,7 +288,7 @@ func (m *TrioModel) BestByHabit(mine, theirs [5]int, avoid ...int) (best [3]int,
 				habit += (1 - habitFirstThree) / 9 * p
 			}
 		}
-		if s := (habit+w)/2 - costOf(a, avoid); s > top+1e-12 {
+		if s := (habit+w)/2 - costOf(a, avoid) - restCost*float64(restingIn(a, rest)); s > top+1e-12 {
 			best, worst, top = a, w, s
 		}
 	}
@@ -377,7 +386,8 @@ func solveZeroSum(M [][]float64) (float64, []float64) {
 
 // CounterPick picks the bot's three of mine against the host's preview five: the trio model's Nash mix, sampled.
 // The three keep mine's order (the pool team's own fielded order first). note says what was picked and why.
-func CounterPick(mine, opp [5]int, rng *rand.Rand) ([3]int, string, error) {
+// host: its resting vivosaurs (repeat.go) stay out.
+func CounterPick(host uint32, mine, opp [5]int, rng *rand.Rand) ([3]int, string, error) {
 	m, err := LoadTrioModel(ffcmatch.GetConfig().BattleBotCounterPickPath())
 	if err != nil {
 		return [3]int{}, "", err
@@ -391,14 +401,18 @@ func CounterPick(mine, opp [5]int, rng *rand.Rand) ([3]int, string, error) {
 	// samples the Nash mix instead (less predictable).
 	// Batch 154: people field their first three far more often than the others, and the default counts on that.
 	avoid := ffcmatch.GetConfig().BattleBotAvoid
-	t, worst := m.BestByHabit(mine, opp, avoid...)
+	rest := resting(host)
+	t, worst := m.bestByHabit(mine, opp, avoid, rest)
 	how := "habit"
 	if ffcmatch.GetConfig().BattleBotCounterPickWorst {
-		t, worst = m.Best(mine, opp, avoid...)
+		t, worst = m.best(mine, opp, avoid, rest)
 		how = "best"
 	}
 	if ffcmatch.GetConfig().BattleBotCounterPickMix {
-		t, how = Sample(mix, rng), "mix"
+		fresh := slices.DeleteFunc(slices.Clone(mix), func(c TrioChoice) bool { return restingIn(c.Rows, rest) > 0 })
+		if len(fresh) > 0 {
+			t, how = Sample(fresh, rng), "mix"
+		}
 	}
 	in := map[int]bool{t[0]: true, t[1]: true, t[2]: true}
 	var out [3]int
@@ -413,6 +427,9 @@ func CounterPick(mine, opp [5]int, rng *rand.Rand) ([3]int, string, error) {
 		return [3]int{}, "", errors.New("picked trio is not in the bot's five")
 	}
 	note := fmt.Sprintf("counter-pick (%s) %v vs %v: worst case %.1f%%, game value %.1f%%, mix", how, out, opp, 100*worst, 100*v)
+	if len(rest) > 0 {
+		note = fmt.Sprintf("resting %v, ", rest) + note
+	}
 	for _, c := range mix {
 		note += fmt.Sprintf(" %v:%.2f", c.Rows, c.P)
 	}

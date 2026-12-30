@@ -230,7 +230,7 @@ func TestSameTier(t *testing.T) {
 		"nothing readable":     {[5]int{}, b, ""},
 		"down again":           {[5]int{9, 12, 15, 17, 18}, ready(23, 93, 114, 117, 119), "limit_C/1"},
 	} {
-		got, extras, ok := SameTier(c.five, c.ready, rng)
+		got, extras, ok := SameTier(7, c.five, c.ready, rng)
 		if ok != (c.want != "") || got.ID != c.want {
 			t.Errorf("%s: %q, %v", name, got.ID, ok)
 		}
@@ -241,7 +241,7 @@ func TestSameTier(t *testing.T) {
 	c := ffcmatch.GetConfig()
 	c.BattleBotTierTeams = ""
 	ffcmatch.SetConfigForTest(c)
-	if _, _, ok := SameTier([5]int{1, 2, 40, 6, 10}, b, rng); ok {
+	if _, _, ok := SameTier(7, [5]int{1, 2, 40, 6, 10}, b, rng); ok {
 		t.Error("switched although off")
 	}
 }

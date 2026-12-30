@@ -42,7 +42,7 @@ func TestB160AvoidInRemembered(t *testing.T) {
 	for i := 0; i < rememberBest; i++ {
 		tm := pickFor(t, 7, rng, false)
 		five := [5]int{tm.Rows[0], tm.Rows[1], tm.Rows[2], tm.Bench[0].Row, tm.Bench[1].Row}
-		trio, _, err := CounterPick(five, weakFive, rng)
+		trio, _, err := CounterPick(7, five, weakFive, rng)
 		if err != nil {
 			t.Fatal(err)
 		}

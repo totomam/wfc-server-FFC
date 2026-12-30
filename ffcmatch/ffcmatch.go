@@ -169,6 +169,9 @@ type Config struct {
 	BattleBotNicknamesJP []string `json:"battle_bot_nicknames_jp"`
 	// BattleBotPlainColours (batch 191): no random colours for the bot's vivosaurs.
 	BattleBotPlainColours bool `json:"battle_bot_plain_colours"`
+	// BattleBotSameVivosaur (batch 194): the bot fields the same vivosaur against the same player at most this many battles in a row.
+	// 0 = 2; -1 = no limit.
+	BattleBotSameVivosaur int `json:"battle_bot_same_vivosaur_max"`
 	// BattleBotPauseMs (batch 188): the bot sends a command at the earliest this long after the console asked for it. 0 = 1800; 500 to 5000.
 	BattleBotPauseMs int `json:"battle_bot_pause_ms"`
 
@@ -293,6 +296,14 @@ func (c Config) BattleBotRoundLimit() int {
 		return 0
 	}
 	return c.BattleBotMaxRounds
+}
+
+// BattleBotSameMax is the effective battle_bot_same_vivosaur_max (below 0 = no limit).
+func (c Config) BattleBotSameMax() int {
+	if c.BattleBotSameVivosaur == 0 {
+		return 2
+	}
+	return min(c.BattleBotSameVivosaur, 20)
 }
 
 // BattleBotCounterPickPath is the effective battle_bot_counterpick ("" when off).

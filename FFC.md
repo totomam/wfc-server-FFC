@@ -295,6 +295,10 @@ relay), `relay/bot.go` + `relay/bot_ai.go` (the bot itself, side 1). Everything 
 - `battle_bot_avoid` (batch 160; [] = none): species (row numbers) that cost a three 20 points in the friend-battle pick and in the
   choice among remembered players' rosters. For species the bot does much worse with than the model says. Battle with Anyone keeps
   each roster's own three. A change counts for a remembered player from their next preview on.
+- `battle_bot_same_vivosaur_max` (batch 194; 0 = 2, -1 = no limit): the bot fields a vivosaur against the same player at most this many
+  battles in a row, over friend battles, rematches and Battle with Anyone. At the limit it rests for one battle: the bot takes a team
+  with three others and picks from them (`battlebot/repeat.go`). A team file with too few others lets the fewest play once more.
+  Kept in memory only, for 7 days: a restart forgets it. The log says "resting" with a friend battle's pick.
 - Attack rules (batch 155, a trial): in `battle_bot_attack_rules_pct` percent of its battles (0 = none, the default; read live
   at the start of a battle) a status move without damage (poison moves excepted) gives way to a damaging attack while two or more
   opponents are left, and when the AI ends a turn in which the bot has not attacked, the normal level's attack is played instead,

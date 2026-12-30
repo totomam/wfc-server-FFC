@@ -283,6 +283,7 @@ func rememberedTeam(host uint32, rng *rand.Rand) (t Team, ok bool) {
 		return t, false
 	}
 	five, tier, best := m.Five, m.tier(), m.best
+	rest := resting(host)
 	memMu.Unlock()
 	if best == nil { // after a restart
 		best = rostersAgainst(five, tier)
@@ -298,6 +299,7 @@ func rememberedTeam(host uint32, rng *rand.Rand) (t Team, ok bool) {
 	if sameFive(m.Five, five) && m.tier() == tier {
 		m.best = best
 	}
+	best = rested(best, rest) // batch 194
 	var left []Team
 	for _, b := range best {
 		if !slices.Contains(m.Met, b.ID) {
@@ -313,6 +315,7 @@ func rememberedTeam(host uint32, rng *rand.Rand) (t Team, ok bool) {
 	}
 	t = left[rng.Intn(len(left))]
 	m.Met = append(m.Met, t.ID)
+	t = restThree(t, best, rest)
 	if MemoryFile != "" {
 		memSaves.Add(1)
 		go func() { defer memSaves.Done(); saveMemories() }()
@@ -448,7 +451,7 @@ func PickTeamFor(host uint32, rng *rand.Rand, anyone bool) (Team, [2]Extra, erro
 		t.Lobby = [5]int{t.Rows[0], t.Rows[1], t.Rows[2], extras[0].Row, extras[1].Row}
 		return t, extras, nil
 	}
-	return PickTeam(rng, anyone)
+	return pickTeam(host, rng, anyone)
 }
 
 // ResetMemoryForTest forgets everybody (tests only).
@@ -463,4 +466,7 @@ func ResetMemoryForTest() {
 	tierMu.Lock()
 	tierKey, tierTeams = "", nil
 	tierMu.Unlock()
+	fieldedMu.Lock()
+	clear(fielded)
+	fieldedMu.Unlock()
 }
