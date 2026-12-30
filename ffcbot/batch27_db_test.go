@@ -69,7 +69,7 @@ func TestBatch27ErrorUpdatePostgres(t *testing.T) {
 	}
 	b.cool.Reset()
 	b.onInteraction(b.s, slash(testMain, member("1"), "error", strOpt("code", "57001")))
-	if out := sentText(fd.take()); !strings.Contains(out, "Use an open or WEP network (not WPA)") {
+	if out := sentText(fd.take()); !strings.Contains(out, "A DS or DS Lite needs an open or WEP network") {
 		t.Fatal(out)
 	}
 	b.cool.Reset()

@@ -250,8 +250,8 @@ restore reviews yet).
   DS needs an Open or WEP network), 80430, 80431, 86420, other 86xxx (NAT negotiation) and 8xxxx (matchmaking), 31xxx/
   32xxx (unverified), and 3DS 003-xxxx. Unknown codes get a generic reply with the Discord invite. No live lookups.
   Public reply (help text), no pings. DNS-related answers add our DNS value.
-- `/dns`: our DNS (config `dns_ip`; unset = "ask a mod") and tips: Primary = Secondary, Open/WEP only on a real DS,
-  3DS "Nintendo DS Connections", hotspot power saving off, melonDS and Delta notes. Public reply.
+- `/dns`: our DNS (config `dns_ip`; unset = "ask a mod") and tips: Primary = Secondary, Open/WEP only on a DS or DS Lite
+  (batch 193: a DSi and 3DS can use WPA), 3DS "Connection Settings", hotspot power saving off, melonDS and Delta notes. Public reply.
 - Live status: every 60 s the bot reads the game server's counts (wwfc `GET /api/ffc/bot/status`; an older server
   without it: the public `/api/ffc/online` + `/api/ffc/health`, no rooms/uptime) and sets its presence to
   "5 online · 2 battling" (only when the text changes). `/setup status_channel:#channel` (main server, Manage Server)
@@ -1026,13 +1026,13 @@ source; its wording is used); "Instead of a mod it has to be specifically me"; "
 /h2h: "It gives player suggestions for the first player, but the 2nd it's not clear how to add the 2nd"; retention:
 "I agree with your suggestions". Code: dns.go, config_batch27.go, errorcodes.go, errorcodes_update27.go,
 errorcodes_db.go, features.go, help_card.go, data_policy.go, bot.go. No emoji anywhere (owner rule); never a ping.
-- **/dns** (public, cooldown as before): "Needs: Multiplayer unlocked in story. Every system needs an open or WEP Wi-Fi
-  network (WPA won't work, even on 3DS).", the DNS as the DS takes it (`066.042.113.101`, the config's dns_ip
+- **/dns** (public, cooldown as before): "Needs: Multiplayer unlocked in story. DS and DS Lite need open or WEP Wi-Fi.
+  DSi and 3DS can use normal WPA/WPA2 Wi-Fi." (batch 193), the DNS as the DS takes it (`066.042.113.101`, the config's dns_ip
   zero-padded; default the owner's value) "for Primary and Secondary DNS, with Auto-obtain DNS: No", "Select your
   system below for the steps." and "Bonus Data: The original gifts are back." Under it a select "Which system?": DS /
   DS Lite, DSi, 3DS / 2DS, melonDS, "Played on Wiimmfi or Nintendo WFC before?", "Other errors". A choice answers
   privately with the owner's numbered steps for that section (menu paths as written: "do NOT hit manual",
-  "Connection 1, 2 or 3 (not 4-6)", "melonAP"); the private answer keeps the select. The Wiimmfi section has the
+  "Advanced Setup > Connection 4, 5 or 6", "melonAP"); the private answer keeps the select. The Wiimmfi section has the
   restore steps with the config's restore_url and "If the page says it didn't work, message @totomam". Plaza and
   Modded play (TBA) are left out. The old hotspot, Delta and power-saving tips are gone.
 - **One home**: /help "DNS and Wi-Fi" shows the same text and the same select; "Connection help" (also the panel's
@@ -1450,3 +1450,9 @@ server and a fake Discord: main-server-mod gate, confirm buttons, ephemeral repl
 candidates, no DMs; ownership checks: mod-only Check edited in place until verified or expired, with
 nothing mod-only in the public post, checks in the review list and resolve prompt, no DMs). Store tests:
 `FFCBOT_TEST_PG=postgres://user:pass@host:port/throwawaydb go test -run Postgres ./...` (wipes that database's tables).
+
+## Batch 193: Wi-Fi steps for a DSi and a 3DS
+The game is DSi-enhanced, so a DSi or 3DS can use WPA/WPA2 Wi-Fi; only a DS or DS Lite needs open or WEP. `/dns` and `/help`:
+DSi = Advanced Setup, Connection 4, 5 or 6 (1-3 only do open or WEP); 3DS = Connection Settings (the big button), not Nintendo DS
+Connections. 003-xxxx = the 3DS's own connection test: recheck the DNS there. 52xxx and 53xxx point to the DNS. Error rows nobody
+edited move to the new text at the first use after an update (`UpdateWiFiTexts`). The server's `/ffc/errors` and `/ffc/crossplay` say the same.

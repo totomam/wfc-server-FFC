@@ -112,16 +112,16 @@ Error 60000? <a href="/ffc/restore_fc#en">Get your old code back</a>.</p>
 your game or your name. This is new, so tell {{OWNER}} on Discord if a battle doesn't work.</p>
 <h2>First time here? (how to connect)</h2>
 <ol><li>Play the story until multiplayer is unlocked.</li>
-<li>Your Wi-Fi must be open or WEP. WPA doesn't work.</li>
+<li>Check your Wi-Fi. A DS or DS Lite needs an open or WEP network. A DSi, 3DS or 2DS can also use WPA or WPA2.</li>
 <li>Pick your system from the list below and set up a connection.</li>
 <li>Set Auto-obtain DNS to No, and both Primary and Secondary DNS to <b>066.042.113.101</b>.</li>
 <li>Save and test the connection.</li></ol>
 <details><summary>DS, DS Lite</summary>
 <p>In the game: Multiplayer, Settings, Yes, then the blue Nintendo Wi-Fi Connection Settings. There: Connection 1, Search for an Access Point, and pick your home network.</p></details>
 <details><summary>DSi</summary>
-<p>The game has no Settings button on a DSi. On the console: System Settings, Internet, Connection Settings. Set up Connection 1, 2 or 3. Connections 4 to 6 don't work for DS games.</p></details>
+<p>The game has no Settings button on a DSi. On the console: System Settings, Internet, Connection Settings. For WPA or WPA2 Wi-Fi, choose Advanced Setup and set up Connection 4, 5 or 6. Connections 1 to 3 only work with open or WEP Wi-Fi.</p></details>
 <details><summary>3DS, 2DS</summary>
-<p>On the console: System Settings, Internet Settings, Nintendo DS Connections. Set up Connection 1. Don't change the DNS of the normal connection that 3DS games use.</p></details>
+<p>On the console: System Settings, Internet Settings, Connection Settings (the big button, not Nintendo DS Connections). Set up Connection 1. Our DNS is only for the game: set Auto-obtain DNS back to Yes for other online use.</p></details>
 <details><summary>melonDS (emulator)</summary>
 <p>Same steps as on a DS up to Search for an Access Point, then pick melonAP. The DNS settings are the same too.</p></details>
 <h2>If you get error 60000</h2>
@@ -136,7 +136,7 @@ your game or your name. This is new, so tell {{OWNER}} on Discord if a battle do
 <details><summary>Other codes starting with 23, 24 or 25</summary>
 <p>The server is busy or down for maintenance. Wait a few minutes and try again. If it keeps happening, tell {{OWNER}} the code on Discord.</p></details>
 <details><summary>Codes starting with 5</summary>
-<p>A Wi-Fi or router problem. Starting with 51: check that your network is open or WEP. Starting with 52 or 53: check the DNS settings too. Starting with 54: the console lost its Wi-Fi while you were online. Connect again, play close to the router, and keep the console charged and its lid open.</p></details>
+<p>A Wi-Fi or router problem. Starting with 51: check the Wi-Fi password. A DS or DS Lite needs an open or WEP network. Starting with 52 or 53: check the DNS settings too. Starting with 54: the console lost its Wi-Fi while you were online. Connect again, play close to the router, and keep the console charged and its lid open.</p></details>
 <details><summary>40755, 40455, 41155 (Team Plaza)</summary>
 <p>Team Plaza lost its connection to the server. Your team is safe. Go Back until the game disconnects from Nintendo Wi-Fi Connection, connect again, and search, check or remove your team within about 2 minutes. A Plaza battle takes longer than that, so reconnect after each one.</p></details>
 <details><summary>80430, 86420</summary>
@@ -163,16 +163,16 @@ your game or your name. This is new, so tell {{OWNER}} on Discord if a battle do
 <p>「スーパーカセキホリダー」と海外版「Fossil Fighters: Champions」で対戦できます。ソフトの改造や名前の変更は必要ありません。新しい機能なので、うまくいかないときは Discord で {{OWNER}} に教えてください。</p>
 <h2>はじめての方（接続方法）</h2>
 <ol><li>対戦モードが使えるところまで、ストーリーを進めてください。</li>
-<li>Wi-Fi は「セキュリティなし」か「WEP」のみ対応です。WPA では接続できません。</li>
+<li>Wi-Fi を確認してください。DS・DS Lite は「セキュリティなし」か「WEP」のみ対応です。DSi・3DS・2DS は WPA・WPA2 も使えます。</li>
 <li>下の一覧からお使いの機種を選び、接続先を設定します。</li>
 <li>「DNS自動取得」を「しない」（または「いいえ」）にし、「プライマリDNS」と「セカンダリDNS」の両方に <b>066.042.113.101</b> を入力します。</li>
 <li>保存して、接続テストをしてください。</li></ol>
 <details><summary>DS・DS Lite</summary>
 <p>ゲーム内の「つうしん」→「Wi-Fi せってい」→「はい」→青い「Wi-Fi接続先設定」→「接続先1」→「アクセスポイントを検索」の順に進み、ご自宅のネットワークを選びます。</p></details>
 <details><summary>DSi</summary>
-<p>DSi では、ゲーム内に「Wi-Fi せってい」は表示されません。本体の「本体設定」→「インターネット」→「接続設定」の順に進み、「接続先1」～「接続先3」のどれかを設定します。「接続先4」～「接続先6」は DS ソフトでは使えません。</p></details>
+<p>DSi では、ゲーム内に「Wi-Fi せってい」は表示されません。本体の「本体設定」→「インターネット」→「接続設定」の順に進み、WPA・WPA2 の Wi-Fi では「上級者設定」を選び、「接続先4」～「接続先6」のどれかを設定します。「接続先1」～「接続先3」は「セキュリティなし」か「WEP」のみ対応です。</p></details>
 <details><summary>3DS・2DS</summary>
-<p>本体の「本体設定」→「インターネット設定」→「DSソフト用設定」の順に進み、「接続先1」を設定します。3DS ソフト用の通常の接続先では、DNS を変更しないでください。</p></details>
+<p>本体の「本体設定」→「インターネット設定」→「インターネット接続設定」の順に進み、「接続先1」を設定します（「DSソフト用設定」ではありません）。この DNS はゲーム専用です。ほかの通信をするときは、「DNS自動取得」を「する」に戻してください。</p></details>
 <details><summary>melonDS（エミュレーター）</summary>
 <p>DS と同じ手順で「アクセスポイントを検索」まで進み、「melonAP」を選びます。DNS の設定も同じです。</p></details>
 <h2>エラー 60000 が発生したら</h2>
@@ -187,7 +187,7 @@ your game or your name. This is new, so tell {{OWNER}} on Discord if a battle do
 <details><summary>23・24・25 で始まるコード（上記以外）</summary>
 <p>サーバーが混み合っているか、メンテナンス中です。数分待ってから、もう一度お試しください。続く場合は、Discord で {{OWNER}} にコードを教えてください。</p></details>
 <details><summary>5 で始まるコード</summary>
-<p>Wi-Fi やルーターの問題です。51 で始まる場合は、ネットワークが「セキュリティなし」か「WEP」になっているかを確認してください。52・53 で始まる場合は、DNS の設定も確認してください。54 で始まる場合は、通信中に Wi-Fi が切れました。もう一度接続してください。本体を十分に充電し、ルーターの近くで、本体を閉じずに遊んでください。</p></details>
+<p>Wi-Fi やルーターの問題です。51 で始まる場合は、Wi-Fi のパスワードを確認してください。DS・DS Lite は「セキュリティなし」か「WEP」のみ対応です。52・53 で始まる場合は、DNS の設定も確認してください。54 で始まる場合は、通信中に Wi-Fi が切れました。もう一度接続してください。本体を十分に充電し、ルーターの近くで、本体を閉じずに遊んでください。</p></details>
 <details><summary>40755・40455・41155（みんなのチームひろば）</summary>
 <p>「みんなのチームひろば」とサーバーの接続が切れました。登録したチームは消えていません。「もどる」で Wi-Fiコネクションを切断してから、もう一度接続し、約 2 分以内に検索、チームの確認、またはチームの削除をしてください。「みんなのチームひろば」でバトルをした後も、一度接続し直してください。</p></details>
 <details><summary>80430・86420</summary>

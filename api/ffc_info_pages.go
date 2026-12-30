@@ -62,8 +62,8 @@ DNS to No and both Primary and Secondary DNS to 066.042.113.101, then save and t
 <div>The server is busy or down for maintenance. Wait a few minutes and try again. If it keeps happening, message
 us on Discord with the code.</div></div>
 <div class="row" data-c="51 51000 51099"><div class="code">Codes starting with 51</div>
-<div>The console couldn't join your Wi-Fi: wrong security key, or a network type DS games can't use. DS games on
-every system (DS, DSi, 3DS, 2DS) need an open or WEP network. WPA and WPA2 don't work for them, even on a 3DS.</div></div>
+<div>The console couldn't join your Wi-Fi: wrong password, or a network type it can't use. A DS or DS Lite needs an
+open or WEP network. A DSi, 3DS or 2DS can also use WPA or WPA2 (DSi: Advanced Setup, Connection 4, 5 or 6).</div></div>
 <div class="row" data-c="52 53 52000 52099"><div class="code">Codes starting with 52 or 53</div>
 <div>Joined the Wi-Fi, but the connection test failed: address (DHCP), DNS or a firewall. Recheck the DNS, and that
 your router lets the console out.</div></div>
@@ -72,8 +72,8 @@ your router lets the console out.</div></div>
 close to the router, and keep the console charged and its lid open. On a phone hotspot, keep the phone's screen on: some
 switch off when idle. If it keeps happening, try another network.</div></div>
 <div class="row" data-c="50 55 56 57 58 59"><div class="code">Other codes starting with 5</div>
-<div>A Wi-Fi or router problem: signal, security type or router settings. Move closer to the router and check
-it is open or WEP.</div></div>
+<div>A Wi-Fi or router problem: signal, security type or router settings. Move closer to the router. A DS or DS Lite
+needs an open or WEP network.</div></div>
 <div class="row" data-c="40755 40455 41155"><div class="code">40755, 40455, 41155 (Team Plaza)</div>
 <div>Team Plaza lost its connection to the server. Your team is safe. The game drops that connection when you haven't
 used it for about 2 minutes. Leave Nintendo Wi-Fi Connection, connect again, and search, check or remove your team
@@ -91,9 +91,9 @@ consoles on the same home Wi-Fi: put one on a different network.</div></div>
 <div>The connection to the friend server was lost. Check your friend roster: delete your own friend code if it is in
 there. Then restart the game or the emulator. Don't reset the DS Wi-Fi settings: that gives you a new friend code.</div></div>
 <div class="row" data-c="003 0032002 003-2002 3ds"><div class="code">003-xxxx (3DS)</div>
-<div>This comes from the 3DS's own internet settings, not from the DS game. DS games use their own settings on a
-3DS: System Settings, Internet Settings, Nintendo DS Connections, Connection 1. Put the DNS there and test it there.
-Set your normal 3DS connection's DNS back to Auto: our DNS only answers for the game.</div></div>
+<div>This comes from the 3DS's own connection test, before the game reaches us. Go to System Settings, Internet
+Settings, Connection Settings (the big button, not Nintendo DS Connections), Connection 1. Set Auto-obtain DNS to No and
+both DNS to 066.042.113.101, then save and test again. Our DNS is only for the game: set Auto-obtain back to Yes for other online use.</div></div>
 <div class="row" data-c="emulator melonds delta new friend code"><div class="code">A new friend code each time (emulators)</div>
 <div>Your friend code belongs to your save and to the emulator's Wi-Fi settings. Keep playing on the same save, and don't
 reset or replace the emulator's Wi-Fi settings or firmware. With a new friend code, your friends and your match history

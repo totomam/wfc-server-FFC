@@ -98,7 +98,7 @@ func (s *Store) UpdateErrorDefaults27(ctx context.Context) (n int, err error) {
 }
 
 // UpdateWiFiTexts (batch 152) moves the rows of codes starting with 5 that nobody edited to the built-in text: batch 53 changed it
-// from "Wi-Fi/router problem." and batch 152 changed 52, but the seed never touches a row that exists. n = rows changed.
+// from "Wi-Fi/router problem.", batch 152 changed 52 and batch 193 the open or WEP rule, but the seed never touches a row that exists. n = rows changed.
 func (s *Store) UpdateWiFiTexts(ctx context.Context) (n int, err error) {
 	for _, e := range ErrorTable {
 		if e.From < 50000 || e.To > 59999 {
@@ -106,7 +106,7 @@ func (s *Store) UpdateWiFiTexts(ctx context.Context) (n int, err error) {
 		}
 		tag, err := s.pool.Exec(ctx, `UPDATE error_codes SET fix = $3, dns = $4, src = $5
 			WHERE from_code = $1 AND to_code = $2 AND edited_by = '' AND fix = ANY($6) AND fix <> $3`,
-			e.From, e.To, e.Fix, e.DNS, e.Src, []string{"Wi-Fi/router problem.", openWiFiFix})
+			e.From, e.To, e.Fix, e.DNS, e.Src, []string{"Wi-Fi/router problem.", openWiFiFix193, openWiFiFix})
 		if err != nil {
 			return n, err
 		}

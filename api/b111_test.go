@@ -69,8 +69,8 @@ func TestCrossplayPage(t *testing.T) {
 	w := httptest.NewRecorder()
 	HandleFFCCrossplayPage(w, httptest.NewRequest("GET", "/ffc/crossplay", nil))
 	b := w.Body.String()
-	for _, want := range []string{`id="en"`, `id="ja"`, "066.042.113.101", `href="/ffc/restore_fc"`, "ともだちコード", "DSソフト用設定", "「DNS自動取得」を「しない」", "「プライマリDNS」と「セカンダリDNS」", "「DNS自動取得」が「しない」", "「接続先1」～「接続先3」", "melonAP",
-		"20100・20110・23502", "80430・86420", "Nintendo DS Connections", "80430, 86420", "Both games can get Bonus Data", "Both games share one Team Plaza", "みんなのチームひろば", "「つうしん」→「Wi-Fi せってい」", "Friend has the same game as you?", "同じバージョンの友だちには", `href="/ffc/restore_fc#ja"`, "ついかデータ", "Source code (AGPL-3.0)", ownerContactName} {
+	for _, want := range []string{`id="en"`, `id="ja"`, "066.042.113.101", `href="/ffc/restore_fc"`, "ともだちコード", "DSソフト用設定", "「DNS自動取得」を「しない」", "「プライマリDNS」と「セカンダリDNS」", "「DNS自動取得」が「しない」", "「接続先1」～「接続先3」", "「接続先4」～「接続先6」", "インターネット接続設定", "melonAP",
+		"20100・20110・23502", "80430・86420", "the big button, not Nintendo DS Connections", "80430, 86420", "Both games can get Bonus Data", "Both games share one Team Plaza", "みんなのチームひろば", "「つうしん」→「Wi-Fi せってい」", "Friend has the same game as you?", "同じバージョンの友だちには", `href="/ffc/restore_fc#ja"`, "ついかデータ", "Source code (AGPL-3.0)", ownerContactName} {
 		if !strings.Contains(b, want) {
 			t.Errorf("missing %q", want)
 		}
