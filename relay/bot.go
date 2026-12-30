@@ -535,6 +535,10 @@ func (b *botSession) sendWanted(out *[]outPacket) {
 	}
 	if b.bundleWanted && !b.sentBundle && setupOK {
 		b.bundleWanted, b.sentBundle = false, true
+		if b.person == nil {
+			three, _ := b.ai.lastPick()
+			battlebot.Fielded(b.p.pidA, three) // batch 194
+		}
 		if !b.m.Anyone {
 			trio, note := b.ai.lastPick()
 			if note != "" {
@@ -752,7 +756,7 @@ func (b *botSession) nextTeam() {
 
 // sameTier brings a team of the tier of five, which the host has just shown, if the one that is ready is of another.
 func (b *botSession) sameTier(five [5]int) {
-	team, extras, ok := battlebot.SameTier(five, b.team, b.rng)
+	team, extras, ok := battlebot.SameTier(b.p.pidA, five, b.team, b.rng)
 	if !ok {
 		return
 	}
@@ -838,7 +842,7 @@ func (b *botSession) tick(out *[]outPacket, now time.Time) {
 	}
 	if now.Sub(b.lastFromDS) > botSilence {
 		l.sendUnreliable(out, gt2.TypeClosed, nil)
-		l.closedWhy(out, "bot_silence")
+		l.closedWhy(out, "host_silence") // "bot_silence" before batch 194: it is the player's console that went silent
 		b.finish("the host went silent")
 		return
 	}

@@ -422,7 +422,7 @@ func (d *aiDriver) do(op aiOp) error {
 			d.ownPick(*op.trio)
 			return nil
 		}
-		d.counterPick(op.opp)
+		d.counterPick(op.host, op.opp)
 		if !d.person {
 			battlebot.Remember(op.host, op.opp) // batch 155: for the next battle
 		}
@@ -839,14 +839,14 @@ func (d *aiDriver) pick(host uint32, opp [5]int) {
 // counterPick picks the bot's three of its five against the host's five (battlebot.CounterPick: the trio model's
 // Nash mix, sampled) and rebuilds the setup for them. Any failure keeps the setup already built (the pool team's own
 // three) and is only logged: a missing model never ends a match.
-func (d *aiDriver) counterPick(opp [5]int) {
+func (d *aiDriver) counterPick(host uint32, opp [5]int) {
 	defer func() {
 		d.mu.Lock()
 		d.picking = false
 		d.mu.Unlock()
 	}()
 	mine := d.five()
-	trio, note, err := battlebot.CounterPick(mine, opp, rand.New(rand.NewSource(time.Now().UnixNano())))
+	trio, note, err := battlebot.CounterPick(host, mine, opp, rand.New(rand.NewSource(time.Now().UnixNano())))
 	if err != nil {
 		d.setPickNote("kept the pool team's three: " + err.Error())
 		return
