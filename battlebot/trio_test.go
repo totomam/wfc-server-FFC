@@ -160,6 +160,7 @@ func TestTrioModelMatchesTable(t *testing.T) {
 
 // Best (owner: the best counter every time) is the trio with the highest worst case over the host's ten trios.
 func TestBestIsMaximin(t *testing.T) {
+	plainModel(t)
 	rng := rand.New(rand.NewSource(7))
 	m := &TrioModel{nv: 220, w: map[int64]float64{}}
 	for r := 1; r < 220; r++ {

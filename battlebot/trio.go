@@ -225,12 +225,13 @@ func (m *TrioModel) Pick(mine, theirs [5]int) (float64, []TrioChoice) {
 const avoidCost = 0.2
 
 func costOf(trio [3]int, avoid []int) float64 {
+	cost := clauseCostOf(trio)
 	for _, r := range trio {
 		if slices.Contains(avoid, r) {
-			return avoidCost
+			return max(cost, avoidCost)
 		}
 	}
-	return 0
+	return cost
 }
 
 // Best is the pure maximin trio of mine against theirs: the highest worst-case win probability over the host's ten

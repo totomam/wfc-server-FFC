@@ -9,6 +9,7 @@ import (
 
 // The bot counts on the host's first three, but not when the three that beats them loses badly to the others.
 func TestB154BestByHabit(t *testing.T) {
+	plainModel(t)
 	m := &TrioModel{nv: 220, w: map[int64]float64{}}
 	rng := rand.New(rand.NewSource(3))
 	for r := 1; r < 220; r++ {

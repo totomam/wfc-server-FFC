@@ -295,6 +295,8 @@ relay), `relay/bot.go` + `relay/bot_ai.go` (the bot itself, side 1). Everything 
 - `battle_bot_avoid` (batch 160; [] = none): species (row numbers) that cost a three 20 points in the friend-battle pick and in the
   choice among remembered players' rosters. For species the bot does much worse with than the model says. Battle with Anyone keeps
   each roster's own three. A change counts for a remembered player from their next preview on.
+- The trio model learned from battles without the confusion clause. Every choice of a three or a team takes off what a three loses with it
+  (`battlebot/clause_pick.go`, measured; only Stupendemys, up to 26 points), not while `battle_bot_confusion_clause_off` is set.
 - `battle_bot_same_vivosaur_max` (batch 194; 0 = 2, -1 = no limit): the bot fields a vivosaur against the same player at most this many
   battles in a row, over friend battles, rematches and Battle with Anyone. At the limit it rests for one battle: the bot takes a team
   with three others and picks from them (`battlebot/repeat.go`). A team file with too few others lets the fewest play once more.
