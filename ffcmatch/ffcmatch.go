@@ -195,6 +195,15 @@ type Config struct {
 	// BattleBotSeerHosts (batch 200, a test): only against these host profile ids the bot plays as the "seer" (battlebot/seer.go): the AI
 	// knows the battle's coming random numbers and always brings the same S+ team. Empty = nobody. Needs ffc_replay 1.22.
 	BattleBotSeerHosts []uint32 `json:"battle_bot_seer_hosts"`
+	// BattleBotLadder (batch 203): the bot's strength follows the player over 20 levels (battlebot/ladder.go): one up after two wins in a row
+	// against it, one down after two losses in a row. Needs battle_bot_remember_days and ffc_replay 1.23. It goes before battle_bot_level.
+	BattleBotLadder bool `json:"battle_bot_ladder"`
+	// BattleBotLadderStart: the level of a player without one, 1 to 20. 0 = 10.
+	BattleBotLadderStart int `json:"battle_bot_ladder_start"`
+	// BattleBotLadderHosts: only these host profile ids, for a test. Empty = everybody.
+	BattleBotLadderHosts []uint32 `json:"battle_bot_ladder_hosts"`
+	// BattleBotLadderNames: the bot's 20 names, level 1 first (ASCII, at most 8 characters each). Empty = "Bot Lv1" to "Bot Lv20".
+	BattleBotLadderNames []string `json:"battle_bot_ladder_names"`
 	// BattleBotDecisionMs: the longest the AI may take for one answer before the bot gives up; the AI itself is told
 	// to answer in 5/8 of it (relay/bot_ai.go thinkTime). <= 0 = 8000.
 	BattleBotDecisionMs int `json:"battle_bot_decision_ms"`
