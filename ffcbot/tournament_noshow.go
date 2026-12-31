@@ -52,14 +52,14 @@ func (b *Bot) noShow(ctx context.Context, t *Tournament, m *TMatch, now time.Tim
 		m.State, m.Winner, m.Loser, m.Forfeit, m.DecidedBy = TMDone, w, l, true, DecidedNoShow
 		log.Printf("tournament %d: set %d no-show, %s wins", t.ID, m.Key+1, w)
 		b.eventData(ctx, EventTNoShow, 0, t.GuildID, map[string]any{"tournament": t.ID, "set": m.Key, "double": false}) // batch 38
-		b.modLog(ctx, t.GuildID, iconPrefix("ui_timer")+fmt.Sprintf("**%s** set %d (%s): %s wins the set; %s didn't select Ready within %d minutes (no-show). If that's wrong, set the right result with `/mod tournament set-result`.",
-			escapeName(t.Name), m.Key+1, RoundLabel(m), mention(w), mention(l), t.NoShowMinutes))
+		b.modLogC(ctx, t.GuildID, iconPrefix("ui_timer")+fmt.Sprintf("**%s** set %d (%s): %s wins the set; %s didn't select **Ready** within %d minutes.",
+			escapeName(t.Name), m.Key+1, RoundLabel(m), mention(w), mention(l), t.NoShowMinutes), decideSetRow(t.ID, m.Key))
 		return true
 	case "flag":
 		m.NoShowFlagged = true
 		b.eventData(ctx, EventTNoShow, 0, t.GuildID, map[string]any{"tournament": t.ID, "set": m.Key, "double": true}) // batch 38
-		b.modQueueNote(ctx, t.GuildID, iconPrefix("ui_timer")+fmt.Sprintf("**%s** set %d (%s): neither %s nor %s selected Ready within %d minutes (double no-show). The set stays open. Decide it, nudge them or remove a player with `/mod tournament manage`.",
-			escapeName(t.Name), m.Key+1, RoundLabel(m), mention(m.A), mention(m.B), t.NoShowMinutes), nil)
+		b.modQueueNote(ctx, t.GuildID, iconPrefix("ui_timer")+fmt.Sprintf("**%s** set %d (%s): neither %s nor %s selected **Ready** within %d minutes.",
+			escapeName(t.Name), m.Key+1, RoundLabel(m), mention(m.A), mention(m.B), t.NoShowMinutes), decideSetRow(t.ID, m.Key))
 		return true
 	}
 	return false

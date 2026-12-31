@@ -66,8 +66,8 @@ func TestNoShowTick(t *testing.T) {
 		t.Fatal("flagged twice")
 	}
 	calls := sentText(fd.take())
-	if !strings.Contains(calls, "/channels/"+testModLog+"/messages") || !strings.Contains(calls, "no-show") ||
-		!strings.Contains(calls, "/channels/modq/messages") || !strings.Contains(calls, "double no-show") {
+	if !strings.Contains(calls, "/channels/"+testModLog+"/messages") || !strings.Contains(calls, "didn't select **Ready** within") ||
+		!strings.Contains(calls, "/channels/modq/messages") || !strings.Contains(calls, ": neither ") || strings.Count(calls, `"label":"Decide set"`) != 3 {
 		t.Fatal(calls)
 	}
 	if strings.Contains(calls, "/users/@me/channels") {

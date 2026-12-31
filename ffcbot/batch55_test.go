@@ -190,7 +190,7 @@ func TestBatch55TournamentPrompts(t *testing.T) {
 		t.Fatal(text)
 	}
 	tr.State = TStateRunning
-	if s := CancelPromptText(tr, 16); s != "**Cancel Winter \\*Cup\\*?** 16 players, round 2. You can undo it from the mod log." {
+	if s := CancelPromptText(tr, 16); s != "**Cancel Winter \\*Cup\\*?** 16 players, round 2. You can undo it." {
 		t.Fatal(s)
 	}
 	if s := LeavePromptText(tr); s != "**Leave Winter \\*Cup\\*?** You lose your remaining sets." {

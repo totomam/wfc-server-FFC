@@ -41,7 +41,7 @@ func TestBatch51BracketKeepsActiveRound(t *testing.T) {
 		}
 		shownPlain := 0
 		for _, m := range ms {
-			if m.State == TMPlayable && strings.Contains(plain, fmt.Sprintf("`#%d` ", m.Key+1)) {
+			if m.State == TMPlayable && strings.Contains(plain, fmt.Sprintf("`%d` ", m.Key+1)) {
 				shownPlain++
 			}
 		}
@@ -57,7 +57,7 @@ func TestBatch51BracketKeepsActiveRound(t *testing.T) {
 		}
 		shown := 0
 		for _, m := range ms {
-			if m.State == TMPlayable && strings.Contains(txt, fmt.Sprintf("#%-3d ", m.Key+1)) {
+			if m.State == TMPlayable && strings.Contains(txt, fmt.Sprintf("\n%-3d ", m.Key+1)) {
 				shown++
 			}
 		}

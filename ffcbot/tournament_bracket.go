@@ -26,7 +26,7 @@ const (
 func bracketName(names map[string]string, id string) string {
 	switch id {
 	case "":
-		return "TBD"
+		return "?"
 	case ByeID:
 		return "bye"
 	}
@@ -40,10 +40,10 @@ func bracketName(names map[string]string, id string) string {
 	return escapeName(n)
 }
 
-// bracketLine: one set, e.g. "`#3` **Ann** 2–1 Bob", "`#1` **Ann** · bye", "`#9` Ann vs TBD".
+// bracketLine: one set, e.g. "`3` **Ann** 2–1 Bob", "`1` **Ann** · no opponent, goes on", "`9` Ann vs ?".
 func bracketLine(m *TMatch, names map[string]string) string {
 	a, b := bracketName(names, m.A), bracketName(names, m.B)
-	key := fmt.Sprintf("`#%d` ", m.Key+1)
+	key := fmt.Sprintf("`%d` ", m.Key+1)
 	if m.State != TMDone {
 		return key + a + " vs " + b
 	}
@@ -55,13 +55,13 @@ func bracketLine(m *TMatch, names map[string]string) string {
 	switch {
 	case m.B == ByeID || m.A == ByeID || m.DecidedBy == "bye":
 		if m.A == ByeID {
-			return key + b + " · bye"
+			return key + b + " · no opponent, goes on"
 		}
-		return key + a + " · bye"
+		return key + a + " · no opponent, goes on"
 	case m.Forfeit && m.DecidedBy == DecidedNoShow:
 		return key + a + " vs " + b + " (no-show)"
 	case m.Forfeit:
-		return key + a + " vs " + b + " (forfeit)"
+		return key + a + " vs " + b + " (not played)"
 	}
 	return fmt.Sprintf("%s%s %d–%d %s", key, a, m.AWins, m.BWins, b)
 }

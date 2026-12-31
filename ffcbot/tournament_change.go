@@ -16,7 +16,6 @@ import (
 // Changes of a tournament that has started (batch 198, owner: everything can be edited and undone by mods at any time).
 // tournament_settle.go works out what a change does; here it is shown to the mod (one Yes / No when more than the picked
 // thing changes), saved, posted and logged with Undo. Tournament undos have no time limit, and an undo can be undone.
-// Kept: a mod doesn't change a set they play in, or the list of a tournament they play in.
 
 // Mod action kinds of batch 198 (undoable).
 const (
@@ -34,9 +33,6 @@ func init() {
 		undoableKinds[k] = true
 	}
 }
-
-// UndoHintT is UndoHint for tournaments.
-const UndoHintT = "To undo it, select **Undo** under its mod log line."
 
 // TResSnap: a set's result (Winner "" = open).
 type TResSnap struct {
@@ -158,7 +154,7 @@ func (b *Bot) setResult(ctx context.Context, g *GuildConfig, mod string, tid int
 	}
 	name, now := b.tName(g.GuildID), after.Ms[key]
 	if sameResult(m, now) {
-		return fmt.Sprintf("Set #%d is %s already.", key+1, setResultText(m, name)), row
+		return fmt.Sprintf("Set %d is %s already.", key+1, setResultText(m, name)), row
 	}
 	lines := PlanLines(st, after, key, name)
 	if planHash(lines) != hash {
@@ -168,10 +164,10 @@ func (b *Bot) setResult(ctx context.Context, g *GuildConfig, mod string, tid int
 		return msg, row
 	}
 	log.Printf("tournament %d: mod %s set match %d to %d-%d", tid, mod, key+1, aw, bw)
-	b.modAct(ctx, false, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActTResult, Target: strconv.FormatInt(tid, 10), A: m.A, B: m.B,
+	id := b.modAct(ctx, false, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActTResult, Target: strconv.FormatInt(tid, 10), A: m.A, B: m.B,
 		Before: resSnap(tid, m), After: resSnap(tid, now)},
 		withLines(fmt.Sprintf("%s set **%s** set %d to %s %d–%d %s.", mention(mod), escapeName(st.T.Name), key+1, mention(m.A), aw, bw, mention(m.B)), lines))
-	return fmt.Sprintf("Set #%d is now %s %d–%d %s. %s", key+1, mention(m.A), aw, bw, mention(m.B), UndoHintT), row
+	return fmt.Sprintf("Set %d is now %s %d–%d %s.", key+1, mention(m.A), aw, bw, mention(m.B)), withUndo(row, id)
 }
 
 // replaySet: mod opens set key again, to be played from the start. As setResult; any other hash = ask first.
@@ -189,7 +185,7 @@ func (b *Bot) replaySet(ctx context.Context, g *GuildConfig, mod string, tid int
 	lines := PlanLines(st, after, key, name)
 	if h := planHash(lines); h != hash {
 		return withLines(fmt.Sprintf("**Play set %d again?** %s: this result goes, and only battles from now on count.", key+1, setResultText(m, name)), lines),
-			confirmRow("Yes, play it again", discordgo.DangerButton, fmt.Sprintf("%ssg:%d:%d:%s:%s", b59Prefix, tid, key, h, mod), "Don't change it", b59Prefix+"k:"+mod)
+			confirmRow("Yes, play it again", discordgo.DangerButton, fmt.Sprintf("%ssg:%d:%d:%s:%s", b59Prefix, tid, key, h, mod), "Don't change it", keepT(tid, mod))
 	}
 	if msg := b.applyChange(ctx, st, after); msg != "" {
 		return msg, row
@@ -198,10 +194,10 @@ func (b *Bot) replaySet(ctx context.Context, g *GuildConfig, mod string, tid int
 		_, _ = b.sendTo(b.setChannel(ctx, &st.T, ms[key]), iconPrefix("ui_restore")+fmt.Sprintf("%s %s a mod opened set %d again: please play it from the start.",
 			mention(m.A), mention(m.B), key+1), nil, []string{m.A, m.B})
 	}
-	b.modAct(ctx, false, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActTResult, Target: strconv.FormatInt(tid, 10), A: m.A, B: m.B,
+	id := b.modAct(ctx, false, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActTResult, Target: strconv.FormatInt(tid, 10), A: m.A, B: m.B,
 		Before: resSnap(tid, m), After: resSnap(tid, after.Ms[key])},
 		withLines(fmt.Sprintf("%s opened **%s** set %d again (was %s).", mention(mod), escapeName(st.T.Name), key+1, setResultText(m, mention)), lines))
-	return fmt.Sprintf("Set #%d is open again. %s", key+1, UndoHintT), row
+	return fmt.Sprintf("Set %d is open again.", key+1), withUndo(row, id)
 }
 
 // changeableSet: set key of a started tournament, for mod.
@@ -258,8 +254,8 @@ func (b *Bot) onTournamentSession(ctx context.Context, m *Match, byMod bool) {
 	}
 	if t.State == TStateFinished && !byMod {
 		if winner != cur {
-			b.modQueueNote(ctx, t.GuildID, iconPrefix("ui_warn")+fmt.Sprintf("**%s** set %d (%s vs %s): a result came in after the tournament ended. With it the set would be %d–%d. Nothing was changed; correct the set with `/mod tournament manage` if it should count.",
-				escapeName(t.Name), set.Key+1, mention(set.A), mention(set.B), aw, bw), nil)
+			b.modQueueNote(ctx, t.GuildID, iconPrefix("ui_warn")+fmt.Sprintf("**%s** set %d (%s vs %s): a result came in after the tournament ended. With it the set would be %d–%d. Nothing was changed. Should it count? Select **Decide set**.",
+				escapeName(t.Name), set.Key+1, mention(set.A), mention(set.B), aw, bw), decideSetRow(t.ID, set.Key))
 		}
 		return
 	}
@@ -306,7 +302,7 @@ func (b *Bot) onTournamentSession(ctx context.Context, m *Match, byMod bool) {
 		_, _ = b.sendTo(b.setChannel(ctx, t, set), n, nil, []string{set.A, set.B}) // batch 17c: the set's thread while open
 	}
 	if modNote != "" {
-		b.modQueueNote(ctx, t.GuildID, modNote, nil)
+		b.modQueueNote(ctx, t.GuildID, modNote, decideSetRow(t.ID, set.Key))
 	}
 	b.advance(ctx, t)
 }
@@ -333,7 +329,7 @@ func (b *Bot) correctPlayedSet(ctx context.Context, st TState, set *TMatch, matc
 		_, _ = b.sendTo(b.setChannel(ctx, &st.T, now), iconPrefix("ui_restore")+fmt.Sprintf("**%s** set %d: one of its matches was corrected, so the set is open again at %d–%d. %s",
 			escapeName(st.T.Name), set.Key+1, aw, bw, SetGoal(st.T.BestOf, aw, bw)), nil, []string{set.A, set.B})
 		if tie { // Batch 52 (bot audit T6)
-			b.modQueueNote(ctx, st.T.GuildID, tieModNote(&st.T, now), nil)
+			b.modQueueNote(ctx, st.T.GuildID, tieModNote(&st.T, now), decideSetRow(st.T.ID, set.Key))
 		}
 	}
 	if !same {
@@ -348,9 +344,10 @@ func (b *Bot) correctPlayedSet(ctx context.Context, st TState, set *TMatch, matc
 func memberPrompt(before, after TState, player, mod string, name func(string) string) (string, string, []discordgo.MessageComponent) {
 	lines := PlanLines(before, after, -1, name)
 	who, t := name(player), &after.T
-	head := fmt.Sprintf("**Add %s to %s?** ", who, escapeName(t.Name))
+	head, yes := fmt.Sprintf("**Add %s to %s?** ", who, escapeName(t.Name)), "Yes, add them"
 	if before.player(player) != nil {
 		head = fmt.Sprintf("**Put %s back into %s?** Their sets that were lost by leaving are open again where possible.", who, escapeName(t.Name))
+		yes = "Yes, put them back"
 	} else {
 		var sets []string
 		for _, m := range after.Ms {
@@ -374,8 +371,8 @@ func memberPrompt(before, after TState, player, mod string, name func(string) st
 		}
 	}
 	h := planHash(lines)
-	return withLines(head, lines), h, confirmRow("Yes, add them", discordgo.PrimaryButton,
-		fmt.Sprintf("%spb:%d:%s:%s:%s", b59Prefix, t.ID, player, h, mod), "Don't change it", b59Prefix+"k:"+mod)
+	return withLines(head, lines), h, confirmRow(yes, discordgo.PrimaryButton,
+		fmt.Sprintf("%spb:%d:%s:%s:%s", b59Prefix, t.ID, player, h, mod), "Don't change it", keepT(t.ID, mod))
 }
 
 // addStarted: mod adds player to (or puts them back into) started tournament tid; hash as in setResult ("" = ask first). The
@@ -412,10 +409,10 @@ func (b *Bot) addStarted(ctx context.Context, g *GuildConfig, mod string, tid in
 	if before.In {
 		what = "put %s back into"
 	}
-	b.modAct(ctx, false, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActTAdd, Target: strconv.FormatInt(tid, 10), A: player,
+	id := b.modAct(ctx, false, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActTAdd, Target: strconv.FormatInt(tid, 10), A: player,
 		Before: &ActSnap{TP: &before}, After: &ActSnap{TP: &TPlayerSnap{TID: tid, Player: *after.player(player), In: true}}},
 		withLines(fmt.Sprintf("%s "+what+" **%s** (after the start).", mention(mod), mention(player), escapeName(st.T.Name)), PlanLines(st, after, -1, mention)))
-	return mention(player) + " is in **" + escapeName(st.T.Name) + "** now. " + UndoHintT, row
+	return mention(player) + " is in **" + escapeName(st.T.Name) + "** now.", withUndo(row, id)
 }
 
 // swapSeeds: two players of a running bracket change places; hash as in setResult ("" = ask first). Caller holds b.mu.
@@ -436,15 +433,15 @@ func (b *Bot) swapSeeds(ctx context.Context, g *GuildConfig, mod string, tid int
 	lines := PlanLines(st, after, -1, name)
 	if h := planHash(lines); h != hash {
 		return withLines(fmt.Sprintf("**Swap the places of %s and %s in the bracket?**", name(x), name(y)), lines),
-			confirmRow("Yes, swap them", discordgo.PrimaryButton, fmt.Sprintf("%ssw:%d:%s:%s:%s:%s", b59Prefix, tid, x, y, h, mod), "Don't change it", b59Prefix+"k:"+mod)
+			confirmRow("Yes, swap them", discordgo.PrimaryButton, fmt.Sprintf("%ssw:%d:%s:%s:%s:%s", b59Prefix, tid, x, y, h, mod), "Don't change it", keepT(tid, mod))
 	}
 	if msg := b.applyChange(ctx, st, after); msg != "" {
 		return msg, row
 	}
-	b.modAct(ctx, false, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActTSeeds, Target: strconv.FormatInt(tid, 10), A: x, B: y,
+	id := b.modAct(ctx, false, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActTSeeds, Target: strconv.FormatInt(tid, 10), A: x, B: y,
 		Before: seedSnap(&st.T, st.Ps), After: seedSnap(&after.T, after.Ps)},
 		withLines(fmt.Sprintf("%s swapped the places of %s and %s in **%s**.", mention(mod), mention(x), mention(y), escapeName(st.T.Name)), PlanLines(st, after, -1, mention)))
-	return fmt.Sprintf("%s and %s have swapped places. %s", mention(x), mention(y), UndoHintT), row
+	return fmt.Sprintf("%s and %s have swapped places.", mention(x), mention(y)), withUndo(row, id)
 }
 
 func seedSnap(t *Tournament, ps []TPlayer) *ActSnap {
@@ -455,15 +452,15 @@ func seedSnap(t *Tournament, ps []TPlayer) *ActSnap {
 	return &ActSnap{TSeeds: s}
 }
 
-// setSeeding: before the start: how the players are seeded; ids = the order for "manual". Caller holds b.mu.
-func (b *Bot) setSeeding(ctx context.Context, g *GuildConfig, mod string, tid int64, seeding string, move string, place int) string {
+// setSeeding: before the start: how the players are seeded; ids = the order for "manual". undo: the mod action. Caller holds b.mu.
+func (b *Bot) setSeeding(ctx context.Context, g *GuildConfig, mod string, tid int64, seeding string, move string, place int) (note string, undo int64) {
 	t, msg := b.cardTournament(ctx, g, tid, TStateSignup, TStateCheckIn)
 	if msg != "" {
-		return msg
+		return msg, 0
 	}
 	ps, err := b.store.Players(ctx, tid)
 	if err != nil {
-		return "Couldn't read the tournament. Try again."
+		return "Couldn't read the tournament. Try again.", 0
 	}
 	before := seedSnap(t, ps)
 	what := map[string]string{"elo": "seeded by rating", "random": "random seeds"}[seeding]
@@ -479,7 +476,7 @@ func (b *Bot) setSeeding(ctx context.Context, g *GuildConfig, mod string, tid in
 			}
 		}
 		if from < 0 || place < 1 || place > len(order) {
-			return "Pick a player and a place."
+			return "Pick a player and a place.", 0
 		}
 		p := order[from]
 		order = append(order[:from:from], order[from+1:]...)
@@ -493,16 +490,16 @@ func (b *Bot) setSeeding(ctx context.Context, g *GuildConfig, mod string, tid in
 	t.Seeding = seeding
 	st, err := b.loadT(ctx, t)
 	if err != nil {
-		return "Couldn't read the tournament. Try again."
+		return "Couldn't read the tournament. Try again.", 0
 	}
 	st.Ps = ps
 	if err := b.store.SaveTState(ctx, st); err != nil {
 		log.Printf("tournament %d seeds: %v", tid, err)
-		return "Couldn't save that. Try again."
+		return "Couldn't save that. Try again.", 0
 	}
-	b.modAct(ctx, false, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActTSeeds, Target: strconv.FormatInt(tid, 10), A: move, Before: before, After: seedSnap(t, ps)},
+	undo = b.modAct(ctx, false, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActTSeeds, Target: strconv.FormatInt(tid, 10), A: move, Before: before, After: seedSnap(t, ps)},
 		fmt.Sprintf("%s changed the seeds of **%s**: %s.", mention(mod), escapeName(t.Name), what))
-	return "Saved: " + what + ". " + UndoHintT
+	return "Saved: " + what + ".", undo
 }
 
 // ---------------------------------------------------------------- the whole tournament: undo of start, check-in and cancel
@@ -574,6 +571,33 @@ func (b *Bot) closeCheckInPost(t *Tournament, ps []TPlayer, state string) {
 }
 
 // ---------------------------------------------------------------- Undo
+
+// undoFor: whether member may undo a: a mod, or for a tournament everybody who may run one.
+func undoFor(g *GuildConfig, member *discordgo.Member, a ModAction) bool {
+	return CanModerate(g, member) || tournamentKind[a.Kind] && CanRunTournament(g, member)
+}
+
+// undoneRow: the way back to the tournament an undo was about (nil = another kind of action, or another server's).
+func undoneRow(g *GuildConfig, a ModAction, mod string) []discordgo.MessageComponent {
+	tid, _ := strconv.ParseInt(a.Target, 10, 64)
+	if !tournamentKind[a.Kind] || a.Guild != g.GuildID || tid <= 0 {
+		return nil
+	}
+	return tcardRowT(tid, mod)
+}
+
+// undoPrompt: UndoButtons for a; Keep it leads back to a's tournament.
+func undoPrompt(g *GuildConfig, a ModAction, mod string) []discordgo.MessageComponent {
+	comps := UndoButtons(a.ID, mod)
+	if undoneRow(g, a, mod) != nil {
+		tid, _ := strconv.ParseInt(a.Target, 10, 64)
+		row := comps[0].(discordgo.ActionsRow)
+		keep := row.Components[1].(discordgo.Button)
+		keep.CustomID = keepT(tid, mod)
+		row.Components[1] = keep
+	}
+	return comps
+}
 
 func stateWord(s string) string {
 	return map[string]string{TStateSignup: "sign-ups", TStateCheckIn: "check-in", TStateRunning: "running", TStateFinished: "finished", TStateCancelled: "cancelled"}[s]

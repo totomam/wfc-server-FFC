@@ -58,10 +58,7 @@ var modMenuTopics = []struct {
 			"A player can look up their own ban: <" + bansURL(DefaultRestoreURL) + ">", false},
 	{"board", "Someone shouldn't be on the board", "The Looking for a battle board", "", true},
 	{"tournament", "Tournament", "Create, edit, players, sets",
-		"One card has everything: create, edit, sets. **Players**: add, remove or put somebody back, also after the start.\n" +
-			"No-show or time ran out: **Decide set** on the **Mod dashboard** post in #mod.\n" +
-			"A result is wrong: **Change a result…** or `/mod tournament set-result`, any time. You see first what else changes, and **Undo** is in the mod log. " +
-			"As files: `/mod tournament export`.", false},
+		"Wrong result, also after the end: **Change a result…** or `/mod tournament set-result`. Files: `/mod tournament export`.", true},
 	{"tiers", "Tier list changes", "A vivosaur's tier, the picture",
 		"One vivosaur, as `/vivo` shows it: `/mod tier-set` or `/mod tier-remove`.\n" +
 			"The `/tierlist` picture doesn't change by itself: upload a new one with `/mod tier-image`.", false},
@@ -129,9 +126,8 @@ func withModMenu(comps []discordgo.MessageComponent, cur string) []discordgo.Mes
 
 // modTopicButtons: the tools under a page's text.
 var modTopicButtons = map[string]struct{ Tool, Label string }{
-	"account":    {"lookup", "Look up a player"},
-	"tournament": {"tournament", "Open the tournament"},
-	"bot":        {"activity", "The last 7 days"},
+	"account": {"lookup", "Look up a player"},
+	"bot":     {"activity", "The last 7 days"},
 }
 
 // ModMenuPage: a page of the menu: the intro, or the picked entry's text with its buttons.
@@ -202,7 +198,7 @@ func (b *Bot) openModTool(i *discordgo.InteractionCreate, g *GuildConfig, tool s
 			b.replyEphemeral(i, "Only this server's mods can do that.")
 			return
 		}
-		b.showTCard(i, g, "")
+		b.showTCard(i, g, tcardHint())
 	default:
 		b.replyEphemeral(i, StaleButtonText)
 	}

@@ -267,9 +267,12 @@ func init() {
 
 // UndoRow: the Undo button under a mod-log line.
 func UndoRow(id int64) []discordgo.MessageComponent {
-	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
-		discordgo.Button{Label: "Undo", Style: discordgo.SecondaryButton, CustomID: fmt.Sprintf("%su:%d", b57Prefix, id)},
-	}}}
+	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{undoButton("Undo", id)}}}
+}
+
+// undoButton: [Undo] for action id: its prompt, privately.
+func undoButton(lbl string, id int64) discordgo.MessageComponent {
+	return discordgo.Button{Label: lbl, Style: discordgo.SecondaryButton, CustomID: fmt.Sprintf("%su:%d", b57Prefix, id)}
 }
 
 // modAct records a mod action (M29) and posts text in the mod log: every server's when all (like modLogAll), else
@@ -433,8 +436,12 @@ func (b *Bot) onUndo(i *discordgo.InteractionCreate, g *GuildConfig, id int64) {
 		b.editReplyComps(i, UndoNotFound, none)
 		return
 	}
+	if !undoFor(g, i.Member, a) {
+		b.editReplyComps(i, onlyModsText(g), none)
+		return
+	}
 	if msg := b.undoCheck(a, mod); msg != "" {
-		b.editReplyComps(i, msg, none)
+		b.editReplyComps(i, msg, undoneRow(g, a, mod))
 		return
 	}
 	cur, err := b.undoMatches(ctx, a)
@@ -471,7 +478,7 @@ func (b *Bot) onUndo(i *discordgo.InteractionCreate, g *GuildConfig, id int64) {
 	} else {
 		text = withLines(head, append(b.undoTournamentLines(ctx, g, a, mod), "Nothing changes until you select **Yes**."))
 	}
-	b.editReplyComps(i, text, UndoButtons(id, mod))
+	b.editReplyComps(i, text, undoPrompt(g, a, mod))
 }
 
 // undoDo: Yes on the prompt. Returns the answer for the mod.
@@ -739,7 +746,8 @@ func (b *Bot) onB57Component(i *discordgo.InteractionCreate, g *GuildConfig, id 
 	rest := strings.TrimPrefix(id, b57Prefix)
 	parts := strings.Split(rest, ":")
 	user := i.Member.User.ID
-	if !CanModerate(g, i.Member) { // every batch 57 tool is for mods; checked again on each press
+	undo := parts[0] == "u" || parts[0] == "uy" || parts[0] == "uk"            // also for who runs tournaments without the mod role: undoFor
+	if !CanModerate(g, i.Member) && !(undo && CanRunTournament(g, i.Member)) { // every batch 57 tool is for mods; checked again on each press
 		b.replyEphemeral(i, onlyModsText(g))
 		return
 	}
@@ -784,7 +792,14 @@ func (b *Bot) onB57Component(i *discordgo.InteractionCreate, g *GuildConfig, id 
 			return
 		}
 		b.updateComponentMessage(i, "Undoing…", nil) // the buttons go at once
-		b.editComponentMessage(i, b.undoDo(g, user, num(1)), nil)
+		ctx, cancel := b.ctx()
+		a, ok, err := b.store.ModActionByID(ctx, num(1))
+		cancel()
+		if err == nil && ok && !undoFor(g, i.Member, a) {
+			b.editComponentMessage(i, onlyModsText(g), nil)
+			return
+		}
+		b.editComponentMessage(i, b.undoDo(g, user, num(1)), undoneRow(g, a, user))
 	default:
 		b.onModTools(i, g, parts)
 	}

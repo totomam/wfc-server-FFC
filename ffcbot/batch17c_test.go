@@ -239,10 +239,10 @@ func TestPickerTexts(t *testing.T) {
 	if len(ps) != 2 || ps[0].Key != 2 || ps[1].Key != 0 {
 		t.Fatal(ps)
 	}
-	if got := SetChoiceName(ps[1], "Alice", "Bob"); got != "#1 · Winners R1 · Alice vs Bob · done 2–1 (a correction)" {
+	if got := SetChoiceName(ps[1], "Alice", "Bob"); got != "Set 1 · Winners R1 · Alice vs Bob · done 2–1 (a correction)" {
 		t.Fatal(got)
 	}
-	if got := SetChoiceName(ps[0], "Alice", "Cat"); got != "#3 · Winners R2 · Alice vs Cat · open" {
+	if got := SetChoiceName(ps[0], "Alice", "Cat"); got != "Set 3 · Winners R2 · Alice vs Cat · open" {
 		t.Fatal(got)
 	}
 	for in, want := range map[string]string{"123": "123", "<@123>": "123", "<@!123>": "123", "Bob": "", "": ""} {

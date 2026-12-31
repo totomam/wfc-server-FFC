@@ -110,7 +110,7 @@ func (b *Bot) sendPairing(ctx context.Context, t *Tournament, m *TMatch, ch, tex
 	}
 	if err != nil {
 		b.block(t.ID, "nothread")
-		b.modLogOnce(ctx, t.GuildID, fmt.Sprintf("%d:nothread", t.ID), fmt.Sprintf("**%s**: couldn't create a thread for the sets (%s), so pairings are posted in <#%s> as before. Give the bot **Create Private Threads** (or Create Public Threads) and **Send Messages in Threads** there.",
+		b.modLogOnce(ctx, t.GuildID, fmt.Sprintf("%d:nothread", t.ID), fmt.Sprintf("**%s**: couldn't create a thread for the sets (%s), so the sets are posted in <#%s> as before. Give the bot **Create Private Threads** (or Create Public Threads) and **Send Messages in Threads** there.",
 			escapeName(t.Name), discordReason(err), ch))
 		return b.sendTo(ch, text, comps, users)
 	}
@@ -121,7 +121,7 @@ func (b *Bot) sendPairing(ctx context.Context, t *Tournament, m *TMatch, ch, tex
 	}
 	msg, err := b.sendTo(th.ID, text, comps, users)
 	if err != nil {
-		b.modLogOnce(ctx, t.GuildID, fmt.Sprintf("%d:threadpost", t.ID), fmt.Sprintf("**%s**: couldn't post in a set thread (%s), so pairings are posted in <#%s> as before. Give the bot **Send Messages in Threads** there.",
+		b.modLogOnce(ctx, t.GuildID, fmt.Sprintf("%d:threadpost", t.ID), fmt.Sprintf("**%s**: couldn't post in a set thread (%s), so the sets are posted in <#%s> as before. Give the bot **Send Messages in Threads** there.",
 			escapeName(t.Name), discordReason(err), ch))
 		if _, derr := b.s.ChannelDelete(th.ID); derr != nil {
 			log.Printf("thread %s: delete the empty thread: %v", th.ID, derr)
@@ -196,7 +196,10 @@ func SetDoneLineIn(t *Tournament, m *TMatch, bracketCh string) string {
 	if bracketCh != "" {
 		where = "<#" + bracketCh + ">"
 	}
-	return iconPrefix("ui_lock") + fmt.Sprintf("Set %d is done. The bracket: %s.", m.Key+1, where)
+	if t.State != TStateRunning {
+		return iconPrefix("ui_lock") + fmt.Sprintf("Set %d is done. The bracket: %s.", m.Key+1, where)
+	}
+	return iconPrefix("ui_lock") + fmt.Sprintf("Set %d is done. What's next? **My next set** in %s.", m.Key+1, where)
 }
 
 // setChannel: where notes about set m go: its thread while it is open, else the tournament channel.

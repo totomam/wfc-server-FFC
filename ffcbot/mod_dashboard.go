@@ -658,7 +658,7 @@ func (b *Bot) dashSettle(i *discordgo.InteractionCreate, g *GuildConfig, rest st
 }
 
 // dashSet: Decide set on the dashboard: batch 59 (U13, M43, M44) the set card (tourn59.go): one button per score
-// the set can end on, +24 hours, Nudge and Remove a player….
+// the set can end on, +24 hours, Send a reminder and Remove a player….
 func (b *Bot) dashSet(i *discordgo.InteractionCreate, g *GuildConfig, tid int64, key int) {
 	b.showSetCard(i, g, tid, key, "")
 }

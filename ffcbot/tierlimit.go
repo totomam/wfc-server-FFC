@@ -96,6 +96,6 @@ func (b *Bot) checkTierLimit(ctx context.Context, m *Match) {
 	if err != nil || tag.RowsAffected() == 0 {
 		return
 	}
-	b.modQueueNote(ctx, t.GuildID, iconPrefix("ui_warn")+fmt.Sprintf("**%s** set %d (%s vs %s), match `#%d`: T%s, but the game server saw:\n%s\nNothing was changed. You decide (`/mod tournament set-result`).",
-		escapeName(t.Name), m.TKey+1, mention(m.A), mention(m.B), m.ID, tierLimitText(t.TierLimit)[1:], strings.Join(lines, "\n")), nil)
+	b.modQueueNote(ctx, t.GuildID, iconPrefix("ui_warn")+fmt.Sprintf("**%s** set %d (%s vs %s), match `#%d`: T%s, but the game server saw:\n%s\nNothing was changed. You decide.",
+		escapeName(t.Name), m.TKey+1, mention(m.A), mention(m.B), m.ID, tierLimitText(t.TierLimit)[1:], strings.Join(lines, "\n")), decideSetRow(t.ID, m.TKey))
 }

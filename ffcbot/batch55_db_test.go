@@ -98,7 +98,7 @@ func TestBatch55TournamentConfirmsPostgres(t *testing.T) {
 	// Cancel: Keep it changes nothing; Yes cancels.
 	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("cancel")))
 	calls = rd.take()
-	if out := sent17(calls); b55YesID(calls) != fmt.Sprintf("x17:tc:%d:9", tr.ID) || !strings.Contains(out, "**Cancel Winter Cup?** 4 players, round 1. You can undo it from the mod log.") ||
+	if out := sent17(calls); b55YesID(calls) != fmt.Sprintf("x17:tc:%d:9", tr.ID) || !strings.Contains(out, "**Cancel Winter Cup?** 4 players, round 1. You can undo it.") ||
 		!strings.Contains(out, `"label":"Keep it"`) || strings.Contains(out, `"label":"Cancel"`) {
 		t.Fatal(out)
 	}
@@ -108,7 +108,7 @@ func TestBatch55TournamentConfirmsPostgres(t *testing.T) {
 		t.Fatal(state())
 	}
 	b.onInteraction(b.s, button(testOff, omod, fmt.Sprintf("x17:tc:%d:9", tr.ID)))
-	if out := sent17(rd.take()); !strings.Contains(out, "**Winter Cup** cancelled.") || state() != TStateCancelled {
+	if out := sent17(rd.take()); !strings.Contains(out, "**Winter Cup** is cancelled.") || state() != TStateCancelled {
 		t.Fatal(out)
 	}
 }

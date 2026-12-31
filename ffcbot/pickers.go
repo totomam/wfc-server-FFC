@@ -18,7 +18,7 @@ import (
 //     (void: only the ones that can still be voided);
 //   - /restore ref: the pending R-codes with their candidate count; /restore resolve|check profile: that review's
 //     candidates;
-//   - /tournament-admin set-result match: the running tournament's sets with their players (open ones first);
+//   - /tournament-admin set-result set: the running tournament's sets with their players (open ones first);
 //     /tournament-admin forfeit player: its players still in; /tournament bracket and /tournament-admin export
 //     tournament: this server's tournaments by name;
 //   - /unlink friend_code: your own linked profiles;
@@ -142,7 +142,7 @@ func (b *Bot) autocompletePickers(i *discordgo.InteractionCreate, g *GuildConfig
 		if CanModerate(g, i.Member) {
 			out = b.restoreProfileChoices(ctx, optNamedRaw(opts, "ref"), typed)
 		}
-	case "tournament-admin set-result match":
+	case "tournament-admin set-result set", "tournament-admin set-result match":
 		if CanRunTournament(g, i.Member) {
 			out = b.setChoices(ctx, g, optNamedRaw(opts, "tournament"), typed)
 		}
@@ -418,16 +418,16 @@ func (b *Bot) restoreProfileChoices(ctx context.Context, refRaw, typed string) [
 	return out
 }
 
-// SetChoiceName: "#3 · Winners R1 · Alice vs Bob · open" / "… · done 2–1 (a correction)".
+// SetChoiceName: "Set 3 · Winners R1 · Alice vs Bob · open" / "… · done 2–1 (a correction)".
 func SetChoiceName(m *TMatch, nameA, nameB string) string {
 	state := "open"
 	if m.State == TMDone {
 		state = fmt.Sprintf("done %d–%d (a correction)", m.AWins, m.BWins)
 		if m.Forfeit {
-			state = "done by forfeit (a correction)"
+			state = "not played (a correction)"
 		}
 	}
-	return fmt.Sprintf("#%d · %s · %s vs %s · %s", m.Key+1, RoundLabel(m), nameA, nameB, state)
+	return fmt.Sprintf("Set %d · %s · %s vs %s · %s", m.Key+1, RoundLabel(m), nameA, nameB, state)
 }
 
 // pickableSets: the sets set-result can take, open ones first (then decided ones, newest first).

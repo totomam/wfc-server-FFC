@@ -464,11 +464,11 @@ func PlanChange(s TState, now time.Time, op TOp) (TState, string) {
 // setAt: set key when its players are known, else why not.
 func setAt(s *TState, key int) (*TMatch, string) {
 	if key < 0 || key >= len(s.Ms) {
-		return nil, fmt.Sprintf("There's no set #%d.", key+1)
+		return nil, fmt.Sprintf("There's no set %d.", key+1)
 	}
 	m := s.Ms[key]
 	if m.NotNeeded || m.A == "" || m.B == "" || m.A == ByeID || m.B == ByeID {
-		return nil, fmt.Sprintf("Set #%d has no result to set: its players aren't known yet, or it's a bye.", key+1)
+		return nil, fmt.Sprintf("Set %d has no result to set: its players aren't known yet, or one has no opponent.", key+1)
 	}
 	return m, ""
 }
@@ -511,7 +511,7 @@ func opPut(key int, p PastResult, sessions []*Match) TOp {
 			return msg
 		}
 		if !samePair(m.A, m.B, p.A, p.B) {
-			return fmt.Sprintf("Set #%d has other players now. Correct the earlier set first; the old result then comes back by itself.", key+1)
+			return fmt.Sprintf("Set %d has other players now. Correct the earlier set first; the old result then comes back by itself.", key+1)
 		}
 		if p.Winner == "" {
 			Reopen(m, now, s.T.RoundHours)

@@ -349,7 +349,7 @@ func TestTournamentThreadsAndRolePostgres(t *testing.T) {
 	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("set-result", intOpt("match", 1), intOpt("a_wins", 2), intOpt("b_wins", 0))))
 	calls = rd.take()
 	out = sent17(calls)
-	if countCalls(calls, "PATCH", "/channels/"+th) < 1 || !strings.Contains(out, `"archived":true`) || !strings.Contains(out, "Set 1 is done. The bracket:") {
+	if countCalls(calls, "PATCH", "/channels/"+th) < 1 || !strings.Contains(out, `"archived":true`) || !strings.Contains(out, "Set 1 is done. What's next? **My next set** in") {
 		t.Fatal(out)
 	}
 	if countCalls(calls, "DELETE", "/roles/role17") != 0 {
@@ -504,7 +504,7 @@ func TestTournamentEventPostgres(t *testing.T) {
 	// No start time: no event, and the reply says why.
 	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("create", strOpt("name", "Open Cup"), strOpt("format", FormatSwiss), intOpt("best_of", 1))))
 	calls = rd.take()
-	if countCalls(calls, "POST", "/scheduled-events") != 0 || !strings.Contains(sent17(calls), "give `starts_at`") {
+	if countCalls(calls, "POST", "/scheduled-events") != 0 || !strings.Contains(sent17(calls), "Set a start time with **Edit**") {
 		t.Fatal(sent17(calls))
 	}
 	b55Do(t, b, rd.take, slash(testOff, omod, "tournament-admin", subOpt("cancel"))) // batch 55: Yes on the prompt
@@ -535,7 +535,7 @@ func TestSignupButtonsPostgres(t *testing.T) {
 	tr, _ := s.ActiveTournament(ctx, testOff)
 	ids := customIDs(calls)
 	join, leave := fmt.Sprintf("x17:sj:%d", tr.ID), fmt.Sprintf("x17:sl:%d", tr.ID)
-	if len(ids) != 3 || ids[0] != join || ids[1] != leave || ids[2] != "x59:tn" || countCalls(calls, "POST", "/channels/tch/messages") != 1 { // batch 59: + Tournament news
+	if len(ids) != 4 || ids[0] != join || ids[1] != leave || ids[2] != "x59:tn" || countCalls(calls, "POST", "/channels/tch/messages") != 1 { // batch 59: + Tournament news
 		t.Fatal(ids, sent17(calls))
 	}
 	b.onInteraction(b.s, button(testOff, member("1001"), join))
@@ -677,7 +677,7 @@ func TestModDashboardPostgres(t *testing.T) {
 	calls = rd.take()
 	ids = customIDs(calls)
 	bWins := fmt.Sprintf("x59:sr:%d:1:0:2:%s", tr.ID, testMod)
-	if len(ids) != 6 || ids[0] != fmt.Sprintf("x59:sr:%d:1:2:0:%s", tr.ID, testMod) || ids[2] != bWins || !strings.Contains(sent17(calls), "Who won the set? Pick the score.") {
+	if len(ids) != 7 || ids[0] != fmt.Sprintf("x59:sr:%d:1:2:0:%s", tr.ID, testMod) || ids[2] != bWins || !strings.Contains(sent17(calls), "Who won the set? Pick the score.") {
 		t.Fatal(ids, sent17(calls))
 	}
 	b.onInteraction(b.s, button(testMain, member("777", testModRole), bWins))
@@ -695,7 +695,7 @@ func TestModDashboardPostgres(t *testing.T) {
 	}
 	b.onInteraction(b.s, button(testMain, mod, yes))
 	out = sent17(rd.take())
-	if !strings.Contains(out, "Set #2 is now") {
+	if !strings.Contains(out, "Set 2 is now") {
 		t.Fatal(out)
 	}
 	if ms, _ := s.TMatches(ctx, tr.ID); ms[1].State != TMDone || ms[1].Winner != ms[1].B || ms[1].BWins != 2 {

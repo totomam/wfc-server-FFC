@@ -41,7 +41,7 @@ func TestRoundRobinWaitsForReopenedSet(t *testing.T) {
 	if _, over := AdvanceRoundRobin(ms, last, nil, 4); over {
 		t.Fatal("over with an open set")
 	}
-	if open, _ := NextRoundOpen(&Tournament{Format: FormatRoundRobin, Round: last}, ms); open != "#1" {
+	if open, _ := NextRoundOpen(&Tournament{Format: FormatRoundRobin, Round: last}, ms); open != "1" {
 		t.Fatalf("open sets %q", open)
 	}
 }

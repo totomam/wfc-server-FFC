@@ -27,7 +27,7 @@ var modDescriptions57 = map[string]string{
 	"tournament":             "Tournament: create, start, set results, remove a player",
 	"tournament create":      "New tournament: type the name, pick the rest on a short form (sign-ups open)",
 	"tournament start":       "Sign-ups done: close them, seed and post the bracket (asks first)",
-	"tournament manage":      "Tournament card: edit it, add or remove players, check in, decide or nudge a set",
+	"tournament manage":      "Tournament card: edit it, add or remove players, check in, decide a set or remind its players",
 	"tournament forfeit":     "A player leaves the tournament: remove them (asks first)",
 	"tournament set-result":  "A set result is wrong: set or correct it",
 	"tournament next-round":  "Round done (Swiss, round robin): only needed if the next round didn't start by itself",

@@ -113,7 +113,7 @@ func TestCorrectFirstSetPostgres(t *testing.T) {
 		out = sent17(calls)
 		st := c.state()
 		check198(t, "corrected", st)
-		if st.Ms[0].Winner != st.Ms[0].B || !strings.Contains(out, "Set #1 is now") || len(undoIDs(calls)) != 1 {
+		if st.Ms[0].Winner != st.Ms[0].B || !strings.Contains(out, "Set 1 is now") || len(undoIDs(calls)) != 2 {
 			t.Fatal(dump198(st), out)
 		}
 		if format == FormatDoubleElim {
@@ -203,7 +203,7 @@ func TestReplaySetPostgres(t *testing.T) {
 		t.Fatal(sent17(calls))
 	}
 	calls = c.press(yes198(calls))
-	if !strings.Contains(sent17(calls), "Set #1 is open again") {
+	if !strings.Contains(sent17(calls), "Set 1 is open again") {
 		t.Fatal(sent17(calls))
 	}
 	set := c.state().Ms[0]

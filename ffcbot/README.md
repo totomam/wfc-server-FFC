@@ -133,7 +133,7 @@ database. No privileged gateway intents; it cannot read chat.
   (0 = none); Swiss rounds default ceil(log2 players); seeding by Elo (default) or random.
 - Players: `/tournament join`, `/tournament leave` (before the start), `/tournament bracket` (anyone).
 - Mods: `/tournament-admin start` (seeds, posts the bracket and the pairings), `/tournament-admin forfeit @player` (drops the
-  player: every remaining set is lost), `/tournament-admin set-result match a_wins b_wins` (match = #n on the bracket;
+  player: every remaining set is lost), `/tournament-admin set-result set a_wins b_wins` (set = its number on the bracket;
   a_wins = the first-listed player; it must be a score the set can end on: the winner has exactly 1/2/3 wins in a
   Bo1/3/5 and the other fewer, so 2–2 or 3–0 in a Bo3 is refused; a mod's result replaces a forfeit), `/tournament-admin next-round` (Swiss; also automatic when a round is complete),
   `/tournament-admin cancel`.
@@ -533,7 +533,7 @@ non-mods; autocomplete can't wait, so names come from the bot's caches (else the
   3–2" (void: only the ones that can still be voided). `/restore … ref:`: the pending R-codes with the typed name and
   the candidate count (never the friend code); `/restore resolve|check profile:`: that R-code's candidates. The game
   server is asked at most every 30 s.
-- `/tournament-admin set-result match:`: the running tournament's sets with both players (open ones first, then
+- `/tournament-admin set-result set:`: the running tournament's sets with both players (open ones first, then
   decided ones for corrections); `/tournament-admin forfeit player:` is now a picker of the players still in (a
   mention or a Discord id typed by hand works too); `/tournament bracket tournament:` shows an older tournament of
   this server by name (default the newest). `/unlink friend_code:`: your own linked profiles.
@@ -1493,7 +1493,11 @@ edited move to the new text at the first use after an update (`UpdateWiFiTexts`)
 - Swiss ties: the set between the tied players (more than two: when all of them met), battles won, rating. Opponents' points decide nothing any more.
 - Ready only on sets with a time limit. `/tournament drop` is gone (`/tournament leave`).
 - After an undo or a correction two tournaments of a server can run at once: buttons carry the tournament's number, the card has **Another tournament…**.
-- Still refused: a mod changing a set they play in, or the players and seeds of a tournament they play in.
+- Mods may run a tournament they play in, their own sets too.
+- **Undo** is on the mod's private answer as well (`withUndo`); every answer and every "no" (`x59:kt`) leads back to that tournament's card. Notes for the mods have **Decide set** or
+  **Open the tournament** (`modQueueNote` takes buttons). A player who leaves after the start is a mod action without a mod, so that **Undo** puts them back.
+- A start time doesn't start anything: when it comes, the mods get one note (`signupsClosed`, meta `start_due:<tournament>`).
+- `/mod tournament set-result`: the option is `set` (was `match`; still read).
 
 ## Batch 198: easier for players
 - **Linking**: a code whose check part fits neither game gets a warning (`friendCodeTypo`), never a refusal. The card with the link code turns into the

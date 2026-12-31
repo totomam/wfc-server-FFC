@@ -164,7 +164,7 @@ func readyCounts(t *Tournament, m *TMatch) bool {
 const setScoreHow = "The result counts by itself when you leave. Wrong? Select **Contest** on the match post."
 
 // TournamentText: the bracket post (batch 59, U21): plain lines that read well on a phone, no fixed-width block.
-// One line per set ("`#3` **Nate** 2–1 Tyra", the winner in bold), grouped by round under a bold round title; Swiss
+// One line per set ("`3` **Nate** 2–1 Tyra", the winner in bold), grouped by round under a bold round title; Swiss
 // and round robin add the standings. Names are plain text. Kept under Discord's 2000 characters: rounds with no set
 // to play are cut first (fitBlocks), so the round being played stays.
 func TournamentText(t *Tournament, ms []*TMatch, standings []Standing, names map[string]string) string {
@@ -267,7 +267,7 @@ func TournamentGrid(t *Tournament, ms []*TMatch, standings []Standing, names map
 			}
 			result = "→ " + strings.TrimSpace(codeName(names, m.Winner, 12))
 			if m.Forfeit {
-				result += " (forfeit)"
+				result += " (not played)"
 			}
 		}
 		if m.State == TMPlayable {
@@ -276,7 +276,7 @@ func TournamentGrid(t *Tournament, ms []*TMatch, standings []Standing, names map
 		if m.State != TMDone {
 			done = false
 		}
-		cur = append(cur, fmt.Sprintf("#%-3d %s %-3s %s %s", m.Key+1, codeName(names, m.A, 12), mid, codeName(names, m.B, 12), result))
+		cur = append(cur, fmt.Sprintf("%-3d %s %-3s %s %s", m.Key+1, codeName(names, m.A, 12), mid, codeName(names, m.B, 12), result))
 	}
 	flush()
 	if t.Format == FormatSwiss && len(standings) > 0 {
@@ -434,6 +434,9 @@ func PairingText(t *Tournament, m *TMatch, codes map[string]string) string {
 		return fmt.Sprintf("%s\n%s%s beat %s %d–%d", head, iconPrefix("ui_check"), mention(w), mention(l), ww, lw)
 	}
 	line := fmt.Sprintf("%s vs %s · best of %d", mention(m.A), mention(m.B), t.BestOf)
+	if t.TierLimit != "" {
+		line += " · " + tierLimitText(t.TierLimit)
+	}
 	if !m.Deadline.IsZero() {
 		line += " · play by " + ts(m.Deadline, "f")
 	}
@@ -445,7 +448,7 @@ func PairingText(t *Tournament, m *TMatch, codes map[string]string) string {
 			return "`" + fmtFC(c) + "`"
 		}
 		// Batch 152: each code as the other player needs it.
-		line += "\nFriend codes: " + mention(m.A) + " " + fc(codeFor(cb, ca)) + " · " + mention(m.B) + " " + fc(codeFor(ca, cb))
+		line += "\nAdd each other's friend code: " + mention(m.A) + " " + fc(codeFor(cb, ca)) + " · " + mention(m.B) + " " + fc(codeFor(ca, cb))
 	}
 	switch {
 	case m.RemindHour:
@@ -480,15 +483,18 @@ func PairingText(t *Tournament, m *TMatch, codes map[string]string) string {
 	}
 	// Batch 20: the action first.
 	do := "\nSelect **Ready**, then battle. "
-	if !readyCounts(t, m) {
+	switch {
+	case !readyCounts(t, m):
 		do = "\nBattle any time. "
+	case m.ReadyA && m.ReadyB:
+		do = "\nBattle now. "
 	}
 	return head + "\n" + line + do + SetGoal(t.BestOf, m.AWins, m.BWins) + " " + setScoreHow + progress + ready
 }
 
-// PairingButtons: Ready (only while the set is open and Ready decides something: batch 198).
+// PairingButtons: Ready (only while the set is open, Ready decides something and somebody still has to select it).
 func PairingButtons(t *Tournament, m *TMatch) []discordgo.MessageComponent {
-	if m.State != TMPlayable || !readyCounts(t, m) {
+	if m.State != TMPlayable || !readyCounts(t, m) || m.ReadyA && m.ReadyB {
 		return []discordgo.MessageComponent{}
 	}
 	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{

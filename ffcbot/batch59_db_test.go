@@ -141,7 +141,7 @@ func TestBatch59EditPostgres(t *testing.T) {
 	rd.take()
 	b.onInteraction(b.s, button(testOff, omod, "x59:dc:"+key+":9"))
 	calls = rd.take()
-	if out := sent17(calls); !strings.Contains(out, "Saved **Winter Cup**: best of 3 → 5.") || !strings.Contains(out, UndoHintT) ||
+	if out := sent17(calls); !strings.Contains(out, "Saved **Winter Cup**: best of 3 → 5.") || len(undoIDs(calls)) == 0 ||
 		countCalls(calls, "PATCH", "/channels/tch/messages/") == 0 {
 		t.Fatal(out)
 	}
@@ -152,7 +152,7 @@ func TestBatch59EditPostgres(t *testing.T) {
 		t.Fatal("players lost", ps)
 	}
 	a := lastAction(t, s)
-	if a.Kind != ActTEdit || len(undoIDs(calls)) != 1 || undoIDs(calls)[0] != fmt.Sprintf("x57:u:%d", a.ID) {
+	if a.Kind != ActTEdit || len(undoIDs(calls)) != 2 || undoIDs(calls)[0] != fmt.Sprintf("x57:u:%d", a.ID) {
 		t.Fatalf("%+v %v", a, undoIDs(calls))
 	}
 	b.onInteraction(b.s, button(testOff, omod, fmt.Sprintf("x57:u:%d", a.ID)))
@@ -217,7 +217,7 @@ func TestBatch59PlayersPostgres(t *testing.T) {
 	add := fmt.Sprintf("x59:pa:%d:9", tr.ID)
 	b.onInteraction(b.s, selectMenu(testOff, omod, add, true, "1001"))
 	calls := rd.take()
-	if out := sent17(calls); !strings.Contains(out, "Added **") || !strings.Contains(out, "To undo it") || len(undoIDs(calls)) != 1 {
+	if out := sent17(calls); !strings.Contains(out, "Added **") || len(undoIDs(calls)) != 2 {
 		t.Fatal(out)
 	}
 	if ps := b59Players(t, s, tr.ID); len(ps) != 1 || ps["1001"].CheckedIn {
@@ -352,7 +352,7 @@ func TestBatch59SetCardPostgres(t *testing.T) {
 	}
 	b.onInteraction(b.s, button(testOff, omod, fmt.Sprintf("x59:sx:%d:0:9", tr.ID)))
 	calls = rd.take()
-	if out := sent17(calls); !strings.Contains(out, "Done: 24 more hours.") || !strings.Contains(out, "A mod gave set 1 24 more hours") || len(undoIDs(calls)) != 1 {
+	if out := sent17(calls); !strings.Contains(out, "Done: 24 more hours.") || !strings.Contains(out, "A mod gave set 1 24 more hours") || len(undoIDs(calls)) != 2 {
 		t.Fatal(out)
 	}
 	ms, _ = s.TMatches(ctx, tr.ID)
@@ -381,7 +381,7 @@ func TestBatch59SetCardPostgres(t *testing.T) {
 	}
 	// Nudge: asks; Yes posts once, pinging only the two players.
 	b.onInteraction(b.s, button(testOff, omod, fmt.Sprintf("x59:sn:%d:0:9", tr.ID)))
-	if out := sent17(rd.take()); !strings.Contains(out, "**Nudge set 1?**") || !strings.Contains(out, fmt.Sprintf(`"custom_id":"x59:sny:%d:0:9"`, tr.ID)) {
+	if out := sent17(rd.take()); !strings.Contains(out, "**Send a reminder for set 1?**") || !strings.Contains(out, fmt.Sprintf(`"custom_id":"x59:sny:%d:0:9"`, tr.ID)) {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, button(testOff, omod, fmt.Sprintf("x59:sny:%d:0:9", tr.ID)))
@@ -393,14 +393,14 @@ func TestBatch59SetCardPostgres(t *testing.T) {
 		}
 	}
 	if !strings.Contains(posted, fmt.Sprintf(`"users":["%s","%s"]`, ms[0].A, ms[0].B)) || strings.Contains(posted, `"roles"`) || strings.Contains(posted, "everyone") ||
-		!strings.Contains(sent17(calls), "Nudged: the reminder is in <#") {
+		!strings.Contains(sent17(calls), "The reminder is in <#") {
 		t.Fatal(sent17(calls))
 	}
-	if a := lastAction(t, s); a.Kind != ActTournament || !strings.Contains(a.Summary, "nudged **Winter Cup** set 1") {
+	if a := lastAction(t, s); a.Kind != ActTournament || !strings.Contains(a.Summary, "sent a reminder for **Winter Cup** set 1") {
 		t.Fatalf("%+v", a)
 	}
 	b.onInteraction(b.s, button(testOff, omod, fmt.Sprintf("x59:sny:%d:0:9", tr.ID)))
-	if out := sent17(rd.take()); !strings.Contains(out, "was nudged") || !strings.Contains(out, "One nudge per 30 minutes.") {
+	if out := sent17(rd.take()); !strings.Contains(out, "Set 1 got a reminder") || !strings.Contains(out, "One every 30 minutes.") {
 		t.Fatal(out)
 	}
 	// A score: asks; Don't change it; Yes decides it 2–1.
@@ -420,7 +420,7 @@ func TestBatch59SetCardPostgres(t *testing.T) {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, button(testOff, omod, fmt.Sprintf("x59:sy:%d:0:2:1:9", tr.ID)))
-	if out := sent17(rd.take()); !strings.Contains(out, "Set #1 is now") {
+	if out := sent17(rd.take()); !strings.Contains(out, "Set 1 is now") {
 		t.Fatal(out)
 	}
 	if ms, _ := s.TMatches(ctx, tr.ID); ms[0].State != TMDone || ms[0].AWins != 2 || ms[0].BWins != 1 || ms[0].DecidedBy != "mod:9" {
@@ -434,7 +434,7 @@ func TestBatch59SetCardPostgres(t *testing.T) {
 	ms, _ = s.TMatches(ctx, tr.ID)
 	b.onInteraction(b.s, button(testOff, omod, fmt.Sprintf("x59:sf:%d:1:9", tr.ID)))
 	if out := sent17(rd.take()); !strings.Contains(out, "**Who leaves Winter Cup?**") ||
-		!strings.Contains(out, fmt.Sprintf(`"custom_id":"x17:tf:%d:%s:9"`, tr.ID, ms[1].A)) || !strings.Contains(out, `"custom_id":"x17:tk:9"`) {
+		!strings.Contains(out, fmt.Sprintf(`"custom_id":"x17:tf:%d:%s:9"`, tr.ID, ms[1].A)) || !strings.Contains(out, fmt.Sprintf(`"custom_id":"x59:kt:%d:9"`, tr.ID)) {
 		t.Fatal(out)
 	}
 	// A dashboard button of an old kind says so.

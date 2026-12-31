@@ -437,7 +437,7 @@ func HelpTopic(g *GuildConfig, topic string) string {
 			"• `/tierlist`: the mods' tier-list picture. For one vivosaur, use `/vivo`."}, "\n")
 	case HelpTournaments:
 		return strings.Join([]string{"**Tournaments**",
-			"• **Sign up** and **Leave** on the post. After the start, you lose your remaining sets.",
+			"• **Sign up** and **Leave** on the post. After the start: `/tournament leave`, and you lose your remaining sets.",
 			"• Your set gets a private thread. **My next set** on the post: who, friend code, deadline.", // batch 59 (P34)
 			"• Battle your opponent, also if you're Casual. The game server counts the battles and the bracket moves on by itself. Wrong? Select **Contest**.",
 			"• Your set has a time limit? Select **Ready** in time: if only your opponent is ready, you lose the set.",

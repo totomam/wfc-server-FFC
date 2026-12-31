@@ -211,7 +211,7 @@ func (b *Bot) eventLine(ctx context.Context, t *Tournament) string {
 	case e.Gone:
 		return "\nNo Discord event: Discord refused it. Check that the bot has **Create Events** here."
 	case EventStart(t, e).IsZero():
-		return "\nNo Discord event: give `starts_at` (or a sign-up deadline) to get one."
+		return "\n-# Want a Discord event? Set a start time with **Edit**."
 	}
 	return "\nNo Discord event: the start is too close."
 }

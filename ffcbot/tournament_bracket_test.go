@@ -48,8 +48,8 @@ func TestTournamentEmbed(t *testing.T) {
 	for _, f := range e.Fields {
 		all += "\n[" + f.Name + "]\n" + f.Value
 	}
-	for _, want := range []string{"Double elimination · best of 3 · running", "[Winners R1]", "**Ann\\_\\*** · bye", "**Di** 2–1 Eve",
-		"[Losers R2]", "[Grand final]", "TBD"} {
+	for _, want := range []string{"Double elimination · best of 3 · running", "[Winners R1]", "**Ann\\_\\*** · no opponent, goes on", "**Di** 2–1 Eve",
+		"[Losers R2]", "[Grand final]", " vs ?"} {
 		if !strings.Contains(all, want) {
 			t.Fatalf("missing %q in\n%s", want, all)
 		}

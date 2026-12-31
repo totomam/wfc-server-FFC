@@ -126,7 +126,7 @@ func TestOldModMenusStillAnswer(t *testing.T) {
 		!strings.Contains(out, `"flags":64`) {
 		t.Fatal(out)
 	}
-	guide := []string{"connect", "link", "missing", "restore", "scores", "wrong", "move", "unlink", "cheat", "ban", "tournament", "tset", "tiers", "roles"}
+	guide := []string{"connect", "link", "missing", "restore", "scores", "wrong", "move", "unlink", "cheat", "ban", "tiers", "roles"}
 	for _, v := range guide {
 		b.onInteraction(b.s, selectMenu(testMain, mod, "x17:dh", true, v))
 		title, _, _, _ := modTopic(v, "")
@@ -134,14 +134,14 @@ func TestOldModMenusStillAnswer(t *testing.T) {
 			t.Error(v, out)
 		}
 	}
-	for _, v := range []string{"tiers", "help", "posts", "activity", "tournament"} { // the old Mod tools menu
+	for _, v := range []string{"tiers", "help", "posts", "activity"} { // the old Mod tools menu
 		b.onInteraction(b.s, selectMenu(testMain, mod, ModToolsMenuID, false, v))
 		title, _, _, _ := modTopic(v, "")
 		if out := sentText(fd.take()); title == "" || !strings.Contains(out, "**"+title+"**") || !strings.Contains(out, `"flags":64`) {
 			t.Error(v, out)
 		}
 	}
-	for _, v := range []string{"fix", "cancel", "lookup", "pair", "pairs", "board", "undo"} { // these open their tool
+	for _, v := range []string{"fix", "cancel", "lookup", "pair", "pairs", "board", "undo", "tournament", "tset"} { // these open their tool
 		if _, _, tool, ok := modTopic(v, ""); !ok || !tool {
 			t.Error(v)
 		}

@@ -22,7 +22,7 @@ import (
 //	x17:ts:<tournament>:<state>:<mod> /mod tournament start (or open check-in)
 //	x17:tc:<tournament>:<mod>         /mod tournament cancel
 //	x17:tf:<tournament>:<player>:<mod> /mod tournament forfeit
-//	x17:tk:<mod>                      any of the three: not now
+//	x17:tk:<mod>                      any of the three: not now (older prompts; now x59:kt:<tournament>:<mod>, tourn59.go)
 //	x17:lv:<tournament>:<player>      /tournament leave once sign-ups are closed (check-in or running)
 //	x17:ls:<player>                   … stay
 //	x17:ul:<player>:<profile|0>:<mod> /mod unlink-player (0 = all their games)
@@ -45,9 +45,11 @@ func confirmRow(yes string, style discordgo.ButtonStyle, yesID, keep, keepID str
 
 // linkRow: one link button (U16: "Open match post", "Open sign-up post").
 func linkRow(text, url string) []discordgo.MessageComponent {
-	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
-		discordgo.Button{Label: label(text), Style: discordgo.LinkButton, URL: url},
-	}}}
+	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{linkButton(text, url)}}}
+}
+
+func linkButton(text, url string) discordgo.MessageComponent {
+	return discordgo.Button{Label: label(text), Style: discordgo.LinkButton, URL: url}
 }
 
 // isConfirm55: a batch 55 component (after the x17: prefix).
@@ -334,7 +336,7 @@ func CancelPromptText(t *Tournament, n int) string {
 	if t.State == TStateRunning {
 		where = fmt.Sprintf("%s, round %d", plural(n, "player", "players"), t.Round)
 	}
-	return fmt.Sprintf("**Cancel %s?** %s. You can undo it from the mod log.", escapeName(t.Name), where)
+	return fmt.Sprintf("**Cancel %s?** %s. You can undo it.", escapeName(t.Name), where)
 }
 
 // LeavePromptText: the /tournament leave prompt once sign-ups are closed.
