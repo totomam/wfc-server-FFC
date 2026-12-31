@@ -122,7 +122,12 @@ func TestLadderOnlyWhereOn(t *testing.T) {
 // gets a team.
 func TestLadderIsKept(t *testing.T) {
 	const a = 1900000206
-	ladderConfig(t, ffcmatch.Config{})
+	memorySetup(t, 30, false) // its own team file
+	c := ffcmatch.GetConfig()
+	c.BattleBotLadder = true
+	ffcmatch.SetConfigForTest(c)
+	clearMemories()
+	t.Cleanup(clearMemories)
 	MemoryFile = filepath.Join(t.TempDir(), "m.json")
 	old := Now
 	t.Cleanup(func() { memSaves.Wait(); MemoryFile, Now = "", old })
