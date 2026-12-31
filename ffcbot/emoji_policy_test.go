@@ -200,6 +200,7 @@ func TestLinkedRoleOldEmojiName(t *testing.T) {
 		// The bot made the role under the old name and kept its id.
 		setName(configured)
 		kv.m[metaLinkedRole+"main"] = "r1"
+		delete(kv.m, metaLinkedName+"main") // from before batch 195
 		rd.set("GET /guilds/main/roles", `[{"id":"r1","name":"Linked ✅"},{"id":"x","name":"Linked","permissions":"8"}]`)
 		b.giveLinkedRole(ctx, "1")
 		out := sentText(rd.take())

@@ -440,24 +440,24 @@ func TestBoardRules(t *testing.T) {
 // ---------------------------------------------------------------- levels
 
 func TestRanksAndPlayXP(t *testing.T) {
-	if RankXP != DefaultRankXP || DefaultRankXP != [MaxRank]int{0, 100, 225, 450, 900, 1800, 3600, 6300, 11700, 21500} {
+	if RankXP != DefaultRankXP || DefaultRankXP != [MaxRank]int{0, 300, 1500, 6000, 21500} {
 		t.Fatal(RankXP)
 	}
 	for _, c := range []struct{ xp, rank, next int }{
-		{0, 1, 100}, {99, 1, 1}, {100, 2, 125}, {225, 3, 225}, {450, 4, 450}, {900, 5, 900}, {1800, 6, 1800},
-		{3600, 7, 2700}, {6300, 8, 5400}, {11700, 9, 9800}, {21499, 9, 1}, {21500, 10, 0}, {1 << 30, 10, 0},
+		{0, 1, 300}, {299, 1, 1}, {300, 2, 1200}, {1499, 2, 1}, {1500, 3, 4500}, {5999, 3, 1}, {6000, 4, 15500}, {21499, 4, 1},
+		{21500, 5, 0}, {1 << 30, 5, 0},
 	} {
 		if RankFor(c.xp) != c.rank || XPToNext(c.xp) != c.next {
 			t.Errorf("xp %d: rank %d next %d, want %d %d", c.xp, RankFor(c.xp), XPToNext(c.xp), c.rank, c.next)
 		}
 	}
 	// Batch 16: match XP 50 for a win, draw or loss alike (was 100/30/10), thresholds kept (retuned after Season 1).
-	// The old basis day, 2 active hours (72 XP) + 3 rated sessions, is now 222 XP: Level 9 after a ~91-day season.
+	// The old basis day, 2 active hours (72 XP) + 3 rated sessions, is now 222 XP: Level 4, just short of the top, after a ~91-day season.
 	if XPWin != 50 || XPDraw != 50 || XPLoss != 50 || SessionXP(3, 0) != SessionXP(0, 3) {
 		t.Fatal(XPWin, XPDraw, XPLoss)
 	}
 	daily := 2*3600/SecondsPerXP + 3*XPMatch
-	if daily != 222 || RankFor(daily*91) != 9 {
+	if daily != 222 || RankFor(daily*91) != 4 {
 		t.Fatal(daily, RankFor(daily*91))
 	}
 	if SessionXP(3, 2) != XPWin || SessionXP(2, 3) != XPLoss || SessionXP(2, 2) != XPDraw || SessionXP(0, 0) != XPDraw {
@@ -474,8 +474,8 @@ func TestRanksAndPlayXP(t *testing.T) {
 	if PlayXP(days, "2027-04-01", "2027-07-01") != 12 || PlayXP(days, "", "2027-04-01") != 6 {
 		t.Fatal(PlayXP(days, "2027-04-01", "2027-07-01"), PlayXP(days, "", "2027-04-01"))
 	}
-	if RankRoleName(10) != "FFC Level 10" {
-		t.Fatal(RankRoleName(10))
+	if RankRoleName(5) != "FFC Level 5" {
+		t.Fatal(RankRoleName(5))
 	}
 }
 

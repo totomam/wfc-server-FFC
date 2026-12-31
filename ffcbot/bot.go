@@ -2227,7 +2227,8 @@ func (b *Bot) syncRanks() {
 }
 
 // ensureRankRoles: deletes the first system's stored level roles once, creates any missing "FFC Level N" role, renames
-// existing ones to their current name (e.g. "FFC Rank N" -> "FFC Level N") so members keep them, keeps Level 10 highest.
+// its own old names ("FFC Rank N" -> "FFC Level N") so members keep them and leaves every name a server gave, keeps the top level highest. The roles of levels
+// that no longer exist (6-10, batch 195) are deleted.
 func (b *Bot) ensureRankRoles(ctx context.Context, guildID string) (map[int]string, error) {
 	existing, err := b.s.GuildRoles(guildID)
 	if err != nil {
@@ -2264,9 +2265,25 @@ func (b *Bot) ensureRankRoles(ctx context.Context, guildID string) (map[int]stri
 	for _, r := range existing {
 		names[r.ID] = r.Name
 	}
+	for rank, id := range roles {
+		if rank <= MaxRank {
+			continue
+		}
+		delete(roles, rank)
+		if r := roleByID(existing, id); r != nil && strings.HasPrefix(r.Name, RankRolePrefix) && !r.Managed && r.Permissions == 0 { // a role somebody made into something else stays
+			if err := b.s.GuildRoleDelete(guildID, id); err != nil {
+				log.Printf("delete role of old level %d in %s: %v", rank, guildID, err)
+				continue // the next sync tries again
+			}
+			log.Printf("deleted the role of old level %d in %s", rank, guildID)
+		}
+		if err := b.store.DropRankRole(ctx, guildID, rank); err != nil {
+			return nil, err
+		}
+	}
 	for rank := 1; rank <= MaxRank; rank++ {
 		if id, ok := roles[rank]; ok && present[id] {
-			if want := RankRoleName(rank); names[id] != want {
+			if want := RankRoleName(rank); names[id] == "FFC Rank "+strconv.Itoa(rank) { // the bot's own old name; a name the server gave stays (batch 195)
 				if _, err := b.s.GuildRoleEdit(guildID, id, &discordgo.RoleParams{Name: want}); err != nil {
 					log.Printf("rename role %s to %q in %s: %v", id, want, guildID, err)
 				}
@@ -2300,6 +2317,15 @@ func (b *Bot) ensureRankRoles(ctx context.Context, guildID string) (map[int]stri
 		}
 	}
 	return roles, nil
+}
+
+func roleByID(roles []*discordgo.Role, id string) *discordgo.Role {
+	for _, r := range roles {
+		if r.ID == id {
+			return r
+		}
+	}
+	return nil
 }
 
 // rolePace: the pause between two role changes of a bulk sync (season rollover, first sync of a server).

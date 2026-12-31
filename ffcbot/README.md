@@ -62,17 +62,17 @@ database. No privileged gateway intents; it cannot read chat.
   or loss (batch 16, owner 2026-12-12: "give everyone the same amount"; was win 100, draw 30, loss 10. Sessions over a daily cap, voided, expired or didn't
   finish give none, so match XP has the same daily limits as rating, and a void takes it back). Levels by season XP
   (config `rank_xp`, one table so it can be retuned after real data; default `DefaultRankXP` in ranks.go): Level 1 = 0
-  (every linked player), 2 = 100, 3 = 225, 4 = 450, 5 = 900, 6 = 1,800, 7 = 3,600, 8 = 6,300, 9 = 11,700,
-  10 = 21,500. Basis (owner 2026-12-07): Level 10 = "2 hours a day, every day, for the whole season" at the old match
-  XP (72 XP of playtime + ~3 rated sessions at a 50% win rate, 55 XP each, ≈ 237 XP a day x ~91 days ≈ 21,600 XP).
-  Batch 16 kept the thresholds with the new match XP (the same day is 222 XP, ≈ 20,200 a season: Level 9, just short of 10); they get
+  (every linked player), 2 = 300, 3 = 1,500, 4 = 6,000, 5 = 21,500 (five levels since batch 195; ten before, with the same top). Basis
+  (owner 2026-12-07) of the top level: "2 hours a day, every day, for the whole season" at the old match XP (≈ 237 XP a day x ~91 days
+  ≈ 21,600 XP; with the match XP of batch 16 the same day is 222 XP, ≈ 20,200 a season, just short of it). They get
   retuned after Season 1. XP is recomputed from the stored sessions every time, so the new values apply to the whole
   current season at once (past seasons' saved final levels don't change). Roles
-  "FFC Level 1" .. "FFC Level 10" are created under the bot's role, ordered so Level 10 is highest; each linked member
-  holds exactly their current level's role (checked every 15 min). Existing roles are renamed in place by their stored id (e.g. "FFC Rank N" ->
-  "FFC Level N"), so members keep them; the bot only ever deletes roles of the first level system by their stored
-  id, never by name. (Batch 17a's themed level names and the `level_names` key were removed again, owner 2026-12-12:
-  "Remove the level names"; a role that carries another name goes back to "FFC Level N" in place.)
+  "FFC Level 1" .. "FFC Level 5" are created under the bot's role, ordered so Level 5 is highest; each linked member
+  holds exactly their current level's role (checked every 15 min). Servers can rename the roles: the bot
+  knows them by their stored id and leaves the name (batch 195; only its own old "FFC Rank N" becomes "FFC Level N"). The bot's
+  messages still say "Level N". The bot only ever deletes roles of the first level system, and since batch 195 those of levels 6-10 it made itself
+  (still called "FFC Level N" and without permissions), by their stored id, never by name. (Batch 17a's themed level names and the `level_names` key were removed
+  again, owner 2026-12-12.)
 - Seasons: quarters starting Jan 1, Apr 1, Jul 1, Oct 1 at the server day's reset (06:00 America/New_York),
   except Season 1, which runs from launch to `seasons.first_season_end` (default 2027-04-01: the Jan 1 2027 reset
   is skipped once). At a season start XP and ranks go back to 0 / Rank 1, roles follow right away, and the bot posts

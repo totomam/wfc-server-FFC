@@ -745,6 +745,12 @@ func (s *Store) SetRankRole(ctx context.Context, guildID string, rank int, roleI
 	return err
 }
 
+// DropRankRole forgets the role of a level that no longer exists (batch 195).
+func (s *Store) DropRankRole(ctx context.Context, guildID string, rank int) error {
+	_, err := s.pool.Exec(ctx, `DELETE FROM rank_roles WHERE guild_id = $1 AND rank = $2`, guildID, rank)
+	return err
+}
+
 // MemberRank: the rank (and season) last given to a member; known=false when never.
 func (s *Store) MemberRank(ctx context.Context, guildID, discordID string) (rank, season int, known bool, err error) {
 	err = s.pool.QueryRow(ctx, `SELECT rank, season FROM member_ranks WHERE guild_id = $1 AND discord_id = $2`, guildID, discordID).Scan(&rank, &season)
