@@ -73,6 +73,8 @@ ALTER TABLE tournament_matches ADD COLUMN IF NOT EXISTS counts_from timestamptz;
 ALTER TABLE tournament_matches ADD COLUMN IF NOT EXISTS best_of int NOT NULL DEFAULT 0;
 -- batch 198: the organizer's other rules (TRules); {} = the usual ones.
 ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS rules jsonb NOT NULL DEFAULT '{}';
+-- batch 198: it starts by itself only at a time after this one (NULL = its creation): TConfSnap.autoAt.
+ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS auto_from timestamptz;
 `
 
 const (
@@ -114,7 +116,8 @@ type Tournament struct {
 	NoShowMinutes  int    // 0 = off; else a player not Ready this long after the set opened forfeits (NoShowAction)
 	TierLimit      string // batch 177: the highest format tier allowed ("" = no limit; tierlimit.go)
 
-	Rules TRules // tournament_rules.go
+	Rules    TRules    // tournament_rules.go
+	AutoFrom time.Time // when its start time was last set, or its start undone (zero = never): TConfSnap.autoAt
 
 	SignupsOver bool // not stored: the sign-up deadline has passed (noteSignups, before a post is written)
 	SignupsFull bool // not stored: as many players as the limit (renderTournament)
@@ -136,15 +139,15 @@ type TPlayer struct {
 
 const tCols = `id, guild_id, name, format, best_of, rated, bracket_reset, seeding, state, signup_deadline, round_hours, swiss_rounds,
 	round, created_by, created_at, started_at, finished_at, champion, bracket_channel, bracket_msg, check_in_minutes, checkin_ends,
-	checkin_channel, checkin_msg, noshow_minutes, tier_limit, rules::text`
+	checkin_channel, checkin_msg, noshow_minutes, tier_limit, rules::text, auto_from`
 
 func scanTournament(row pgx.Row) (*Tournament, error) {
 	var t Tournament
-	var sd, st, fi, ce *time.Time
+	var sd, st, fi, ce, af *time.Time
 	var rules string
 	if err := row.Scan(&t.ID, &t.GuildID, &t.Name, &t.Format, &t.BestOf, &t.Rated, &t.BracketReset, &t.Seeding, &t.State, &sd,
 		&t.RoundHours, &t.SwissRounds, &t.Round, &t.CreatedBy, &t.CreatedAt, &st, &fi, &t.Champion, &t.BracketChannel, &t.BracketMsg,
-		&t.CheckInMinutes, &ce, &t.CheckInChannel, &t.CheckInMsg, &t.NoShowMinutes, &t.TierLimit, &rules); err != nil {
+		&t.CheckInMinutes, &ce, &t.CheckInChannel, &t.CheckInMsg, &t.NoShowMinutes, &t.TierLimit, &rules, &af); err != nil {
 		return nil, err
 	}
 	if err := json.Unmarshal([]byte(rules), &t.Rules); err != nil {
@@ -152,6 +155,9 @@ func scanTournament(row pgx.Row) (*Tournament, error) {
 	}
 	if ce != nil {
 		t.CheckInEnds = *ce
+	}
+	if af != nil {
+		t.AutoFrom = *af
 	}
 	if sd != nil {
 		t.SignupDeadline = *sd
@@ -431,10 +437,10 @@ func (s *Store) SaveTState(ctx context.Context, st TState) error {
 	t := &st.T
 	if _, err := tx.Exec(ctx, `UPDATE tournaments SET name = $2, format = $3, best_of = $4, seeding = $5, signup_deadline = $6, round_hours = $7,
 		swiss_rounds = $8, check_in_minutes = $9, noshow_minutes = $10, tier_limit = $11, state = $12, round = $13, started_at = $14, finished_at = $15,
-		champion = $16, bracket_channel = $17, bracket_msg = $18, checkin_ends = $19, checkin_channel = $20, checkin_msg = $21, rules = $22::jsonb WHERE id = $1`,
+		champion = $16, bracket_channel = $17, bracket_msg = $18, checkin_ends = $19, checkin_channel = $20, checkin_msg = $21, rules = $22::jsonb, auto_from = $23 WHERE id = $1`,
 		t.ID, t.Name, t.Format, t.BestOf, t.Seeding, nullTime(t.SignupDeadline), t.RoundHours, t.SwissRounds, t.CheckInMinutes, t.NoShowMinutes, t.TierLimit,
 		t.State, t.Round, nullTime(t.StartedAt), nullTime(t.FinishedAt), t.Champion, t.BracketChannel, t.BracketMsg, nullTime(t.CheckInEnds), t.CheckInChannel,
-		t.CheckInMsg, t.Rules.json()); err != nil {
+		t.CheckInMsg, t.Rules.json(), nullTime(t.AutoFrom)); err != nil {
 		return err
 	}
 	ids := make([]string, 0, len(st.Ps))

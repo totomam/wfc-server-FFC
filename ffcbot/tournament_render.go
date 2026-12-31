@@ -114,29 +114,24 @@ func shownOrder(ms []*TMatch) []*TMatch {
 // start a mod gave (zero = none).
 func ScheduleLine(t *Tournament, startsAt time.Time) string {
 	var parts []string
+	closeAt, start, auto := confOf(t, startsAt).schedule()
 	switch {
 	case t.State == TStateCheckIn:
 		parts = append(parts, "Check-in until "+ts(t.CheckInEnds, "f")+", then it starts")
-	case t.SignupDeadline.IsZero():
-		if t.Rules.AutoStart && !startsAt.IsZero() {
-			parts = append(parts, "Sign-ups are open until it starts")
-		} else {
-			parts = append(parts, "Sign-ups are open until a mod starts it")
-		}
 	case t.SignupsOver:
 		parts = append(parts, "Sign-ups closed "+ts(t.SignupDeadline, "f"))
+	case closeAt.IsZero():
+		parts = append(parts, "Sign-ups are open until a mod starts it")
+	case auto && closeAt.Equal(start):
+		parts = append(parts, "Sign-ups are open until it starts")
 	default:
-		parts = append(parts, "Sign-ups close "+ts(t.SignupDeadline, "f"))
+		parts = append(parts, "Sign-ups close "+ts(closeAt, "f"))
 	}
 	if t.State != TStateCheckIn {
-		if !startsAt.IsZero() {
-			parts = append(parts, "starts "+ts(startsAt, "f"))
-		} else if !t.SignupDeadline.IsZero() {
-			if t.Rules.AutoStart {
-				parts = append(parts, "then it starts")
-			} else {
-				parts = append(parts, "then a mod starts it")
-			}
+		if !start.IsZero() {
+			parts = append(parts, "starts "+ts(start, "f"))
+		} else if !closeAt.IsZero() {
+			parts = append(parts, "then a mod starts it")
 		}
 		if t.CheckInMinutes > 0 {
 			parts = append(parts, minutesText(t.CheckInMinutes, "")+" to check in before the start")

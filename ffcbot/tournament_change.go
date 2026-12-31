@@ -540,12 +540,13 @@ func undoStateRefusal(cur *Tournament, want TFullSnap) string {
 
 // backBefore: cur as it is before its start, in the state of want: the bracket goes. Who left since stays out; people and settings
 // that were added or changed since stay. The start left out who hadn't checked in: they are on the list again.
-func backBefore(cur TState, want TFullSnap) TState {
+func backBefore(cur TState, want TFullSnap, now time.Time) TState {
 	st := cur.clone()
 	t, w := &st.T, &want.T
 	started := !cur.T.StartedAt.IsZero()
 	st.Ms, st.Ps, st.Champ = nil, nil, ""
 	t.State, t.Round, t.StartedAt, t.FinishedAt, t.Champion = w.State, w.Round, time.Time{}, w.FinishedAt, ""
+	t.AutoFrom = now // it doesn't start by itself again at a time that has passed
 	t.CheckInEnds, t.CheckInChannel, t.CheckInMsg = w.CheckInEnds, w.CheckInChannel, w.CheckInMsg
 	if n := len(want.Players); started && w.SwissRounds == 0 {
 		if w.State == TStateCheckIn {
@@ -618,7 +619,7 @@ func (b *Bot) restoreFull(ctx context.Context, cur TState, want TFullSnap) (det 
 	st := TState{T: want.T, Ps: want.Players, Ms: want.Sets}.clone()
 	switch {
 	case want.T.StartedAt.IsZero():
-		st = backBefore(cur, want)
+		st = backBefore(cur, want, now)
 	case same:
 		st = cur.clone()
 		st.T.State, st.T.FinishedAt, st.T.Champion = want.T.State, want.T.FinishedAt, want.T.Champion
@@ -689,6 +690,11 @@ func (b *Bot) restoreFull(ctx context.Context, cur TState, want TFullSnap) (det 
 		}
 		b.renderTournament(bctx, t)
 	default:
+		for key, at := range map[string]time.Time{"signups_closed": t.SignupDeadline, "start_due": b.startsAt(ctx, t)} {
+			if b.timeCame(ctx, key, t.ID, at) { // no note for what the mod has just undone
+				b.timeSeen(ctx, key, t.ID, at)
+			}
+		}
 		b.refreshTournamentPosts(bctx, t)
 	}
 	return det, ""
@@ -862,7 +868,7 @@ func (b *Bot) undoTournamentLines(ctx context.Context, g *GuildConfig, a ModActi
 			lines = append(lines, plural(n, "result goes", "results go")+" with the bracket. To get them back, undo the undo in the mod log.")
 		}
 		if want.T.StartedAt.IsZero() && t.State != TStateCancelled {
-			lines = append(lines, plural(len(backBefore(st, want).Ps), "player stays", "players stay")+" on the list. Who left since stays out.")
+			lines = append(lines, plural(len(backBefore(st, want, b.now()).Ps), "player stays", "players stay")+" on the list. Who left since stays out.")
 		}
 		return lines, ""
 	}
@@ -1004,6 +1010,7 @@ func (b *Bot) undoBeforeStart(ctx context.Context, st TState, a ModAction, mod s
 			return "Couldn't read the tournament. Try again."
 		}
 		was := undoneConf(confOf(t, e.StartsAt), *a.Before.TConf, *a.After.TConf)
+		t.AutoFrom = autoFrom(confOf(t, e.StartsAt), was, b.now())
 		was.apply(t)
 		if err := b.store.UpdateTournamentSettings(ctx, t); err != nil {
 			return failed

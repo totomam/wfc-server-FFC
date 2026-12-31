@@ -103,6 +103,7 @@ type TConfSnap struct {
 	Seeding     string    `json:"seeding"`
 	TierLimit   string    `json:"tier_limit,omitempty"`
 	Rules       TRules    `json:"rules"` // tournament_rules.go
+	AutoFrom    time.Time `json:"-"`     // autoAt
 }
 
 // TPlayerSnap: one player of a tournament, in it or not (M41, M46).
@@ -139,7 +140,11 @@ func SameConf(a, b TConfSnap) bool {
 }
 
 func confOf(t *Tournament, startsAt time.Time) TConfSnap {
-	return TConfSnap{TID: t.ID, Name: t.Name, Format: t.Format, BestOf: t.BestOf, Deadline: t.SignupDeadline, StartsAt: startsAt,
+	from := t.AutoFrom
+	if from.IsZero() {
+		from = t.CreatedAt
+	}
+	return TConfSnap{AutoFrom: from, TID: t.ID, Name: t.Name, Format: t.Format, BestOf: t.BestOf, Deadline: t.SignupDeadline, StartsAt: startsAt,
 		RoundHours: t.RoundHours, CheckIn: t.CheckInMinutes, NoShow: t.NoShowMinutes, SwissRounds: t.SwissRounds, Reset: t.BracketReset,
 		Seeding: t.Seeding, TierLimit: t.TierLimit, Rules: t.Rules}
 }
@@ -163,9 +168,9 @@ func setSnapOf(tid int64, m *TMatch) *TSetSnap {
 // UpdateTournamentSettings writes t's editable settings.
 func (s *Store) UpdateTournamentSettings(ctx context.Context, t *Tournament) error {
 	_, err := s.pool.Exec(ctx, `UPDATE tournaments SET name = $2, format = $3, best_of = $4, bracket_reset = $5, seeding = $6,
-		signup_deadline = $7, round_hours = $8, swiss_rounds = $9, check_in_minutes = $10, noshow_minutes = $11, checkin_ends = $12, tier_limit = $13, rules = $14::jsonb
+		signup_deadline = $7, round_hours = $8, swiss_rounds = $9, check_in_minutes = $10, noshow_minutes = $11, checkin_ends = $12, tier_limit = $13, rules = $14::jsonb, auto_from = $15
 		WHERE id = $1`, t.ID, t.Name, t.Format, t.BestOf, t.BracketReset, t.Seeding,
-		nullTime(t.SignupDeadline), t.RoundHours, t.SwissRounds, t.CheckInMinutes, t.NoShowMinutes, nullTime(t.CheckInEnds), t.TierLimit, t.Rules.json())
+		nullTime(t.SignupDeadline), t.RoundHours, t.SwissRounds, t.CheckInMinutes, t.NoShowMinutes, nullTime(t.CheckInEnds), t.TierLimit, t.Rules.json(), nullTime(t.AutoFrom))
 	return err
 }
 
@@ -195,9 +200,10 @@ type tDraft struct {
 	Mod, Guild string
 	TID        int64
 	Conf       TConfSnap
-	Players    int    // edit: signed up
-	Started    bool   // edit after the start: not the format, the sign-up times and the check-in
-	Agreed     string // edit after the start: the other changes the card has shown (planHash)
+	Players    int       // edit: signed up
+	Started    bool      // edit after the start: not the format, the sign-up times and the check-in
+	Was        TConfSnap // edit: the settings it was opened with
+	Agreed     string    // edit after the start: the other changes the card has shown (planHash)
 	Made       time.Time
 }
 
@@ -285,24 +291,22 @@ func minutesText(n int, none string) string {
 // ConfLines: a tournament's settings in two lines (the create card, the tournament card).
 func ConfLines(c TConfSnap) (string, string) {
 	l1 := fmt.Sprintf("%s · %s · ", FormatLabel(c.Format), bestOfText(c.Format, c.BestOf, c.Rules))
+	closeAt, start, auto := c.schedule()
 	who := "(you start it)"
-	if c.Rules.AutoStart {
+	if auto {
 		who = "(by itself)"
 	}
-	if c.Deadline.IsZero() {
+	if closeAt.IsZero() {
 		l1 += "no sign-up deadline"
-		if c.StartsAt.IsZero() {
+		if start.IsZero() {
 			l1 += " (you start it)"
 		}
 	} else {
-		l1 += "sign-ups close " + ts(c.Deadline, "f")
-		if c.Rules.AutoStart && c.StartsAt.IsZero() {
-			l1 += ", then it starts"
-		}
+		l1 += "sign-ups close " + ts(closeAt, "f")
 	}
 	var parts []string
-	if !c.StartsAt.IsZero() {
-		parts = append(parts, "starts "+ts(c.StartsAt, "f")+" "+who)
+	if !start.IsZero() {
+		parts = append(parts, "starts "+ts(start, "f")+" "+who)
 	}
 	if c.RoundHours > 0 {
 		parts = append(parts, "sets: "+hoursText(c.RoundHours)+" each")
@@ -351,6 +355,7 @@ func draftID(kind string, key int64, mod string) string {
 // DraftCard: the create (TID 0) or edit card (U11, M40), at most 5 lines; note is an extra last line ("" = none).
 func DraftCard(d tDraft, key int64, now time.Time, loc *time.Location, note string) (string, []discordgo.MessageComponent) {
 	c := d.Conf
+	c.AutoFrom = autoFrom(d.Was, c, now) // as it is saved now
 	head := "**New tournament: " + escapeName(c.Name) + "**"
 	yes := "Create"
 	if d.TID != 0 {
@@ -715,6 +720,7 @@ func (b *Bot) saveEdit(g *GuildConfig, mod string, d *tDraft) (text string, undo
 			return "A time on this card has passed. Pick another.", 0, false
 		}
 	}
+	t.AutoFrom = autoFrom(before, after, b.now())
 	after.apply(t)
 	if t.State == TStateCheckIn && before.CheckIn != after.CheckIn && t.CheckInEnds.Before(b.now().Add(5*time.Minute)) {
 		return "Check-in is already open, and that length would end it right away. Pick a longer one.", 0, false
@@ -1986,8 +1992,8 @@ func (b *Bot) announceSignups(ctx context.Context, t *Tournament) {
 		return
 	}
 	text := fmt.Sprintf("<@&%s> Sign-ups are open for **%s**. Select **Sign up** on the tournament post.", role, escapeName(t.Name))
-	if !t.SignupDeadline.IsZero() {
-		text += " They close " + ts(t.SignupDeadline, "f") + "."
+	if closeAt, _, _ := confOf(t, b.startsAt(ctx, t)).schedule(); !closeAt.IsZero() {
+		text += " They close " + ts(closeAt, "f") + "."
 	}
 	if t.BracketMsg != "" {
 		text += " https://discord.com/channels/" + t.GuildID + "/" + t.BracketChannel + "/" + t.BracketMsg
@@ -2234,7 +2240,7 @@ func (b *Bot) onB59Component(i *discordgo.InteractionCreate, g *GuildConfig, id 
 			b.fillTCardT(i, g, num(1), 0, "-# "+msg)
 			return
 		}
-		b.openDraft(i, g, tDraft{Mod: user, Guild: g.GuildID, TID: t.ID, Conf: confOf(t, e.StartsAt), Players: len(ps),
+		b.openDraft(i, g, tDraft{Mod: user, Guild: g.GuildID, TID: t.ID, Conf: confOf(t, e.StartsAt), Was: confOf(t, e.StartsAt), Players: len(ps),
 			Started: t.State == TStateRunning || t.State == TStateFinished}, "")
 	case "pl":
 		b.deferPrivate(i)

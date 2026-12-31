@@ -138,12 +138,13 @@ func (b *Bot) createTournament(ctx context.Context, g *GuildConfig, mod string, 
 	b.renderTournament(ctx, t)
 	b.announceSignups(ctx, t) // batch 59 (P2): pings only the opt-in Tournament news role
 	dl := ""
-	if !t.SignupDeadline.IsZero() {
-		dl = " Sign-ups close " + WhenConfirm(t.SignupDeadline) + "."
+	closeAt, start, _ := confOf(t, startsAt).schedule()
+	if !closeAt.IsZero() {
+		dl = " Sign-ups close " + WhenConfirm(closeAt) + "."
 	}
 	b.modAct(ctx, false, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActTournament, Target: strconv.FormatInt(t.ID, 10)}, fmt.Sprintf("%s created the tournament **%s**.", mention(mod), escapeName(t.Name)))
-	if !startsAt.IsZero() {
-		dl += " Starts " + WhenConfirm(startsAt) + "."
+	if !start.IsZero() {
+		dl += " Starts " + WhenConfirm(start) + "."
 	}
 	join, comps := "Players join with `/tournament join`.", tcardRowT(t.ID, mod)
 	if t.BracketMsg != "" && t.BracketChannel != "" {
@@ -369,7 +370,7 @@ func (b *Bot) tStartDo(i *discordgo.InteractionCreate, g *GuildConfig, tid int64
 	was := b.fullSnap(ctx, t)
 	mod := i.Member.User.ID
 	if t.State == TStateSignup && t.CheckInMinutes > 0 {
-		if !b.openCheckIn(ctx, t, ps) {
+		if !b.openCheckIn(ctx, t, ps, b.now()) {
 			b.editReply(i, "Couldn't post the check-in message, so check-in has not started. Check that I can write in the tournament channel, then try again.")
 			return
 		}
@@ -408,8 +409,8 @@ func CheckedIn(ps []TPlayer) []TPlayer {
 // openCheckIn starts the check-in phase: a post with a Check in button, pinging the signed-up players.
 // Batch 100: false = the post failed; the tournament stays in sign-ups (without the button nobody could check in, and it
 // was then cancelled).
-func (b *Bot) openCheckIn(ctx context.Context, t *Tournament, ps []TPlayer) bool {
-	t.State, t.CheckInEnds = TStateCheckIn, b.now().Add(time.Duration(t.CheckInMinutes)*time.Minute)
+func (b *Bot) openCheckIn(ctx context.Context, t *Tournament, ps []TPlayer, from time.Time) bool {
+	t.State, t.CheckInEnds = TStateCheckIn, from.Add(time.Duration(t.CheckInMinutes)*time.Minute)
 	ids := make([]string, 0, len(ps))
 	for _, p := range ps {
 		ids = append(ids, p.ID)
@@ -1366,20 +1367,14 @@ func (b *Bot) signupsClosed(ctx context.Context) {
 		return
 	}
 	first := func(key string, tid int64, at time.Time) bool { // at has come, and this is the first time that is seen
-		if at.IsZero() || !b.now().After(at) {
-			return false
-		}
-		key, v := fmt.Sprintf("%s:%d", key, tid), strconv.FormatInt(at.Unix(), 10)
-		if old, err := b.store.Meta(ctx, key); err != nil || old == v {
-			return false
-		}
-		return b.store.SetMeta(ctx, key, v) == nil
+		return b.timeCame(ctx, key, tid, at) && b.timeSeen(ctx, key, tid, at)
 	}
 	for _, t := range ts {
 		startsAt, why := b.startsAt(ctx, t), ""
-		auto := autoStartAt(t, startsAt)
-		if first("auto_start", t.ID, auto) { // once: what is undone doesn't start again
-			if why = b.autoStart(ctx, t); why == "" {
+		auto := confOf(t, startsAt).autoAt()
+		if b.timeCame(ctx, "auto_start", t.ID, auto) {
+			// Only a refusal is kept: when the bot stops halfway, it is tried again.
+			if why = b.autoStart(ctx, t, auto); why == "" || !b.timeSeen(ctx, "auto_start", t.ID, auto) {
 				continue
 			}
 		}
@@ -1410,6 +1405,23 @@ func (b *Bot) signupsClosed(ctx context.Context) {
 			b.renderTournament(ctx, t)
 		}
 	}
+}
+
+// timeCame: at (a time of tournament tid, kept as key) has come and wasn't dealt with (timeSeen).
+func (b *Bot) timeCame(ctx context.Context, key string, tid int64, at time.Time) bool {
+	if at.IsZero() || !b.now().After(at) {
+		return false
+	}
+	old, err := b.store.Meta(ctx, fmt.Sprintf("%s:%d", key, tid))
+	return err == nil && old != strconv.FormatInt(at.Unix(), 10)
+}
+
+func (b *Bot) timeSeen(ctx context.Context, key string, tid int64, at time.Time) bool {
+	err := b.store.SetMeta(ctx, fmt.Sprintf("%s:%d", key, tid), strconv.FormatInt(at.Unix(), 10))
+	if err != nil {
+		log.Printf("tournament %d %s: %v", tid, key, err)
+	}
+	return err == nil
 }
 
 // tournamentTick: deadline reminders (no-ping edits of the pairing post) and deadlines of open sets.

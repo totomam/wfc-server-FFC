@@ -486,23 +486,46 @@ func (b *Bot) moreOptions(i *discordgo.InteractionCreate, kind string, key int64
 
 // ---------------------------------------------------------------- starts by itself
 
-// autoStartAt: when t starts (or opens check-in) by itself: its start time, else its sign-up deadline (zero = it doesn't). Check-in
-// ends at the start time when there was time for it.
-func autoStartAt(t *Tournament, startsAt time.Time) time.Time {
-	if !t.Rules.AutoStart {
+// autoAt: when a tournament with these settings starts, or opens its check-in, by itself: check-in ends at the start time; without a
+// start time it is the sign-up deadline. Zero = it doesn't. Only a time that was still ahead when it was set (AutoFrom) counts, so a
+// start that was undone, or an edit after the time, starts nothing. Sign-ups are never closed right after they opened.
+func (c TConfSnap) autoAt() time.Time {
+	at := c.StartsAt
+	if at.IsZero() {
+		at = c.Deadline
+	} else if in := at.Add(-time.Duration(c.CheckIn) * time.Minute); c.CheckIn > 0 && in.After(c.AutoFrom.Add(5*time.Minute)) {
+		at = in
+	}
+	if !c.Rules.AutoStart || !at.After(c.AutoFrom) {
 		return time.Time{}
 	}
-	if startsAt.IsZero() {
-		return t.SignupDeadline
-	}
-	if in := startsAt.Add(-time.Duration(t.CheckInMinutes) * time.Minute); in.After(t.CreatedAt.Add(5 * time.Minute)) {
-		return in
-	}
-	return startsAt
+	return at
 }
 
-// autoStart starts t, or opens its check-in, without a mod; the answer is why not. Caller holds b.mu.
-func (b *Bot) autoStart(ctx context.Context, t *Tournament) string {
+// autoFrom: AutoFrom after an edit of was to now at a time.
+func autoFrom(was, now TConfSnap, at time.Time) time.Time {
+	now.AutoFrom = was.AutoFrom
+	if now.autoAt().Equal(was.autoAt()) {
+		return was.AutoFrom
+	}
+	return at
+}
+
+// schedule: when sign-ups really close (check-in and a start by itself close them too) and when it starts (zero = open), for
+// everything that shows them. auto: it starts by itself.
+func (c TConfSnap) schedule() (closeAt, start time.Time, auto bool) {
+	at := c.autoAt()
+	if at.IsZero() {
+		return c.Deadline, c.StartsAt, false
+	}
+	if closeAt = c.Deadline; closeAt.IsZero() || at.Before(closeAt) {
+		closeAt = at
+	}
+	return closeAt, at.Add(time.Duration(c.CheckIn) * time.Minute), true
+}
+
+// autoStart starts t, or opens its check-in, without a mod, as planned for at; the answer is why not. Caller holds b.mu.
+func (b *Bot) autoStart(ctx context.Context, t *Tournament, at time.Time) string {
 	ps, err := b.store.Players(ctx, t.ID)
 	if err != nil {
 		return "its players couldn't be read"
@@ -512,7 +535,11 @@ func (b *Bot) autoStart(ctx context.Context, t *Tournament) string {
 	}
 	act := ModAction{Guild: t.GuildID, Kind: ActTState, Target: strconv.FormatInt(t.ID, 10), Before: b.fullSnap(ctx, t), After: &ActSnap{}} // as the start after check-in
 	if t.CheckInMinutes > 0 {
-		if !b.openCheckIn(ctx, t, ps) {
+		from := b.now()
+		if from.Sub(at) < 5*time.Minute { // so that it starts at the time that is shown; not when the bot was away
+			from = at
+		}
+		if !b.openCheckIn(ctx, t, ps, from) {
 			return "the check-in message couldn't be posted"
 		}
 		b.modAct(ctx, false, act, fmt.Sprintf("Check-in for **%s** opened by itself.", escapeName(t.Name)))

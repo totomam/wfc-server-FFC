@@ -309,3 +309,80 @@ func TestUndoWithoutEffectPostgres(t *testing.T) {
 		t.Fatal(out)
 	}
 }
+
+// Starts by itself: at the time that is shown, also with check-in; not after an undo and an edit, unless a new time is set.
+func TestStartsByItselfAsShownPostgres(t *testing.T) {
+	ctx := context.Background()
+	b, rd, _, s := b17cBot(t)
+	mod := member("9", testModRole)
+	now := b.now().Truncate(time.Minute)
+	b.now = func() time.Time { return now }
+	c := &cup100{t: t, b: b, rd: rd, s: s}
+	tick := func() string {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		rd.take()
+		b.tournamentTick(ctx)
+		b.checkInTick(ctx)
+		return sent17(rd.take())
+	}
+	start := now.Add(2 * time.Hour)
+	b.onInteraction(b.s, tCreate(b, testOff, mod, tConf("Cup", FormatSwiss, 3, func(c *TConfSnap) { c.Deadline, c.StartsAt, c.CheckIn, c.Rules.AutoStart = start, start, 30, true })))
+	c.tr, _ = s.ActiveTournament(ctx, testOff)
+	out := sent17(rd.take())
+	in := start.Add(-30 * time.Minute)
+	for _, want := range []string{fmt.Sprintf("Sign-ups close <t:%d:f> · starts <t:%d:f>", in.Unix(), start.Unix()), "Sign-ups close " + WhenConfirm(in)} { // the post, the answer
+		if !strings.Contains(out, want) {
+			t.Fatalf("%q not in %s", want, out)
+		}
+	}
+	if card := sent17(c.press(fmt.Sprintf("x59:ct:%d:9", c.tr.ID))); !strings.Contains(card, fmt.Sprintf("sign-ups close <t:%d:f>", in.Unix())) || !strings.Contains(card, fmt.Sprintf("Starts <t:%d:f> (by itself)", start.Unix())) {
+		t.Fatal(card)
+	}
+	_, _ = s.AddPlayer(ctx, c.tr.ID, "1001", 1000)
+	_, _ = s.AddPlayer(ctx, c.tr.ID, "1002", 1000)
+	now = in
+	if tick(); c.reload().State != TStateSignup {
+		t.Fatal(c.tr.State)
+	}
+	now = in.Add(20 * time.Second)
+	if tick(); c.reload().State != TStateCheckIn || !c.tr.CheckInEnds.Equal(start) {
+		t.Fatal(c.tr.State, c.tr.CheckInEnds, start)
+	}
+	if v, _ := s.Meta(ctx, fmt.Sprintf("auto_start:%d", c.tr.ID)); v != "" {
+		t.Fatal("kept as dealt with before it was done: ", v)
+	}
+	for _, id := range []string{"1001", "1002"} {
+		_, _ = s.SetCheckedIn(ctx, c.tr.ID, id, true)
+	}
+	now = start.Add(time.Second)
+	if tick(); c.reload().State != TStateRunning {
+		t.Fatal(c.tr.State)
+	}
+	// Back to sign-ups, then edits: a check-in of another length, no start time, only a deadline that has passed.
+	as, _ := s.RecentModActions(ctx, 20)
+	for _, a := range as {
+		if strings.Contains(a.Summary, "opened by itself") {
+			c.at8(a)
+		}
+	}
+	if c.reload(); c.tr.State != TStateSignup {
+		t.Fatal(c.tr.State)
+	}
+	now = now.Add(10 * time.Minute)
+	for _, f := range []func(conf *TConfSnap){func(*TConfSnap) {}, func(conf *TConfSnap) { conf.CheckIn = 15 }, func(conf *TConfSnap) { conf.CheckIn = 0 }, func(conf *TConfSnap) { conf.StartsAt = time.Time{} }} {
+		if x := confOf(c.tr, b.startsAt(ctx, c.tr)); !func() bool { y := x; f(&y); return SameConf(x, y) }() {
+			c.edit8(f)
+		}
+		if out := tick(); c.reload().State != TStateSignup || strings.Contains(out, "should start now") || strings.Contains(out, "have closed") {
+			t.Fatal(c.tr.State, out)
+		}
+	}
+	// A new time that is ahead counts again.
+	next := now.Add(time.Hour)
+	c.edit8(func(conf *TConfSnap) { conf.Deadline, conf.StartsAt = time.Time{}, next })
+	now = next.Add(time.Second)
+	if tick(); c.reload().State != TStateRunning {
+		t.Fatal(c.tr.State)
+	}
+}

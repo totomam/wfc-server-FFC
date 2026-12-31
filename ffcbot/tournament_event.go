@@ -44,8 +44,8 @@ type TEvent struct {
 
 // EventStart: when tournament t starts for the event (zero = unknown).
 func EventStart(t *Tournament, e TEvent) time.Time {
-	if !e.StartsAt.IsZero() {
-		return e.StartsAt
+	if _, start, _ := confOf(t, e.StartsAt).schedule(); !start.IsZero() {
+		return start
 	}
 	return t.SignupDeadline
 }
