@@ -1907,7 +1907,7 @@ func (b *Bot) newsRole(ctx context.Context, gid string, create bool) string {
 		}
 		return ""
 	}
-	b.modLog(ctx, gid, fmt.Sprintf("Made the **%s** role: players opt in with the Tournament news button; the bot pings it when sign-ups open.", NewsRoleName))
+	log.Printf("made the %s role in %s", NewsRoleName, gid)
 	return r.ID
 }
 

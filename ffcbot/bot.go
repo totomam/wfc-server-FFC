@@ -2347,8 +2347,7 @@ func (b *Bot) seasonRollover() {
 	_ = b.store.SetMeta(ctx, metaSeasonPosts, SeasonPostsPending{Season: ended.N, Since: since}.String())
 
 	b.seasonEndPosts(ctx)
-	log.Printf("season %d ended, season %d started", ended.N, cur.N)
-	b.modLogAll(ctx, fmt.Sprintf("Season %d ended and Season %d started: levels reset to 1, %s.", ended.N, cur.N, saved))
+	log.Printf("season %d ended and season %d started: levels reset to 1, %s", ended.N, cur.N, saved)
 	b.syncRanks()
 }
 

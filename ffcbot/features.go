@@ -211,7 +211,7 @@ func (b *Bot) modLogC(ctx context.Context, guildID, text string, comps []discord
 }
 
 // modLogAll posts in every approved server's mod log, without pings (batch 21: every mod decision, whichever
-// server it was made in, plus season rollovers and bans; was the main server's for mod actions). Batch 43 (owner):
+// server it was made in, plus bans; was the main server's for mod actions). Batch 43 (owner):
 // moderation only. The bot's own state (start, health, config reloads, missing permissions) goes to the journal
 // (log.Printf), never to Discord: ops reads the journal.
 func (b *Bot) modLogAll(ctx context.Context, text string) {
@@ -755,7 +755,7 @@ func (b *Bot) onForgetConfirm(i *discordgo.InteractionCreate, customID string) {
 		return
 	}
 	b.memberGone17(ctx, "", 0) // batch 17: integration17.go
-	b.modLogAll(ctx, "A player used **Delete my data…**: games unlinked and bot data deleted.")
+	log.Printf("a player deleted their data: games unlinked and bot data deleted")
 	done := "Done: your games are unlinked and your FFC BOT data is deleted."
 	if kept {
 		done = "Done: your FFC BOT data is deleted and your other games are unlinked. A banned game stays linked until its ban ends."

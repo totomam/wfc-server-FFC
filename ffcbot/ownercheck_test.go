@@ -102,7 +102,7 @@ func TestRestoreCheck(t *testing.T) {
 	if strings.Contains(public, "1900000001") || strings.Contains(public, "123456 789012") {
 		t.Fatal("mod-only data in the public post:", public)
 	}
-	if posts := modLogPosts(calls); len(posts) != 1 || strings.Contains(posts[0], "1900000001") {
+	if posts := modLogPosts(calls); len(posts) != 0 {
 		t.Fatal("mod log:", posts)
 	}
 	// The console connects (stuck in 60000): the public post is edited, without a ping.

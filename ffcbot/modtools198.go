@@ -324,8 +324,9 @@ func (b *Bot) startProof(i *discordgo.InteractionCreate, g *GuildConfig, ref int
 		return
 	}
 	log.Printf("mod %s started ownership check %d for restore review %s", mod, st.CheckID, refText(ref))
-	b.modAct(ctx, true, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActRestore, Target: refText(ref), A: player},
-		fmt.Sprintf("%s asked %s to prove that a save is theirs (restore request `%s`).", mention(mod), mention(player), refText(ref)))
+	b.saveModAct(ctx, ModAction{At: b.now(), Mod: mod, Guild: g.GuildID, Kind: ActRestore, Target: refText(ref), A: player, // nothing changed: no post
+		Summary: fmt.Sprintf("%s asked %s to prove that a save is theirs (restore request `%s`).", mention(mod), mention(player), refText(ref))})
+	b.pokeDashboard()
 	b.editReplyComps(i, fmt.Sprintf("Posted the steps in <#%s> for %s (10 minutes). **Review** on the **Mod dashboard** shows the result.\n"+
 		"-# A check shows which console the player controls, not who owns the old friend code.", channel, mention(player)), nil)
 	msgID := msg.ID
