@@ -139,7 +139,7 @@ func TestServerScoreOnADisagreementPostgres(t *testing.T) {
 	}
 }
 
-// Nobody on the board and nothing to show: the weekly post says so, once.
+// Nobody on the board and nothing to show: there is no weekly post, and the week counts as done.
 func TestWeeklyNothingToSayPostgres(t *testing.T) {
 	b, rd, s := b51Weekly(t)
 	ctx := context.Background()
@@ -149,7 +149,7 @@ func TestWeeklyNothingToSayPostgres(t *testing.T) {
 		}
 	}
 	b.weekly()
-	if c := callsTo(rd.take(), "POST", "/channels/lb/messages"); len(c) != 1 || !strings.Contains(sentText(c), "No one on the board yet") {
+	if c := callsTo(rd.take(), "POST", "/channels/lb/messages"); len(c) != 0 {
 		t.Fatal(sentText(c))
 	}
 	if last, _ := s.Meta(ctx, "weekly_last:"+testMain); last == "" {

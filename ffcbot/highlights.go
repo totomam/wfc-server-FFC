@@ -245,8 +245,9 @@ func (b *Bot) weeklyEmbeds17b(ctx context.Context, g GuildConfig, now time.Time)
 		}
 		return mention(id)
 	}
-	if e := WithBestTime(HighlightsEmbedNames(WeeklyStats(ms, newPlayers, badges, keep), who), b.bestTimeLine()); e != nil {
-		return []*discordgo.MessageEmbed{e}, nil
+	e := HighlightsEmbedNames(WeeklyStats(ms, newPlayers, badges, keep), who)
+	if e == nil { // the busiest hours alone are no reason to post
+		return nil, nil
 	}
-	return nil, nil
+	return []*discordgo.MessageEmbed{WithBestTime(e, b.bestTimeLine())}, nil
 }

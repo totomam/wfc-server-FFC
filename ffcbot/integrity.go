@@ -366,7 +366,7 @@ func (c *Config) integritySchedule() WeeklyPost {
 	return WeeklyPost{Enabled: true, Weekday: "Monday", loc: loc, hour: DefaultWeeklyHour}
 }
 
-// integrityWeekly posts the summary once a week (meta integrity_last = that local date). Batch 51 (bot audit M7):
+// integrityWeekly posts the summary once a week, when something is flagged (meta integrity_last = that local date). Batch 51 (bot audit M7):
 // the date is saved BEFORE the posts, with its own context, and nothing is posted when that fails (was: saved
 // last, error ignored, so a failed save reposted the summary every minute); a failed post is a missed week.
 func (b *Bot) integrityWeekly() {
@@ -399,6 +399,9 @@ func (b *Bot) integrityWeekly() {
 	mcancel()
 	if err != nil {
 		log.Printf("integrity summary: save the date: %v (not posted; retried next minute)", err)
+		return
+	}
+	if !report.Flagged() {
 		return
 	}
 	pctx, pcancel := context.WithTimeout(context.Background(), 2*time.Minute)

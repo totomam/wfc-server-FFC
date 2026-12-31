@@ -771,14 +771,14 @@ func (b *Bot) displayName(guildID, userID string) string {
 
 // cmdProfile: profile_card.go (batch 17a).
 
-// boardTextScope: the board for a server's weekly post: global, or only that server's members (ScopeServer).
+// boardTextScope: the board for a server's weekly post: global, or only that server's members (ScopeServer). "" = nobody on it.
 func (b *Bot) boardTextScope(ctx context.Context, guildID, scope string, limit int) (string, error) {
 	board, err := b.visibleBoard(ctx, guildID, scope == ScopeServer)
 	if err != nil {
 		return "", err
 	}
 	if len(board) == 0 {
-		return LeaderboardPageOf(nil, nil, nil, 1, limit, "", 0, BoardView{}), nil
+		return "", nil
 	}
 	tops, err := b.weeklyTierTops(ctx, guildID, scope == ScopeServer)
 	if err != nil {
