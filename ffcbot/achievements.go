@@ -280,9 +280,9 @@ func TournamentFinalists(t *Tournament, ps []TPlayer, ms []*TMatch) []string {
 	}
 	var st []Standing
 	if t.Format == FormatRoundRobin {
-		st = RoundRobinStandings(ids, rating, ms)
+		st = RoundRobinStandings(ids, rating, ms, t.Rules.Ties)
 	} else {
-		st = SwissStandings(ids, rating, ms)
+		st = SwissStandings(ids, rating, ms, t.Rules.Ties)
 	}
 	var out []string
 	for _, s := range st {

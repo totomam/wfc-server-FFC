@@ -76,7 +76,7 @@ func TestBatch59DraftCard(t *testing.T) {
 	text, comps := DraftCard(d, 4, now, loc, "")
 	b59Plain(t, text)
 	for _, want := range []string{"**New tournament: Winter Cup**", "Double elimination · best of 3 · no sign-up deadline (you start it)",
-		"Sets: no time limit · check-in: none · Ready time: off", "the final is played again if the player who lost a set before wins it", "not rated"} {
+		"Sets: 5 days each · check-in: none · Ready time: off", "the final is played again if the player who lost a set before wins it", "not rated"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("%q missing: %s", want, text)
 		}
@@ -117,26 +117,7 @@ func TestBatch59Forms(t *testing.T) {
 	loc := nyLoc17(t)
 	now := time.Date(2026, 12, 17, 15, 0, 0, 0, loc)
 	c := DefaultConf("Cup")
-	got, msg := ParseMoreForm(c, "24", "30", "15", "")
-	if msg != "" || got.RoundHours != 24 || got.CheckIn != 30 || got.NoShow != 15 || got.SwissRounds != 0 {
-		t.Fatal(got, msg)
-	}
-	for _, bad := range [][4]string{{"721", "0", "0", ""}, {"1", "x", "0", ""}, {"1", "0", "1441", ""}, {"1", "0", "0", "16"}, {"-1", "0", "0", ""}} {
-		if out, msg := ParseMoreForm(c, bad[0], bad[1], bad[2], bad[3]); msg == "" || out != c {
-			t.Fatal(bad, out, msg)
-		}
-	}
-	f := MoreForm(tDraft{Mod: "9", Conf: got}, 3)
-	if f.CustomID != "x59:dmm:3:9" || len(f.Components) != 4 {
-		t.Fatal(f.CustomID, len(f.Components))
-	}
-	for _, r := range f.Components {
-		in := r.(discordgo.ActionsRow).Components[0].(discordgo.TextInput)
-		if len([]rune(in.Label)) > 45 {
-			t.Fatal(in.Label)
-		}
-	}
-	got, msg = ParseTimesForm(c, " Winter Cup ", "saturday 8pm", "", now, loc)
+	got, msg := ParseTimesForm(c, " Winter Cup ", "saturday 8pm", "", now, loc)
 	if msg != "" || got.Name != "Winter Cup" || got.Deadline.IsZero() || !got.Deadline.After(now) || !got.StartsAt.IsZero() {
 		t.Fatal(got, msg)
 	}
@@ -158,6 +139,7 @@ func TestBatch59Forms(t *testing.T) {
 	}
 	b := c
 	b.BestOf, b.Name, b.Deadline = 5, "Cup 2", now.Add(time.Hour)
+	b.Rules = TRules{OneFinal: true, Ties: TiesBattles, ExtraHours: 48}
 	ch := strings.Join(ConfChanges(c, b), ", ")
 	if !strings.Contains(ch, "name: Cup 2") || !strings.Contains(ch, "best of 3 → 5") || !strings.Contains(ch, "sign-ups close: <t:") || len(ConfChanges(c, c)) != 0 {
 		t.Fatal(ch)

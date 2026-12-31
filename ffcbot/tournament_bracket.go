@@ -89,7 +89,10 @@ func TournamentEmbed(t *Tournament, ms []*TMatch, standings []Standing, names ma
 	if t.SignupsOver {
 		state = "sign-ups closed"
 	}
-	desc := fmt.Sprintf("%s · best of %d · %s", FormatLabel(t.Format), t.BestOf, state)
+	if len(signedUp) > 0 && t.State == TStateSignup && t.Rules.MaxPlayers > 0 && len(signedUp) >= t.Rules.MaxPlayers {
+		state = "full"
+	}
+	desc := fmt.Sprintf("%s · %s · %s", FormatLabel(t.Format), bestOfText(t.Format, t.BestOf, t.Rules), state)
 	if t.TierLimit != "" {
 		desc += "\nT" + tierLimitText(t.TierLimit)[1:] + " (a vivosaur's tier: `/vivo`)"
 	}

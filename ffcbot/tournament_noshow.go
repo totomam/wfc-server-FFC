@@ -43,7 +43,11 @@ func NoShowAt(m *TMatch, minutes int) time.Time {
 // noShow applies NoShowAction to one set during the tournament tick. It reports whether the set changed (the caller
 // saves, advances the bracket and edits the pairing post). Caller holds b.mu.
 func (b *Bot) noShow(ctx context.Context, t *Tournament, m *TMatch, now time.Time, busy bool) bool {
-	switch act := NoShowAction(m, now, t.NoShowMinutes, busy); act {
+	act := NoShowAction(m, now, t.NoShowMinutes, busy)
+	if act != "" && t.Rules.TimeOut == TimeOutMods {
+		act = "flag"
+	}
+	switch act {
 	case ClaimA, ClaimB:
 		w, l := m.A, m.B
 		if act == ClaimB {
@@ -58,7 +62,11 @@ func (b *Bot) noShow(ctx context.Context, t *Tournament, m *TMatch, now time.Tim
 	case "flag":
 		m.NoShowFlagged = true
 		b.eventData(ctx, EventTNoShow, 0, t.GuildID, map[string]any{"tournament": t.ID, "set": m.Key, "double": true}) // batch 38
-		b.modQueueNote(ctx, t.GuildID, iconPrefix("ui_timer")+fmt.Sprintf("**%s** set %d (%s): neither %s nor %s selected **Ready** within %d minutes.",
+		what := "neither %s nor %s selected **Ready** within %d minutes."
+		if only := readyNote(m); only != "" {
+			what = "%s vs %s didn't both select **Ready** within %d minutes." + only
+		}
+		b.modQueueNote(ctx, t.GuildID, iconPrefix("ui_timer")+fmt.Sprintf("**%s** set %d (%s): "+what,
 			escapeName(t.Name), m.Key+1, RoundLabel(m), mention(m.A), mention(m.B), t.NoShowMinutes), decideSetRow(t.ID, m.Key))
 		return true
 	}

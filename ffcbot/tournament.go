@@ -320,7 +320,7 @@ func slot(ms []*TMatch, src Source, seeds []string) string {
 // ResolveDoubleElim fills known slots, settles byes and dropped players, and marks playable matches. seeds[i] is
 // seed i+1's Discord id. dropped players lose every remaining match by forfeit. Idempotent.
 func ResolveDoubleElim(ms []*TMatch, seeds []string, dropped map[string]bool) {
-	settleDE(ms, seeds, dropped, false)
+	settleDE(ms, seeds, dropped, false, false)
 }
 
 // DoubleElimChampion: the winner once the bracket is complete ("" while it isn't).
@@ -373,8 +373,10 @@ type Standing struct {
 }
 
 // SwissStandings: every player's points, battles won and opponents from the decided matches. Sorted: points, then
-// among players with the same points the sets between them, battles won, rating (owner 2026-12-31), seed.
-func SwissStandings(players []string, rating map[string]float64, ms []*TMatch) []Standing {
+// among players with the same points the sets between them, battles won, rating (owner 2026-12-31), seed; ties: another
+// order (TRules).
+func SwissStandings(players []string, rating map[string]float64, ms []*TMatch, ties ...string) []Standing {
+	ties = append(ties, "")
 	st := map[string]*Standing{}
 	for k, p := range players {
 		st[p] = &Standing{ID: p, Rating: rating[p], Seed: k + 1}
@@ -441,22 +443,22 @@ func SwissStandings(players []string, rating map[string]float64, ms []*TMatch) [
 		for j < len(out) && out[j].Points == out[i].Points {
 			j++
 		}
-		swissTies(out[i:j], ms)
+		swissTies(out[i:j], ms, ties[0])
 		i = j
 	}
 	return out
 }
 
 // swissTies orders players with the same points (sorted by rating and seed): the sets between them when they all played each
-// other, else battles won; players who are still level are compared again among themselves.
-func swissTies(g []Standing, ms []*TMatch) {
-	if len(g) < 2 {
+// other, else battles won; players who are still level are compared again among themselves. ties: another rule first (TRules).
+func swissTies(g []Standing, ms []*TMatch, ties string) {
+	if len(g) < 2 || ties == TiesRating {
 		return
 	}
 	in := map[string]bool{}
-	battles, wins, met := map[string]int{}, map[string]int{}, map[string]bool{}
+	battles, wins, met, opponents := map[string]int{}, map[string]int{}, map[string]bool{}, map[string]int{}
 	for _, s := range g {
-		in[s.ID], battles[s.ID] = true, s.Battles
+		in[s.ID], battles[s.ID], opponents[s.ID] = true, s.Battles, s.Buchholz
 	}
 	for _, m := range ms {
 		if m.Bracket == BracketSwiss && m.State == TMDone && !m.NotNeeded && in[m.A] && in[m.B] {
@@ -467,6 +469,12 @@ func swissTies(g []Standing, ms []*TMatch) {
 	by := []map[string]int{battles}
 	if len(met) == len(g)*(len(g)-1)/2 {
 		by = []map[string]int{wins, battles}
+		if ties == TiesBattles {
+			by = []map[string]int{battles, wins}
+		}
+	}
+	if ties == TiesOpponents {
+		by = append([]map[string]int{opponents}, by...)
 	}
 	for _, val := range by {
 		sort.SliceStable(g, func(i, j int) bool { return val[g[i].ID] > val[g[j].ID] })
@@ -478,7 +486,7 @@ func swissTies(g []Standing, ms []*TMatch) {
 			for j < len(g) && val[g[j].ID] == val[g[i].ID] {
 				j++
 			}
-			swissTies(g[i:j], ms)
+			swissTies(g[i:j], ms, ties)
 			i = j
 		}
 		return

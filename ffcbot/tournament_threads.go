@@ -80,7 +80,7 @@ func ThreadName(t *Tournament, m *TMatch) string {
 // sendPairing posts a new pairing post: in a new set thread when possible, else in ch (the old behaviour).
 func (b *Bot) sendPairing(ctx context.Context, t *Tournament, m *TMatch, ch, text string, comps []discordgo.MessageComponent) (*discordgo.Message, error) {
 	users := []string{m.A, m.B}
-	if !b.cfg().ThreadsOn() || ch == "" {
+	if !b.cfg().ThreadsOn() || ch == "" || t.Rules.Threads == ThreadsNone {
 		return b.sendTo(ch, text, comps, users)
 	}
 	name := ThreadName(t, m)
@@ -89,7 +89,7 @@ func (b *Bot) sendPairing(ctx context.Context, t *Tournament, m *TMatch, ch, tex
 	}
 	var th *discordgo.Channel
 	err := errors.New("private threads refused earlier")
-	private := !b.blocked(t.ID, "private")
+	private := !b.blocked(t.ID, "private") && t.Rules.Threads != ThreadsPublic
 	if private {
 		th, err = b.s.ThreadStartComplex(ch, &discordgo.ThreadStart{Name: name, AutoArchiveDuration: threadArchiveMinutes,
 			Type: discordgo.ChannelTypeGuildPrivateThread, Invitable: false})
@@ -104,8 +104,10 @@ func (b *Bot) sendPairing(ctx context.Context, t *Tournament, m *TMatch, ch, tex
 			Type: discordgo.ChannelTypeGuildPublicThread})
 		if err == nil {
 			b.stickyPosted(ch) // batch 19: a public thread leaves a "started a thread" line in the channel (sticky.go)
-			b.modLogOnce(ctx, t.GuildID, fmt.Sprintf("%d:public", t.ID), fmt.Sprintf("**%s**: couldn't create private threads (%s), so set threads are public. Give the bot **Create Private Threads** in <#%s>.",
-				escapeName(t.Name), discordReason(perr), ch))
+			if t.Rules.Threads != ThreadsPublic {
+				b.modLogOnce(ctx, t.GuildID, fmt.Sprintf("%d:public", t.ID), fmt.Sprintf("**%s**: couldn't create private threads (%s), so set threads are public. Give the bot **Create Private Threads** in <#%s>.",
+					escapeName(t.Name), discordReason(perr), ch))
+			}
 		}
 	}
 	if err != nil {

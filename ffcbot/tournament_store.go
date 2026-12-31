@@ -69,6 +69,8 @@ ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS tier_limit text NOT NULL DEFAUL
 -- batch 198: the results a set had with other players, and since when battles count for a set that is played again.
 ALTER TABLE tournament_matches ADD COLUMN IF NOT EXISTS history jsonb;
 ALTER TABLE tournament_matches ADD COLUMN IF NOT EXISTS counts_from timestamptz;
+-- batch 198: the organizer's other rules (TRules); {} = the usual ones.
+ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS rules jsonb NOT NULL DEFAULT '{}';
 `
 
 const (
@@ -110,7 +112,10 @@ type Tournament struct {
 	NoShowMinutes  int    // 0 = off; else a player not Ready this long after the set opened forfeits (NoShowAction)
 	TierLimit      string // batch 177: the highest format tier allowed ("" = no limit; tierlimit.go)
 
+	Rules TRules // tournament_rules.go
+
 	SignupsOver bool // not stored: the sign-up deadline has passed (noteSignups, before a post is written)
+	SignupsFull bool // not stored: as many players as the limit (renderTournament)
 }
 
 // noteSignups sets SignupsOver as of now (batch 148).
@@ -129,14 +134,18 @@ type TPlayer struct {
 
 const tCols = `id, guild_id, name, format, best_of, rated, bracket_reset, seeding, state, signup_deadline, round_hours, swiss_rounds,
 	round, created_by, created_at, started_at, finished_at, champion, bracket_channel, bracket_msg, check_in_minutes, checkin_ends,
-	checkin_channel, checkin_msg, noshow_minutes, tier_limit`
+	checkin_channel, checkin_msg, noshow_minutes, tier_limit, rules::text`
 
 func scanTournament(row pgx.Row) (*Tournament, error) {
 	var t Tournament
 	var sd, st, fi, ce *time.Time
+	var rules string
 	if err := row.Scan(&t.ID, &t.GuildID, &t.Name, &t.Format, &t.BestOf, &t.Rated, &t.BracketReset, &t.Seeding, &t.State, &sd,
 		&t.RoundHours, &t.SwissRounds, &t.Round, &t.CreatedBy, &t.CreatedAt, &st, &fi, &t.Champion, &t.BracketChannel, &t.BracketMsg,
-		&t.CheckInMinutes, &ce, &t.CheckInChannel, &t.CheckInMsg, &t.NoShowMinutes, &t.TierLimit); err != nil {
+		&t.CheckInMinutes, &ce, &t.CheckInChannel, &t.CheckInMsg, &t.NoShowMinutes, &t.TierLimit, &rules); err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal([]byte(rules), &t.Rules); err != nil {
 		return nil, err
 	}
 	if ce != nil {
@@ -152,6 +161,11 @@ func scanTournament(row pgx.Row) (*Tournament, error) {
 		t.FinishedAt = *fi
 	}
 	return &t, nil
+}
+
+func (r TRules) json() string {
+	data, _ := json.Marshal(r)
+	return string(data)
 }
 
 // ErrActiveTournament: the server already has a tournament in signup or running.
@@ -175,10 +189,10 @@ func (s *Store) CreateTournament(ctx context.Context, t *Tournament) error {
 		return ErrActiveTournament
 	}
 	err = tx.QueryRow(ctx, `INSERT INTO tournaments (guild_id, name, format, best_of, rated, bracket_reset, seeding, signup_deadline,
-		round_hours, swiss_rounds, created_by, check_in_minutes, noshow_minutes, tier_limit) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+		round_hours, swiss_rounds, created_by, check_in_minutes, noshow_minutes, tier_limit, rules) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15::jsonb)
 		RETURNING id, created_at`,
 		t.GuildID, t.Name, t.Format, t.BestOf, t.Rated, t.BracketReset, t.Seeding, nullTime(t.SignupDeadline), t.RoundHours, t.SwissRounds,
-		t.CreatedBy, t.CheckInMinutes, t.NoShowMinutes, t.TierLimit).Scan(&t.ID, &t.CreatedAt)
+		t.CreatedBy, t.CheckInMinutes, t.NoShowMinutes, t.TierLimit, t.Rules.json()).Scan(&t.ID, &t.CreatedAt)
 	if err != nil {
 		return err
 	}
@@ -415,10 +429,10 @@ func (s *Store) SaveTState(ctx context.Context, st TState) error {
 	t := &st.T
 	if _, err := tx.Exec(ctx, `UPDATE tournaments SET name = $2, format = $3, best_of = $4, seeding = $5, signup_deadline = $6, round_hours = $7,
 		swiss_rounds = $8, check_in_minutes = $9, noshow_minutes = $10, tier_limit = $11, state = $12, round = $13, started_at = $14, finished_at = $15,
-		champion = $16, bracket_channel = $17, bracket_msg = $18, checkin_ends = $19, checkin_channel = $20, checkin_msg = $21 WHERE id = $1`,
+		champion = $16, bracket_channel = $17, bracket_msg = $18, checkin_ends = $19, checkin_channel = $20, checkin_msg = $21, rules = $22::jsonb WHERE id = $1`,
 		t.ID, t.Name, t.Format, t.BestOf, t.Seeding, nullTime(t.SignupDeadline), t.RoundHours, t.SwissRounds, t.CheckInMinutes, t.NoShowMinutes, t.TierLimit,
 		t.State, t.Round, nullTime(t.StartedAt), nullTime(t.FinishedAt), t.Champion, t.BracketChannel, t.BracketMsg, nullTime(t.CheckInEnds), t.CheckInChannel,
-		t.CheckInMsg); err != nil {
+		t.CheckInMsg, t.Rules.json()); err != nil {
 		return err
 	}
 	ids := make([]string, 0, len(st.Ps))

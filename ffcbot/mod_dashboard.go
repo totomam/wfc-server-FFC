@@ -85,6 +85,8 @@ func DashSets(t *Tournament, ms []*TMatch) []DashSet {
 			continue
 		}
 		switch {
+		case m.NoShowFlagged && m.ReadyA != m.ReadyB: // a mod decides these when the tournament says so
+			out = append(out, DashSet{t, m, "only one player was ready", "wait"})
 		case m.NoShowFlagged:
 			out = append(out, DashSet{t, m, "neither player showed up", "noshow"})
 		case m.TieFlagged:

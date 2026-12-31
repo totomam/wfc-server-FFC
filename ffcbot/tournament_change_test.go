@@ -15,8 +15,22 @@ import (
 
 var fields198 = []int{2, 3, 5, 6, 8}
 
+// rules198: other rules than the usual ones; each198 goes through them, one per seed.
+var rules198 = []TRules{{}, {OneFinal: true}, {FinalBestOf: 5, Ties: TiesBattles}, {OneFinal: true, FinalBestOf: 1, Ties: TiesOpponents}, {Ties: TiesRating}}
+
+var now198 TRules // the rules start198 uses
+
+// score198: aw–bw as a score that set m can end on.
+func score198(s *TState, m *TMatch, aw, bw int) (int, int) {
+	n := Need(s.T.bo(m))
+	if aw > bw {
+		return n, min(bw, n-1)
+	}
+	return min(aw, n-1), n
+}
+
 func start198(format string, n int) TState {
-	s := TState{T: Tournament{ID: 7, GuildID: testOff, Name: "Cup", Format: format, BestOf: 3, State: TStateRunning, Round: 1, SwissRounds: SwissRounds(n)}}
+	s := TState{T: Tournament{ID: 7, GuildID: testOff, Name: "Cup", Format: format, BestOf: 3, State: TStateRunning, Round: 1, SwissRounds: SwissRounds(n), Rules: now198}}
 	for k, id := range players(n) {
 		s.Ps = append(s.Ps, TPlayer{ID: id, Seed: k + 1, Rating: 1200 - float64(k)})
 	}
@@ -59,9 +73,11 @@ func play198(t *testing.T, s TState, rnd *rand.Rand) TState {
 		m := s.Ms[open[rnd.Intn(len(open))]]
 		m.SessionID = int64(100 + n)
 		if rnd.Intn(2) == 0 {
-			SetResult(m, 2, rnd.Intn(2), "play")
+			aw, bw := score198(&s, m, 2, rnd.Intn(2))
+			SetResult(m, aw, bw, "play")
 		} else {
-			SetResult(m, rnd.Intn(2), 2, "play")
+			aw, bw := score198(&s, m, rnd.Intn(2), 2)
+			SetResult(m, aw, bw, "play")
 		}
 		s = s.forward()
 	}
@@ -130,7 +146,11 @@ func check198(t *testing.T, what string, s TState) {
 	}
 	if s.T.Format == FormatDoubleElim && s.Champ != "" {
 		for _, p := range s.Ps {
-			if p.ID != s.Champ && !p.Dropped && losses[p.ID] != 2 {
+			gf := false // the one grand final can be somebody's first loss
+			for _, m := range s.Ms {
+				gf = gf || s.T.Rules.OneFinal && m.Bracket == BracketFinal && m.Loser == p.ID
+			}
+			if p.ID != s.Champ && !p.Dropped && losses[p.ID] != 2 && !gf {
 				fail(fmt.Sprintf("%s is out after %d losses", p.ID, losses[p.ID]))
 			}
 		}
@@ -174,7 +194,9 @@ func each198(t *testing.T, f func(t *testing.T, format string, n int, rnd *rand.
 	for _, format := range []string{FormatDoubleElim, FormatSwiss, FormatRoundRobin} {
 		for _, n := range fields198 {
 			t.Run(fmt.Sprintf("%s/%d", format, n), func(t *testing.T) {
+				defer func() { now198 = TRules{} }()
 				for seed := int64(1); seed <= 5; seed++ {
+					now198 = rules198[seed-1]
 					f(t, format, n, rand.New(rand.NewSource(seed)))
 				}
 			})
@@ -196,6 +218,7 @@ func TestCorrectAnySetAfterTheEnd(t *testing.T) {
 			if m.Winner == m.B {
 				aw, bw = 2, 0
 			}
+			aw, bw = score198(&end, m, aw, bw)
 			fixed := plan198(t, end, opResult(m.Key, aw, bw, "mod:9"))
 			what := fmt.Sprintf("set %d corrected", m.Key)
 			check198(t, what, fixed)
@@ -246,6 +269,7 @@ func TestChangeWhileItRuns(t *testing.T) {
 				if m.Winner == m.B {
 					aw, bw = 2, 1
 				}
+				aw, bw = score198(&s, m, aw, bw)
 				fixed := plan198(t, s, opResult(m.Key, aw, bw, "mod:9"))
 				check198(t, "corrected", fixed)
 				if back := plan198(t, fixed, opPut(m.Key, pastOf(m), nil)); results198(back) != results198(s) {
@@ -573,4 +597,47 @@ func TestReadyAndSeeds198(t *testing.T) {
 			}
 		}
 	}
+}
+
+// Every rule can change at any time, also after the end: what was played stays (a second grand final that no longer counts comes back
+// with it), the tournament can be played on, and putting the rules back at once restores everything.
+func TestRulesChangeAnyTime(t *testing.T) {
+	each198(t, func(t *testing.T, format string, n int, rnd *rand.Rand) {
+		s := start198(format, n)
+		for step := 0; step < 40; step++ {
+			for _, rules := range rules198 {
+				c := confOf(&s.T, time.Time{})
+				was := c
+				c.Rules = rules
+				x := plan198(t, s, opConf(c, nil))
+				check198(t, fmt.Sprintf("rules %+v", rules), x)
+				if x.T.Rules != rules {
+					t.Fatal(x.T.Rules)
+				}
+				for k, m := range x.Ms {
+					if s.Ms[k].played() && m.Bracket != BracketReset && !sameResult(s.Ms[k], m) {
+						t.Fatalf("rules %+v: set %d changed\n%s", rules, k, dump198(x))
+					}
+				}
+				if back := plan198(t, x, opConf(was, nil)); results198(back) != results198(s) {
+					t.Fatalf("rules %+v and back:\n%s\nwas\n%s", rules, results198(back), results198(s))
+				}
+				if x.Champ == "" {
+					check198(t, "played on", play198(t, x, rnd))
+				}
+			}
+			if s.Champ != "" {
+				return
+			}
+			for _, m := range s.Ms {
+				if m.State == TMPlayable {
+					aw, bw := score198(&s, m, 2*rnd.Intn(2), 1)
+					m.SessionID = 1
+					SetResult(m, aw, bw, "play")
+					break
+				}
+			}
+			s = s.forward()
+		}
+	})
 }

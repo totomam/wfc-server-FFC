@@ -1496,7 +1496,7 @@ edited move to the new text at the first use after an update (`UpdateWiFiTexts`)
 - **What a mod sees** (`tournament_change.go`): the prompt lists what else changes (`PlanLines`); its Yes carries a hash of that list, so a Yes to something else asks again.
 - **Undo** without a time limit for everything in a tournament (results, players, seeds, settings, check-in, start, cancel). An undo has its own Undo. What was changed since stays.
 - Late entries: a free place, or an extra set before somebody's first set (its loser goes to the losers bracket); round robin: a set against everybody; Swiss: the next round.
-- Always a second grand final when the losers-bracket player wins the first; a bracket that runs without one gets it. `bracket_reset` is gone as an option.
+- A second grand final when the losers-bracket player wins the first, unless the tournament's settings say one is enough; a bracket that runs without one gets it. `bracket_reset` isn't used.
 - Swiss ties: the set between the tied players (more than two: when all of them met), battles won, rating. Opponents' points decide nothing any more.
 - Ready only on sets with a time limit. `/tournament drop` is gone (`/tournament leave`).
 - After an undo or a correction two tournaments of a server can run at once: buttons carry the tournament's number, the card has **Another tournament…**.
@@ -1504,6 +1504,10 @@ edited move to the new text at the first use after an update (`UpdateWiFiTexts`)
 - **Undo** is on the mod's private answer as well (`withUndo`); every answer and every "no" (`x59:kt`) leads back to that tournament's card. Notes for the mods have **Decide set** or
   **Open the tournament** (`modQueueNote` takes buttons). A player who leaves after the start is a mod action without a mod, so that **Undo** puts them back.
 - A start time doesn't start anything: when it comes, the mods get one note (`signupsClosed`, meta `start_due:<tournament>`).
+- **Every rule is a setting** (`tournament_rules.go`): a new tournament has 5 days per set and otherwise the usual rules; **More options…** on the create and edit card has the rest in
+  groups. `tOptions` is the one list: its label, values, limits, how it is typed, and what the cards say when it isn't usual. Edits, the change list and Undo go through it, so a new
+  setting is one entry (and a field of `TRules`, column `tournaments.rules`, where the zero value is the usual rule: tournaments of before keep theirs).
+- With **Who starts it: It starts by itself** a tournament starts (or opens check-in) once, at its start time or else its sign-up deadline (meta `auto_start:<tournament>`); if it can't, the mods get a note.
 - `/mod tournament`: only `create` (its one option is the name; the card asks the rest), `manage` and `export`. `start`, `forfeit`, `set-result`, `next-round` and `cancel`
   are gone: the card does all of it. A Discord that still shows them gets the card (`goneTournamentSubs`). Menus with more than 25 players or sets have pages.
 

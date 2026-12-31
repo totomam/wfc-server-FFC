@@ -20,7 +20,7 @@ import (
 //
 //   - U11: `/mod tournament create name:` alone (or Mod tools → Tournament → New tournament) opens a short private
 //     create card: Format, Best of and Sign-ups close menus, [Create], [Name and times…] (a form: name, sign-ups
-//     close, start) and [More options…] (a form: hours per set, check-in, Ready time, Swiss rounds).
+//     close, start) and [More options…] (every other rule: tournament_rules.go).
 //   - M40: [Edit] on the tournament card reopens the same card; the players stay. Batch 198: after the start too (not the
 //     format and the sign-up times). Saved with Undo.
 //   - M41 + M46: [Players] on the tournament card: add a player (member pick: a linked game, not banned), take one
@@ -43,7 +43,7 @@ import (
 //
 //	x59:c:<mod>                     the tournament card       x59:new:<mod> → the name form x59:nm:<mod>
 //	x59:df|db|dd:<draft>:<mod>      the create / edit card's Format, Best of, Sign-ups close menus
-//	x59:dt|dm:<draft>:<mod>         its forms (x59:dtm, x59:dmm)   x59:dc:<draft>:<mod>  Create / Save changes
+//	x59:dt:<draft>:<mod>            its form (x59:dtm; More options: tournament_rules.go)   x59:dc:<draft>:<mod>  Create / Save changes
 //	x59:ed|pl|pa|pd|pc|st|cx|nr|sp|fp:<tournament>:<mod>   Edit, Players, add, remove, check in, Start…,
 //	                                Cancel…, Next round…, a set picked, a player to remove (running)
 //	x59:ny:<tournament>:<round>:<mod>                      Yes, next round
@@ -67,9 +67,6 @@ const draftTTL = 30 * time.Minute
 
 // nudgeGap: one nudge per set in this time.
 const nudgeGap = 30 * time.Minute
-
-// moreTime: what [+24 hours] adds.
-const moreTime = 24 * time.Hour
 
 // Batch 59 mod action kinds (undoable).
 const (
@@ -105,6 +102,7 @@ type TConfSnap struct {
 	Reset       bool      `json:"reset"` // always true since batch 198
 	Seeding     string    `json:"seeding"`
 	TierLimit   string    `json:"tier_limit,omitempty"`
+	Rules       TRules    `json:"rules"` // tournament_rules.go
 }
 
 // TPlayerSnap: one player of a tournament, in it or not (M41, M46).
@@ -137,13 +135,13 @@ func sameTime(a, b time.Time) bool {
 func SameConf(a, b TConfSnap) bool {
 	return a.Name == b.Name && a.Format == b.Format && a.BestOf == b.BestOf && sameTime(a.Deadline, b.Deadline) &&
 		sameTime(a.StartsAt, b.StartsAt) && a.RoundHours == b.RoundHours && a.CheckIn == b.CheckIn && a.NoShow == b.NoShow &&
-		a.SwissRounds == b.SwissRounds && a.Seeding == b.Seeding && a.TierLimit == b.TierLimit
+		a.SwissRounds == b.SwissRounds && a.Seeding == b.Seeding && a.TierLimit == b.TierLimit && a.Rules == b.Rules
 }
 
 func confOf(t *Tournament, startsAt time.Time) TConfSnap {
 	return TConfSnap{TID: t.ID, Name: t.Name, Format: t.Format, BestOf: t.BestOf, Deadline: t.SignupDeadline, StartsAt: startsAt,
 		RoundHours: t.RoundHours, CheckIn: t.CheckInMinutes, NoShow: t.NoShowMinutes, SwissRounds: t.SwissRounds, Reset: t.BracketReset,
-		Seeding: t.Seeding, TierLimit: t.TierLimit}
+		Seeding: t.Seeding, TierLimit: t.TierLimit, Rules: t.Rules}
 }
 
 func (c TConfSnap) apply(t *Tournament) {
@@ -152,7 +150,7 @@ func (c TConfSnap) apply(t *Tournament) {
 	}
 	t.Name, t.Format, t.BestOf, t.SignupDeadline = c.Name, c.Format, c.BestOf, c.Deadline
 	t.RoundHours, t.CheckInMinutes, t.NoShowMinutes, t.SwissRounds = c.RoundHours, c.CheckIn, c.NoShow, c.SwissRounds
-	t.BracketReset, t.Seeding, t.TierLimit = c.Reset, c.Seeding, c.TierLimit
+	t.BracketReset, t.Seeding, t.TierLimit, t.Rules = c.Reset, c.Seeding, c.TierLimit, c.Rules
 }
 
 func setSnapOf(tid int64, m *TMatch) *TSetSnap {
@@ -165,9 +163,9 @@ func setSnapOf(tid int64, m *TMatch) *TSetSnap {
 // UpdateTournamentSettings writes t's editable settings.
 func (s *Store) UpdateTournamentSettings(ctx context.Context, t *Tournament) error {
 	_, err := s.pool.Exec(ctx, `UPDATE tournaments SET name = $2, format = $3, best_of = $4, bracket_reset = $5, seeding = $6,
-		signup_deadline = $7, round_hours = $8, swiss_rounds = $9, check_in_minutes = $10, noshow_minutes = $11, checkin_ends = $12, tier_limit = $13
+		signup_deadline = $7, round_hours = $8, swiss_rounds = $9, check_in_minutes = $10, noshow_minutes = $11, checkin_ends = $12, tier_limit = $13, rules = $14::jsonb
 		WHERE id = $1`, t.ID, t.Name, t.Format, t.BestOf, t.BracketReset, t.Seeding,
-		nullTime(t.SignupDeadline), t.RoundHours, t.SwissRounds, t.CheckInMinutes, t.NoShowMinutes, nullTime(t.CheckInEnds), t.TierLimit)
+		nullTime(t.SignupDeadline), t.RoundHours, t.SwissRounds, t.CheckInMinutes, t.NoShowMinutes, nullTime(t.CheckInEnds), t.TierLimit, t.Rules.json())
 	return err
 }
 
@@ -268,22 +266,29 @@ func (s *b59State) nudge(k string, now time.Time) (time.Time, bool) {
 	return now, true
 }
 
-// DefaultConf: the create card's defaults: double elimination, best of 3, no sign-up deadline (the mod starts it), no
-// time limit, no check-in, Ready time off, seeded by rating, the grand final played twice when needed (WORDING_UX U11).
+// DefaultConf: the create card's defaults: double elimination, best of 3, no sign-up deadline (the mod starts it), 5 days for
+// each set, no check-in, Ready time off, seeded by rating, the grand final played twice when needed (WORDING_UX U11).
 func DefaultConf(name string) TConfSnap {
-	return TConfSnap{Name: name, Format: FormatDoubleElim, BestOf: 3, Seeding: "elo", Reset: true}
+	return TConfSnap{Name: name, Format: FormatDoubleElim, BestOf: 3, RoundHours: defaultRoundHours, Seeding: "elo", Reset: true}
 }
 
 func minutesText(n int, none string) string {
 	if n <= 0 {
 		return none
 	}
+	if n >= 60 && n%60 == 0 {
+		return hoursText(n / 60)
+	}
 	return plural(n, "minute", "minutes")
 }
 
 // ConfLines: a tournament's settings in two lines (the create card, the tournament card).
 func ConfLines(c TConfSnap) (string, string) {
-	l1 := fmt.Sprintf("%s · best of %d · ", FormatLabel(c.Format), c.BestOf)
+	l1 := fmt.Sprintf("%s · %s · ", FormatLabel(c.Format), bestOfText(c.Format, c.BestOf, c.Rules))
+	who := "(you start it)"
+	if c.Rules.AutoStart {
+		who = "(by itself)"
+	}
 	if c.Deadline.IsZero() {
 		l1 += "no sign-up deadline"
 		if c.StartsAt.IsZero() {
@@ -291,13 +296,16 @@ func ConfLines(c TConfSnap) (string, string) {
 		}
 	} else {
 		l1 += "sign-ups close " + ts(c.Deadline, "f")
+		if c.Rules.AutoStart && c.StartsAt.IsZero() {
+			l1 += ", then it starts"
+		}
 	}
 	var parts []string
 	if !c.StartsAt.IsZero() {
-		parts = append(parts, "starts "+ts(c.StartsAt, "f")+" (you start it)")
+		parts = append(parts, "starts "+ts(c.StartsAt, "f")+" "+who)
 	}
 	if c.RoundHours > 0 {
-		parts = append(parts, fmt.Sprintf("sets: %s each", plural(c.RoundHours, "hour", "hours")))
+		parts = append(parts, "sets: "+hoursText(c.RoundHours)+" each")
 	} else {
 		parts = append(parts, "sets: no time limit")
 	}
@@ -309,7 +317,7 @@ func ConfLines(c TConfSnap) (string, string) {
 	return l1, strings.ToUpper(l2[:1]) + l2[1:]
 }
 
-// confExtra: the third line: seeding, the grand final rule or Swiss rounds, not rated.
+// confExtra: the third line: seeding, the grand final rule or Swiss rounds, what isn't usual, not rated.
 func confExtra(c TConfSnap) string {
 	parts := []string{"Seeded by rating (ties: drawn)"}
 	switch c.Seeding {
@@ -320,13 +328,18 @@ func confExtra(c TConfSnap) string {
 	}
 	switch c.Format {
 	case FormatDoubleElim:
-		parts = append(parts, "the final is played again if the player who lost a set before wins it")
+		if !c.Rules.OneFinal {
+			parts = append(parts, "the final is played again if the player who lost a set before wins it")
+		}
 	case FormatSwiss:
 		if c.SwissRounds > 0 {
 			parts = append(parts, plural(c.SwissRounds, "Swiss round", "Swiss rounds"))
 		} else {
 			parts = append(parts, "Swiss rounds: chosen by the number of players")
 		}
+	}
+	if s := rulesText(c, false); s != "" {
+		parts = append(parts, s)
 	}
 	return "-# " + strings.Join(append(parts, "not rated"), " · ") + "."
 }
@@ -423,53 +436,6 @@ func TimesForm(d tDraft, key int64, loc *time.Location) *discordgo.InteractionRe
 			textField("c", "Sign-ups close (empty = no deadline)", at(d.Conf.Deadline), "saturday 8pm, or tomorrow 9pm (Eastern)", false, 40),
 			textField("s", "Starts, for the Discord event (optional)", at(d.Conf.StartsAt), "empty = when sign-ups close", false, 40),
 		}}
-}
-
-// MoreForm: the "More options" form of draft key.
-func MoreForm(d tDraft, key int64) *discordgo.InteractionResponseData {
-	c := d.Conf
-	sw := ""
-	if c.SwissRounds > 0 {
-		sw = strconv.Itoa(c.SwissRounds)
-	}
-	form := &discordgo.InteractionResponseData{CustomID: draftID("dmm", key, d.Mod), Title: "More options",
-		Components: []discordgo.MessageComponent{
-			textField("h", "Hours to play each set (0 = no limit)", strconv.Itoa(c.RoundHours), "0 to 720", true, 3),
-			textField("c", "Check-in before the start, min (0 = none)", strconv.Itoa(c.CheckIn), "0 to 1440: players select Check in", true, 4),
-			textField("r", "Minutes to select Ready (0 = off)", strconv.Itoa(c.NoShow), "0 to 1440: a no-show loses to a ready opponent", true, 4),
-			textField("w", "Swiss rounds (empty = by number of players)", sw, "1 to 15, Swiss only", false, 2),
-		}}
-	if d.Started { // no check-in any more
-		form.Components = append(form.Components[:1:1], form.Components[2:]...)
-	}
-	return form
-}
-
-// ParseMoreForm: the More options form's values into c; msg != "" is what's wrong (c unchanged then).
-func ParseMoreForm(c TConfSnap, h, ci, r, w string) (TConfSnap, string) {
-	num := func(s string, lo, hi int, empty bool) (int, bool) {
-		s = strings.TrimSpace(s)
-		if s == "" && empty {
-			return 0, true
-		}
-		n, err := strconv.Atoi(s)
-		return n, err == nil && n >= lo && n <= hi
-	}
-	out := c
-	var ok bool
-	if out.RoundHours, ok = num(h, 0, 720, true); !ok {
-		return c, "Hours to play each set: a number from 0 to 720."
-	}
-	if out.CheckIn, ok = num(ci, 0, 1440, true); !ok {
-		return c, "Check-in: a number of minutes from 0 to 1440."
-	}
-	if out.NoShow, ok = num(r, 0, 1440, true); !ok {
-		return c, "Minutes to select Ready: a number from 0 to 1440."
-	}
-	if out.SwissRounds, ok = num(w, 1, 15, true); !ok {
-		return c, "Swiss rounds: a number from 1 to 15, or empty."
-	}
-	return out, ""
 }
 
 // ParseTimesForm: the Name and times form's values into c; msg != "" is what's wrong (c unchanged then).
@@ -617,37 +583,20 @@ func (b *Bot) draftPick(i *discordgo.InteractionCreate, kind string, key int64, 
 			}
 			d.Conf = c
 		}
-	case "dmm":
-		if i.Type != discordgo.InteractionModalSubmit {
-			b.replyEphemeral(i, StaleButtonText)
-			return
-		}
-		f := i.ModalSubmitData()
-		if c, msg := ParseMoreForm(d.Conf, formValue(f, "h"), formValue(f, "c"), formValue(f, "r"), formValue(f, "w")); msg != "" {
-			note = "-# " + msg
-		} else {
-			if d.Started {
-				c.CheckIn = d.Conf.CheckIn
-			}
-			d.Conf = c
-		}
 	}
 	b.b59.put(key, d)
 	text, comps := DraftCard(d, key, b.now(), b.zone(), note)
 	b.respondComps(i, text, comps)
 }
 
-// draftForm: [Name and times…] / [More options…]: the form (a form must be the first answer).
-func (b *Bot) draftForm(i *discordgo.InteractionCreate, kind string, key int64, mod string) {
+// draftForm: [Name and times…]: the form (a form must be the first answer).
+func (b *Bot) draftForm(i *discordgo.InteractionCreate, key int64, mod string) {
 	d, ok := b.b59.get(key, mod, b.now())
 	if !ok {
 		b.replyEphemeral(i, StaleDraftText)
 		return
 	}
-	form := MoreForm(d, key)
-	if kind == "dt" {
-		form = TimesForm(d, key, b.zone())
-	}
+	form := TimesForm(d, key, b.zone())
 	if err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{Type: discordgo.InteractionResponseModal, Data: form}); err != nil {
 		log.Printf("tournament form: %v", err)
 	}
@@ -722,22 +671,9 @@ func ConfChanges(a, c TConfSnap) []string {
 	if !sameTime(a.StartsAt, c.StartsAt) {
 		out = append(out, "starts: "+when(c.StartsAt, "when sign-ups close"))
 	}
-	if a.RoundHours != c.RoundHours {
-		out = append(out, fmt.Sprintf("hours per set %d → %d", a.RoundHours, c.RoundHours))
-	}
-	if a.CheckIn != c.CheckIn {
-		out = append(out, fmt.Sprintf("check-in %d → %d minutes", a.CheckIn, c.CheckIn))
-	}
-	if a.NoShow != c.NoShow {
-		out = append(out, fmt.Sprintf("Ready time %d → %d minutes", a.NoShow, c.NoShow))
-	}
-	if a.SwissRounds != c.SwissRounds {
-		out = append(out, fmt.Sprintf("Swiss rounds %d → %d", a.SwissRounds, c.SwissRounds))
-	}
-	if a.Seeding != c.Seeding {
-		out = append(out, map[string]string{"random": "random seeds", "manual": "seeds set by the mods"}[c.Seeding])
-		if out[len(out)-1] == "" {
-			out[len(out)-1] = "seeded by rating"
+	for _, o := range tOptions {
+		if was, now := o.value(&a), o.value(&c); was != now {
+			out = append(out, fmt.Sprintf("%s: %s → %s", lowerFirst(o.label), lowerFirst(o.text(was)), lowerFirst(o.text(now))))
 		}
 	}
 	if a.TierLimit != c.TierLimit {
@@ -1053,6 +989,13 @@ func TCard(d TCardData, note string) (string, []discordgo.MessageComponent) {
 		lines = []string{fmt.Sprintf("**%s** · cancelled", name), "To bring it back, select **Undo** under its mod log line."}
 	}
 	comps = append(comps, d.otherMenu()...)
+	rules := rulesText
+	if t.State == TStateSignup || t.State == TStateCheckIn {
+		rules = openRulesText
+	}
+	if s := rules(confOf(t, d.StartsAt), false); s != "" && t.State != TStateCancelled {
+		lines = append(lines, strings.ToUpper(s[:1])+s[1:]+".")
+	}
 	if note != "" {
 		lines = append(lines, note)
 	}
@@ -1527,12 +1470,12 @@ func setID(kind string, tid int64, key int, mod string) string {
 	return fmt.Sprintf("%s%s:%d:%d:%s", b59Prefix, kind, tid, key, mod)
 }
 
-// moreTimeLabel: what more time means for set m: 24 hours on its deadline; without one its Ready time can only be switched off
+// moreTimeLabel: what more time means for set m: 24 hours (or the tournament's own) on its deadline; without one its Ready time can only be switched off
 // ("" = neither: a deadline would be the first thing that can make a player lose).
 func moreTimeLabel(t *Tournament, m *TMatch) string {
 	switch {
 	case !m.Deadline.IsZero():
-		return "+24 hours"
+		return "+" + hoursText(int(t.Rules.extra()/time.Hour))
 	case readyCounts(t, m):
 		return "No Ready time"
 	}
@@ -1541,7 +1484,7 @@ func moreTimeLabel(t *Tournament, m *TMatch) string {
 
 // SetCard: the mods' card of set m (names plain), at most 5 lines: an open one, or (batch 198) a decided one to change.
 func SetCard(t *Tournament, m *TMatch, nameA, nameB, mod, note string) (string, []discordgo.MessageComponent) {
-	info := fmt.Sprintf("%s · best of %d · so far %d–%d", roundLabelLong(m), t.BestOf, m.AWins, m.BWins)
+	info := fmt.Sprintf("%s · best of %d · so far %d–%d", roundLabelLong(m), t.bo(m), m.AWins, m.BWins)
 	if why := setWhy(t, m); why != "" {
 		info += " · " + why
 	}
@@ -1557,7 +1500,7 @@ func SetCard(t *Tournament, m *TMatch, nameA, nameB, mod, note string) (string, 
 		if by == "" {
 			by = "a mod"
 		}
-		lines = []string{lines[0], fmt.Sprintf("%s · best of %d · decided by: %s", roundLabelLong(m), t.BestOf, by), "Now: " + setResultText(m, name) + ".",
+		lines = []string{lines[0], fmt.Sprintf("%s · best of %d · decided by: %s", roundLabelLong(m), t.bo(m), by), "Now: " + setResultText(m, name) + ".",
 			"Pick the right score. You see first what else changes."}
 	}
 	if note != "" {
@@ -1567,7 +1510,7 @@ func SetCard(t *Tournament, m *TMatch, nameA, nameB, mod, note string) (string, 
 		return discordgo.Button{Label: label(lbl), Style: style, CustomID: fmt.Sprintf("%ssr:%d:%d:%d:%d:%s", b59Prefix, t.ID, m.Key, aw, bw, mod)}
 	}
 	var rowA, rowB []discordgo.MessageComponent
-	for _, s := range SetScores(t.BestOf) {
+	for _, s := range SetScores(t.bo(m)) {
 		rowA = append(rowA, btn(fmt.Sprintf("%s %d–%d", truncRunes(plainLabel(nameA), 30), s[0], s[1]), s[0], s[1], discordgo.SuccessButton))
 		rowB = append(rowB, btn(fmt.Sprintf("%s %d–%d", truncRunes(plainLabel(nameB), 30), s[0], s[1]), s[1], s[0], discordgo.PrimaryButton))
 	}
@@ -1687,17 +1630,18 @@ func (b *Bot) extendSet(i *discordgo.InteractionCreate, g *GuildConfig, tid int6
 			if base.Before(b.now()) {
 				base = b.now()
 			}
-			m.Deadline = base.Add(moreTime).Truncate(time.Second)
+			m.Deadline = base.Add(t.Rules.extra()).Truncate(time.Second)
 		}
 		m.Flagged, m.NoShowFlagged, m.TieFlagged, m.RemindHalf, m.RemindHour = false, false, false, false, false
-		m.MoreTime += int(moreTime / time.Hour)
+		more := hoursText(int(t.Rules.extra() / time.Hour))
+		m.MoreTime += int(t.Rules.extra() / time.Hour)
 		if err := b.store.SaveTMatches(ctx, t.ID, ms); err != nil {
 			log.Printf("tournament %d set %d more time: %v", t.ID, key+1, err)
 			return "Couldn't save that. Try again."
 		}
 		b.postPairings(ctx, t, ms)
-		post := fmt.Sprintf("A mod gave set %d 24 more hours: play by %s (%s).", m.Key+1, ts(m.Deadline, "f"), ts(m.Deadline, "R"))
-		did, done := "24 more hours: play by "+ts(m.Deadline, "f"), "Done: 24 more hours."
+		post := fmt.Sprintf("A mod gave set %d %s more: play by %s (%s).", m.Key+1, more, ts(m.Deadline, "f"), ts(m.Deadline, "R"))
+		did, done := more+" more: play by "+ts(m.Deadline, "f"), "Done: "+more+" more."
 		if !timed {
 			post = fmt.Sprintf("A mod switched off the Ready time of set %d: nobody loses it for not being ready.", m.Key+1)
 			did, done = "no Ready time any more", "Done: no Ready time for this set any more."
@@ -1809,7 +1753,7 @@ func sourceText(src Source) string {
 
 // NextSetText: the My next set answer for player (m from NextSet), at most 5 lines.
 func NextSetText(t *Tournament, m *TMatch, player, otherName, code string) string {
-	head := fmt.Sprintf("**Your next set: %s set %d** · %s · best of %d", escapeName(t.Name), m.Key+1, roundLabelLong(m), t.BestOf)
+	head := fmt.Sprintf("**Your next set: %s set %d** · %s · best of %d", escapeName(t.Name), m.Key+1, roundLabelLong(m), t.bo(m))
 	if t.TierLimit != "" {
 		head += " · " + tierLimitText(t.TierLimit)
 	}
@@ -1845,7 +1789,7 @@ func NextSetText(t *Tournament, m *TMatch, player, otherName, code string) strin
 	case readyCounts(t, m):
 		do = "Select **Ready** on the set post, then battle. "
 	}
-	lines = append(lines, do+SetGoal(t.BestOf, m.AWins, m.BWins)+" "+setScoreHow)
+	lines = append(lines, do+SetGoal(t.bo(m), m.AWins, m.BWins)+" "+setScoreHow)
 	return strings.Join(lines, "\n")
 }
 
@@ -2173,7 +2117,7 @@ func (b *Bot) onB59Component(i *discordgo.InteractionCreate, g *GuildConfig, id 
 	}
 	want := map[string]int{"c": 2, "new": 2, "nm": 2, "k": 2, "kt": 3,
 		"ct": 3, "sd": 3, "sl": 3, "sm": 3, "so": 4, "sq": 4, "sw": 6, "pb": 5, "sg": 5, "sz": 7, "ot": 2,
-		"df": 3, "db": 3, "dl": 3, "dd": 3, "dt": 3, "dtm": 3, "dm": 3, "dmm": 3, "dc": 3,
+		"df": 3, "db": 3, "dl": 3, "dd": 3, "dt": 3, "dtm": 3, "dm": 3, "bk": 3, "m0": 3, "m1": 3, "m2": 3, "m3": 3, "mv": 4, "mf": 4, "dc": 3,
 		"ed": 3, "pl": 3, "pa": 3, "pd": 3, "pc": 3, "st": 3, "cx": 3, "nr": 3, "sp": 3, "fp": 3,
 		"ny": 4, "sx": 4, "sn": 4, "sny": 4, "sf": 4, "sr": 6, "sy": 6}
 	n, ok := want[parts[0]]
@@ -2202,7 +2146,7 @@ func (b *Bot) onB59Component(i *discordgo.InteractionCreate, g *GuildConfig, id 
 			return
 		}
 	}
-	draftKinds := map[string]bool{"df": true, "db": true, "dl": true, "dd": true, "dt": true, "dtm": true, "dm": true, "dmm": true, "dc": true, "k": true, "kt": true, "new": true}
+	draftKinds := map[string]bool{"df": true, "db": true, "dl": true, "dd": true, "dt": true, "dtm": true, "dm": true, "bk": true, "m0": true, "m1": true, "m2": true, "m3": true, "mv": true, "mf": true, "dc": true, "k": true, "kt": true, "new": true}
 	if b.store == nil && !draftKinds[parts[0]] {
 		b.replyEphemeral(i, "Couldn't read the tournament. Try again.")
 		return
@@ -2263,10 +2207,16 @@ func (b *Bot) onB59Component(i *discordgo.InteractionCreate, g *GuildConfig, id 
 			return
 		}
 		b.openDraft(i, g, tDraft{Mod: user, Guild: g.GuildID, Conf: DefaultConf(truncRunes(name, 60))}, "")
-	case "df", "db", "dl", "dd", "dtm", "dmm":
+	case "df", "db", "dl", "dd", "dtm":
 		b.draftPick(i, parts[0], num(1), user)
-	case "dt", "dm":
-		b.draftForm(i, parts[0], num(1), user)
+	case "dt":
+		b.draftForm(i, num(1), user)
+	case "dm", "bk", "m0", "m1", "m2", "m3", "mv", "mf":
+		n := -1
+		if len(parts) == 4 {
+			n = int(num(2))
+		}
+		b.moreOptions(i, parts[0], num(1), n, user)
 	case "dc":
 		b.draftDone(i, g, num(1), user)
 	case "ed":
@@ -2517,7 +2467,7 @@ func (b *Bot) setPrompt(i *discordgo.InteractionCreate, g *GuildConfig, kind str
 	case "sr":
 		aw, _ := strconv.Atoi(parts[3])
 		bw, _ := strconv.Atoi(parts[4])
-		if !ValidSetScore(t.BestOf, aw, bw) {
+		if !ValidSetScore(t.bo(m), aw, bw) {
 			b.editReplyComps(i, StaleButtonText, tcardRowT(tid, mod))
 			return
 		}

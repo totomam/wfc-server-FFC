@@ -45,7 +45,7 @@ func TestScheduleLine(t *testing.T) {
 		t.Error(s)
 	}
 	tr.SignupDeadline, tr.RoundHours, tr.CheckInMinutes = at, 48, 30
-	if s := ScheduleLine(tr, at.Add(time.Hour)); s != "Sign-ups close <t:2000000000:f> · starts <t:2000003600:f> · 30 minutes to check in before the start · 48 hours per set." {
+	if s := ScheduleLine(tr, at.Add(time.Hour)); s != "Sign-ups close <t:2000000000:f> · starts <t:2000003600:f> · 30 minutes to check in before the start · 2 days per set." {
 		t.Error(s)
 	}
 	tr.SignupsOver = true

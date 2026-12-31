@@ -50,7 +50,7 @@ func MatchLabel(t *Tournament, m *TMatch, server string) string {
 	if server != "" {
 		name += " (" + escapeName(server) + ")"
 	}
-	return fmt.Sprintf("Tournament set %d: %s · %s · best of %d", m.Key+1, name, roundLabelLong(m), t.BestOf) // batch 53 (wording audit W86)
+	return fmt.Sprintf("Tournament set %d: %s · %s · best of %d", m.Key+1, name, roundLabelLong(m), t.bo(m)) // batch 53 (wording audit W86)
 }
 
 // codeName: a display name for a code block (no backticks, fixed width).
@@ -118,7 +118,11 @@ func ScheduleLine(t *Tournament, startsAt time.Time) string {
 	case t.State == TStateCheckIn:
 		parts = append(parts, "Check-in until "+ts(t.CheckInEnds, "f")+", then it starts")
 	case t.SignupDeadline.IsZero():
-		parts = append(parts, "Sign-ups are open until a mod starts it")
+		if t.Rules.AutoStart && !startsAt.IsZero() {
+			parts = append(parts, "Sign-ups are open until it starts")
+		} else {
+			parts = append(parts, "Sign-ups are open until a mod starts it")
+		}
 	case t.SignupsOver:
 		parts = append(parts, "Sign-ups closed "+ts(t.SignupDeadline, "f"))
 	default:
@@ -128,19 +132,26 @@ func ScheduleLine(t *Tournament, startsAt time.Time) string {
 		if !startsAt.IsZero() {
 			parts = append(parts, "starts "+ts(startsAt, "f"))
 		} else if !t.SignupDeadline.IsZero() {
-			parts = append(parts, "then a mod starts it")
+			if t.Rules.AutoStart {
+				parts = append(parts, "then it starts")
+			} else {
+				parts = append(parts, "then a mod starts it")
+			}
 		}
 		if t.CheckInMinutes > 0 {
-			parts = append(parts, plural(t.CheckInMinutes, "minute", "minutes")+" to check in before the start")
+			parts = append(parts, minutesText(t.CheckInMinutes, "")+" to check in before the start")
 		}
 	}
 	if t.RoundHours > 0 {
-		parts = append(parts, plural(t.RoundHours, "hour", "hours")+" per set")
+		parts = append(parts, hoursText(t.RoundHours)+" per set")
 	} else {
 		parts = append(parts, "no time limit per set")
 	}
 	if t.NoShowMinutes > 0 {
-		parts = append(parts, plural(t.NoShowMinutes, "minute", "minutes")+" to select **Ready**")
+		parts = append(parts, minutesText(t.NoShowMinutes, "")+" to select **Ready**")
+	}
+	if s := openRulesText(confOf(t, startsAt), true); s != "" {
+		parts = append(parts, s)
 	}
 	return strings.Join(parts, " · ") + "."
 }
@@ -194,9 +205,9 @@ func TournamentText(t *Tournament, ms []*TMatch, standings []Standing, names map
 	}
 	flush()
 	if (t.Format == FormatSwiss || t.Format == FormatRoundRobin) && len(standings) > 0 {
-		lines := []string{"**Standings** (points · battles won; tied players: their own set first)"}
+		lines := []string{"**Standings** (points · battles won; " + tiesText(t.Format, t.Rules.Ties) + ")"}
 		if t.Format == FormatRoundRobin {
-			lines[0] = fmt.Sprintf("**Standings** · round %d of %d (points · battles won minus lost; tied players: their own set first)", t.Round, RoundRobinRounds(ms))
+			lines[0] = fmt.Sprintf("**Standings** · round %d of %d (points · battles won minus lost; %s)", t.Round, RoundRobinRounds(ms), tiesText(t.Format, t.Rules.Ties))
 		}
 		for k, s := range standings {
 			if k >= 16 {
@@ -226,8 +237,10 @@ func tournamentHead(t *Tournament) string {
 		TStateCancelled: "cancelled"}[t.State]
 	if t.SignupsOver {
 		state = "sign-ups closed"
+	} else if t.SignupsFull && t.State == TStateSignup {
+		state = "full"
 	}
-	head := fmt.Sprintf("**%s** · %s · best of %d · not rated · %s", escapeName(t.Name), FormatLabel(t.Format), t.BestOf, state)
+	head := fmt.Sprintf("**%s** · %s · %s · not rated · %s", escapeName(t.Name), FormatLabel(t.Format), bestOfText(t.Format, t.BestOf, t.Rules), state)
 	if t.TierLimit != "" { // batch 177
 		head += "\nT" + tierLimitText(t.TierLimit)[1:] + " (a vivosaur's tier: `/vivo`)"
 	}
@@ -433,7 +446,7 @@ func PairingText(t *Tournament, m *TMatch, codes map[string]string) string {
 		}
 		return fmt.Sprintf("%s\n%s%s beat %s %d–%d", head, iconPrefix("ui_check"), mention(w), mention(l), ww, lw)
 	}
-	line := fmt.Sprintf("%s vs %s · best of %d", mention(m.A), mention(m.B), t.BestOf)
+	line := fmt.Sprintf("%s vs %s · best of %d", mention(m.A), mention(m.B), t.bo(m))
 	if t.TierLimit != "" {
 		line += " · " + tierLimitText(t.TierLimit)
 	}
@@ -451,10 +464,16 @@ func PairingText(t *Tournament, m *TMatch, codes map[string]string) string {
 		line += "\nAdd each other's friend code: " + mention(m.A) + " " + fc(codeFor(cb, ca)) + " · " + mention(m.B) + " " + fc(codeFor(ca, cb))
 	}
 	switch {
+	case m.RemindHour && t.Rules.RemindHours > 0:
+		line += "\n" + iconPrefix("ui_timer") + "Not much time left (" + ts(m.Deadline, "R") + ")."
 	case m.RemindHour:
 		line += "\n" + iconPrefix("ui_timer") + "Under an hour left (" + ts(m.Deadline, "R") + ")."
 	case m.RemindHalf:
 		line += "\n" + iconPrefix("ui_timer") + "Half the time is gone. Deadline " + ts(m.Deadline, "R") + "."
+	}
+	late := "a ready opponent wins the set"
+	if t.Rules.TimeOut == TimeOutMods {
+		late = "a mod decides the set"
 	}
 	ready := ""
 	switch {
@@ -467,13 +486,15 @@ func PairingText(t *Tournament, m *TMatch, codes map[string]string) string {
 		ready = "\n" + mention(m.B) + " is ready."
 	}
 	switch {
+	case m.NoShowFlagged && m.ReadyA != m.ReadyB:
+		ready += "\n" + iconPrefix("ui_timer") + "The time to select **Ready** is up. A mod decides."
 	case m.NoShowFlagged:
 		ready += "\n" + iconPrefix("ui_timer") + fmt.Sprintf("Neither player selected **Ready** within %d minutes. The mods were told.", t.NoShowMinutes)
 	case t.NoShowMinutes > 0 && m.MoreTime == 0 && !m.PlayableAt.IsZero() && !(m.ReadyA && m.ReadyB) && m.SessionID == 0 && m.AWins+m.BWins == 0:
-		ready += "\n" + iconPrefix("ui_timer") + fmt.Sprintf("Select **Ready** by %s, or a ready opponent wins the set (no-show).",
-			ts(NoShowAt(m, t.NoShowMinutes), "f")) // batch 52 (bot audit T12): with the date (up to 1440 min away)
+		ready += "\n" + iconPrefix("ui_timer") + fmt.Sprintf("Select **Ready** by %s, or %s.",
+			ts(NoShowAt(m, t.NoShowMinutes), "f"), late) // batch 52 (bot audit T12): with the date (up to 1440 min away)
 	case !m.Deadline.IsZero() && !m.Flagged && !(m.ReadyA && m.ReadyB) && m.SessionID == 0 && m.AWins+m.BWins == 0:
-		ready += "\n" + iconPrefix("ui_timer") + "Select **Ready** before the time is up, or a ready opponent wins the set."
+		ready += "\n" + iconPrefix("ui_timer") + "Select **Ready** before the time is up, or " + late + "."
 	}
 	progress := ""
 	if m.AWins+m.BWins > 0 {
@@ -489,7 +510,7 @@ func PairingText(t *Tournament, m *TMatch, codes map[string]string) string {
 	case m.ReadyA && m.ReadyB:
 		do = "\nBattle now. "
 	}
-	return head + "\n" + line + do + SetGoal(t.BestOf, m.AWins, m.BWins) + " " + setScoreHow + progress + ready
+	return head + "\n" + line + do + SetGoal(t.bo(m), m.AWins, m.BWins) + " " + setScoreHow + progress + ready
 }
 
 // PairingButtons: Ready (only while the set is open, Ready decides something and somebody still has to select it).

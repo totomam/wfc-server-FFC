@@ -156,14 +156,15 @@ func setOrder(ms []*TMatch) []int {
 }
 
 // settleDE works a double elimination out from its results. restore: a set that gets two players it had before takes
-// their old result back (after a correction; never while the bracket is simply played on).
-func settleDE(ms []*TMatch, seeds []string, dropped map[string]bool, restore bool) {
+// their old result back (after a correction; never while the bracket is simply played on). oneFinal: the second grand final
+// isn't played (TRules).
+func settleDE(ms []*TMatch, seeds []string, dropped map[string]bool, restore, oneFinal bool) {
 	for _, k := range setOrder(ms) {
 		m := ms[k]
 		a, b := slot(ms, m.SrcA, seeds), slot(ms, m.SrcB, seeds)
 		if m.Bracket == BracketReset && a != "" && b != "" {
 			// Played only when the player from the losers bracket (B of the grand final) won it.
-			if gf := ms[m.SrcA.Match]; gf.Winner == gf.A || gf.B == ByeID {
+			if gf := ms[m.SrcA.Match]; gf.Winner == gf.A || gf.B == ByeID || oneFinal {
 				m.clear("", "") // no players: when it is needed again it takes its old result back like any set
 				m.auto(gf.Winner, gf.Loser, "not_needed")
 				continue
@@ -250,9 +251,9 @@ func StandingsOf(t *Tournament, ps []TPlayer, ms []*TMatch) []Standing {
 	}
 	switch t.Format {
 	case FormatSwiss:
-		return SwissStandings(ids, rating, ms)
+		return SwissStandings(ids, rating, ms, t.Rules.Ties)
 	case FormatRoundRobin:
-		return RoundRobinStandings(ids, rating, ms)
+		return RoundRobinStandings(ids, rating, ms, t.Rules.Ties)
 	}
 	return nil
 }
@@ -376,7 +377,7 @@ func Settle(t *Tournament, ps []TPlayer, ms []*TMatch, correct bool) ([]*TMatch,
 	dropped := droppedOf(ps)
 	switch t.Format {
 	case FormatDoubleElim:
-		settleDE(ms, seedList(ps), dropped, correct)
+		settleDE(ms, seedList(ps), dropped, correct, t.Rules.OneFinal)
 		c := DoubleElimChampion(ms)
 		if c == ByeID {
 			c = ""
@@ -480,8 +481,8 @@ func opResult(key, aw, bw int, by string) TOp {
 		if msg != "" {
 			return msg
 		}
-		if !ValidSetScore(s.T.BestOf, aw, bw) {
-			return fmt.Sprintf("That isn't a best of %d result: the winner needs exactly %d wins and the other player fewer.", s.T.BestOf, Need(s.T.BestOf))
+		if bo := s.T.bo(m); !ValidSetScore(bo, aw, bw) {
+			return fmt.Sprintf("That isn't a best of %d result: the winner needs exactly %d wins and the other player fewer.", bo, Need(bo))
 		}
 		m.NotNeeded = false
 		SetResult(m, aw, bw, by)
@@ -518,7 +519,7 @@ func opPut(key int, p PastResult, sessions []*Match) TOp {
 		}
 		m.put(p)
 		if p.DecidedBy == "" || p.DecidedBy == "play" {
-			m.count(s.T.BestOf, sessions, now, s.T.RoundHours)
+			m.count(s.T.bo(m), sessions, now, s.T.RoundHours)
 		}
 		return ""
 	}
@@ -730,11 +731,13 @@ func opSwapSeeds(a, b string) TOp {
 }
 
 // opConf: other settings after the start (the format and the sign-up times stay). A new number of battles counts for the sets
-// that are open, new hours start now, and a new Ready time is for the sets that open from now on.
+// that are open, new hours start now, and a new Ready time is for the sets that open from now on. A second grand final that was
+// played goes when there shall be only one, and comes back with it; another order for equal points can change the champion.
 func opConf(c TConfSnap, sessions map[int][]*Match) TOp {
 	return func(s *TState, now time.Time) string {
 		was := s.T
 		c.Format, c.Deadline, c.CheckIn, c.Seeding = s.T.Format, s.T.SignupDeadline, s.T.CheckInMinutes, s.T.Seeding
+		c.Rules.AutoStart, c.Rules.MaxPlayers = s.T.Rules.AutoStart, s.T.Rules.MaxPlayers
 		c.apply(&s.T)
 		if s.T.Format == FormatSwiss {
 			if s.T.SwissRounds == 0 {
@@ -755,8 +758,8 @@ func opConf(c TConfSnap, sessions map[int][]*Match) TOp {
 			if s.T.NoShowMinutes != was.NoShowMinutes && m.MoreTime == 0 {
 				m.MoreTime = 1
 			}
-			if s.T.BestOf != was.BestOf {
-				m.count(s.T.BestOf, sessions[m.Key], now, s.T.RoundHours)
+			if s.T.bo(m) != was.bo(m) {
+				m.count(s.T.bo(m), sessions[m.Key], now, s.T.RoundHours)
 			}
 		}
 		return ""

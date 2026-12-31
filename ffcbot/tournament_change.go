@@ -234,7 +234,7 @@ func (b *Bot) onTournamentSession(ctx context.Context, m *Match, byMod bool) {
 		for k, p := range set.History {
 			if samePair(p.A, p.B, m.A, m.B) && (p.DecidedBy == "play" || p.DecidedBy == "") {
 				old := TMatch{A: p.A, B: p.B, State: TMPlayable, CountsFrom: p.CountsFrom}
-				old.count(t.BestOf, all, b.now(), 0)
+				old.count(t.bo(set), all, b.now(), 0)
 				set.History[k].Winner, set.History[k].AWins, set.History[k].BWins, set.History[k].DecidedBy = old.Winner, old.AWins, old.BWins, old.DecidedBy
 				if err := b.store.SaveTMatches(ctx, t.ID, st.Ms); err != nil {
 					log.Printf("tournament %d set %d: save its history: %v", t.ID, set.Key+1, err)
@@ -247,7 +247,7 @@ func (b *Bot) onTournamentSession(ctx context.Context, m *Match, byMod bool) {
 		return
 	}
 	ss := setSessions(set.A, set.B, set.CountsFrom, all)
-	aw, bw, winner, tie, _ := RecomputeSet(t.BestOf, set.A, ss)
+	aw, bw, winner, tie, _ := RecomputeSet(t.bo(set), set.A, ss)
 	cur := ""
 	if set.State == TMDone {
 		cur = (map[bool]string{true: ClaimA, false: ClaimB})[set.Winner == set.A]
@@ -276,10 +276,10 @@ func (b *Bot) onTournamentSession(ctx context.Context, m *Match, byMod bool) {
 		set.TieFlagged = true
 		modNote = tieModNote(t, set)
 		notes = append(notes, fmt.Sprintf("Set %d: %s vs %s is tied %d–%d. Play on: %s",
-			set.Key+1, mention(set.A), mention(set.B), aw, bw, lowerFirst(SetGoal(t.BestOf, aw, bw))))
+			set.Key+1, mention(set.A), mention(set.B), aw, bw, lowerFirst(SetGoal(t.bo(set), aw, bw))))
 	case (aw != prevA || bw != prevB) && aw+bw > 0:
 		notes = append(notes, fmt.Sprintf("Set %d: %s vs %s is %d–%d. %s Keep playing: your next match counts too.",
-			set.Key+1, mention(set.A), mention(set.B), aw, bw, SetGoal(t.BestOf, aw, bw)))
+			set.Key+1, mention(set.A), mention(set.B), aw, bw, SetGoal(t.bo(set), aw, bw)))
 	}
 	if err := b.store.SaveTMatches(ctx, t.ID, st.Ms); err != nil {
 		log.Printf("tournament %d set %d: %v", t.ID, set.Key+1, err)
@@ -327,7 +327,7 @@ func (b *Bot) correctPlayedSet(ctx context.Context, st TState, set *TMatch, matc
 	if winner == "" {
 		now := after.Ms[set.Key]
 		_, _ = b.sendTo(b.setChannel(ctx, &st.T, now), iconPrefix("ui_restore")+fmt.Sprintf("**%s** set %d: one of its matches was corrected, so the set is open again at %d–%d. %s",
-			escapeName(st.T.Name), set.Key+1, aw, bw, SetGoal(st.T.BestOf, aw, bw)), nil, []string{set.A, set.B})
+			escapeName(st.T.Name), set.Key+1, aw, bw, SetGoal(st.T.bo(set), aw, bw)), nil, []string{set.A, set.B})
 		if tie { // Batch 52 (bot audit T6)
 			b.modQueueNote(ctx, st.T.GuildID, tieModNote(&st.T, now), decideSetRow(st.T.ID, set.Key))
 		}
@@ -613,20 +613,17 @@ func undoneConf(cur, before, after TConfSnap) TConfSnap {
 			*c = b
 		}
 	}
-	num := func(c *int, b, a int) {
-		if a != b {
-			*c = b
-		}
-	}
 	str(&cur.Name, before.Name, after.Name)
 	str(&cur.Format, before.Format, after.Format)
-	str(&cur.Seeding, before.Seeding, after.Seeding)
 	str(&cur.TierLimit, before.TierLimit, after.TierLimit)
-	num(&cur.BestOf, before.BestOf, after.BestOf)
-	num(&cur.RoundHours, before.RoundHours, after.RoundHours)
-	num(&cur.CheckIn, before.CheckIn, after.CheckIn)
-	num(&cur.NoShow, before.NoShow, after.NoShow)
-	num(&cur.SwissRounds, before.SwissRounds, after.SwissRounds)
+	if after.BestOf != before.BestOf {
+		cur.BestOf = before.BestOf
+	}
+	for _, o := range tOptions {
+		if was := o.get(&before); was != o.get(&after) {
+			o.set(&cur, was)
+		}
+	}
 	if !sameTime(before.Deadline, after.Deadline) {
 		cur.Deadline = before.Deadline
 	}

@@ -214,6 +214,17 @@ func (b *Bot) joinDeferred(i *discordgo.InteractionCreate, g *GuildConfig, tid i
 	if rs, err := b.store.Ratings(ctx); err == nil && rs[user] != nil {
 		rating = rs[user].Rating
 	}
+	if most := t.Rules.MaxPlayers; most > 0 {
+		in, err := b.store.Players(ctx, t.ID)
+		if err != nil {
+			b.editReply(i, "Couldn't read the tournament. Try again.")
+			return
+		}
+		if len(in) >= most && !playingIn(in, user) {
+			b.editReply(i, fmt.Sprintf("**%s** is full: %d players.", escapeName(t.Name), most))
+			return
+		}
+	}
 	ok, err := b.store.AddPlayer(ctx, t.ID, user, rating)
 	if err != nil {
 		b.editReply(i, "Couldn't save that. Try again.")
@@ -846,9 +857,14 @@ func (b *Bot) renderTournament(ctx context.Context, t *Tournament) {
 	defer cancel()
 	defer b.afterTournamentChange(ctx, t) // batch 17c: role, threads, event (tournament17c.go)
 	t.noteSignups(b.now())
+	t.SignupsFull = false
+	if t.State == TStateSignup && t.Rules.MaxPlayers > 0 {
+		ps, err := b.store.Players(ctx, t.ID)
+		t.SignupsFull = err == nil && len(ps) >= t.Rules.MaxPlayers
+	}
 	text := b.tournamentText(ctx, t)
 	comps := SignupButtons(t) // batch 17c: Sign up / Withdraw (tournament_signup.go)
-	if t.SignupsOver {
+	if t.SignupsOver || t.SignupsFull {
 		comps = withoutSignup(comps) // batch 100
 	}
 	if t.BracketMsg != "" {
@@ -900,7 +916,11 @@ func (b *Bot) tournamentText(ctx context.Context, t *Tournament) string {
 		if len(who) == 0 {
 			who = []string{"nobody yet"}
 		}
-		text += fmt.Sprintf("\nSigned up (%d): %s", len(ps), strings.Join(who, ", "))
+		n := strconv.Itoa(len(ps))
+		if t.Rules.MaxPlayers > 0 {
+			n += fmt.Sprintf(" of %d", t.Rules.MaxPlayers)
+		}
+		text += fmt.Sprintf("\nSigned up (%s): %s", n, strings.Join(who, ", "))
 		text = truncRunes(text, 1950)
 	}
 	return text
@@ -1236,11 +1256,14 @@ func DeadlineAction(m *TMatch, now time.Time, busy bool) string {
 
 // ReminderStep: which deadline reminder a playable set should show now: 2 = 1 h left, 1 = half the time left,
 // 0 = none yet. The pairing post is edited (no pings) when it changes.
-func ReminderStep(m *TMatch, now time.Time) int {
+func ReminderStep(m *TMatch, now time.Time) int { return reminderStepAt(m, now, time.Hour) }
+
+// reminderStepAt is ReminderStep with the last reminder lead before the deadline.
+func reminderStepAt(m *TMatch, now time.Time, lead time.Duration) int {
 	if m.State != TMPlayable || m.Deadline.IsZero() || !now.Before(m.Deadline) {
 		return 0
 	}
-	if m.Deadline.Sub(now) <= time.Hour {
+	if m.Deadline.Sub(now) <= lead {
 		return 2
 	}
 	if !m.PlayableAt.IsZero() && now.Sub(m.PlayableAt) >= m.Deadline.Sub(m.PlayableAt)/2 {
@@ -1353,8 +1376,21 @@ func (b *Bot) signupsClosed(ctx context.Context) {
 		return b.store.SetMeta(ctx, key, v) == nil
 	}
 	for _, t := range ts {
-		closed, start := first("signups_closed", t.ID, t.SignupDeadline), first("start_due", t.ID, b.startsAt(ctx, t))
-		if !closed && !start {
+		startsAt, why := b.startsAt(ctx, t), ""
+		auto := autoStartAt(t, startsAt)
+		if first("auto_start", t.ID, auto) { // once: what is undone doesn't start again
+			if why = b.autoStart(ctx, t); why == "" {
+				continue
+			}
+		}
+		closed, start := first("signups_closed", t.ID, t.SignupDeadline), auto.IsZero() && first("start_due", t.ID, startsAt)
+		if !auto.IsZero() && why == "" {
+			if closed { // nothing for the mods to do: it starts by itself
+				b.renderTournament(ctx, t)
+			}
+			continue
+		}
+		if !closed && !start && why == "" {
 			continue
 		}
 		n := 0
@@ -1364,6 +1400,9 @@ func (b *Bot) signupsClosed(ctx context.Context) {
 		text := "Sign-ups for **%s** have closed with %s."
 		if start {
 			text = "**%s** should start now, with %s."
+		}
+		if why != "" {
+			text = "**%s** didn't start by itself with %s: " + why + "."
 		}
 		b.modQueueNote(ctx, t.GuildID, iconPrefix("ui_timer")+fmt.Sprintf(text, escapeName(t.Name), plural(n, "player", "players")),
 			buttonRow(discordgo.Button{Label: "Open the tournament", Style: discordgo.PrimaryButton, CustomID: b57Prefix + "go:tournament"}))
@@ -1392,11 +1431,15 @@ func (b *Bot) tournamentTick(ctx context.Context) {
 		}
 		busy := b.openSets(ctx, t.ID)
 		changed, remind := false, false
+		var ping []*TMatch
 		for _, m := range ms {
-			switch ReminderStep(m, now) {
+			switch t.reminderStep(m, now) {
 			case 2:
 				if !m.RemindHour {
 					m.RemindHalf, m.RemindHour, remind = true, true, true
+					if t.Rules.Remind == RemindPing {
+						ping = append(ping, m)
+					}
 				}
 			case 1:
 				if !m.RemindHalf {
@@ -1407,7 +1450,11 @@ func (b *Bot) tournamentTick(ctx context.Context) {
 				changed = true
 				continue
 			}
-			switch act := DeadlineAction(m, now, busy[m.Key]); act {
+			act := DeadlineAction(m, now, busy[m.Key])
+			if act != "" && t.Rules.TimeOut == TimeOutMods {
+				act = "flag"
+			}
+			switch act {
 			case ClaimA, ClaimB:
 				w, l := m.A, m.B
 				if act == ClaimB {
@@ -1418,18 +1465,25 @@ func (b *Bot) tournamentTick(ctx context.Context) {
 				b.modLogC(ctx, t.GuildID, iconPrefix("ui_timer")+fmt.Sprintf("**%s** set %d: %s wins the set (time ran out and only they selected Ready).", escapeName(t.Name), m.Key+1, mention(w)), decideSetRow(t.ID, m.Key))
 			case "flag":
 				m.Flagged, changed = true, true
-				b.modQueueNote(ctx, t.GuildID, iconPrefix("ui_timer")+fmt.Sprintf("**%s** set %d (%s): %s vs %s ran out of time.",
-					escapeName(t.Name), m.Key+1, RoundLabel(m), mention(m.A), mention(m.B)), decideSetRow(t.ID, m.Key))
+				b.modQueueNote(ctx, t.GuildID, iconPrefix("ui_timer")+fmt.Sprintf("**%s** set %d (%s): %s vs %s ran out of time.%s",
+					escapeName(t.Name), m.Key+1, RoundLabel(m), mention(m.A), mention(m.B), readyNote(m)), decideSetRow(t.ID, m.Key))
 			}
 		}
-		switch {
-		case changed:
-			if err := b.store.SaveTMatches(ctx, t.ID, ms); err == nil {
-				b.advance(ctx, t)
-			}
-		case remind:
-			if err := b.store.SaveTMatches(ctx, t.ID, ms); err == nil {
-				b.postPairings(ctx, t, ms)
+		if !changed && !remind {
+			continue
+		}
+		if err := b.store.SaveTMatches(ctx, t.ID, ms); err != nil {
+			log.Printf("tournament %d: save after the tick: %v", t.ID, err)
+			continue
+		}
+		if changed {
+			b.advance(ctx, t)
+		} else {
+			b.postPairings(ctx, t, ms)
+		}
+		for _, m := range ping {
+			if m.State == TMPlayable {
+				_, _ = b.sendTo(b.setChannel(ctx, t, m), iconPrefix("ui_timer")+dueText(t, m), nil, []string{m.A, m.B})
 			}
 		}
 	}

@@ -166,7 +166,7 @@ func TestGoneTournamentCommandsPostgres(t *testing.T) {
 			t.Fatal(sub, out)
 		}
 		c.b.onInteraction(c.b.s, slash(testOff, member("1001"), "mod", groupOpt("tournament", subOpt(sub))))
-		if out := sent17(c.rd.take()); !strings.Contains(out, "Only this server's mods can do that.") {
+		if out := sent17(c.rd.take()); !strings.Contains(out, "Only members with the ") {
 			t.Fatal(sub, out)
 		}
 	}

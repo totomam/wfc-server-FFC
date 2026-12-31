@@ -135,6 +135,8 @@ type TExport struct {
 		FinishedAt  *time.Time `json:"finished_at,omitempty"`
 		Champion    string     `json:"champion,omitempty"`
 		Progress    string     `json:"progress"`
+		RoundHours  int        `json:"hours_per_set,omitempty"`
+		Rules       TRules     `json:"rules"` // what isn't the usual rule
 	} `json:"tournament"`
 	Players   []TExportPlayer   `json:"players"`
 	Sets      []TExportSet      `json:"sets"`
@@ -188,6 +190,7 @@ func optTime(t time.Time) *time.Time {
 func BuildExport(t *Tournament, ps []TPlayer, ms []*TMatch, st []Standing, names map[string]string) TExport {
 	var e TExport
 	e.Tournament.ID, e.Tournament.Name, e.Tournament.Format, e.Tournament.BestOf = t.ID, t.Name, t.Format, t.BestOf
+	e.Tournament.RoundHours, e.Tournament.Rules = t.RoundHours, t.Rules
 	e.Tournament.State, e.Tournament.Round, e.Tournament.CreatedAt = t.State, t.Round, t.CreatedAt.UTC()
 	if t.Format == FormatSwiss {
 		e.Tournament.SwissRounds = t.SwissRounds
@@ -323,7 +326,7 @@ func (b *Bot) buildExport(ctx context.Context, t *Tournament) (TExport, string, 
 
 // exportGrid: the text file of the export: a plain first line (no markdown, names instead of mentions), then the grid.
 func exportGrid(t *Tournament, ms []*TMatch, st []Standing, names map[string]string) string {
-	head := fmt.Sprintf("%s · %s · best of %d · %s", t.Name, FormatLabel(t.Format), t.BestOf, strings.ReplaceAll(ProgressLine(t, ms), "**", ""))
+	head := fmt.Sprintf("%s · %s · %s · %s", t.Name, FormatLabel(t.Format), bestOfText(t.Format, t.BestOf, t.Rules), strings.ReplaceAll(ProgressLine(t, ms), "**", ""))
 	if t.TierLimit != "" {
 		head += "\nT" + tierLimitText(t.TierLimit)[1:]
 	}

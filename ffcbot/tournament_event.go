@@ -69,11 +69,11 @@ func EventStatusFor(state string, cur discordgo.GuildScheduledEventStatus) disco
 
 // EventDescription: the event's text (plain: event descriptions show markdown poorly).
 func EventDescription(t *Tournament, ms []*TMatch, channel string) string {
-	lines := []string{fmt.Sprintf("FFC tournament · %s · best of %d · tournament matches don't change ratings.", FormatLabel(t.Format), t.BestOf)}
+	lines := []string{fmt.Sprintf("FFC tournament · %s · %s · tournament matches don't change ratings.", FormatLabel(t.Format), bestOfText(t.Format, t.BestOf, t.Rules))}
 	if t.TierLimit != "" { // batch 177
 		lines = append(lines, "T"+tierLimitText(t.TierLimit)[1:]+" (a vivosaur's tier: /vivo).")
 	}
-	if t.State == TStateSignup && !t.SignupsOver {
+	if t.State == TStateSignup && !t.SignupsOver && !t.SignupsFull {
 		where := "the tournament channel"
 		if channel != "" {
 			where = "<#" + channel + ">"

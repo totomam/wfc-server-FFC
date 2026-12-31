@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -30,7 +31,7 @@ func TestBatch59CreateCardPostgres(t *testing.T) {
 	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("create", strOpt("name", "Winter Cup"))))
 	calls := rd.take()
 	key := b59Key(t, calls)
-	if out := sent17(calls); !strings.Contains(out, "**New tournament: Winter Cup**") || !strings.Contains(out, "Sets: no time limit") ||
+	if out := sent17(calls); !strings.Contains(out, "**New tournament: Winter Cup**") || !strings.Contains(out, "Sets: 5 days each") ||
 		!strings.Contains(out, `"flags":64`) {
 		t.Fatal(out)
 	}
@@ -68,12 +69,45 @@ func TestBatch59CreateCardPostgres(t *testing.T) {
 	if out := sent17(rd.take()); !strings.Contains(out, "**New tournament: Spring Cup**") || !strings.Contains(out, fmt.Sprintf("sign-ups close <t:%d:f>", at.Unix())) {
 		t.Fatal(out)
 	}
-	b.onInteraction(b.s, modal(testOff, omod, id("dmm"), map[string]string{"h": "999", "c": "0", "r": "0", "w": ""}))
-	if out := sent17(rd.take()); !strings.Contains(out, "Hours to play each set: a number from 0 to 720.") || !strings.Contains(out, "Sets: no time limit") {
+	// More options: a group, a setting, its value; a typed one; Back to the card.
+	set := func(label, v, typed string) string {
+		t.Helper()
+		n := -1
+		for k, o := range tOptions {
+			if o.label == label {
+				n = k
+			}
+		}
+		b.onInteraction(b.s, button(testOff, omod, id("dm")))
+		b.onInteraction(b.s, selectMenu(testOff, omod, id("m"+strconv.Itoa(tOptions[n].group)), true, strconv.Itoa(n)))
+		if out := sent17(rd.take()); !strings.Contains(out, "**More options: Spring Cup**") || !strings.Contains(out, "**"+label+"**") {
+			t.Fatal(out)
+		}
+		b.onInteraction(b.s, selectMenu(testOff, omod, "x59:mv:"+key+":"+strconv.Itoa(n)+":9", true, v))
+		if v == "type" {
+			if out := sent17(rd.take()); !strings.Contains(out, `"type":9`) {
+				t.Fatal(out)
+			}
+			b.onInteraction(b.s, modal(testOff, omod, "x59:mf:"+key+":"+strconv.Itoa(n)+":9", map[string]string{"v": typed}))
+		}
+		return sent17(rd.take())
+	}
+	if out := set("Time for each set", "type", "99 days"); !strings.Contains(out, "that can't be read") || !strings.Contains(out, "Time for each set: 5 days") {
 		t.Fatal(out)
 	}
-	b.onInteraction(b.s, modal(testOff, omod, id("dmm"), map[string]string{"h": "24", "c": "0", "r": "15", "w": "3"}))
-	if out := sent17(rd.take()); !strings.Contains(out, "Sets: 24 hours each · check-in: none · Ready time: 15 minutes") || !strings.Contains(out, "3 Swiss rounds") {
+	if out := set("Time for each set", "type", "3 days"); !strings.Contains(out, "-# Time for each set: 3 days.") {
+		t.Fatal(out)
+	}
+	set("Ready time", "v15", "")
+	set("Swiss rounds", "v3", "")
+	set("Equal points", "vbattles", "")
+	b.onInteraction(b.s, selectMenu(testOff, omod, "x59:mv:"+key+":0:9", true, "v-5"))
+	if out := sent17(rd.take()); !strings.Contains(out, StaleButtonText) {
+		t.Fatal(out)
+	}
+	b.onInteraction(b.s, button(testOff, omod, id("bk")))
+	if out := sent17(rd.take()); !strings.Contains(out, "Sets: 3 days each · check-in: none · Ready time: 15 minutes") || !strings.Contains(out, "3 Swiss rounds") ||
+		!strings.Contains(out, "equal points: battles first") {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, button(testOff, omod, id("dc")))
@@ -82,7 +116,7 @@ func TestBatch59CreateCardPostgres(t *testing.T) {
 		t.Fatal(out)
 	}
 	tr, _ := s.ActiveTournament(ctx, testOff)
-	if tr == nil || tr.Name != "Spring Cup" || tr.Format != FormatSwiss || tr.BestOf != 5 || tr.RoundHours != 24 || tr.NoShowMinutes != 15 ||
+	if tr == nil || tr.Name != "Spring Cup" || tr.Format != FormatSwiss || tr.BestOf != 5 || tr.RoundHours != 72 || tr.NoShowMinutes != 15 || tr.Rules != (TRules{Ties: TiesBattles}) ||
 		tr.SwissRounds != 3 || tr.TierLimit != "B" || !tr.BracketReset || tr.Rated || !sameTime(tr.SignupDeadline, at) {
 		t.Fatalf("%+v", tr)
 	}
@@ -351,7 +385,7 @@ func TestBatch59SetCardPostgres(t *testing.T) {
 	}
 	b.onInteraction(b.s, button(testOff, omod, fmt.Sprintf("x59:sx:%d:0:9", tr.ID)))
 	calls = rd.take()
-	if out := sent17(calls); !strings.Contains(out, "Done: 24 more hours.") || !strings.Contains(out, "A mod gave set 1 24 more hours") || len(undoIDs(calls)) != 2 {
+	if out := sent17(calls); !strings.Contains(out, "Done: 24 hours more.") || !strings.Contains(out, "A mod gave set 1 24 hours more") || len(undoIDs(calls)) != 2 {
 		t.Fatal(out)
 	}
 	ms, _ = s.TMatches(ctx, tr.ID)
