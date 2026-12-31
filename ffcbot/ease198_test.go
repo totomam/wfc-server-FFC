@@ -160,16 +160,6 @@ func TestNoGameSettings(t *testing.T) {
 			t.Error(text, string(raw))
 		}
 	}
-	// /settings unlink asks first.
-	b, fd, fs := b17Bot(t)
-	fs.answers["/api/ffc/bot/profiles"] = answer(200, `{"profiles":[{"profile_id":5,"discord_id":"111","name":"Nate","friend_code":"210987654321"}]}`)
-	b.onInteraction(b.s, slash(testMain, member("111"), "settings", strOpt("unlink", "210987654321")))
-	if out := b55Calls(fd.take()); !strings.Contains(out, "**Unlink Nate (210987 654321)?**") || !strings.Contains(out, "ux:st:uy:111:5") {
-		t.Error(out)
-	}
-	if r := strings.Join(fs.take(), "\n"); strings.Contains(r, "unlink") {
-		t.Error(r)
-	}
 }
 
 func TestPickModePostgres(t *testing.T) {

@@ -112,16 +112,18 @@ func TestBatch56SettingsCardPostgres(t *testing.T) {
 	if !strings.Contains(reqs, `"profile_id":6`) || strings.Contains(reqs, `"profile_id":5`) || !strings.Contains(out, "Unlinked **Alt** (210987 654321).") {
 		t.Fatal(reqs, out)
 	}
-	// The typed options still work and answer with the card.
-	b.onInteraction(b.s, slash(testMain, member("111"), "settings", &discordgo.ApplicationCommandInteractionDataOption{
-		Name: "hide_from_leaderboard", Type: discordgo.ApplicationCommandOptionBoolean, Value: true}, strOpt("rank_role", "off")))
-	out = b55Calls(fd.take())
-	if !strings.Contains(out, "**Saved.** Your settings") || !strings.Contains(out, "Leaderboards: hidden") || !strings.Contains(out, "Rating role: off") ||
-		!strings.Contains(out, `"flags":64`) || !strings.Contains(out, "ux:st:show:111") {
-		t.Fatal(out)
+	// The typed options are gone: with an old command list nothing changes, and the card says so.
+	for _, o := range []*discordgo.ApplicationCommandInteractionDataOption{boolOpt18("hide_from_leaderboard", true), boolOpt18("forget_me", true), strOpt("rank_role", "off"),
+		strOpt("unlink", "123456789012"), strOpt("home_server", testOff)} {
+		b.onInteraction(b.s, slash(testMain, member("111"), "settings", o))
+		out = b55Calls(fd.take())
+		if !strings.Contains(out, "**Nothing was changed.**") || !strings.Contains(out, "Leaderboards: shown") || !strings.Contains(out, "Rating role: on") ||
+			!strings.Contains(out, `"flags":64`) || !strings.Contains(out, "ux:st:hide:111") || !strings.Contains(out, "ux:st:del:111") {
+			t.Fatal(o.Name, out)
+		}
 	}
-	if on, _ := s.TierOptIn(ctx, "111"); on {
-		t.Fatal("rank role still on")
+	if reqs := strings.Join(fs.take(), "\n"); strings.Contains(reqs, "/unlink") {
+		t.Fatal(reqs)
 	}
 }
 

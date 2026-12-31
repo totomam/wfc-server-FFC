@@ -166,7 +166,7 @@ func TestBatch51ErrorDefersFirst(t *testing.T) {
 			t.Fatal(sentText(calls))
 		}
 		if typ, flags := interactionType(t, calls[0].Body); typ != discordgo.InteractionResponseDeferredChannelMessageWithSource ||
-			flags&discordgo.MessageFlagsEphemeral != 0 {
+			flags&discordgo.MessageFlagsEphemeral == 0 {
 			t.Fatal(calls[0].Body)
 		}
 		if !strings.Contains(calls[1].Body, "Error 60000") {

@@ -524,7 +524,7 @@ func TestRatingTiersPostgres(t *testing.T) {
 	if c := rd.take(); len(callsTo(c, "POST", "/guilds/"+testMain+"/roles")) != 0 {
 		t.Fatal(sentText(c))
 	}
-	b.onInteraction(b.s, slash(testMain, member("111"), "settings", strOpt("rank_role", "on")))
+	b.onInteraction(b.s, b56Private(testMain, member("111"), "ux:st:rron:111"))
 	calls := rd.take()
 	created := callsTo(calls, "POST", "/guilds/"+testMain+"/roles")
 	if len(created) != 4 {
@@ -541,7 +541,7 @@ func TestRatingTiersPostgres(t *testing.T) {
 	// Turned off: the role goes; the roles are found again by id (no new ones).
 	rd.set("GET /api/v9/guilds/"+testMain+"/roles", 200, `[{"id":"tier1"},{"id":"tier2"},{"id":"tier3"},{"id":"tier4"}]`)
 	rd.set("GET /api/v9/guilds/"+testMain+"/members/111", 200, `{"user":{"id":"111"},"roles":["tier3"]}`)
-	b.onInteraction(b.s, slash(testMain, member("111"), "settings", strOpt("rank_role", "off")))
+	b.onInteraction(b.s, b56Private(testMain, member("111"), "ux:st:rroff:111"))
 	calls = rd.take()
 	if len(callsTo(calls, "DELETE", "/guilds/"+testMain+"/members/111/roles/tier3")) != 1 || len(callsTo(calls, "POST", "/guilds/"+testMain+"/roles")) != 0 {
 		t.Fatal(sentText(calls))

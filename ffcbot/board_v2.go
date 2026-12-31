@@ -322,7 +322,7 @@ func (b *Bot) boardMessage(ctx context.Context, guildID string, q BoardQuery, vi
 }
 
 // cmdLeaderboardTier is cmdLeaderboardScoped with the tier option (batch 44: "combined"/"" = the combined board).
-func (b *Bot) cmdLeaderboardTier(i *discordgo.InteractionCreate, g *GuildConfig, scope string, page int, tier string) {
+func (b *Bot) cmdLeaderboardTier(i *discordgo.InteractionCreate, g *GuildConfig, scope, tier string) {
 	if tier == boardCombined {
 		tier = ""
 	}
@@ -333,7 +333,7 @@ func (b *Bot) cmdLeaderboardTier(i *discordgo.InteractionCreate, g *GuildConfig,
 	b.defer_(i, false)
 	ctx, cancel := b.ctx()
 	defer cancel()
-	q := BoardQuery{Scope: scopeAll, Sort: SortRating, Page: page, Owner: i.Member.User.ID, Tier: tier}
+	q := BoardQuery{Scope: scopeAll, Sort: SortRating, Page: 1, Owner: i.Member.User.ID, Tier: tier}
 	if scope == "here" {
 		q.Scope = scopeHere
 	}

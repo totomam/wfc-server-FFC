@@ -90,7 +90,7 @@ func TestBatch29ModGroupRouting(t *testing.T) {
 }
 
 // /help error:<code> is /error (private since batch 198); /help connection is the /dns content with the
-// system select; /settings unlink and forget_me; /profile versus is the head-to-head.
+// system select; /profile versus is the head-to-head.
 func TestBatch29PlayerCommands(t *testing.T) {
 	b, fd, _ := b17Bot(t)
 	b.onInteraction(b.s, slash(testMain, member("1"), "help", strOpt("error", "60000")))
@@ -111,14 +111,6 @@ func TestBatch29PlayerCommands(t *testing.T) {
 	// An old "DNS and Wi-Fi" button still opens it.
 	b.onInteraction(b.s, button(testMain, member("2"), "ux:ht:"+HelpDNS))
 	if out := sentText(fd.take()); !strings.Contains(out, `"custom_id":"dns:sys"`) || !strings.Contains(out, "Connection help") {
-		t.Fatal(out)
-	}
-	b.onInteraction(b.s, slash(testMain, member("3"), "settings", boolOpt18("forget_me", true)))
-	if out := sentText(fd.take()); !strings.Contains(out, "forget:3:yes") || !strings.Contains(out, `"flags":64`) {
-		t.Fatal(out)
-	}
-	b.onInteraction(b.s, slash(testMain, member("3"), "settings", strOpt("unlink", "123456789012"), boolOpt18("hide_from_leaderboard", true)))
-	if out := sentText(fd.take()); !strings.Contains(out, "on its own") {
 		t.Fatal(out)
 	}
 	b.cool.Reset()

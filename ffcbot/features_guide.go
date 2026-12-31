@@ -46,7 +46,7 @@ var modMenuTopics = []struct {
 	{"account", "Wrong or new Discord account, unlink a game", "Move or unlink a game",
 		"**Look up a player**, then **Move games to another account**, or `/mod bot transfer old:@old new:@new`. " +
 			"Check first that both are the same person. It shows what moves; then select **Move it**.\n" +
-			"Unlink: players do it themselves with `/settings unlink`. Left the server or lost the account? **Unlink a game…** in the lookup, or `/mod unlink-player`.", false},
+			"Unlink: players do it themselves in `/settings`. Left the server or lost the account? **Unlink a game…** in the lookup, or `/mod unlink-player`.", false},
 	{"pairs", pairsLabel, "Siblings, or one person",
 		"Pick the two accounts below, then say if they're two people (siblings, housemates) or one person.\n" +
 			"Marked by mistake? Select **Remove**.", true},

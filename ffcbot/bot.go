@@ -139,17 +139,12 @@ var commands = []*discordgo.ApplicationCommand{
 	{Name: "leaderboard", Description: "The rating leaderboard", Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionString, Name: "scope", Description: "Everyone (default) or only this server's members",
 			Choices: []*discordgo.ApplicationCommandOptionChoice{{Name: "Everyone", Value: "global"}, {Name: "This server", Value: "here"}}},
-		{Type: discordgo.ApplicationCommandOptionInteger, Name: "page", Description: "Page (20 players each)", MinValue: ptrF(1)},
+
 		{Type: discordgo.ApplicationCommandOptionString, Name: "tier", Description: "All tiers, or only one",
 			Choices: leaderboardTierChoices()}, // batch 44
 	}},
 	helpCommand,
-	{Name: "settings", Description: "Ranked or Casual, leaderboards, home server; unlink a game or delete your data", Options: []*discordgo.ApplicationCommandOption{
-		{Type: discordgo.ApplicationCommandOptionBoolean, Name: "hide_from_leaderboard", Description: "Hide you from the leaderboards (your rating is kept)"},
-		// Batch 29: /unlink and /forget-me folded in (their confirm steps unchanged).
-		{Type: discordgo.ApplicationCommandOptionString, Name: "unlink", Description: "Unlink one of your games (pick its friend code)", Autocomplete: true},
-		{Type: discordgo.ApplicationCommandOptionBoolean, Name: "forget_me", Description: "Delete your FFC BOT data and unlink your games (asks first)"},
-	}},
+	{Name: "settings", Description: "Ranked or Casual, leaderboards, home server; unlink a game or delete your data"}, // no options since batch 198: the card has it all
 	tournamentCommand,
 	// Mods: one command (batch 29): /mod with the groups match, restore, tournament and rating (zmod_groups.go).
 	modCommand,
@@ -182,7 +177,7 @@ var setupCommand = &discordgo.ApplicationCommand{Name: "setup", Description: "Se
 var modCommand = &discordgo.ApplicationCommand{
 	Name: "mod", Description: "Mods: matches, restores, tournaments, tier list, bot and setup", DefaultMemberPermissions: &permModOnly,
 	Options: []*discordgo.ApplicationCommandOption{
-		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "unlink-player", Description: "Unlink a player's game (they can also do it themselves: /settings unlink)",
+		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "unlink-player", Description: "Unlink a player's game (they can also do it themselves: /settings)",
 			Options: []*discordgo.ApplicationCommandOption{
 				{Type: discordgo.ApplicationCommandOptionUser, Name: "user", Description: "The player", Required: true},
 				// Batch 55 (U26, wording audit M65): pick one of their games from the list (or "All their games"); no silent "all".
@@ -228,7 +223,7 @@ func (b *Bot) onGuildCreate(s *discordgo.Session, g *discordgo.GuildCreate) {
 		b.leaveWithNote(g)
 		return
 	}
-	if _, err := s.ApplicationCommandBulkOverwrite(b.cfg().AppID, g.ID, commandList(b.cfg())); err != nil {
+	if _, err := s.ApplicationCommandBulkOverwrite(b.cfg().AppID, g.ID, commands); err != nil {
 		log.Printf("register commands in %s: %v", g.ID, err)
 	}
 	b.hello(g.ID, g.SystemChannelID)
@@ -386,8 +381,7 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 			b.cmdLink(i, g, d.Options)
 		case "code", "crosscode": // crosscode is gone since batch 198 (Discord may still show it for a while)
 			b.cmdCode(i, d.Options)
-		case "unlink":
-			b.cmdUnlink(i, d.Options)
+
 		case "profile": // batch 29: with versus, the head-to-head (was /h2h)
 			if optUserID(d.Options, "versus") != "" {
 				b.cmdH2H(i, g, d.Options)
@@ -395,7 +389,7 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 				b.cmdProfile(i, g, d.Options)
 			}
 		case "leaderboard":
-			b.cmdLeaderboardTier(i, g, optString(d.Options, "scope"), int(optInt(d.Options, "page")), optString(d.Options, "tier"))
+			b.cmdLeaderboardTier(i, g, optString(d.Options, "scope"), optString(d.Options, "tier"))
 		case "help":
 			if code := optString(d.Options, "error"); code != "" { // batch 29: was /error
 				b.cmdError(i, []*discordgo.ApplicationCommandInteractionDataOption{{Name: "code", Type: discordgo.ApplicationCommandOptionString, Value: code}})
@@ -408,30 +402,8 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 			b.cmdDNS(i)
 		case "h2h":
 			b.cmdH2H(i, g, d.Options)
-		case "settings": // batch 29: unlink (was /unlink) and forget_me (was /forget-me), each on its own
-			// batch 31: forget_me:False is the same as not giving it (it isn't a second option next to unlink)
-			opts := make([]*discordgo.ApplicationCommandInteractionDataOption, 0, len(d.Options))
-			for _, o := range d.Options {
-				if !(o.Name == "forget_me" && o.Type == discordgo.ApplicationCommandOptionBoolean && !o.BoolValue()) {
-					opts = append(opts, o)
-				}
-			}
-			unlink, forget := optString(opts, "unlink"), false
-			if v, ok := optBool(opts, "forget_me"); ok {
-				forget = v
-			}
-			switch {
-			case (unlink != "" || forget) && len(opts) > 1:
-				b.replyEphemeral(i, "Use `unlink` or `forget_me` on its own.")
-			case unlink != "":
-				b.cmdUnlink(i, []*discordgo.ApplicationCommandInteractionDataOption{{Name: "friend_code", Type: discordgo.ApplicationCommandOptionString, Value: unlink}})
-			case forget:
-				b.cmdForgetMe(i)
-			default:
-				b.cmdSettings(i, opts)
-			}
-		case "forget-me":
-			b.cmdForgetMe(i)
+		case "settings", "unlink", "forget-me": // the last two are gone since batch 29
+			b.cmdSettings(i, d.Options)
 		case "reports":
 			b.cmdReports(i)
 		case "match":
@@ -582,26 +554,6 @@ func pickProfile(ps []Profile, friendCode string) (*Profile, string) {
 		}
 	}
 	return nil, "None of your linked games has that friend code."
-}
-
-func (b *Bot) cmdUnlink(i *discordgo.InteractionCreate, opts []*discordgo.ApplicationCommandInteractionDataOption) {
-	user := i.Member.User.ID
-	b.defer_(i, true)
-	ctx, cancel := b.ctx()
-	defer cancel()
-	ps, err := b.api.Profiles(ctx, user)
-	if err != nil {
-		log.Printf("unlink %s: profiles: %v", user, err)
-		b.editReply(i, "The game server didn't answer. Try again in a minute.")
-		return
-	}
-	p, msg := pickProfile(ps, optString(opts, "friend_code"))
-	if p == nil {
-		b.editReply(i, msg)
-		return
-	}
-	text, comps := unlinkOwnPrompt(*p, user, len(ps)) // batch 198: the command asks first, as the settings card does (players56.go)
-	b.editReplyComps(i, text, comps)
 }
 
 // unlinkAll: the friend_code value of "All their games" in the /mod unlink-player list (batch 55, U26).

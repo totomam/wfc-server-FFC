@@ -402,7 +402,7 @@ func HelpTopic(g *GuildConfig, topic string) string {
 		return strings.Join([]string{"**Battles and scores**",
 			"• Only **2+ minute** battles between **linked** players count.",
 			"• One **match** = every battle until one of you disconnects. Then a post appears in " + battleCh +
-				". It pings you only in your **home server** (where you linked; change it: `/settings home_server`).",
+				". It pings you only in your **home server** (where you linked; change it: `/settings`).",
 			"• The game server decides the score, also if someone gives up or leaves.",
 			"• Wrong, or it shouldn't count? Select **Contest** on the post within **24 h** (later: ask a mod). The other player selects **Agree** or **No**.",
 			"• **No** or no answer in **24 h**: mods decide. Until then the score stands.",
@@ -428,7 +428,7 @@ func HelpTopic(g *GuildConfig, topic string) string {
 		return strings.Join([]string{"**Vivosaurs and tier list**",
 			"• `/vivo`: stats, skills and tier for any vivosaur. Type its short or long name (T-Rex or Tyrannosaurus).",
 			"• On the card, select **Skills** or **More** (ability, super evolution, dex), or another rank or fossil. If you used the command, the card changes for everyone. On another player's card you get your own copy.",
-			"• To start on another page: `/vivo name:Gorgo page:Skills`.",
+
 			"• A tier says how strong a vivosaur is: S+ is the best, F the weakest. The mods set them.",
 			"• `/tierlist`: the mods' tier-list picture. For one vivosaur, use `/vivo`."}, "\n")
 	case HelpTournaments:
@@ -478,41 +478,13 @@ func (b *Bot) cmdHelp(i *discordgo.InteractionCreate, g *GuildConfig, topic stri
 
 // ---------------------------------------------------------------- /settings
 
+// cmdSettings: the settings card. Discord may still offer the typed options of before batch 198 for a while: they change nothing, and
+// the card says so (so nobody thinks they are hidden, or their data is gone).
 func (b *Bot) cmdSettings(i *discordgo.InteractionCreate, opts []*discordgo.ApplicationCommandInteractionDataOption) {
-	user := i.Member.User.ID
-	// Batch 52 (bot audit UX-5): deferred first (DB reads and writes and member lookups come before the answer).
 	b.defer_(i, true)
-	ctx, cancel := b.ctx()
-	defer cancel()
-	st, err := b.store.Settings(ctx, user)
-	if err != nil {
-		b.editReply(i, "Couldn't read your settings. Try again.")
-		return
-	}
-	changed := false
-	if v, ok := optBool(opts, "hide_from_leaderboard"); ok {
-		st.HideBoard, changed = v, true
-	}
-	if changed {
-		if err := b.store.SetSettings(ctx, user, st); err != nil {
-			b.editReply(i, "Couldn't save that. Try again.")
-			return
-		}
-	}
-	refused, saved := b.setHomeServer(ctx, i, opts) // batch 21: equal21.go
-	if refused != "" {
-		b.editReply(i, refused)
-		return
-	}
-	rank, refusedRank := b.saveRankRole(ctx, user, opts) // batch 17b: tiers.go
-	if refusedRank != "" {
-		b.editReply(i, refusedRank)
-		return
-	}
-	// Batch 56 (U1, P1): the answer is the settings card (buttons and menus); the typed options still work.
 	head := ""
-	if changed || saved || rank {
-		head = "**Saved.** Your settings"
+	if len(opts) > 0 {
+		head = "**Nothing was changed.** Use the buttons and menus below."
 	}
 	b.fillSettingsCard(i, head)
 }
@@ -729,14 +701,6 @@ func NewTombstone() string {
 	return tombstonePrefix + hex.EncodeToString(b[:])
 }
 
-func (b *Bot) cmdForgetMe(i *discordgo.InteractionCreate) {
-	err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
-		Type: discordgo.InteractionResponseChannelMessageWithSource, Data: ForgetPrompt(i.Member.User.ID)}) // batch 56: players56.go
-	if err != nil {
-		log.Printf("forget-me: %v", err)
-	}
-}
-
 func (b *Bot) onForgetConfirm(i *discordgo.InteractionCreate, customID string) {
 	parts := strings.Split(customID, ":")
 	user := i.Member.User.ID
@@ -791,7 +755,7 @@ func (b *Bot) onForgetConfirm(i *discordgo.InteractionCreate, customID string) {
 		return
 	}
 	b.memberGone17(ctx, "", 0) // batch 17: integration17.go
-	b.modLogAll(ctx, "A player used /settings forget_me: games unlinked and bot data deleted.")
+	b.modLogAll(ctx, "A player used **Delete my data…**: games unlinked and bot data deleted.")
 	done := "Done: your games are unlinked and your FFC BOT data is deleted."
 	if kept {
 		done = "Done: your FFC BOT data is deleted and your other games are unlinked. A banned game stays linked until its ban ends."

@@ -46,19 +46,18 @@ func TestBatch20ShortHelp(t *testing.T) {
 // Each rule is explained in one topic only (batch 20 rule 3).
 func TestBatch20OneHome(t *testing.T) {
 	homes := map[string]string{
-		"**24 h**":              HelpBattles,
-		"**Contest** on the":    HelpBattles,
-		"**2+ minute**":         HelpBattles,
-		"new day at <t:":        HelpRating, // batch 55 (U22): a Discord time
-		"36 XP":                 HelpLevels,
-		"never** change":        HelpTournaments,
-		"I want to battle":      HelpFinding,
-		"Auto-obtain DNS":       HelpConnection, // batch 29: /dns folded into the connection topic
-		"never DMs":             HelpData,
-		"/settings home_server": HelpBattles,  // batch 21
-		"**Other…**":            HelpFinding,  // batch 22
-		"/tierlist":             HelpTierList, // batch 22
-		"/vivo":                 HelpTierList, // batch 25
+		"**24 h**":           HelpBattles,
+		"**Contest** on the": HelpBattles,
+		"**2+ minute**":      HelpBattles,
+		"new day at <t:":     HelpRating, // batch 55 (U22): a Discord time
+		"36 XP":              HelpLevels,
+		"never** change":     HelpTournaments,
+		"I want to battle":   HelpFinding,
+		"Auto-obtain DNS":    HelpConnection, // batch 29: /dns folded into the connection topic
+		"never DMs":          HelpData,
+		"**Other…**":         HelpFinding,  // batch 22
+		"/tierlist":          HelpTierList, // batch 22
+		"/vivo":              HelpTierList, // batch 25
 	}
 	g := &GuildConfig{Main: true}
 	for phrase, home := range homes {
@@ -80,7 +79,7 @@ func TestBatch20OneHome(t *testing.T) {
 			t.Errorf("%s: %q", tp.Value, a)
 		}
 	}
-	if !strings.Contains(HelpTopic(nil, HelpBattles), "only in your **home server**") || !strings.Contains(HelpTopic(nil, HelpBattles), "/settings home_server") {
+	if !strings.Contains(HelpTopic(nil, HelpBattles), "only in your **home server**") || !strings.Contains(HelpTopic(nil, HelpBattles), "change it: `/settings`") {
 		t.Error("battles: home-server pings")
 	}
 }

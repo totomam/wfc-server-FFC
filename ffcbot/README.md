@@ -26,8 +26,9 @@ database. No privileged gateway intents; it cannot read chat.
 - **Menus** (batch 198): players have one (`help_card.go`: on the panel, `/help` and every help page), mods have one (`features_guide.go`,
   "Mod tools": on the Mod dashboard post and under its answers; situations with their tool, and every `/mod` command). "What else can I do?",
   "How to mod" and the topic buttons of old posts open the same pages (`helpAlias`, `modMenuAlias`).
-- **Gone** since batch 198: `/mod setup consolidate`, the rules post (`post_rules`), the tier "Nigo" (it is S+). `/settings rank_role` is offered
-  only while `rating_tiers.guilds` names a server.
+- **Gone** since batch 198: `/mod setup consolidate`, the rules post (`post_rules`), the tier "Nigo" (it is S+). `/crosscode` (`/code` has both codes), the options of `/settings`
+  (all on its card; the rating role's button only while `rating_tiers.guilds` names a server), `/leaderboard page`, `/vivo page`. An old command list that
+  still sends them gets the card, page 1 or the first page.
 - **Monday posts** come only with something to show: a player on the board or a highlight; for the mods, an unusual match.
 - **What is stored**: `DataPolicyText()` in `data_policy.go`.
 - **The game server's results** (`serverresults.go`; a few minutes after a match, only for battles it recorded):
@@ -1516,5 +1517,6 @@ edited move to the new text at the first use after an update (`UpdateWiFiTexts`)
 - A battle ping has **Challenge**, an accepted challenge **Friend codes**, and a refused pick keeps the menu.
 - `/leaderboard` says why the reader isn't on it (`boardWhy`); a hidden or banned player gets no reason, as others can read it.
 - **Delete my data** deletes the public link post (`link_requests.post`). For links from before this version the answer still says to ask a mod.
-- `/settings unlink` asks first, like the menu.
+- `/help error` answers privately. `/code` and **My friend code** have a line for the US game and one for the Japanese game (`bothCodes`), only while
+  battles between the versions are on. Your own `/profile` has **Ranked or Casual** while the modes are on.
 - A season ends with one post: the top 10 with level, XP and best moment (`SeasonEndText`, `BestMoments`). It pings nobody.

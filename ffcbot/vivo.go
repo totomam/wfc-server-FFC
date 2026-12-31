@@ -46,19 +46,10 @@ var vivoCommand = &discordgo.ApplicationCommand{Name: "vivo", Description: "Stat
 	Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionString, Name: "name", Description: "The vivosaur (short or long name)",
 			Required: true, Autocomplete: true, MaxLength: vivoNameMax},
-		{Type: discordgo.ApplicationCommandOptionString, Name: "page", Description: "The page everyone sees first (Stats if you leave it out)",
-			Choices: vivoPageChoices()},
 	}}
 
 // vivoPages: the card's pages, in the order of its buttons.
 var vivoPages = []struct{ page, label string }{{"stats", "Stats"}, {"skills", "Skills"}, {"more", "More"}}
-
-func vivoPageChoices() (c []*discordgo.ApplicationCommandOptionChoice) {
-	for _, p := range vivoPages {
-		c = append(c, &discordgo.ApplicationCommandOptionChoice{Name: p.label, Value: p.page})
-	}
-	return c
-}
 
 func init() { commands = append(commands, vivoCommand) }
 
@@ -712,7 +703,7 @@ func (b *Bot) vivoTier(short string) *VivoTier {
 	return &t
 }
 
-// cmdVivo: /vivo name:<vivosaur> [page:<page>], the public card, on the page asked for.
+// cmdVivo: /vivo name:<vivosaur>, the public card; its buttons turn it to the other pages.
 func (b *Bot) cmdVivo(i *discordgo.InteractionCreate, opts []*discordgo.ApplicationCommandInteractionDataOption) {
 	raw := SanitizeVivoName(optString(opts, "name"))
 	d, v, ok := VivoByName(raw)
@@ -728,9 +719,7 @@ func (b *Bot) cmdVivo(i *discordgo.InteractionCreate, opts []*discordgo.Applicat
 		return
 	}
 	st := VivoState{Page: "stats", Row: v.Row, Rank: 20, Fossil: d.DefaultFossil}
-	if page := optString(opts, "page"); slices.ContainsFunc(vivoPages, func(p struct{ page, label string }) bool { return p.page == page }) {
-		st.Page = page
-	}
+
 	e, comps, files, err := VivoCard(d, v, st, b.vivoTier(v.Short), b.vivoIcons())
 	if err != nil {
 		log.Printf("vivo card: %v", err)

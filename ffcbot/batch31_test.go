@@ -210,14 +210,10 @@ func TestBatch31ModUnlinkPlayerNothingLinkedAndFriendCode(t *testing.T) {
 	}
 }
 
-// /settings unlink (the player's own unlink) already reported a failure; it stays that way through the router.
+// The player's own unlink (the settings card) already reported a failure.
 func TestBatch31SettingsUnlink(t *testing.T) {
 	api := &b31API{profiles: `{"profiles":[` + b31Profile("1900000004", "Toto", "123456789012") + `]}`}
-	b, fd := b31Bot(t, api)
-	b.onInteraction(b.s, slash(testMain, member(b31Owner), "settings", strOpt("unlink", "1234 5678 9012")))
-	if r, u := b31Reply(t, fd.take()), api.got(); !strings.HasPrefix(r, "**Unlink Toto (123456 789012)?**") || len(u) != 0 { // batch 198: asks first
-		t.Fatal(r, u)
-	}
+	b, _ := b31Bot(t, api)
 	unlink := func() string { return b.unlinkOwn(context.Background(), b31Owner, "1900000004") }
 	if r, u := unlink(), api.got(); !strings.HasPrefix(r, "Unlinked **Toto**") || len(u) != 1 || u[0]["mod"] != false {
 		t.Fatal(r, u)
@@ -419,32 +415,6 @@ func TestBatch31ModVisibility(t *testing.T) {
 	}
 }
 
-// /settings unlink:X forget_me:False asks to unlink (False is the same as not giving forget_me); with forget_me:True it is
-// still refused (each on its own).
-func TestBatch31SettingsUnlinkForgetFalse(t *testing.T) {
-	api := &b31API{profiles: `{"profiles":[` + b31Profile("1900000004", "Toto", "123456789012") + `]}`}
-	b, fd := b31Bot(t, api)
-	for _, v := range []bool{false, true} {
-		raw := fmt.Sprintf(`{"id":"i31","application_id":"app","type":2,"token":"tok","guild_id":"main","channel_id":"public",
-		"member":{"user":{"id":"%s"},"roles":[],"permissions":"0"},
-		"data":{"id":"cmd","name":"settings","type":1,"options":[{"type":3,"name":"unlink","value":"1234 5678 9012"},{"type":5,"name":"forget_me","value":%v}]}}`, b31Owner, v)
-		var i discordgo.InteractionCreate
-		if err := json.Unmarshal([]byte(raw), &i); err != nil {
-			t.Fatal(err)
-		}
-		b.onInteraction(b.s, &i)
-		calls := fd.take()
-		u := api.got()
-		if !v {
-			if r := b31Reply(t, calls); !strings.HasPrefix(r, "**Unlink Toto") || len(u) != 0 {
-				t.Fatal(r, u)
-			}
-		} else if out := sentText(calls); !strings.Contains(out, "Use `unlink` or `forget_me` on its own.") || len(u) != 0 {
-			t.Fatal(out, u)
-		}
-	}
-}
-
 func (f *b31API) setDelay(d time.Duration) {
 	f.mu.Lock()
 	f.delay = d
@@ -479,7 +449,7 @@ func TestBatch31AutocompleteSlowServer(t *testing.T) {
 		}
 		return cb[0].Body, took
 	}
-	for _, c := range [][2]string{{"settings", "unlink"}, {"code", "name"}} {
+	for _, c := range [][2]string{{"code", "name"}} {
 		// Fast: the list, and it is remembered.
 		api.setDelay(0)
 		if body, _ := answerOf(b31Autocomplete(t, c[0], c[1], "")); !strings.Contains(body, "Toto") {
@@ -493,7 +463,7 @@ func TestBatch31AutocompleteSlowServer(t *testing.T) {
 	}
 	// Nothing remembered: no suggestions, in time.
 	b.acProf = acProfileCache{}
-	if body, took := answerOf(b31Autocomplete(t, "settings", "unlink", "")); strings.Contains(body, "Toto") || took > 2700*time.Millisecond {
+	if body, took := answerOf(b31Autocomplete(t, "code", "name", "")); strings.Contains(body, "Toto") || took > 2700*time.Millisecond {
 		t.Fatal(took, body)
 	}
 	api.setDelay(0)

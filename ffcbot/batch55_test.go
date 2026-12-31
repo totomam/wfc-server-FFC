@@ -53,8 +53,7 @@ func b55Lines(s string) int { return strings.Count(s, "\n") + 1 }
 // WR-W82: the delete-my-data card has a grey "Keep my data" that deletes nothing; only its owner can press it.
 func TestBatch55KeepMyData(t *testing.T) {
 	b, fd, fs := restoreTestBot(t)
-	b.onInteraction(b.s, slash(testMain, member("3"), "settings", &discordgo.ApplicationCommandInteractionDataOption{
-		Name: "forget_me", Type: discordgo.ApplicationCommandOptionBoolean, Value: true}))
+	b.onInteraction(b.s, button(testMain, member("3"), "ux:st:del:3"))
 	out := b55Calls(fd.take())
 	if !strings.Contains(out, `"label":"Keep my data","style":2,"disabled":false,"custom_id":"forget:3:no"`) || !strings.Contains(out, "forget:3:yes") {
 		t.Fatal(out)

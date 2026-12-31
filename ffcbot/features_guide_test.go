@@ -62,7 +62,7 @@ func TestModMenuHasEveryCommand(t *testing.T) {
 		}
 	}
 	for _, want := range []string{"ask @totomam", "on the **Mod dashboard**", "select **Decide score**", "select **Review**", "Apps → Fix this match → Cancel the match", "**Contest**", "DNS (066.042.113.101)",
-		"`/help error:<code>`", "Apps → " + ExplainErrorMenu, "Apps → " + FixMatchMenu, "Apps → " + LookupMenuName, "15 minutes", "select **Move it**", "`/settings unlink`"} {
+		"`/help error:<code>`", "Apps → " + ExplainErrorMenu, "Apps → " + FixMatchMenu, "Apps → " + LookupMenuName, "15 minutes", "select **Move it**", "themselves in `/settings`"} {
 		if !strings.Contains(all, want) {
 			t.Errorf("missing %q", want)
 		}
@@ -268,32 +268,8 @@ func TestHelpHasTheNewScores(t *testing.T) {
 	}
 }
 
-// Rating roles are offered in /settings only while a server uses them.
+// Rating roles are on the settings card only while a server uses them.
 func TestRankRoleOnlyWhereUsed(t *testing.T) {
-	has := func(cs []*discordgo.ApplicationCommand) bool {
-		for _, c := range cs {
-			if c.Name == "settings" {
-				for _, o := range c.Options {
-					if o.Name == "rank_role" {
-						return true
-					}
-				}
-			}
-		}
-		return false
-	}
-	cfg := &Config{}
-	if has(commandList(cfg)) {
-		t.Error("offered while unused")
-	}
-	cfg.RatingTiers.Guilds = map[string]bool{"1": false}
-	if has(commandList(cfg)) {
-		t.Error("offered while switched off")
-	}
-	cfg.RatingTiers.Guilds["2"] = true
-	if !has(commandList(cfg)) || has(commands) || len(commandList(cfg)) != len(commands) {
-		t.Error("missing where it is used, or the shared list changed")
-	}
 	if s, _ := SettingsCard(settingsView{User: "1", RankOn: true}); strings.Contains(s, "Rating role") {
 		t.Error(s)
 	}

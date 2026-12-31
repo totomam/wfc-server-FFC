@@ -15,7 +15,7 @@ import (
 //     pings (still the opt-in role; on by default everywhere), restore reviews, disputes and the mod queue, /match,
 //     /mod and /setup create_channels work the same in each. The allowlist (config `guilds`) is unchanged.
 //   - Each linked player has a HOME server (table home_servers): where they linked, else (links from before batch
-//     21) the server flagged "main" in the config; /settings home_server changes it (approved servers they are in).
+//     21) the server flagged "main" in the config; the settings card changes it (approved servers they are in).
 //   - Battle reports are posted in every approved server where either player is a member (as before for copies);
 //     a player is pinged ONLY in their home server and only when they are a member there; every other copy pings
 //     nobody (allowed_mentions without users), so nobody is pinged twice. Copies stay in sync as before.
@@ -229,23 +229,11 @@ func decidedWhat(m *Match) string {
 	return "final: " + claimText(m, m.Report.Outcome)
 }
 
-// ---------------------------------------------------------------- /settings home_server
+// ---------------------------------------------------------------- the home server on the settings card
 
-var homeServerOption = &discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionString, Name: "home_server",
-	Description: "The server where battle reports ping you (pick one you're in)", Autocomplete: true}
-
-func init() {
-	for _, c := range commands {
-		if c.Name == "settings" {
-			c.Options = append(c.Options, homeServerOption)
-		}
-	}
-}
-
-// homeChoices: the approved servers user is a member of, for /settings home_server (names from the gateway).
-func (b *Bot) homeChoices(user, typed string) []*discordgo.ApplicationCommandOptionChoice {
+// homeChoices: the approved servers user is a member of (names from the gateway).
+func (b *Bot) homeChoices(user string) []*discordgo.ApplicationCommandOptionChoice {
 	var out []*discordgo.ApplicationCommandOptionChoice
-	typed = strings.ToLower(strings.TrimSpace(typed))
 	for _, g := range b.guildList() {
 		if !b.isMember(g.GuildID, user) {
 			continue
@@ -254,31 +242,25 @@ func (b *Bot) homeChoices(user, typed string) []*discordgo.ApplicationCommandOpt
 		if name == "" {
 			name = "Server …" + g.GuildID[max(0, len(g.GuildID)-4):]
 		}
-		if typed != "" && !strings.Contains(strings.ToLower(name), typed) && !strings.Contains(g.GuildID, typed) {
-			continue
-		}
+
 		out = append(out, choice(name, g.GuildID))
 	}
 	return out
 }
 
-// setHomeServer: /settings home_server:<id>. Returns the reply line ("" = nothing asked) and whether it was saved.
-func (b *Bot) setHomeServer(ctx context.Context, i *discordgo.InteractionCreate, opts []*discordgo.ApplicationCommandInteractionDataOption) (string, bool) {
-	raw := optString(opts, "home_server")
-	if raw == "" {
-		return "", false
-	}
+// setHomeServer saves server raw as the presser's home; the answer when it can't ("" = saved).
+func (b *Bot) setHomeServer(ctx context.Context, i *discordgo.InteractionCreate, raw string) string {
 	user := i.Member.User.ID
 	g := b.guild(raw)
 	if g == nil {
-		return "That isn't an approved FFC server. Pick one from the list.", false
+		return "That isn't an approved FFC server. Pick one from the list."
 	}
 	if raw != i.GuildID && !b.isMember(raw, user) {
-		return "You aren't a member of that server. Pick one you're in.", false
+		return "You aren't a member of that server. Pick one you're in."
 	}
 	if err := b.store.SetHome(ctx, user, raw, HomeFromUser); err != nil {
 		log.Printf("set home %s: %v", user, err)
-		return "Couldn't save your home server. Try again.", false
+		return "Couldn't save your home server. Try again."
 	}
-	return "", true
+	return ""
 }

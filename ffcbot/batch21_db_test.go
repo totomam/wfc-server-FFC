@@ -15,7 +15,7 @@ import (
 )
 
 // Batch 21 database tests (FFCBOT_TEST_PG): home-server pings, dispute routing, first decision wins, the mod-log
-// fan-out, head-mod gating, the home-server backfill and /settings home_server.
+// fan-out, head-mod gating, the home-server backfill and the home server menu.
 
 // gate21: the fake Discord with per-server membership and roles (GET /guilds/<g>/members/<u>).
 type gate21 struct {
@@ -535,42 +535,35 @@ func TestBatch21BackfillIdempotentPostgres(t *testing.T) {
 	}
 }
 
-// /settings home_server: approved servers you're in are offered; another one, or one you aren't in, is refused.
+// The home server menu on the settings card: approved servers you're in are offered; another one, or one you aren't in, is refused.
 func TestBatch21SettingsHomeServerPostgres(t *testing.T) {
 	b, g, fs, s := b21Bot(t)
 	ctx := context.Background()
 	g.take()
-	b.onInteraction(b.s, autocomplete(testMain, member("111"), "settings", focused(strOpt("home_server", ""))))
-	cs := choicesOf(t, g.take())
-	if len(cs) != 2 || cs[0] != [2]string{"FFC Main", testMain} || cs[1] != [2]string{"Offshoot", testOff} {
+	if cs := b.homeChoices("111"); len(cs) != 2 || cs[0].Name != "FFC Main" || cs[0].Value != testMain || cs[1].Name != "Offshoot" || cs[1].Value != testOff {
 		t.Fatal(cs)
 	}
 	g.absent[testOff+":333"] = true
-	b.onInteraction(b.s, autocomplete(testMain, member("333"), "settings", focused(strOpt("home_server", ""))))
-	if cs := choicesOf(t, g.take()); len(cs) != 1 || cs[0][1] != testMain {
+	if cs := b.homeChoices("333"); len(cs) != 1 || cs[0].Value != testMain {
 		t.Fatal("only servers you're in", cs)
-	}
-	b.onInteraction(b.s, autocomplete(testMain, member("111"), "settings", focused(strOpt("home_server", "off"))))
-	if cs := choicesOf(t, g.take()); len(cs) != 1 || cs[0][1] != testOff {
-		t.Fatal("typed filter", cs)
 	}
 	// Default: the legacy main server (no row yet).
 	b.onInteraction(b.s, slash(testOff, member("111"), "settings"))
 	if out := g.out21(); !strings.Contains(out, "Home server: FFC Main") || !strings.Contains(out, `"flags":64`) {
 		t.Fatal(out)
 	}
-	b.onInteraction(b.s, slash(testMain, member("111"), "settings", strOpt("home_server", testOff)))
+	b.onInteraction(b.s, selectMenu(testMain, member("111"), "ux:st:home:111", true, testOff))
 	if out := g.out21(); !strings.Contains(out, "**Saved.**") || !strings.Contains(out, "Home server: Offshoot") {
 		t.Fatal(out)
 	}
 	if gid, src, _ := s.Home(ctx, "111"); gid != testOff || src != HomeFromUser {
 		t.Fatal(gid, src)
 	}
-	b.onInteraction(b.s, slash(testMain, member("333"), "settings", strOpt("home_server", testOff)))
+	b.onInteraction(b.s, selectMenu(testMain, member("333"), "ux:st:home:333", true, testOff))
 	if out := g.out21(); !strings.Contains(out, "You aren't a member of that server") {
 		t.Fatal(out)
 	}
-	b.onInteraction(b.s, slash(testMain, member("333"), "settings", strOpt("home_server", "123456789012345678")))
+	b.onInteraction(b.s, selectMenu(testMain, member("333"), "ux:st:home:333", true, "123456789012345678"))
 	if out := g.out21(); !strings.Contains(out, "isn't an approved FFC server") {
 		t.Fatal(out)
 	}

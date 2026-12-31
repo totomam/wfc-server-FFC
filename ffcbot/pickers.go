@@ -151,8 +151,7 @@ func (b *Bot) autocompletePickers(i *discordgo.InteractionCreate, g *GuildConfig
 		if CanRunTournament(g, i.Member) {
 			out = b.tPlayerChoices(ctx, g, typed)
 		}
-	case "settings  home_server": // batch 21: equal21.go (no subcommand)
-		out = b.homeChoices(i.Member.User.ID, typed)
+
 	case "tournament bracket tournament":
 		out = b.tournamentChoices(ctx, g, typed)
 	case "tournament-admin export tournament", "tournament-admin manage tournament", "tournament-admin set-result tournament":
@@ -175,8 +174,7 @@ func (b *Bot) autocompletePickers(i *discordgo.InteractionCreate, g *GuildConfig
 		}
 	case "mod tier-set tier":
 		out = b.tierLabelChoices(typed)
-	case "unlink  friend_code", "settings  unlink": // batch 29: /settings unlink
-		out = b.unlinkChoices(ctx, i.Member.User.ID, typed)
+
 	case "mod unlink-player friend_code": // batch 55 (U26): that player's games, then "All their games"
 		if who := optNamedRaw(opts, "user"); CanModerate(g, i.Member) && who != "" {
 			out = UnlinkPlayerChoices(b.unlinkChoices(ctx, who, typed), typed)

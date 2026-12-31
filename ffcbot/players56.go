@@ -509,7 +509,7 @@ func (b *Bot) loadSettingsView(ctx context.Context, user, head string) (settings
 		}
 		v.HomeAway = !b.isMember(gid, user)
 	}
-	v.Servers = b.homeChoices(user, "")
+	v.Servers = b.homeChoices(user)
 	if ps, err := b.api.Profiles(ctx, user); err != nil {
 		log.Printf("settings %s: profiles: %v", user, err)
 		v.GamesErr = true
@@ -627,8 +627,7 @@ func (b *Bot) onSettingsComponent(i *discordgo.InteractionCreate, g *GuildConfig
 			b.goTiers() // the role follows within seconds (and at every check)
 		}
 	case "home":
-		if refused, _ := b.setHomeServer(ctx, i, []*discordgo.ApplicationCommandInteractionDataOption{
-			{Name: "home_server", Type: discordgo.ApplicationCommandOptionString, Value: value}}); refused != "" {
+		if refused := b.setHomeServer(ctx, i, value); refused != "" {
 			head = refused
 		}
 	case "tnon", "tnoff": // batch 59 (P2): tourn59.go
@@ -653,7 +652,7 @@ func (b *Bot) onSettingsComponent(i *discordgo.InteractionCreate, g *GuildConfig
 	b.fillSettingsCard(i, head)
 }
 
-// unlinkOwnPrompt asks user, who has n games, before p is unlinked (the settings card's menu and /settings unlink).
+// unlinkOwnPrompt asks user, who has n games, before p is unlinked (the settings card's menu).
 func unlinkOwnPrompt(p Profile, user string, n int) (string, []discordgo.MessageComponent) {
 	last := ""
 	if n == 1 {
@@ -688,7 +687,7 @@ func (b *Bot) unlinkOwn(ctx context.Context, user, profile string) string {
 	return b.unlinkProfile(ctx, user, p, len(ps))
 }
 
-// unlinkProfile: unlinks p (one of the player's n games) and says so (batch 29's /settings unlink, unchanged).
+// unlinkProfile: unlinks p (one of the player's n games) and says so.
 func (b *Bot) unlinkProfile(ctx context.Context, user string, p *Profile, n int) string {
 	if p.Banned {
 		return BannedUnlinkText // batch 100: the bot knows a ban by the linked game

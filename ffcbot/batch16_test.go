@@ -50,10 +50,6 @@ func TestAPICommandsDeferFirst(t *testing.T) {
 		t.Fatal(sentText(calls))
 	}
 	fs.answers["/api/ffc/bot/profiles"] = answer(200, `{"profiles":[{"profile_id":5,"discord_id":"1","name":"Nate","friend_code":"123456789012"}]}`)
-	b.onInteraction(b.s, slash(testMain, member("1"), "unlink", strOpt("friend_code", "999")))
-	if calls := fd.take(); !deferKind(t, calls) || !strings.Contains(sentText(calls), "None of your linked games") {
-		t.Fatal(sentText(calls))
-	}
 	// /code answers publicly: a public defer, then the edit.
 	b.cool.Reset()
 	b.onInteraction(b.s, slash(testMain, member("1"), "code"))
@@ -246,7 +242,7 @@ func TestCommandList(t *testing.T) {
 		"mod":        "unlink-player,rating,tier-set,tier-remove,tier-image,match,restore,tournament,setup,bot,player", // batch 54: + setup, bot; batch 57: + player
 		"admin":      "export,mod-role",                                                                                // batch 54: only the owner's
 		"tournament": "join,leave,bracket,next-set", "profile": "player,versus", "help": "topic,error",
-		"settings": "hide_from_leaderboard,unlink,forget_me,home_server"} {
+		"settings": "", "leaderboard": "scope,tier", "vivo": "name"} {
 		if got := subs(byName[n].Options); got != want {
 			t.Fatalf("/%s: %s, want %s", n, got, want)
 		}

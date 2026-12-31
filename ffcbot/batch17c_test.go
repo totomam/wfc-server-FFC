@@ -200,11 +200,10 @@ func TestPickersRestoreAndUnlink(t *testing.T) {
 			t.Fatal(cs)
 		}
 	}
-	// /unlink: your own profiles, the friend code as the value.
+	// Unlinking: the player's profiles, the friend code as the value.
 	fs.answers["/api/ffc/bot/profiles"] = answer(200, `{"profiles":[{"profile_id":5,"discord_id":"111","name":"Nate","friend_code":"123456789012"},
 		{"profile_id":6,"discord_id":"111","name":"Alt","friend_code":"210987654321"}]}`)
-	b.onInteraction(b.s, autocomplete(testMain, member("111"), "unlink", focused(strOpt("friend_code", "alt"))))
-	if cs := choicesOf(t, fd.take()); len(cs) != 1 || cs[0][1] != "210987654321" || cs[0][0] != "Alt · 210987 654321" {
+	if cs := b.unlinkChoices(t.Context(), "111", "alt"); len(cs) != 1 || cs[0].Value != "210987654321" || cs[0].Name != "Alt · 210987 654321" {
 		t.Fatal(cs)
 	}
 	if r := fs.take(); len(r) != 1 || !strings.Contains(r[0], "discord_id=111") && !strings.Contains(r[0], "profiles") {
