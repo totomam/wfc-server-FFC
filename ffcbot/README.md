@@ -1515,7 +1515,12 @@ edited move to the new text at the first use after an update (`UpdateWiFiTexts`)
 - **Every rule is a setting** (`tournament_rules.go`): a new tournament has 5 days per set and otherwise the usual rules; **More options…** on the create and edit card has the rest in
   groups. `tOptions` is the one list: its label, values, limits, how it is typed, and what the cards say when it isn't usual. Edits, the change list and Undo go through it, so a new
   setting is one entry (and a field of `TRules`, column `tournaments.rules`, where the zero value is the usual rule: tournaments of before keep theirs).
-- With **Who starts it: It starts by itself** a tournament starts (or opens check-in) once, at its start time or else its sign-up deadline (meta `auto_start:<tournament>`); if it can't, the mods get a note.
+- With **Who starts it: It starts by itself** a tournament starts at its start time, or else its sign-up deadline; check-in opens that much earlier and closes the sign-ups
+  (`TConfSnap.schedule` is the one place for the times that are shown). Only a time that was ahead when it was set counts (`auto_from`: an edit of it, or the undo of a start). If it
+  can't start, the mods get a note, once (meta `auto_start:<tournament>`).
+- The undo of a start, a check-in or a cancel takes back the bracket and the state only (`restoreFull`): who left since stays out, people and settings that came since stay. An undo
+  without any effect is refused and stays usable (`undoTournamentLines`).
+- A set that was decided before the best of was edited keeps the one it was played with (`TMatch.Bo`).
 - `/mod tournament`: only `create` (its one option is the name; the card asks the rest), `manage` and `export`. `start`, `forfeit`, `set-result`, `next-round` and `cancel`
   are gone: the card does all of it. A Discord that still shows them gets the card (`goneTournamentSubs`). Menus with more than 25 players or sets have pages.
 
