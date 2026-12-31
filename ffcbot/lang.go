@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -154,6 +155,9 @@ func (b *Bot) inJapanese(i *discordgo.InteractionCreate) bool {
 func (b *Bot) noteLang(i *discordgo.InteractionCreate) {
 	if b.cfg().JapaneseOff || b.store == nil || i.Locale == "" {
 		return
+	}
+	if i.Type == discordgo.InteractionMessageComponent && strings.HasPrefix(i.MessageComponentData().CustomID, "forget:") {
+		return // Delete my data: this press must not save it again
 	}
 	user := i.Member.User.ID
 	is := b.memberLangOf(user)

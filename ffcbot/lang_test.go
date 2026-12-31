@@ -253,3 +253,35 @@ func TestJapaneseOnMatchPostsPostgres(t *testing.T) {
 		t.Fatal("a line although there is nothing to do")
 	}
 }
+
+// Delete my data leaves nothing of the language: the same press must not save it again.
+func TestDeletedDataForgetsLanguagePostgres(t *testing.T) {
+	b, rd, fs, s := bot17b(t)
+	ctx := context.Background()
+	const user = "731900000000000202"
+	fs.answers["/api/ffc/bot/profiles"] = answer(200, `{"profiles":[]}`)
+	if err := b.saveLang(ctx, user, memberLang{langJA, false}); err != nil {
+		t.Fatal(err)
+	}
+	press := func(answer string) string {
+		b.onInteraction(b.s, inLocale(b31Prompt(testMain, member(user), "forget:"+user+":"+answer), discordgo.Japanese))
+		return b55Calls(rd.take())
+	}
+	kept := func() bool {
+		all, err := s.MemberLangs(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, ok := all[user]
+		return ok
+	}
+	if press("no"); !kept() {
+		t.Fatal("gone without a deletion")
+	}
+	if out := press("yes"); !strings.Contains(out, "your FFC BOT data is deleted") {
+		t.Fatal(out)
+	}
+	if kept() || b.memberLangOf(user) != (memberLang{}) {
+		t.Fatal("the language is still kept")
+	}
+}
