@@ -424,9 +424,9 @@ func (b *Bot) lfbRole(ctx context.Context, guildID string, create bool) string {
 		}
 	}
 	stored, _ := b.store.Meta(ctx, "lfb_role:"+guildID)
-	name, modRole := b.cfg().LFBPingRole(), ""
+	name, modRoles := b.cfg().LFBPingRole(), []string(nil)
 	if g := b.guild(guildID); g != nil {
-		modRole = g.ModRole
+		modRoles = g.AllModRoles()
 	}
 	var byName *discordgo.Role
 	for _, r := range roles {
@@ -434,7 +434,7 @@ func (b *Bot) lfbRole(ctx context.Context, guildID string, create bool) string {
 			plain(r)
 			return stored
 		}
-		if r.Name == name && byName == nil && !r.Managed && r.ID != modRole && r.Permissions&^everyone == 0 { // batch 168: only a plain role, everybody can get it
+		if r.Name == name && byName == nil && !r.Managed && !slices.Contains(modRoles, r.ID) && r.Permissions&^everyone == 0 { // batch 168: only a plain role, everybody can get it
 			byName = r
 		}
 	}

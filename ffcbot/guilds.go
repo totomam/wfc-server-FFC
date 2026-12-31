@@ -35,7 +35,13 @@ func Merge(g GuildConfig, s GuildSettings) GuildConfig {
 	g.LeaderboardChannel = pick(s.LeaderboardChannel, g.LeaderboardChannel)
 	g.ModQueueChannel = pick(s.ModQueueChannel, g.ModQueueChannel)
 	g.TournamentChannel = pick(s.TournamentChannel, g.TournamentChannel)
-	g.ModRole = pick(s.ModRole, g.ModRole)
+	if s.ModRoles != "" { // batch 199: the whole list
+		g.setModRoles(strings.Split(s.ModRoles, ","))
+	} else if s.ModRole != "" {
+		g.setModRoles([]string{s.ModRole})
+	} else {
+		g.setModRoles(g.AllModRoles())
+	}
 	g.WeeklyScope = pick(s.WeeklyScope, g.WeeklyScope)
 	g.LogChannel = pick(s.LogChannel, g.LogChannel)
 	return g
@@ -163,7 +169,7 @@ func (b *Bot) leaveWithNote(g *discordgo.GuildCreate) {
 // setupChangesMods (batch 54): the setup options change who is a mod (mod_role, or the old head_mod_role).
 func setupChangesMods(opts []*discordgo.ApplicationCommandInteractionDataOption) bool {
 	for _, o := range opts {
-		if o != nil && (o.Name == "mod_role" || o.Name == "head_mod_role") {
+		if o != nil && (o.Name == "mod_role" || o.Name == modRoleRemove || o.Name == "head_mod_role") {
 			return true
 		}
 	}
@@ -203,6 +209,10 @@ func (b *Bot) cmdSetup(i *discordgo.InteractionCreate, g *GuildConfig, opts []*d
 			b.replyEphemeral(i, BotRoleModText)
 			return
 		}
+		if _, no := changedModRoles(b.savedGuild(g), optRoleNamed(opts, "mod_role"), optRoleNamed(opts, modRoleRemove)); no != "" {
+			b.replyEphemeral(i, no)
+			return
+		}
 	}
 	if create, _ := optBool(opts, "create_channels"); create { // batch 18: setup_channels.go
 		if len(opts) > 1 {
@@ -237,8 +247,11 @@ func (b *Bot) cmdSetup(i *discordgo.InteractionCreate, g *GuildConfig, opts []*d
 			set.ModQueueChannel = optID(o)
 		case "tournament_channel":
 			set.TournamentChannel = optID(o)
-		case "mod_role":
-			set.ModRole = optID(o)
+		case "mod_role", modRoleRemove:
+			roles, _ := changedModRoles(b.savedGuild(g), optRoleNamed(opts, "mod_role"), optRoleNamed(opts, modRoleRemove))
+			if len(roles) > 0 {
+				set.ModRole, set.ModRoles = roles[0], strings.Join(roles, ",")
+			}
 		case "weekly_scope":
 			if v, ok := o.Value.(string); ok && (v == ScopeGlobal || v == ScopeServer) {
 				set.WeeklyScope = v
@@ -292,14 +305,21 @@ func (b *Bot) cmdSetup(i *discordgo.InteractionCreate, g *GuildConfig, opts []*d
 	line17b := b.setup17b(i, g, opts) // batch 17b: hooks17b.go
 	var comps []discordgo.MessageComponent
 	seen := ""
-	if set.ModRole != "" {
-		sees, changed := b.openModChannels(ctx, &cur, set.ModRole)
-		text += ModRoleText(set.ModRole, sees)
+	if role := optRoleNamed(opts, "mod_role"); role != "" {
+		sees, changed := b.openModChannels(ctx, &cur, role)
+		text += ModRoleText(role, sees)
 		if changed {
 			seen = " That role can see " + channelList(sees) + " now."
 		}
 	}
-	if set.ModRole != "" && len(opts) == 1 { // /admin mod-role
+	if role := optRoleNamed(opts, modRoleRemove); role != "" {
+		if text != "" && !strings.HasSuffix(text, "\n") {
+			text += "\n"
+		}
+		text += "**<@&" + role + ">** isn't a mod role any more. What it can see in your channels didn't change."
+	}
+	if setupChangesMods(opts) && len(opts) <= 2 { // /admin mod-role
+		text += "\nMods here: " + roleMentions(cur.AllModRoles(), "and") + ", and Administrators."
 		text += SetupWarnings(cur) + b.setupNotes(&cur)
 	} else {
 		var summary string
@@ -321,7 +341,14 @@ func setupChanges(opts []*discordgo.ApplicationCommandInteractionDataOption) str
 		case discordgo.ApplicationCommandOptionRole:
 			v = "<@&" + optID(o) + ">"
 		}
-		out = append(out, "`"+o.Name+"` → "+v)
+		switch o.Name {
+		case "mod_role":
+			out = append(out, "mod role added: "+v)
+		case modRoleRemove:
+			out = append(out, "mod role removed: "+v)
+		default:
+			out = append(out, "`"+o.Name+"` → "+v)
+		}
 	}
 	return strings.Join(out, ", ")
 }

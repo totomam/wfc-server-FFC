@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -404,6 +405,12 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 			b.cmdMod(i, g, d)
 		case "setup":
 			b.cmdSetup(i, g, d.Options)
+		case adminSubModRole: // /admin mod-role without a pick (unwrapAdmin)
+			if !b.canSetModRole(g, i.Member) {
+				b.replyEphemeral(i, ModRoleOwnerText)
+				return
+			}
+			b.replyEphemeral(i, ModRolesText(b.savedGuild(g)))
 		case "tournament":
 			b.cmdTournament(i, g, d, false)
 		case "tournament-admin":
@@ -2434,10 +2441,10 @@ func onlyModsText(g *GuildConfig) string {
 	if g == nil || g.ModRole == "" {
 		return "This server has no mod role yet, so only its Administrators can do that. They can set one with `/admin mod-role`."
 	}
-	return "Only members with the <@&" + g.ModRole + "> role can do that. Ask an admin of this server for it."
+	return "Only members with the " + roleMentions(g.AllModRoles(), "or") + " role can do that. Ask an admin of this server for it."
 }
 
-// dropDeletedModRole: g (a copy) without a mod role that isn't in the server any more, as far as the gateway knows.
+// dropDeletedModRole: g (a copy) without the mod roles that aren't in the server any more, as far as the gateway knows.
 func (b *Bot) dropDeletedModRole(g *GuildConfig) {
 	if g == nil || g.ModRole == "" || b.s == nil || b.s.State == nil {
 		return
@@ -2445,8 +2452,8 @@ func (b *Bot) dropDeletedModRole(g *GuildConfig) {
 	if sg, err := b.s.State.Guild(g.GuildID); err == nil {
 		b.s.State.RLock()
 		defer b.s.State.RUnlock()
-		if len(sg.Roles) > 0 && roleByID(sg.Roles, g.ModRole) == nil {
-			g.ModRole = ""
+		if len(sg.Roles) > 0 {
+			g.setModRoles(slices.DeleteFunc(g.AllModRoles(), func(r string) bool { return roleByID(sg.Roles, r) == nil }))
 		}
 	}
 }

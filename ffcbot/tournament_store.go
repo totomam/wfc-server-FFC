@@ -528,11 +528,12 @@ type GuildSettings struct {
 	ChampionRole, ChampionHolder                    string
 	WeeklyScope                                     string // "", "global" or "server" (/setup)
 	LogChannel                                      string // mod log (/setup)
+	ModRoles                                        string // batch 199: every mod role, with commas ("" = only ModRole, or the file)
 }
 
 func (s *Store) AllGuildSettings(ctx context.Context) (map[string]GuildSettings, error) {
 	rows, err := s.pool.Query(ctx, `SELECT guild_id, links_channel, battle_channel, leaderboard_channel, modqueue_channel,
-		tournament_channel, mod_role, champion_role, champion_holder, weekly_scope, log_channel FROM guild_settings`)
+		tournament_channel, mod_role, champion_role, champion_holder, weekly_scope, log_channel, mod_roles FROM guild_settings`)
 	if err != nil {
 		return nil, err
 	}
@@ -541,7 +542,7 @@ func (s *Store) AllGuildSettings(ctx context.Context) (map[string]GuildSettings,
 	for rows.Next() {
 		var g GuildSettings
 		if err := rows.Scan(&g.GuildID, &g.LinksChannel, &g.BattleChannel, &g.LeaderboardChannel, &g.ModQueueChannel,
-			&g.TournamentChannel, &g.ModRole, &g.ChampionRole, &g.ChampionHolder, &g.WeeklyScope, &g.LogChannel); err != nil {
+			&g.TournamentChannel, &g.ModRole, &g.ChampionRole, &g.ChampionHolder, &g.WeeklyScope, &g.LogChannel, &g.ModRoles); err != nil {
 			return nil, err
 		}
 		out[g.GuildID] = g
@@ -552,7 +553,7 @@ func (s *Store) AllGuildSettings(ctx context.Context) (map[string]GuildSettings,
 // SetGuildChannels stores /setup values; empty arguments keep what was stored.
 func (s *Store) SetGuildChannels(ctx context.Context, g GuildSettings, by string) error {
 	_, err := s.pool.Exec(ctx, `INSERT INTO guild_settings (guild_id, links_channel, battle_channel, leaderboard_channel,
-		modqueue_channel, tournament_channel, mod_role, weekly_scope, updated_by, updated_at, log_channel) VALUES ($1, $2, $3, $4, $5, $6, $7, $9, $8, now(), $10)
+		modqueue_channel, tournament_channel, mod_role, weekly_scope, updated_by, updated_at, log_channel, mod_roles) VALUES ($1, $2, $3, $4, $5, $6, $7, $9, $8, now(), $10, $11)
 		ON CONFLICT (guild_id) DO UPDATE SET
 		links_channel = COALESCE(NULLIF(EXCLUDED.links_channel, ''), guild_settings.links_channel),
 		battle_channel = COALESCE(NULLIF(EXCLUDED.battle_channel, ''), guild_settings.battle_channel),
@@ -560,11 +561,12 @@ func (s *Store) SetGuildChannels(ctx context.Context, g GuildSettings, by string
 		modqueue_channel = COALESCE(NULLIF(EXCLUDED.modqueue_channel, ''), guild_settings.modqueue_channel),
 		tournament_channel = COALESCE(NULLIF(EXCLUDED.tournament_channel, ''), guild_settings.tournament_channel),
 		mod_role = COALESCE(NULLIF(EXCLUDED.mod_role, ''), guild_settings.mod_role),
+		mod_roles = COALESCE(NULLIF(EXCLUDED.mod_roles, ''), guild_settings.mod_roles),
 		weekly_scope = COALESCE(NULLIF(EXCLUDED.weekly_scope, ''), guild_settings.weekly_scope),
 		log_channel = COALESCE(NULLIF(EXCLUDED.log_channel, ''), guild_settings.log_channel),
 		updated_by = EXCLUDED.updated_by, updated_at = now()`,
 		g.GuildID, g.LinksChannel, g.BattleChannel, g.LeaderboardChannel, g.ModQueueChannel, g.TournamentChannel, g.ModRole, by,
-		g.WeeklyScope, g.LogChannel)
+		g.WeeklyScope, g.LogChannel, g.ModRoles)
 	return err
 }
 

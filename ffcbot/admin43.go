@@ -38,9 +38,10 @@ var adminCommand = &discordgo.ApplicationCommand{
 	Name: "admin", Description: "Who is a mod, and the full data export", DefaultMemberPermissions: &permAdminOnly,
 	Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "export", Description: "Download all ratings and matches as CSV files"},
-		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: adminSubModRole, Description: "Set this server's mod role (who is a mod)",
+		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: adminSubModRole, Description: "Who is a mod here: show, add or remove a mod role",
 			Options: []*discordgo.ApplicationCommandOption{
-				{Type: discordgo.ApplicationCommandOptionRole, Name: "role", Description: "The mod role", Required: true},
+				{Type: discordgo.ApplicationCommandOptionRole, Name: "add", Description: "One more role whose members are mods"},
+				{Type: discordgo.ApplicationCommandOptionRole, Name: "remove", Description: "A role whose members are no longer mods"},
 			}},
 	},
 }
@@ -257,9 +258,12 @@ func unwrapAdmin(d discordgo.ApplicationCommandInteractionData) (discordgo.Appli
 		nd.Name = "setup"
 		nd.Options = nil
 		for _, x := range o.Options {
-			if x.Name == "role" {
-				nd.Options = []*discordgo.ApplicationCommandInteractionDataOption{{Name: "mod_role", Type: discordgo.ApplicationCommandOptionRole, Value: x.Value}}
+			if name := map[string]string{"add": "mod_role", "role": "mod_role", "remove": modRoleRemove}[x.Name]; name != "" { // "role": before batch 199
+				nd.Options = append(nd.Options, &discordgo.ApplicationCommandInteractionDataOption{Name: name, Type: discordgo.ApplicationCommandOptionRole, Value: x.Value})
 			}
+		}
+		if len(nd.Options) == 0 {
+			nd.Name = adminSubModRole
 		}
 		return nd, true
 	case o.Type == discordgo.ApplicationCommandOptionSubCommand && adminSubs[o.Name]:
