@@ -6,7 +6,7 @@ import (
 	"wwfc/ffcmatch"
 )
 
-// Batch 199 (owner, a test): the seer. Against the players of battle_bot_seer_hosts, and nobody else, the AI plans with the random
+// Batch 200 (owner, a test): the seer. Against the players of battle_bot_seer_hosts, and nobody else, the AI plans with the random
 // numbers the battle is going to use (ffc_replay 1.22, level "seer"). No player can see those, so it is no fair opponent: it plays under a
 // name of its own, and battle_bot_level cannot turn it on for everybody. It always brings one S+ team and rests no vivosaur.
 

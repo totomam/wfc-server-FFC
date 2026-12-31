@@ -32,7 +32,7 @@ var (
 // Fielded keeps the three the bot brought into a battle with host.
 func Fielded(host uint32, three [3]int) {
 	if Seer(host) {
-		return // batch 199: it rests nobody
+		return // batch 200: it rests nobody
 	}
 	n := ffcmatch.GetConfig().BattleBotSameMax()
 	fieldedMu.Lock()

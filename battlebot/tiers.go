@@ -189,7 +189,7 @@ func tierTeam(host uint32, rng *rand.Rand, anyone bool) (Team, bool) {
 // tier, or the file has no such team, or battle_bot_tier_teams is off.
 func SameTier(host uint32, five [5]int, ready Team, rng *rand.Rand) (t Team, extras [2]Extra, ok bool) {
 	if Seer(host) {
-		return t, extras, false // batch 199: always its own team
+		return t, extras, false // batch 200: always its own team
 	}
 	tier := TierOf(five[:]...)
 	if tier == "" || tier == TierOf(ready.Lobby[:]...) {

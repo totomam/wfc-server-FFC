@@ -299,7 +299,7 @@ relay), `relay/bot.go` + `relay/bot_ai.go` (the bot itself, side 1). Everything 
   battles in a row, over friend battles, rematches and Battle with Anyone. At the limit it rests for one battle: the bot takes a team
   with three others and picks from them (`battlebot/repeat.go`). A team file with too few others lets the fewest play once more.
   Kept in memory only, for 7 days: a restart forgets it. The log says "resting" with a friend battle's pick.
-- `battle_bot_seer_hosts` (batch 199, a test; [] = nobody, read live): only against these host profile ids the bot is the "seer"
+- `battle_bot_seer_hosts` (batch 200, a test; [] = nobody, read live): only against these host profile ids the bot is the "seer"
   (`battlebot/seer.go`): it knows the battle's coming random numbers, always brings the same S+ team and is named "Seer Bot" in the
   battle. Not a fair opponent, so never for everybody: `battle_bot_level` does not take "seer". Needs ffc_replay 1.22 (an older one plays
   "hard" instead, with a warning at each move). Records say `battle_bot_level: seer`: leave them out of win rates. A match that has

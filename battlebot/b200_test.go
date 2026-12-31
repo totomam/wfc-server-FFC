@@ -8,7 +8,7 @@ import (
 	"wwfc/ffcmatch"
 )
 
-// Batch 199: the seer plays the listed players only.
+// Batch 200: the seer plays the listed players only.
 func TestSeerOnlyForListedHosts(t *testing.T) {
 	const listed, other, bot = 1900000101, 1900000102, 999000001
 	rng := rand.New(rand.NewSource(1))

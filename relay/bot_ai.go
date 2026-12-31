@@ -462,7 +462,7 @@ func (d *aiDriver) do(op aiOp) error {
 		for try := 1; errors.Is(err, errAI) && try <= aiRetries; try++ {
 			again := "easy"
 			if d.level == battlebot.SeerLevel && try == 1 {
-				again = battlebot.DefaultLevel // batch 199: an ffc_replay before 1.22 does not know the seer
+				again = battlebot.DefaultLevel // batch 200: an ffc_replay before 1.22 does not know the seer
 			}
 			logging.Warn("RELAY", "battle bot", err.Error()+"; asking again for level", again)
 			d.askedAgain()

@@ -56,7 +56,7 @@ func TestBattleBotRealAI(t *testing.T) {
 		defer log.SetOutput(io.Discard)
 	}
 	var seerHosts []uint32
-	if os.Getenv("FFC_BOT_TEST_SEER") != "" { // batch 199: the host of this test meets the seer (ffc_replay 1.22)
+	if os.Getenv("FFC_BOT_TEST_SEER") != "" { // batch 200: the host of this test meets the seer (ffc_replay 1.22)
 		seerHosts = []uint32{600000140}
 	}
 	setBotTimingForTest(t)
