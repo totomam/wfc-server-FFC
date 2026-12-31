@@ -25,7 +25,7 @@ const (
 var panelOption = &discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionChannel, Name: "panel",
 	Description: "Get started panel: how to join, with buttons", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}}
 
-// PanelMessage: the panel post (an embed, buttons, no pings). Batch 29 (owner: "I like all your suggestions"): the
+// PanelMessage: the panel post (an embed, buttons, no pings). Batch 29: the
 // panel lives in #start-here and carries the live status line ("N online · M battling", the separate status embed is
 // optional now) and a Leaderboard button; no emoji. statusLine "" = not known yet (left out). No season line: see
 // PanelMessageSeason.

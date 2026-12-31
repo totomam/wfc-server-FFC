@@ -189,6 +189,10 @@ func TestUndoCancelWithTournamentsOffPostgres(t *testing.T) {
 	if err := s.CreateTournament(ctx, tr); err != nil {
 		t.Fatal(err)
 	}
+	tr.State = TStateCancelled // a new one is always open
+	if err := s.SaveTournament(ctx, tr); err != nil {
+		t.Fatal(err)
+	}
 	was := *tr
 	was.State = TStateSignup
 	g := *b.guild(testMain)
