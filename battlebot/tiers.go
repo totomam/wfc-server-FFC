@@ -188,6 +188,9 @@ func tierTeam(host uint32, rng *rand.Rand, anyone bool) (Team, bool) {
 // SameTier is a team of the tier of five, the vivosaurs host has just shown, to bring instead of ready. ok = false: ready is of that
 // tier, or the file has no such team, or battle_bot_tier_teams is off.
 func SameTier(host uint32, five [5]int, ready Team, rng *rand.Rand) (t Team, extras [2]Extra, ok bool) {
+	if Seer(host) {
+		return t, extras, false // batch 199: always its own team
+	}
 	tier := TierOf(five[:]...)
 	if tier == "" || tier == TierOf(ready.Lobby[:]...) {
 		return t, extras, false

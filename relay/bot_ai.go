@@ -460,12 +460,16 @@ func (d *aiDriver) do(op aiOp) error {
 		// Batch 122: on a busy host even the AI's quick move can come too late, and it answers an error. The process is
 		// fine and keeps no state between questions, so ask again, for an easy move with all the time there is.
 		for try := 1; errors.Is(err, errAI) && try <= aiRetries; try++ {
-			logging.Warn("RELAY", "battle bot", err.Error()+"; asking again for an easy move")
+			again := "easy"
+			if d.level == battlebot.SeerLevel && try == 1 {
+				again = battlebot.DefaultLevel // batch 199: an ffc_replay before 1.22 does not know the seer
+			}
+			logging.Warn("RELAY", "battle bot", err.Error()+"; asking again for level", again)
 			d.askedAgain()
 			d.mu.Lock()
 			d.asked++
 			d.mu.Unlock()
-			if lines, err = d.sim.Do(map[string]any{"op": "choose", "side": botSide, "level": "easy",
+			if lines, err = d.sim.Do(map[string]any{"op": "choose", "side": botSide, "level": again,
 				"time_ms": thinkTime(d.timeout, 1).Milliseconds()}, d.timeout); err != nil {
 				return err
 			}

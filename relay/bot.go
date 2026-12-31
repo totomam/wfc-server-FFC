@@ -185,11 +185,11 @@ func (r *Relay) ExpectBot(cookie uint32, hostPid uint32, hostIP net.IP, reg xpla
 	p := &pair{pidA: hostPid, pidB: botPid, regA: reg, regB: xplay.US, created: time.Now(), cookie: cookie, hasCookie: true,
 		ipA: append(net.IP(nil), hostIP...)}
 	b := &botSession{r: r, p: p, m: m, rng: rng, started: time.Now(), maxBattles: c.BattleBotBattlesPerSession(),
-		team: team, level: battlebot.Level(), person: person}
+		team: team, level: battlebot.LevelFor(hostPid), person: person}
 	if person != nil {
 		b.level, b.maxBattles = personLevel, personBattles
 	}
-	b.ai = newAIDriver(b.level, team, extras, battlebot.SeatName(botPid, reg == xplay.JP), c.BattleBotDecision(), reg == xplay.JP, person != nil)
+	b.ai = newAIDriver(b.level, team, extras, battlebot.SeatNameFor(hostPid, botPid, reg == xplay.JP), c.BattleBotDecision(), reg == xplay.JP, person != nil)
 	p.bot = b
 	r.expect(p)
 	r.mu.Lock()
@@ -509,7 +509,7 @@ func (b *botSession) startBattle(out *[]outPacket, setup []byte) {
 		b.ai.reset()
 	}
 	if b.person == nil {
-		attack := rand.Intn(100) < ffcmatch.GetConfig().BattleBotAttackRules
+		attack := b.level != battlebot.SeerLevel && rand.Intn(100) < ffcmatch.GetConfig().BattleBotAttackRules
 		b.ai.attackRules.Store(attack)
 		b.ai.fight(true)
 		if rc := b.p.rec; rc != nil && len(rc.botAttack) < 64 {
