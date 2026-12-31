@@ -378,7 +378,7 @@ func (b *Bot) contestPing(ctx context.Context, m *Match, me, other string) {
 		if p.Kind != "battle" || p.GuildID != home || p.MessageID == "" {
 			continue
 		}
-		if _, err := b.postMessage(p.ChannelID, &discordgo.MessageSend{Content: ContestPingText(m, other, b.displayName(home, me)),
+		if _, err := b.postMessage(p.ChannelID, &discordgo.MessageSend{Content: ContestPingText(m, other, escapeName(b.displayName(home, me))),
 			AllowedMentions: &discordgo.MessageAllowedMentions{Users: []string{other}},
 			Reference:       &discordgo.MessageReference{MessageID: p.MessageID, ChannelID: p.ChannelID, GuildID: home, FailIfNotExists: boolPtr(false)}}); err != nil {
 			log.Printf("contest %d: ping: %v", m.ID, err)

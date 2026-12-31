@@ -106,3 +106,27 @@ func TestOpponentsPointsOnlyInSwiss(t *testing.T) {
 		}
 	}
 }
+
+// A set that is played again from the start keeps that, also when an earlier set is changed and changed back in between: its battles
+// from before never count again.
+func TestPlayAgainStaysAfterEarlierChange(t *testing.T) {
+	s := start198(FormatDoubleElim, 4)
+	SetResult(s.Ms[0], 2, 0, "play")
+	SetResult(s.Ms[1], 2, 0, "play")
+	s = s.forward()
+	a, b := s.Ms[2].A, s.Ms[2].B
+	SetResult(s.Ms[2], 2, 0, "play")
+	s = plan198(t, s.forward(), opReplay(2))
+	from := s.Ms[2].CountsFrom
+	if from.IsZero() || s.Ms[2].State != TMPlayable {
+		t.Fatal(dump198(s))
+	}
+	s = plan198(t, s, opResult(0, 0, 2, "mod:9"))
+	if samePair(s.Ms[2].A, s.Ms[2].B, a, b) {
+		t.Fatal(dump198(s))
+	}
+	s = plan198(t, s, opResult(0, 2, 0, "mod:9"))
+	if m := s.Ms[2]; !samePair(m.A, m.B, a, b) || m.State != TMPlayable || !m.CountsFrom.Equal(from) {
+		t.Fatal(m.CountsFrom, dump198(s))
+	}
+}

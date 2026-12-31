@@ -144,7 +144,7 @@ func TestCorrectionPreviewPostgres(t *testing.T) {
 		t.Fatal(out)
 	}
 	// Confirm takes it out and replays (the Yes of a prompt from before batch 198 does the same).
-	b.onInteraction(b.s, button(testMain, mod, strings.Replace(strings.TrimSuffix(ids[0], ClaimDNF)+"-", "cf:s:", "cf:v:", 1)))
+	b.onInteraction(b.s, button(testMain, mod, strings.Replace(strings.TrimSuffix(strings.Split(ids[0], "~")[0], ClaimDNF)+"-", "cf:s:", "cf:v:", 1)))
 	out = sent17(fd.take())
 	if !strings.Contains(out, "Match `#20` doesn't count now. Ratings recalculated.") || !strings.Contains(out, "that match `#20`") {
 		t.Fatal(out)

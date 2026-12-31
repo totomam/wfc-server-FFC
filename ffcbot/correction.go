@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"hash/fnv"
 	"slices"
 	"sort"
 	"strconv"
@@ -126,11 +127,12 @@ func CorrectionPreviewText(head string, changes []RatingChange, tournament bool,
 	return truncRunes(b.String(), 1900)
 }
 
-// CorrectionButtons: Confirm / Cancel ("x17:cf:<kind>:<mod>:<unix>:<id>:<claim>", "x17:cx:<mod>").
+// CorrectionButtons: Confirm / Cancel ("x17:cf:<kind>:<mod>:<unix>:<id>:<claim>[~<resultMark>]", "x17:cx:<mod>"). claim can carry the
+// mark of the result that the preview shows, so an old "Yes" doesn't replace a newer decision (changedSince).
 func CorrectionButtons(kind, mod string, id int64, claim string, now time.Time) []discordgo.MessageComponent {
 	// Batch 50 (wording audit P1): no "Cancel" button next to cancelling a match; the labels say what happens.
 	style, label, keep := discordgo.PrimaryButton, "Yes, change it", "Don't change it"
-	if claim == ClaimDNF {
+	if shown, _, _ := strings.Cut(claim, "~"); shown == ClaimDNF {
 		style, label = discordgo.DangerButton, takeOutYes
 	}
 	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
@@ -244,7 +246,7 @@ func (b *Bot) previewCorrectionTier(i *discordgo.InteractionCreate, g *GuildConf
 		return
 	}
 	text := CorrectionPreviewText(head, CorrectionEffectRules(finals, &cp, rules), m.TID != 0, m.A, m.B)
-	b.editReplyComps(i, text, CorrectionButtons(kind, mod, id, claim, b.now()))
+	b.editReplyComps(i, text, CorrectionButtons(kind, mod, id, claim+"~"+resultMark(m), b.now()))
 }
 
 // onCorrectionButton: Confirm (cf) or Cancel (cx) of a preview. Only the mod who asked (still a mod; a head mod
@@ -289,27 +291,46 @@ func (b *Bot) onCorrectionButton(i *discordgo.InteractionCreate, g *GuildConfig,
 		}
 		text, undo = b.applyVoidPair(mod, g.GuildID, head, pa, pb)
 	default:
+		claim, seen, _ := strings.Cut(claim, "~")
 		if kind == CorrVoid {
 			claim = ClaimDNF
 		}
-		if text = b.decidedSince(id, mod, at); text == "" {
+		if text = b.changedSince(id, mod, at, seen); text == "" {
 			text, undo = b.applySetScore(mod, g.GuildID, head, id, claim)
 		}
 	}
 	b.editComponentMessage(i, text, withModUndo(nil, undo))
 }
 
-// decidedSince: the refusal when another mod decided match id after mod's preview was made ("" = nobody did). Without it an old
-// "Yes" would replace that decision unseen.
-func (b *Bot) decidedSince(id int64, mod string, preview time.Time) string {
+// resultMark: a short mark of the result of m and who decided it. A player's answer alone doesn't change it.
+func resultMark(m *Match) string {
+	claim, _ := m.Result()
+	h := fnv.New32a()
+	fmt.Fprintf(h, "%s|%s", claim, deciderOf(m))
+	return strconv.FormatUint(uint64(h.Sum32()), 36)
+}
+
+// CorrectionOutdatedText: a "Yes" on a preview of a result that has changed since, but not by a mod.
+const CorrectionOutdatedText = "The match has another result than when you opened this. Nothing was saved. Look at it again."
+
+// changedSince: the refusal when match id has another result, or another mod decided it, since mod's preview ("" = no). Without it an
+// old "Yes" would replace that decision unseen. seen: the preview's resultMark; "" on a button from before there was one, which only
+// has its time.
+func (b *Bot) changedSince(id int64, mod string, preview time.Time, seen string) string {
 	ctx, cancel := b.ctx()
 	defer cancel()
 	m, err := b.store.Match(ctx, id)
 	if err != nil {
 		return matchReadText(err)
 	}
-	if by := deciderOf(m); by == "" || by == mod || m.Report.FinalAt.Before(preview.Add(time.Second)) { // the button's time has no fractions
+	by := deciderOf(m)
+	switch {
+	case seen == resultMark(m):
 		return ""
+	case seen == "" && (by == "" || by == mod || m.Report.FinalAt.Before(preview.Add(time.Second))): // the button's time has no fractions
+		return ""
+	case by == "" || by == mod:
+		return CorrectionOutdatedText
 	}
 	return AlreadyDecidedText(m, b.serverLabel(m.DecidedIn))
 }

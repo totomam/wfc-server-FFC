@@ -430,3 +430,21 @@ func TestOldReadyButtonPostgres(t *testing.T) {
 		t.Fatal("stored")
 	}
 }
+
+// Undo of an older result when the set was changed again since: the prompt says that the newer one goes.
+func TestUndoOlderResultWarnsPostgres(t *testing.T) {
+	c := cup198(t, FormatRoundRobin)
+	c.press(fmt.Sprintf("x59:sy:%d:0:2:0:9", c.tr.ID))
+	first := lastAction(t, c.s)
+	const warn = "Set 1 was changed again since. That newer result goes too: "
+	if out := sent17(c.press(fmt.Sprintf("x57:u:%d", first.ID))); !strings.Contains(out, "**Undo this?**") || strings.Contains(out, warn) {
+		t.Fatal(out)
+	}
+	c.press(fmt.Sprintf("x59:sy:%d:0:0:2:9", c.tr.ID))
+	if a := lastAction(t, c.s); a.ID == first.ID || a.Kind != ActTResult {
+		t.Fatal(a)
+	}
+	if out := sent17(c.press(fmt.Sprintf("x57:u:%d", first.ID))); !strings.Contains(out, warn) || !strings.Contains(out, "0–2") {
+		t.Fatal(out)
+	}
+}

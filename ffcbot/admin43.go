@@ -66,6 +66,18 @@ const EveryoneModText = "Pick a role that only your mods have. Mods can decide s
 // BotRoleModText: one of the bot's own roles picked as the mod role.
 const BotRoleModText = "The bot gives that role to players, so they would all be mods. Pick a role that only your mods have."
 
+// ManagedModText: a role that Discord or another app gives, like Server Booster, picked as the mod role.
+const ManagedModText = "Discord or another app gives that role by itself, for example for boosting. Pick a role that only your mods have."
+
+// managedRole: Discord says that role, picked in this command, is given by an integration or for boosting.
+func managedRole(i *discordgo.InteractionCreate, role string) bool {
+	if i.Type != discordgo.InteractionApplicationCommand {
+		return false
+	}
+	r := i.ApplicationCommandData().Resolved
+	return r != nil && r.Roles[role] != nil && r.Roles[role].Managed
+}
+
 // isBotRole: the bot gives role to players of server guild (levels, linked, Ranked, Casual, pings, news, tournament, champion,
 // rating roles).
 func (b *Bot) isBotRole(ctx context.Context, guild, role string) bool {

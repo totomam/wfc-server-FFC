@@ -909,6 +909,14 @@ func (b *Bot) undoTournamentLines(ctx context.Context, g *GuildConfig, a ModActi
 	if no != "" {
 		return nil, no
 	}
+	if a.Kind == ActTResult && a.After.TRes != nil { // PlanLines leaves this set out: it is the one that is asked about
+		m, _ := setAt(&st, key)
+		was := *m
+		was.put(a.After.TRes.Res)
+		if !sameResult(m, &was) {
+			lines = append(lines, fmt.Sprintf("Set %d was changed again since. That newer result goes too: %s.", key+1, setResultText(m, b.tName(g.GuildID))))
+		}
+	}
 	if edit {
 		got := confOf(&after.T, cur.StartsAt)
 		if no = undoEditRefusal(t, cur, want, got); no != "" {

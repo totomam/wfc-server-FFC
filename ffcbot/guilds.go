@@ -189,6 +189,10 @@ func (b *Bot) cmdSetup(i *discordgo.InteractionCreate, g *GuildConfig, opts []*d
 				b.replyEphemeral(i, EveryoneModText)
 				return
 			}
+			if o.Name == "mod_role" && managedRole(i, optID(o)) {
+				b.replyEphemeral(i, ManagedModText)
+				return
+			}
 		}
 		ctx, cancel := b.ctx()
 		bots := slices.ContainsFunc(opts, func(o *discordgo.ApplicationCommandInteractionDataOption) bool {

@@ -191,3 +191,58 @@ func TestScoreYesAfterAnotherModPostgres(t *testing.T) {
 		t.Fatal(m.Report)
 	}
 }
+
+// The match has a result already, so its FinalAt doesn't move when a mod decides it: the preview's mark tells.
+func TestScoreYesOnFinalAfterAnotherModPostgres(t *testing.T) {
+	b, fd, s, _, now := serverResultsBot(t)
+	ctx := context.Background()
+	m, err := s.Match(ctx, 9003)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !m.Report.ServerFinal("s2-0-0", now.Add(-time.Hour)) {
+		t.Fatal(m.Report)
+	}
+	if err := s.SaveReport(ctx, m); err != nil {
+		t.Fatal(err)
+	}
+	yes := func() string {
+		m, err := s.Match(ctx, 9003)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return CorrectionButtons(CorrSetScore, "9", 9003, "s2-1-0~"+resultMark(m), *now)[0].(discordgo.ActionsRow).Components[0].(discordgo.Button).CustomID
+	}
+	old := yes()
+	*now = now.Add(time.Minute)
+	if text, _ := b.applySetScore("8", testMain, true, 9003, ClaimDNF); !strings.Contains(text, "9003") {
+		t.Fatal(text)
+	}
+	fd.take()
+	b.onInteraction(b.s, button(testMain, member("9", testModRole), old))
+	if out := sent17(fd.take()); !strings.Contains(out, "Already decided by <@8>") {
+		t.Fatal(out)
+	}
+	if m, _ = s.Match(ctx, 9003); m.Report.FinalBy != "mod:8" || m.Report.Outcome != ClaimDNF {
+		t.Fatal(m.Report)
+	}
+	b.onInteraction(b.s, button(testMain, member("9", testModRole), yes())) // a preview made after it knows that decision
+	if m, _ = s.Match(ctx, 9003); m.Report.FinalBy != "mod:9" || m.Report.Outcome != "s2-1-0" {
+		t.Fatal(m.Report)
+	}
+}
+
+func TestModRoleNeverGivenOrManaged(t *testing.T) {
+	roles := []*discordgo.Role{{ID: "1", Name: "Fighter"}, nil, {ID: "2", Name: "x"}}
+	if r := adoptableLinkedRole(withoutRole(roles, "1"), "Fighter", "Fighter"); r != nil {
+		t.Fatal("the mod role was taken over for players")
+	}
+	if r := adoptableLinkedRole(withoutRole(roles, ""), "Fighter", "Fighter"); r == nil || r.ID != "1" || len(roles) != 3 || roles[0].ID != "1" {
+		t.Fatal(r, roles)
+	}
+	i := &discordgo.InteractionCreate{Interaction: &discordgo.Interaction{Type: discordgo.InteractionApplicationCommand, Data: discordgo.ApplicationCommandInteractionData{
+		Resolved: &discordgo.ApplicationCommandInteractionDataResolved{Roles: map[string]*discordgo.Role{"b": {ID: "b", Managed: true}, "m": {ID: "m"}}}}}}
+	if !managedRole(i, "b") || managedRole(i, "m") || managedRole(i, "?") {
+		t.Fatal("managed")
+	}
+}

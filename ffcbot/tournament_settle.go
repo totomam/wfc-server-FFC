@@ -74,9 +74,10 @@ func (m *TMatch) put(p PastResult) {
 // players takes away. Byes, unneeded sets and the forfeits of players who left follow from the bracket.
 func (m *TMatch) played() bool { return m.State == TMDone && !autoDecided(m) }
 
-// clear makes m an empty set with the players a and b. Its result (or half a result) goes to its history.
+// clear makes m an empty set with the players a and b. Its result (or half a result, or since when its battles count) goes to its
+// history.
 func (m *TMatch) clear(a, b string) {
-	if m.A != "" && m.B != "" && m.A != ByeID && m.B != ByeID && (m.played() || m.State == TMPlayable && m.AWins+m.BWins > 0) {
+	if m.A != "" && m.B != "" && m.A != ByeID && m.B != ByeID && (m.played() || m.State == TMPlayable && (m.AWins+m.BWins > 0 || !m.CountsFrom.IsZero())) {
 		var keep []PastResult
 		for _, p := range m.History {
 			if !samePair(p.A, p.B, m.A, m.B) {

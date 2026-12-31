@@ -55,7 +55,7 @@ func TestBatch58FixCardUndoPostgres(t *testing.T) {
 	out = sent17(calls)
 	yes := b58ID(calls, "x17:cf:s:"+testMod+":")
 	if !strings.Contains(out, "**Set match `#5801` (<@111> vs <@222>) to <@111> 3–1 <@222> (B tier)?**") || !strings.Contains(out, "Nothing changes until you select **Yes**.") ||
-		!strings.HasSuffix(yes, ":5801:"+ClaimWithTier(sc(3, 1, 0), "B")) || !strings.Contains(out, `"label":"Don't change it"`) {
+		!strings.Contains(yes, ":5801:"+ClaimWithTier(sc(3, 1, 0), "B")+"~") || !strings.Contains(out, `"label":"Don't change it"`) {
 		t.Fatal(out)
 	}
 	if m, _ := s.Match(ctx, 5801); m.Report.Outcome != ClaimWithTier(sc(3, 1, 0), "A") {
@@ -130,7 +130,7 @@ func TestBatch58FixCardPicksPostgres(t *testing.T) {
 	}
 	b.onInteraction(b.s, modal(testMain, mod, "x58:f:5802:C:"+testMod, map[string]string{"a": "1", "b": "3", "d": "1"}))
 	calls := fd.take()
-	if out := sent17(calls); !strings.Contains(out, "to <@111> 1–3 <@222> (1 draw) (C tier)?**") || !strings.HasSuffix(b58ID(calls, "x17:cf:s:"), ClaimWithTier(sc(1, 3, 1), "C")) {
+	if out := sent17(calls); !strings.Contains(out, "to <@111> 1–3 <@222> (1 draw) (C tier)?**") || !strings.Contains(b58ID(calls, "x17:cf:s:"), ClaimWithTier(sc(1, 3, 1), "C")+"~") {
 		t.Fatal(out)
 	}
 	// Permissions.
