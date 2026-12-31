@@ -226,7 +226,7 @@ func finalNotes(m *Match) string {
 			break
 		}
 		t := "Score from the " + autoScoreBy(m) + "."
-		if !m.AutoWindowDone && r.ContestState == "" {
+		if !m.AutoWindowDone && r.contestLeft() {
 			t += " Wrong? Select **" + contestLabel + "**. It closes " + ts(r.FinalAt.Add(AutoDisputeWindow), "R") + "."
 		}
 		notes = append(notes, t)
@@ -304,7 +304,7 @@ func BattleButtons(m *Match, nameA, nameB string) []discordgo.MessageComponent {
 	if m.Report.ContestOpen() {
 		return ContestButtons(m.ID)
 	}
-	if by := m.Report.FinalBy; m.Report.State == StateFinal && (by == FinalByModded || by == FinalByServer) && !m.AutoWindowDone && m.Report.ContestState == "" &&
+	if by := m.Report.FinalBy; m.Report.State == StateFinal && (by == FinalByModded || by == FinalByServer) && !m.AutoWindowDone && m.Report.contestLeft() &&
 		!noBattlePlayed(m) {
 		return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
 			discordgo.Button{Label: contestLabel, Style: discordgo.SecondaryButton, CustomID: "rep:" + id + ":dispute"},

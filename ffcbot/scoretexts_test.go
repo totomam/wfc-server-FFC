@@ -22,7 +22,7 @@ func TestClosedText(t *testing.T) {
 			t.Errorf("%s: %s", want, s)
 		}
 	}
-	if s := contestRefusedText(Report{State: StateFinal, FinalBy: FinalByServer}); s != ContestTooLateText {
+	if s := contestRefusedText(Report{State: StateFinal, FinalBy: FinalByServer}, t0); s != ContestTooLateText {
 		t.Error(s)
 	}
 }

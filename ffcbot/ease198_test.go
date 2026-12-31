@@ -281,7 +281,7 @@ func TestContestInMyMatchesPostgres(t *testing.T) {
 			t.Fatal(user, out)
 		}
 	}
-	if out = press("222", "rep:9003:cno"); !strings.Contains(out, `{"content":"Taken back. The result stands.","components":[]`) {
+	if out = press("222", "rep:9003:cno"); !strings.Contains(out, `"content":"Taken back. The result stands. You can contest it once more.`) {
 		t.Fatal(out)
 	}
 	if out = press("111", "rep:9003:cyes"); !strings.Contains(out, "decided already") {

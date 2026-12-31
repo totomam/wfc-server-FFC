@@ -88,7 +88,7 @@ func TestModdedAutoFinalAndDispute(t *testing.T) {
 	if !r.CanDisputeAuto(t0.Add(23*time.Hour)) || r.CanDisputeAuto(t0.Add(AutoDisputeWindow)) {
 		t.Fatal("dispute window")
 	}
-	if !r.Contest("u1", "s1-2-0", t0.Add(time.Hour)) || !r.ContestToMods(ContestNo, t0.Add(time.Hour)) || r.State != StateDisputed || r.ClaimA != "s2-1-0" || r.ClaimB != "s1-2-0" || r.DisputedBy != "u1" {
+	if !r.Contest(ClaimA, "u1", "s1-2-0", t0.Add(time.Hour)) || !r.ContestToMods(ContestNo, t0.Add(time.Hour)) || r.State != StateDisputed || r.ClaimA != "s2-1-0" || r.ClaimB != "s1-2-0" || r.DisputedBy != "u1" {
 		t.Fatalf("%+v", r)
 	}
 	// A player already answered: no auto result.

@@ -191,7 +191,7 @@ const matchCols = `id, a_discord, b_discord, a_pid, b_pid, mtype, started_at, en
 	outcome, final_at, final_by, voided_by, rated, delta_a, delta_b, after_a, after_b, created_at, capped, t_id, t_key, t_rated,
 	posted, skip_reason, frozen, reminder, reminder_named, disputed_at, disputed_by, modq_reminded, auto_window_done, confirm_a, confirm_b, long_window, cap_kind, decided_in,
 	same_origin, new_side, new_opps, new_need, board_tier, tier_delta_a, tier_delta_b, tier_after_a, tier_after_b, server_saw, server_shown, server_tier,
-	server_quit, no_record, contest_by, contest_claim, contest_at, contest_state`
+	server_quit, no_record, contest_by, contest_claim, contest_at, contest_state, contest_backs`
 
 func scanMatch(row pgx.Row) (*Match, error) {
 	var m Match
@@ -203,7 +203,7 @@ func scanMatch(row pgx.Row) (*Match, error) {
 		&m.Posted, &m.SkipReason, &m.Frozen, &m.Reminder, &m.ReminderNamed, &disputed, &m.Report.DisputedBy, &m.ModqReminded, &m.AutoWindowDone,
 		&m.Report.ConfirmA, &m.Report.ConfirmB, &m.Report.LongWindow, &m.CapKind, &m.DecidedIn,
 		&m.SameOrigin, &m.NewSide, &m.NewOpps, &m.NewNeed, &m.BoardTier, &m.TierDeltaA, &m.TierDeltaB, &m.TierAfterA, &m.TierAfterB, &m.ServerSaw, &m.ServerShown, &m.ServerTier,
-		&m.ServerQuit, &m.NoRecord, &m.Report.ContestBy, &m.Report.ContestClaim, &contest, &m.Report.ContestState)
+		&m.ServerQuit, &m.NoRecord, &m.Report.ContestBy, &m.Report.ContestClaim, &contest, &m.Report.ContestState, &m.Report.ContestBacks)
 	if err != nil {
 		return nil, err
 	}
@@ -258,9 +258,10 @@ func (s *Store) SaveReport(ctx context.Context, m *Match) error {
 	r := m.Report
 	_, err := s.pool.Exec(ctx, `UPDATE matches SET claim_a = $2, claim_b = $3, first_at = $4, state = $5, outcome = $6, final_at = $7,
 		final_by = $8, voided_by = $9, disputed_at = $10, disputed_by = $11, confirm_a = $12, confirm_b = $13, long_window = $14,
-		tier = $15, contest_by = $16, contest_claim = $17, contest_at = $18, contest_state = $19 WHERE id = $1`,
+		tier = $15, contest_by = $16, contest_claim = $17, contest_at = $18, contest_state = $19, contest_backs = $20 WHERE id = $1`,
 		m.ID, r.ClaimA, r.ClaimB, nullTime(r.FirstAt), r.State, r.Outcome, nullTime(r.FinalAt), r.FinalBy, r.VoidedBy, nullTime(r.DisputedAt),
-		r.DisputedBy, r.ConfirmA, r.ConfirmB, r.LongWindow, ClaimTier(r.Outcome), r.ContestBy, r.ContestClaim, nullTime(r.ContestAt), r.ContestState)
+		r.DisputedBy, r.ConfirmA, r.ConfirmB, r.LongWindow, ClaimTier(r.Outcome), r.ContestBy, r.ContestClaim, nullTime(r.ContestAt), r.ContestState,
+		r.ContestBacks)
 	return err
 }
 

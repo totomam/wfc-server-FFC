@@ -19,14 +19,16 @@ import (
 //	No, or 24 h of silence    the mods decide; they see both views and the server's score
 //	No by the one who asked   it is taken back
 //
-// Until it is decided the result stands: ratings, XP and brackets go on with it. A match can be contested once. How often a
-// player did it in the last 30 days is shown to the mods, so somebody who contests every loss stands out.
+// Until it is decided the result stands: ratings, XP and brackets go on with it. Who takes a contest back can contest that match once
+// more in the same 24 hours (each player for themselves, so nobody can use up the other's). How often a player did it in the last 30 days is shown to the mods, so somebody who contests every loss stands out.
 
 const schema198 = `
 ALTER TABLE matches ADD COLUMN IF NOT EXISTS contest_by text NOT NULL DEFAULT '';
 ALTER TABLE matches ADD COLUMN IF NOT EXISTS contest_claim text NOT NULL DEFAULT '';
 ALTER TABLE matches ADD COLUMN IF NOT EXISTS contest_at timestamptz;
 ALTER TABLE matches ADD COLUMN IF NOT EXISTS contest_state text NOT NULL DEFAULT '';
+-- contest_backs: who took a contest back, one side (a | b) each time.
+ALTER TABLE matches ADD COLUMN IF NOT EXISTS contest_backs text NOT NULL DEFAULT '';
 CREATE INDEX IF NOT EXISTS matches_contest_by_idx ON matches (contest_by) WHERE contest_by <> '';
 -- no_record: the server has no recording of the session, so there is nothing to wait for. server_quit: the player (a | b) whose
 -- console vanished in the last battle.
@@ -47,6 +49,7 @@ const (
 	ContestMod    = "mod"    // a mod decided the match while the other player was asked
 
 	ContestWindow = 24 * time.Hour
+	contestTries  = 2  // how often a player can contest one match, when they take it back in between
 	contestDays   = 30 // the mods see how often a player contested in this many days
 	contestMany   = 3  // from this many on
 
@@ -63,12 +66,22 @@ const (
 // ContestOpen: the other player is asked now.
 func (r *Report) ContestOpen() bool { return r.State == StateFinal && r.ContestState == ContestOpen }
 
-// CanContest: a player can contest the result at now.
-func (r *Report) CanContest(now time.Time) bool { return r.CanDisputeAuto(now) && r.ContestState == "" }
+// contestLeftFor: nobody's contest is open or settled, and side has a try left.
+func (r *Report) contestLeftFor(side string) bool {
+	return (r.ContestState == "" || r.ContestState == ContestBack) && strings.Count(r.ContestBacks, side) < contestTries
+}
 
-// Contest: player user says the result should be claim.
-func (r *Report) Contest(user, claim string, now time.Time) bool {
-	if _, ok := ParseClaim(claim); !ok && claim != ClaimDNF || !r.CanContest(now) || claim == r.Outcome || SameScore(claim, r.Outcome) {
+// contestLeft: contestLeftFor one of the players: the post keeps its button.
+func (r *Report) contestLeft() bool { return r.contestLeftFor(ClaimA) || r.contestLeftFor(ClaimB) }
+
+// CanContest: side can contest the result at now.
+func (r *Report) CanContest(side string, now time.Time) bool {
+	return r.CanDisputeAuto(now) && r.contestLeftFor(side)
+}
+
+// Contest: player user, who is side, says the result should be claim.
+func (r *Report) Contest(side, user, claim string, now time.Time) bool {
+	if _, ok := ParseClaim(claim); !ok && claim != ClaimDNF || !r.CanContest(side, now) || claim == r.Outcome || SameScore(claim, r.Outcome) {
 		return false
 	}
 	r.ContestBy, r.ContestClaim, r.ContestAt, r.ContestState = user, claim, now, ContestOpen
@@ -158,8 +171,12 @@ func ContestScores(m *Match, side string) []discordgo.SelectMenuOption {
 // ContestCard: the private card behind Contest, for side; otherName: the other player.
 func ContestCard(m *Match, side, otherName string) (string, []discordgo.MessageComponent) {
 	ids := strconv.FormatInt(m.ID, 10)
+	tries := "You can take it back once and contest again."
+	if strings.Contains(m.Report.ContestBacks, side) {
+		tries = "This is your last try for this match."
+	}
 	return fmt.Sprintf("**What's wrong with match `#%d`?**\nThe %s score: %s.\nPick what's right. %s has to agree, or the mods decide.\n"+
-			"-# You can contest a match once.", m.ID, autoScoreBy(m), saysText(side, m.Report.Outcome), otherName),
+			"-# %s", m.ID, autoScoreBy(m), saysText(side, m.Report.Outcome), otherName, tries),
 		[]discordgo.MessageComponent{
 			discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.SelectMenu{MenuType: discordgo.StringSelectMenu,
 				CustomID: "rep:" + ids + ":cpick", Placeholder: "The right score", Options: ContestScores(m, side)}}},
@@ -170,16 +187,22 @@ func ContestCard(m *Match, side, otherName string) (string, []discordgo.MessageC
 		}
 }
 
-// ContestedText: a press on Contest when it can't be contested again.
-const ContestedText = "This result was contested already. A match can be contested once."
+// ContestedText: a press on Contest when that player can't contest it again. ContestOpenText: … while the other one is asked.
+const (
+	ContestedText   = "You can't contest this result again."
+	ContestOpenText = "This result is contested already. Look at the post."
+)
 
 // ContestTooLateText: Contest after the 24 hours.
 const ContestTooLateText = "The 24 hours to contest this result are over. A mod can still fix it: ask one."
 
 // contestRefusedText: why the result can't be contested.
-func contestRefusedText(r Report) string {
+func contestRefusedText(r Report, now time.Time) string {
 	switch {
-	case r.State == StateFinal && r.ContestState != "" && !strings.HasPrefix(r.FinalBy, "mod:"):
+	case r.ContestOpen():
+		return ContestOpenText
+	case r.State == StateFinal && r.ContestState != "" && r.ContestState != ContestBack && !strings.HasPrefix(r.FinalBy, "mod:"),
+		r.State == StateFinal && r.ContestState == ContestBack && now.Before(r.FinalAt.Add(AutoDisputeWindow)) && !strings.HasPrefix(r.FinalBy, "mod:"):
 		return ContestedText
 	case r.State == StateFinal && !strings.HasPrefix(r.FinalBy, "mod:"):
 		return ContestTooLateText
@@ -197,8 +220,8 @@ func (b *Bot) onContest(i *discordgo.InteractionCreate, m *Match, side, answer s
 		b.answerContest(i, m.ID, side, answer == "cyes")
 		return
 	}
-	if !m.Report.CanContest(b.now()) {
-		b.replyEphemeral(i, contestRefusedText(m.Report))
+	if !m.Report.CanContest(side, b.now()) {
+		b.replyEphemeral(i, contestRefusedText(m.Report, b.now()))
 		return
 	}
 	switch answer {
@@ -284,8 +307,8 @@ func (b *Bot) startContest(id int64, side, claim string) (string, []discordgo.Me
 	if side == ClaimB {
 		me = m.B
 	}
-	if !m.Report.Contest(me, claim, now) {
-		return contestRefusedText(m.Report), nil
+	if !m.Report.Contest(side, me, claim, now) {
+		return contestRefusedText(m.Report, now), nil
 	}
 	prev := m.Report.State
 	if IsTombstone(other) { // nobody there to agree
@@ -392,7 +415,11 @@ func (b *Bot) applyContestAnswer(id int64, side string, yes bool) string {
 		return "You said that yourself. " + mention(OtherPlayer(m, side)) + " has to agree."
 	case mine:
 		r.ContestState = ContestBack
+		r.ContestBacks += side
 		text = "Taken back. The result stands."
+		if r.CanContest(side, b.now()) {
+			text += " You can contest it once more. It closes " + ts(r.FinalAt.Add(AutoDisputeWindow), "R") + "."
+		}
 	case yes:
 		r.AgreeContest()
 		text = "The result was changed."

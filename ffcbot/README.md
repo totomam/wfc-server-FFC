@@ -39,10 +39,10 @@ database. No privileged gateway intents; it cannot read chat.
     result for up to 3 minutes (`holdPost`), so it is the result; a session without a battle gets no post. Players are asked only when the
     server can't tell a battle or has no recording. `"off"`: the players answer and see the server's score, as before. `"auto"`: "on" after 10
     decided matches that agree with the server and none that differs. Changed with SIGHUP.
-  - **Contest** (`contest.go`) on such a result: either player, 24 hours, once per match: another score, or "it doesn't count". The other
+  - **Contest** (`contest.go`) on such a result: either player, 24 hours, one at a time: another score, or "it doesn't count". The other
     player's **Agree** applies it; **No** or 24 hours of silence sends it to the mods with both views, and how often the player contested in
     the last 30 days (from 3 on). The result stands until it is decided. **No** by the player who asked takes it back, and so does
-    **Take it back** under their private answer. A contest waits in the other player's **My matches** (**Answer #12**).
+    **Take it back** under their private answer; then they can contest that match once more. A contest waits in the other player's **My matches** (**Answer #12**).
   - `Match.Result()` is the result that counts now; `onTournamentSession` is called each time it changes.
   - Older matches of two linked players join their match lists as casual ones (`pastbattles.go`).
   - A tournament can have a tier limit (`tierlimit.go`): the mods are told when a team is above it.

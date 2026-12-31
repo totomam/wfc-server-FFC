@@ -112,6 +112,7 @@ type Report struct {
 	ContestBy, ContestClaim string
 	ContestAt               time.Time
 	ContestState            string
+	ContestBacks            string // who took a contest back, one side (a | b) each time
 }
 
 // Window: how long after the first answer the one-sided rule (or the mismatch dispute) applies.
@@ -366,7 +367,7 @@ func ClosedText(r Report) string {
 		if strings.HasPrefix(r.FinalBy, "mod:") {
 			return "A mod already decided this match."
 		}
-		if (r.FinalBy == FinalByServer || r.FinalBy == FinalByModded) && r.ContestState == "" {
+		if (r.FinalBy == FinalByServer || r.FinalBy == FinalByModded) && r.contestLeft() {
 			return "This match already has its result. Is it wrong? Select **" + contestLabel + "** on its post, or ask a mod."
 		}
 	}

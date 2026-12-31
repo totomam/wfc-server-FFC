@@ -37,14 +37,14 @@ func TestB198ContestReport(t *testing.T) {
 	}
 	r := final()
 	for _, c := range []string{"", "x", "s2-1-0", "s2-1-0/A"} {
-		if r.Contest("1", c, t0) {
+		if r.Contest(ClaimA, "1", c, t0) {
 			t.Error("contested with", c)
 		}
 	}
-	if r.Contest("1", "s1-2-0", t0.Add(AutoDisputeWindow)) {
+	if r.Contest(ClaimA, "1", "s1-2-0", t0.Add(AutoDisputeWindow)) {
 		t.Error("contested after 24 hours")
 	}
-	if !r.Contest("1", "s1-2-0", t0) || !r.ContestOpen() || r.Contest("2", ClaimDNF, t0) {
+	if !r.Contest(ClaimA, "1", "s1-2-0", t0) || !r.ContestOpen() || r.Contest(ClaimB, "2", ClaimDNF, t0) {
 		t.Errorf("%+v", r)
 	}
 	m := &Match{Report: *r}
@@ -60,12 +60,12 @@ func TestB198ContestReport(t *testing.T) {
 	if !m.Report.ModResolve(ClaimB, "9", t0) || m.Report.Outcome != "s1-2-0" {
 		t.Errorf("%+v", m.Report)
 	}
-	if !r.AgreeContest() || r.Outcome != "s1-2-0" || r.FinalBy != FinalByAgreed || !r.FinalAt.Equal(t0) || r.AgreeContest() || r.CanContest(t0) {
+	if !r.AgreeContest() || r.Outcome != "s1-2-0" || r.FinalBy != FinalByAgreed || !r.FinalAt.Equal(t0) || r.AgreeContest() || r.CanContest(ClaimA, t0) {
 		t.Errorf("%+v", r)
 	}
 	// A mod decides while the other player is asked: no contest is left.
 	r = final()
-	if r.Contest("1", ClaimDNF, t0); !r.SetScore("s0-3-0", "9", t0) || r.ContestOpen() || r.ContestState != ContestMod {
+	if r.Contest(ClaimA, "1", ClaimDNF, t0); !r.SetScore("s0-3-0", "9", t0) || r.ContestOpen() || r.ContestState != ContestMod {
 		t.Errorf("%+v", r)
 	}
 	// The server's result ends a disagreement of the players, not a contest.
@@ -91,7 +91,7 @@ func TestB198Texts(t *testing.T) {
 	if s := strings.Join(got, "|"); s != "You won 3–0=s0-3-0|You won 2–1=s1-2-0|You lost 0–3=s3-0-0|Another score…=other" {
 		t.Error(s)
 	}
-	m.Report.Contest("222", "s1-2-0", t0)
+	m.Report.Contest(ClaimB, "222", "s1-2-0", t0)
 	if n := finalNotes(m); !strings.Contains(n, "**<@222> says the score was <@111> 1–2 <@222>.**\n<@111>: select **Agree** or **No**.") || strings.Contains(n, "Contest") {
 		t.Error(n)
 	}
@@ -192,7 +192,7 @@ func TestB198InstantPostgres(t *testing.T) {
 	if out := press("222", "rep:9003:cyes"); !strings.Contains(out, "You said that yourself") || !get().Report.ContestOpen() {
 		t.Fatal(out)
 	}
-	if out := press("111", "rep:9003:dispute"); !strings.Contains(out, ContestedText) {
+	if out := press("111", "rep:9003:dispute"); !strings.Contains(out, ContestOpenText) {
 		t.Fatal(out)
 	}
 	if out := press("111", "rep:9003:cyes"); !strings.Contains(out, "The result was changed") || !strings.Contains(out, "both players agreed") {
@@ -282,8 +282,31 @@ func TestB198ContestEndsPostgres(t *testing.T) {
 	if out := b.applyContestAnswer(9001, ClaimB, false); !strings.HasPrefix(out, "Taken back.") || get(9001).Report.Outcome != "s1-0-0" {
 		t.Fatal(out)
 	}
+	// Once more in the same 24 hours, and that's it; the other player still has their own.
+	if text, _ := ContestCard(get(9001), ClaimB, "X"); !strings.Contains(text, "last try") {
+		t.Fatal(text)
+	}
+	if out, _ := b.startContest(9001, ClaimB, ClaimDNF); !strings.HasPrefix(out, "Sent.") {
+		t.Fatal(out)
+	}
+	if out, _ := b.startContest(9001, ClaimA, "s2-0-0"); out != ContestOpenText {
+		t.Fatal(out)
+	}
+	if out := b.applyContestAnswer(9001, ClaimB, false); out != "Taken back. The result stands." {
+		t.Fatal(out)
+	}
 	if out, comps := b.startContest(9001, ClaimB, ClaimDNF); out != ContestedText || comps != nil {
 		t.Fatal(out)
+	}
+	if m := get(9001); !m.Report.CanContest(ClaimA, b.now()) || fmt.Sprint(BattleButtons(m, "A", "B")) == "[]" || !strings.Contains(finalNotes(m), "**Contest**") {
+		t.Fatalf("%+v", m.Report)
+	}
+	b.startContest(9001, ClaimA, "s2-0-0")
+	b.applyContestAnswer(9001, ClaimA, false)
+	b.startContest(9001, ClaimA, "s2-0-0")
+	b.applyContestAnswer(9001, ClaimA, false)
+	if m := get(9001); len(BattleButtons(m, "A", "B")) != 0 || strings.Contains(finalNotes(m), "**Contest**") {
+		t.Fatalf("%+v", m.Report)
 	}
 	b.startContest(9003, ClaimB, "s0-1-0")
 	b.tickContests(now.Add(ContestWindow - time.Minute))
