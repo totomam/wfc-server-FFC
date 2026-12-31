@@ -29,8 +29,7 @@ func TestServerFinalReport(t *testing.T) {
 	}
 }
 
-// Knockouts only: final without a press. An answer that fits agrees; any other one, a give-up or an unclear battle leaves the
-// match open.
+// Every battle has a winner: final without a press, whatever the players answered. A battle nobody can tell leaves the match open.
 func TestServerFinalPostgres(t *testing.T) {
 	for _, c := range []struct {
 		name, mode, answer string
@@ -39,14 +38,15 @@ func TestServerFinalPostgres(t *testing.T) {
 	}{
 		{"clear", "on", "", []string{result(1, 9003, 1, 5, 6, 5, "ko", "02:15"), result(2, 9003, 2, 5, 6, 6, "ko", "02:15"), result(3, 9003, 3, 5, 6, 5, "ko", "02:15")}, "s2-1-0"},
 		{"off", "off", "", []string{result(1, 9003, 1, 5, 6, 5, "ko", "02:15")}, ""},
-		{"nothing proven yet", "", "", []string{result(1, 9003, 1, 5, 6, 5, "ko", "02:15")}, ""},
+		{"nothing proven yet", "auto", "", []string{result(1, 9003, 1, 5, 6, 5, "ko", "02:15")}, ""},
 		{"same answer", "on", "s1-0-0", []string{result(1, 9003, 1, 5, 6, 5, "ko", "02:15")}, "s1-0-0"},
 		{"I won", "on", "s1-0-0/B", []string{result(1, 9003, 1, 5, 6, 5, "ko", "02:15"), result(2, 9003, 2, 5, 6, 5, "ko", "02:15")}, "s2-0-0"},
-		{"another answer", "on", "s0-2-0", []string{result(1, 9003, 1, 5, 6, 5, "ko", "02:15")}, ""},
-		{"didn't finish", "on", ClaimDNF, []string{result(1, 9003, 1, 5, 6, 5, "ko", "02:15")}, ""},
-		{"a give-up", "on", "", []string{result(1, 9003, 1, 5, 6, 5, "ko", "02:15"), result(2, 9003, 2, 5, 6, 5, "giveup", "02:15")}, ""},
+		{"another answer", "on", "s0-2-0", []string{result(1, 9003, 1, 5, 6, 5, "ko", "02:15")}, "s1-0-0"},
+		{"the default", "", "", []string{result(1, 9003, 1, 5, 6, 5, "ko", "02:15")}, "s1-0-0"},
+		{"didn't finish", "on", ClaimDNF, []string{result(1, 9003, 1, 5, 6, 5, "ko", "02:15")}, "s1-0-0"},
+		{"a give-up", "on", "", []string{result(1, 9003, 1, 5, 6, 5, "ko", "02:15"), result(2, 9003, 2, 5, 6, 5, "giveup", "02:15")}, "s2-0-0"},
+		{"left", "on", "", []string{result(1, 9003, 1, 5, 6, 6, "quit", "02:15")}, "s0-1-0"},
 		{"unclear", "on", "", []string{result(1, 9003, 1, 5, 6, 5, "ko", "02:15"), result(2, 9003, 2, 5, 6, 0, "incomplete", "02:15")}, ""},
-		{"a timeout", "on", "", []string{result(1, 9003, 1, 5, 6, 5, "timeout", "02:15")}, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			b, fd, s, serve, now := serverResultsBot(t)
@@ -100,6 +100,7 @@ func TestServerFinalPostgres(t *testing.T) {
 func TestServerFinalsAutoPostgres(t *testing.T) {
 	b, _, s, _, now := serverResultsBot(t)
 	ctx := context.Background()
+	finalsMode(b, ServerFinalsAuto)
 	add := func(id int64, by, outcome, check string) {
 		t.Helper()
 		m := &Match{ID: id, A: "111", B: "222", APID: 5, BPID: 6, StartedAt: now.Add(-time.Hour), EndedAt: *now, DurationS: 900}
@@ -157,7 +158,7 @@ func TestServerFinalsAutoPostgres(t *testing.T) {
 	}
 }
 
-// "That's wrong": either player, within 24 hours, once. The mods get it with what the server saw; the rating and the XP stay
+// Contest, not agreed: either player, within 24 hours, once. The mods get it with what the server saw; the rating and the XP stay
 // until a mod decides, and follow the decision.
 func TestContestServerScorePostgres(t *testing.T) {
 	b, fd, s, serve, now := serverResultsBot(t)
@@ -185,7 +186,7 @@ func TestContestServerScorePostgres(t *testing.T) {
 	serve(result(1, 9003, 1, 5, 6, 5, "ko", "02:15"), result(2, 9003, 2, 5, 6, 5, "ko", "02:15"))
 	b.pollBattles()
 	b.pollServerResults()
-	if out := sent17(fd.take()); !strings.Contains(out, "Select **That's wrong** by") || !strings.Contains(out, `"label":"That's wrong"`) || !strings.Contains(out, "rep:9003:dispute") {
+	if out := sent17(fd.take()); !strings.Contains(out, "Select **Contest** by") || !strings.Contains(out, `"label":"Contest"`) || !strings.Contains(out, "rep:9003:dispute") {
 		t.Fatal(out)
 	}
 	first, firstXP := get(), xp()
@@ -196,20 +197,20 @@ func TestContestServerScorePostgres(t *testing.T) {
 	if out := press("333", "rep:9003:dispute"); !strings.Contains(out, "This isn't your match") {
 		t.Fatal(out)
 	}
-	if out := press("222", "rep:9003:dispute"); !strings.Contains(out, "The game server score stays until they decide") || get().Report.State != StateFinal {
+	if out := press("222", "rep:9003:dispute"); !strings.Contains(out, "has to agree, or the mods decide.") || get().Report.State != StateFinal {
 		t.Fatal(out)
 	}
-	b.onInteraction(b.s, b31Prompt(testMain, member("222"), "rep:9003:disputeok"))
+	contested198(t, b, 9003, ClaimB, "s0-2-0")
 	out := sent17(fd.take())
 	m := get()
-	if !strings.Contains(out, "Sent to the mods.") || !strings.Contains(out, "says the game server score is wrong: waiting for a mod") {
+	if !strings.Contains(out, "says the game server score is wrong: waiting for a mod") {
 		t.Fatal(out)
 	}
 	if n, err := s.EventCounts(ctx, time.Time{}); err != nil || n[EventDisputed] != 1 {
 		t.Fatal("counted twice:", n, err)
 	}
-	if q := ModQueueText(m); !strings.Contains(q, "• The game server score: <@111> 2–0 <@222>") || !strings.Contains(q, "<@222> says it's wrong.") ||
-		!strings.Contains(q, "The game server saw <@111> 2–0 <@222>") || !strings.Contains(q, "Is the game server score right?") {
+	if q := ModQueueText(m); !strings.Contains(q, "• The game server score: <@111> 2–0 <@222>") || !strings.Contains(q, "<@222> says the score was <@111> 0–2 <@222>\n• <@111> says no\nWho is right?") ||
+		strings.Contains(q, "The game server saw") {
 		t.Fatal(q)
 	}
 	if !m.Report.Contested() || m.Report.DisputedBy != "222" || !m.Rated || m.DeltaA != first.DeltaA || m.AfterA != first.AfterA || xp() != firstXP || firstXP == 0 {
@@ -222,7 +223,7 @@ func TestContestServerScorePostgres(t *testing.T) {
 		t.Fatal("a replay took the rating away")
 	}
 	for _, u := range []string{"111", "222"} { // once
-		if out := press(u, "rep:9003:dispute"); !strings.Contains(out, "The mods already have this match") {
+		if out := press(u, "rep:9003:dispute"); !strings.Contains(out, "The mods have this match now.") {
 			t.Fatal(out)
 		}
 	}
@@ -248,7 +249,7 @@ func TestContestDecidedPostgres(t *testing.T) {
 		serve(result(1, 9003, 1, 5, 6, 5, "ko", "02:15"))
 		b.pollBattles()
 		b.pollServerResults()
-		b.onInteraction(b.s, b31Prompt(testMain, member("222"), "rep:9003:disputeok"))
+		contested198(t, b, 9003, ClaimB, "s0-1-0")
 		m, _ := s.Match(ctx, 9003)
 		prev := m.Report.State
 		if prev != StateDisputed {
@@ -294,7 +295,7 @@ func TestContestWindowPostgres(t *testing.T) {
 		t.Fatal(out)
 	}
 	b.tickAutoWindows(at)
-	if out := sent17(fd.take()); !strings.Contains(out, "PATCH") || strings.Contains(out, "That's wrong") {
+	if out := sent17(fd.take()); !strings.Contains(out, "PATCH") || strings.Contains(out, "Contest") {
 		t.Fatal(out)
 	}
 	*now = at

@@ -168,6 +168,8 @@ func SettlePromptHead(m *Match, pick string) string {
 	switch {
 	case pick == StateVoid:
 		return fmt.Sprintf("**Cancel match `#%d` (%s vs %s)?** It won't count and ratings are recalculated.", m.ID, mention(m.A), mention(m.B))
+	case m.Report.DisputedBy != "" && pick == ClaimB:
+		return fmt.Sprintf("**Is %s right: %s?** It becomes final.", mention(m.Report.DisputedBy), contestText(m, m.Report.ClaimB))
 	case m.Report.DisputedBy != "":
 		return fmt.Sprintf("**Is the %s score right: %s?** It becomes final.", autoScoreBy(m), claimText(m, m.Report.ClaimA))
 	}

@@ -108,7 +108,7 @@ func TestBatch36ResultCard(t *testing.T) {
 	m.Rated, m.TID, m.TRated = false, 3, false
 	m.Report.Outcome, m.Report.FinalBy, m.Report.FinalAt = sc(2, 0, 0), FinalByModded, t0
 	if _, card = BattlePost(m, "Nate", "Tyra"); card.Title != "Tournament" || !strings.Contains(card.Description, "Tournament set: no rating change.") ||
-		!strings.Contains(card.Description, "Select **That's wrong** by") {
+		!strings.Contains(card.Description, "Select **Contest** by") {
 		t.Fatal(card.Title, card.Description)
 	}
 	// Batch 55 (U20): no mentions inside the card (a name that isn't known falls back to the mention).

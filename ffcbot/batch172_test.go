@@ -23,23 +23,23 @@ func labels172(m *Match) (out []string) {
 func TestB172ServerClaim(t *testing.T) {
 	for _, c := range []struct {
 		saw, shown, claim string
-		guess, ok         bool
+		ok                bool
 	}{
-		{"3-2-0-0-0-0", "3-2-0-0-0-0", "s3-2-0", false, true},
-		{"1-0-1-0-0-2", "1-0-1-0-0-2", "s1-2-1", true, true},
-		{"3-2-0-1-0-0", "3-2-0-1-0-0", "", false, false}, // a battle without a result
-		{"3-2-0-0-0-0", "2-2-0-0-0-0", "", false, false}, // not settled
-		{"3-2-0-0-0-0", "", "", false, false},
-		{"", "", "", false, false},
-		{"21-0-0-0-0-0", "21-0-0-0-0-0", "", false, false},
+		{"3-2-0-0-0-0", "3-2-0-0-0-0", "s3-2-0", true},
+		{"1-0-1-0-0-2", "1-0-1-0-0-2", "s1-2-1", true},
+		{"3-2-0-1-0-0", "3-2-0-1-0-0", "", false}, // a battle without a result
+		{"3-2-0-0-0-0", "2-2-0-0-0-0", "", false}, // not settled
+		{"3-2-0-0-0-0", "", "", false},
+		{"", "", "", false},
+		{"21-0-0-0-0-0", "21-0-0-0-0-0", "", false},
 	} {
 		m := saw172(c.saw)
 		m.ServerShown = c.shown
-		if claim, guess, ok := ServerClaim(m, ""); claim != c.claim || guess != c.guess || ok != c.ok {
-			t.Errorf("%+v: %q %v %v", c, claim, guess, ok)
+		if claim, ok := ServerClaim(m, ""); claim != c.claim || ok != c.ok {
+			t.Errorf("%+v: %q %v", c, claim, ok)
 		}
 	}
-	if claim, _, _ := ServerClaim(saw172("3-2-0-0-0-0"), "A"); claim != "s3-2-0/A" {
+	if claim, _ := ServerClaim(saw172("3-2-0-0-0-0"), "A"); claim != "s3-2-0/A" {
 		t.Error(claim)
 	}
 }
@@ -52,11 +52,11 @@ func TestB172Post(t *testing.T) {
 	if l := strings.Join(labels172(m), "|"); l != "That's right|Report score" {
 		t.Error(l)
 	}
-	if s := BattleText(saw172("1-0-0-0-0-1")); !strings.Contains(s, "The server's guess: <@111> 1–1 <@222>. "+guessNote) || strings.Contains(s, "server saw") {
+	if s := BattleText(saw172("1-0-0-0-0-1")); !strings.Contains(s, "The game server saw: <@111> 1–1 <@222>") {
 		t.Error(s)
 	}
 	// No score to confirm: the post is as it always was.
-	if a, b := BattleText(saw172("3-2-0-1-0-0")), BattleText(saw172("")); !strings.Contains(a, "can't tell the whole score. Select **Report score**: who won more battles?") ||
+	if a, b := BattleText(saw172("3-2-0-1-0-0")), BattleText(saw172("")); !strings.Contains(a, "The game server saw <@111> 3–2 <@222>, but not who won 1 more battle. Select **Report score**: who won more battles?") ||
 		!strings.Contains(b, "score shows here by itself, usually by <t:") || !strings.Contains(b, "who won more battles?") {
 		t.Error(a, b)
 	}
@@ -94,10 +94,10 @@ func TestB172Card(t *testing.T) {
 	}
 	text, comps := ResultPickerFor(m, ClaimB, "A", "Nate")
 	if !strings.HasPrefix(text, "**The game server saw: you lost 2–3 · A tier.**\nRight? Select **That's right**.") || b55Lines(text) > 5 ||
-		len(comps) != 3 || first(comps)[0].(discordgo.Button).CustomID != "ux:q:7:saw:A:s3-2-0/A" {
+		len(comps) != 2 || first(comps)[0].(discordgo.Button).CustomID != "ux:q:7:saw:A:s3-2-0/A" {
 		t.Error(text, comps)
 	}
-	if text, _ := ResultPickerFor(saw172("1-0-0-0-2-0"), ClaimA, "", "Tyra"); !strings.HasPrefix(text, "**The server's guess: you won 3–0. "+guessNote+"**") {
+	if text, _ := ResultPickerFor(saw172("1-0-0-0-2-0"), ClaimA, "", "Tyra"); !strings.HasPrefix(text, "**The game server saw: you won 3–0.**") {
 		t.Error(text)
 	}
 	m.Report.Answer(ClaimA, "s4-1-0", t0)
@@ -225,7 +225,7 @@ func TestB172KeepsAnswersPostgres(t *testing.T) {
 		}
 	}
 	b.onInteraction(b.s, button(testMain, member("222"), "rep:9003:score"))
-	if out := sent17(fd.take()); !strings.Contains(out, "The server's guess: you lost") {
+	if out := sent17(fd.take()); !strings.Contains(out, "The game server saw: you lost") {
 		t.Fatal(out)
 	}
 }
@@ -255,32 +255,5 @@ func TestB172SaidWinner(t *testing.T) {
 			(len(comps[0].(discordgo.ActionsRow).Components) == 2) != c.offer) {
 			t.Errorf("%+v: %s", c, text)
 		}
-	}
-}
-
-// The other player says "I won" while the server's button is still on this player's screen.
-func TestB172SaidWinnerPostgres(t *testing.T) {
-	b, fd, s, serve, now := serverResultsBot(t)
-	ctx := context.Background()
-	serve(result(1, 9003, 1, 5, 6, 5, "ko", "02:15"), result(2, 9003, 2, 5, 6, 5, "giveup", "02:15")) // batch 177: only a guess; a clear score is taken (TestExactScorePostgres)
-	*now = time.Date(2026, 12, 23, 3, 0, 0, 0, time.UTC)
-	b.pollBattles()
-	b.pollServerResults()
-	m, err := s.Match(ctx, 9003)
-	if err != nil || m.ServerShown != "1-0-0-0-1-0" {
-		t.Fatal(m, err)
-	}
-	b.onInteraction(b.s, button(testMain, member("111"), "ux:q:9003:won:none"))
-	fd.take()
-	for _, id := range []string{"rep:9003:saws2-0-0", "ux:q:9003:saw:none:s2-0-0"} {
-		b.onInteraction(b.s, button(testMain, member("222"), id))
-		out := sent17(fd.take())
-		if m, err = s.Match(ctx, 9003); err != nil || !strings.Contains(out, SawOtherText) || m.Report.ClaimA != "s1-0-0" || m.Report.ClaimB != ClaimNone {
-			t.Fatal(id, out, m.Report, err)
-		}
-	}
-	b.onInteraction(b.s, button(testMain, member("222"), "rep:9003:agreea"))
-	if m, err = s.Match(ctx, 9003); err != nil || m.Report.State != StateFinal || m.Report.Outcome != "s1-0-0" {
-		t.Fatal(m.Report, err)
 	}
 }

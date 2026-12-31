@@ -100,7 +100,7 @@ func TestServerScoreInSetPostgres(t *testing.T) {
 	if out := sent17(fd.take()); strings.Contains(out, "ier limit: B tier and lower, but") || set().BWins != 3 {
 		t.Fatal(out, set())
 	}
-	b.onInteraction(b.s, b31Prompt(testMain, member("222"), "rep:9003:disputeok"))
+	contested198(t, b, 9003, ClaimB, ClaimDNF)
 	fd.take()
 	if x := set(); x.State != TMDone || x.Winner != "111" || x.BWins != 3 {
 		t.Fatalf("the set changed before the mods decided: %+v", x)

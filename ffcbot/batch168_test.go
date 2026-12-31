@@ -39,7 +39,7 @@ func TestB168RatedAgainPostgres(t *testing.T) {
 	m.Report.AutoFinal(sc(2, 0, 0), time.Now().Add(-time.Hour))
 	final168(t, b, s, m)
 	first := rated(9101)
-	b.onInteraction(b.s, b31Prompt(testMain, member("222"), "rep:9101:disputeok"))
+	contested198(t, b, 9101, ClaimB, sc(0, 2, 0))
 	if x := rated(9101); x.Report.State != StateDisputed || !x.Rated || !x.Frozen || x.DeltaA != first.DeltaA { // batch 177: until a mod decides
 		t.Errorf("contested: %s, rated %v frozen %v", x.Report.State, x.Rated, x.Frozen)
 	}

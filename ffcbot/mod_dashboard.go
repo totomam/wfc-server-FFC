@@ -661,7 +661,7 @@ func (b *Bot) dashDispute(i *discordgo.InteractionCreate, g *GuildConfig, id int
 		comps = withButton(comps, btn)
 	}
 	comps = append(comps, AnotherScoreRow(m.ID, i.Member.User.ID)) // batch 58 (U7, U12): any other score, the who-won card (fix58.go)
-	b.replyEphemeralComps(i, ModQueueText(m), comps)
+	b.replyEphemeralComps(i, ModQueueText(m)+b.contestNote(ctx, m), comps)
 }
 
 // dashSettle: a mod-queue choice pressed on the dashboard's private answer ("ds:<match>:<pick>"): batch 55 (U5) the

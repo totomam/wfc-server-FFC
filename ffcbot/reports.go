@@ -86,7 +86,7 @@ func (b *Bot) waitingMatches(ctx context.Context, guildID, id string) ([]*Match,
 	links := map[int64]string{}
 	home := ""
 	for _, m := range open {
-		if !WaitsFor(m, id) {
+		if !WaitsFor(m, id) || b.holdPost(ctx, m) { // it may be over in a moment
 			continue
 		}
 		if len(mine) == 0 {

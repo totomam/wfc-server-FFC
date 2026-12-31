@@ -51,6 +51,9 @@ func HistoryLine(m *Match, who string) string {
 	case StateFinal:
 		if r.Outcome == ClaimDNF {
 			what = "didn't finish"
+			if r.ContestState != "" {
+				what = "doesn't count"
+			}
 			break
 		}
 		sc, ok := ParseClaim(r.Outcome)

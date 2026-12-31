@@ -22,7 +22,7 @@ func TestClosedText(t *testing.T) {
 			t.Errorf("%s: %s", want, s)
 		}
 	}
-	if s := disputeRefusedText(Report{State: StateFinal, FinalBy: FinalByServer}); s != DisputeTooLateText {
+	if s := contestRefusedText(Report{State: StateFinal, FinalBy: FinalByServer}); s != ContestTooLateText {
 		t.Error(s)
 	}
 }
@@ -120,7 +120,7 @@ func TestServerScoreOnADisagreementPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	text, comps := modQueuePost(m, "", "Nate", "Tyra")
+	text, comps := modQueuePost(m, "", "", "Nate", "Tyra")
 	row := comps[0].(discordgo.ActionsRow).Components
 	if btn := row[len(row)-1].(discordgo.Button); btn.CustomID != "mod:9003:saw" || btn.Label != "The server's score is right: Nate 2–1 Tyra" ||
 		!strings.Contains(text, "Another score:") {

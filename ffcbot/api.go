@@ -159,6 +159,8 @@ type ServerBattle struct {
 	// Batch 42: the two profiles share a console / a home connection (booleans only; rules42.go).
 	SameConsole bool `json:"same_console"`
 	SameNetwork bool `json:"same_network"`
+	// NoRecord (batch 198): the server has no recording, so no result will come.
+	NoRecord bool `json:"no_record"`
 }
 
 func (a *ServerAPI) Battles(ctx context.Context, after int64, limit int) ([]ServerBattle, error) {

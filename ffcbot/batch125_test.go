@@ -12,8 +12,8 @@ func TestModeTexts(t *testing.T) {
 	for saw, want := range map[string][2]string{
 		"":            {"casual", "casual"},
 		"3-1-0-0-0-0": {"casual · battles 3–1", "casual · battles 1–3"},
-		"1-0-1-1-0-2": {"casual · battles 1–0, 1 draw · 3 without a sure winner", "casual · battles 0–1, 1 draw · 3 without a sure winner"},
-		"0-0-0-0-1-0": {"casual · 1 without a sure winner", "casual · 1 without a sure winner"},
+		"1-0-1-1-0-2": {"casual · battles 1–2, 1 draw · 1 without a sure winner", "casual · battles 2–1, 1 draw · 1 without a sure winner"},
+		"0-0-0-0-1-0": {"casual · battles 1–0", "casual · battles 0–1"},
 	} {
 		m.ServerSaw = saw
 		if a, b := CasualLine(m, "111"), CasualLine(m, "222"); a != want[0] || b != want[1] {
@@ -134,8 +134,8 @@ func TestCasualHistoryPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for who, want := range map[string][2]string{"111": {"Casual battles: 2 won, 1 lost", "casual · battles 2–1 · 1 without a sure winner"},
-		"222": {"Casual battles: 1 won, 2 lost", "casual · battles 1–2 · 1 without a sure winner"}} {
+	for who, want := range map[string][2]string{"111": {"Casual battles: 2 won, 2 lost", "casual · battles 2–2"},
+		"222": {"Casual battles: 2 won, 2 lost", "casual · battles 2–2"}} {
 		if text, _ := b.historyBlock(ctx, who); !strings.Contains(text, want[0]) || !strings.Contains(text, want[1]) {
 			t.Errorf("%s: %s", who, text)
 		}

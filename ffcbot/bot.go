@@ -29,6 +29,7 @@ type Bot struct {
 	now     func() time.Time
 
 	battlesRead atomic.Pointer[time.Time] // batch 124: battlesReadAt (serverresults.go)
+	resultsRead atomic.Pointer[time.Time] // batch 198: when the server's results were last read, nil = they can't be (holdPost)
 	pastDue     atomic.Bool               // batch 177: older battles to add (pastbattles.go)
 
 	mu     sync.Mutex // match state changes (buttons, mod actions, ticker) one at a time
@@ -495,6 +496,8 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 		d := i.ModalSubmitData()
 		if strings.HasPrefix(d.CustomID, scoreModalPrefix) {
 			b.onScoreSubmit(i, d)
+		} else if strings.HasPrefix(d.CustomID, contestModalPrefix) { // batch 198: contest.go
+			b.onContestForm(i, d)
 		} else if strings.HasPrefix(d.CustomID, uxPrefix) { // batch 17a: ux.go
 			b.onUXModal(i, g, d)
 		} else if strings.HasPrefix(d.CustomID, b57Prefix) { // batch 57: tools57.go forms
@@ -916,7 +919,7 @@ func (b *Bot) render(ctx context.Context, m *Match) {
 			es := postEmbeds(card) // none: removes a card shown before
 			embeds = &es
 		} else {
-			text, comps = modQueuePost(m, b.serverLabel(m.DecidedIn), b.displayName(p.GuildID, m.A), b.displayName(p.GuildID, m.B)) // batch 21: which server decided it
+			text, comps = modQueuePost(m, b.serverLabel(m.DecidedIn), b.contestNote(ctx, m), b.displayName(p.GuildID, m.A), b.displayName(p.GuildID, m.B)) // batch 21: which server decided it
 		}
 		if _, err := b.s.ChannelMessageEditComplex(&discordgo.MessageEdit{
 			ID: p.MessageID, Channel: p.ChannelID, Content: &text, Components: &comps, Embeds: embeds, AllowedMentions: noMentions(),
@@ -999,7 +1002,8 @@ func LinkedCount(sb ServerBattle) int {
 // NewMatch turns a server battle into the bot's session row: pending, or skipped (too short, or a banned player).
 func NewMatch(sb ServerBattle) *Match {
 	m := &Match{ID: sb.ID, A: sb.HostDiscord, B: sb.GuestDiscord, APID: sb.HostPID, BPID: sb.GuestPID, MType: sb.MType,
-		StartedAt: sb.StartedAt, EndedAt: sb.EndedAt, DurationS: int(sb.DurationS), SameOrigin: sb.SameConsole || sb.SameNetwork}
+		StartedAt: sb.StartedAt, EndedAt: sb.EndedAt, DurationS: int(sb.DurationS), SameOrigin: sb.SameConsole || sb.SameNetwork,
+		NoRecord: sb.NoRecord}
 	m.Report = Report{EndedAt: sb.EndedAt, State: StatePending}
 	switch {
 	case sb.HostBanned || sb.GuestBanned:
@@ -1035,7 +1039,13 @@ func (b *Bot) recordBattle(ctx context.Context, sb ServerBattle) error {
 	if m.Report.State == StateSkipped {
 		return nil
 	}
+	// Batch 198: the set first: the server's result can be there before the post.
+	b.mu.Lock()
 	stored, err := b.store.Match(ctx, m.ID)
+	if err == nil && stored.TID == 0 && !stored.Posted {
+		b.tournamentForSession(ctx, stored)
+	}
+	b.mu.Unlock()
 	if err != nil {
 		return err
 	}
@@ -1058,15 +1068,25 @@ func (b *Bot) retryPosts(ctx context.Context) {
 
 // postMatch attaches a new session to a tournament set, applies a modded-ROM result, then posts it to every target
 // server that doesn't have it yet. Posted (no more retries) once every copy that pings someone exists, and at least
-// one copy (batch 21; was: the main server's). One at a time (postMu).
+// one copy (batch 21; was: the main server's). One at a time (postMu). Batch 198: it waits a little for the server's result
+// (holdPost), so the post is the result; a session in which no battle was played gets none.
 func (b *Bot) postMatch(ctx context.Context, m *Match) {
 	b.postMu.Lock()
 	defer b.postMu.Unlock()
 	if fresh, err := b.store.Match(ctx, m.ID); err == nil {
 		*m = *fresh
 	}
-	if m.Posted || m.Report.State == StateSkipped {
+	if m.Posted || m.Report.State == StateSkipped || b.holdPost(ctx, m) {
 		return
+	}
+	if noBattlePlayed(m) {
+		if posts, err := b.store.Posts(ctx, m.ID); err == nil && len(posts) == 0 {
+			m.Posted = true
+			if err := b.store.SetMatchFlags(ctx, m); err != nil {
+				log.Printf("posted flag %d: %v", m.ID, err)
+			}
+			return
+		}
 	}
 	// Batch 51 (bot audit B3): the game API call (Results, up to 10 s) runs before b.mu; under the lock the session
 	// is read again, then the result is applied and saved.
@@ -1268,7 +1288,7 @@ func (b *Bot) onReportButton(i *discordgo.InteractionCreate, customID string) {
 		answer = sawAnswer
 	}
 	switch answer {
-	case sawAnswer, "score", "dnf", "dispute", "disputeok", "disputekeep", "agreea", "agreeb", "fix", "mods":
+	case sawAnswer, "score", "dnf", "dispute", "disputeok", "disputekeep", "cpick", "cvoid", "cyes", "cno", "agreea", "agreeb", "fix", "mods":
 	default:
 		ok = false
 	}
@@ -1276,8 +1296,11 @@ func (b *Bot) onReportButton(i *discordgo.InteractionCreate, customID string) {
 		b.replyEphemeral(i, StaleButtonText) // Batch 52 (bot audit B13): was no answer
 		return
 	}
-	if answer == "disputekeep" { // batch 55 (U5): "Never mind" on the That's wrong prompt
-		b.updateComponentMessage(i, "Nothing was sent. The score stays.", nil)
+	if answer == "disputeok" { // the prompt of before batch 198
+		answer = "dispute"
+	}
+	if answer == "disputekeep" { // "Never mind" on the contest card
+		b.updateComponentMessage(i, "Nothing was sent. The result stays.", nil)
 		return
 	}
 	// Batch 52 (bot audit B9): the read must fit in Discord's 3 s (a modal can't be deferred), and a DB error is
@@ -1295,22 +1318,8 @@ func (b *Bot) onReportButton(i *discordgo.InteractionCreate, customID string) {
 		return
 	}
 	switch answer {
-	case "dispute": // batch 55 (U5): asks first
-		if m.Report.Contested() {
-			b.replyEphemeral(i, ContestedText)
-			return
-		}
-		if cp := m.Report; !cp.DisputeAuto(i.Member.User.ID, b.now()) {
-			b.replyEphemeral(i, disputeRefusedText(m.Report))
-			return
-		}
-		ids := strconv.FormatInt(id, 10)
-		b.replyEphemeralComps(i, DisputePromptText(m), confirmRow("Send to mods", discordgo.DangerButton, "rep:"+ids+":disputeok",
-			"Never mind", "rep:"+ids+":disputekeep"))
-		return
-	case "disputeok":
-		b.updateComponentMessage(i, "Sending it to the mods…", nil) // the buttons go at once
-		b.editComponentMessage(i, b.disputeModded(i, id), nil)
+	case "dispute", "cpick", "cvoid", "cyes", "cno": // batch 198: contest.go
+		b.onContest(i, m, side, answer)
 		return
 	}
 	if !m.Report.Open() {
@@ -1387,7 +1396,7 @@ func (b *Bot) onReportButton(i *discordgo.InteractionCreate, customID string) {
 
 // NotYourMatchText (batch 53, wording audit W44): says who can report it.
 func NotYourMatchText(m *Match) string {
-	return "This isn't your match: only " + mention(m.A) + " and " + mention(m.B) + " can report it."
+	return "This isn't your match: only " + mention(m.A) + " and " + mention(m.B) + " can do that."
 }
 
 // StaleButtonText (batch 52, bot audit B13/M14): the answer to a button or form whose id the bot can't read (an old
@@ -1445,12 +1454,8 @@ func (b *Bot) answerReply(ctx context.Context, id int64, side, saved string) (st
 		discordgo.Button{Label: "Send to mods", Style: discordgo.DangerButton, CustomID: "rep:" + ids + ":mods"},
 	}
 	text := MismatchText(side, mine, theirs, mention(other), r.FirstAt.Add(r.Window()))
-	if claim, guess, ok := ServerClaim(m, ClaimTier(mine)); ok {
-		saw := "**The game server saw: " + saysText(side, claim) + ".**"
-		if guess {
-			saw = "The server's guess: " + saysText(side, claim) + ". " + guessNote
-		}
-		text = saw + "\n" + text
+	if claim, ok := ServerClaim(m, ClaimTier(mine)); ok {
+		text = "**The game server saw: " + saysText(side, claim) + ".**\n" + text
 		if offered(m, claim) {
 			row = append([]discordgo.MessageComponent{sawCardButton(id, "Server's score is right", ClaimTier(claim), claim)}, row...)
 		}
@@ -1576,48 +1581,6 @@ func (b *Bot) onScoreSubmit(i *discordgo.InteractionCreate, d discordgo.ModalSub
 	}
 }
 
-// DisputeTooLateText: That's wrong after the 24 hours (batch 53, wording audit W41).
-const DisputeTooLateText = "The 24 hours to flag this score are over. A mod can still fix it: ask one in the server."
-
-// disputeRefusedText: why That's wrong does nothing.
-func disputeRefusedText(r Report) string {
-	if r.State == StateFinal && !strings.HasPrefix(r.FinalBy, "mod:") {
-		return DisputeTooLateText
-	}
-	return ClosedText(r)
-}
-
-// DisputePromptText: the That's wrong prompt (batch 55, U5).
-func DisputePromptText(m *Match) string {
-	return fmt.Sprintf("**Send match `#%d` to the mods?** The %s score stays until they decide: keep it, correct it, or cancel the match.", m.ID, autoScoreBy(m))
-}
-
-// disputeModded: a player disputes a modded-ROM result within its 24 h window (after Send to mods on the prompt); it
-// goes to the mod queues of the players' home servers. Returns the answer for the player.
-func (b *Bot) disputeModded(i *discordgo.InteractionCreate, id int64) string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	ctx, cancel := b.ctx() // Batch 51 (bot audit B2): after b.mu, so the wait for the lock doesn't use it up
-	defer cancel()
-	m, err := b.store.Match(ctx, id)
-	if err != nil {
-		log.Printf("dispute %d: %v", id, err)
-		return "Couldn't save that. Try again." // batch 51 (bot audit B2): was no answer after the ack
-	}
-	prev := m.Report.State
-	if m.Report.Contested() { // the other player was first
-		return ContestedText
-	}
-	if !m.Report.DisputeAuto(i.Member.User.ID, b.now()) {
-		return disputeRefusedText(m.Report)
-	}
-	if err := b.store.SaveReport(ctx, m); err != nil {
-		return "Couldn't save that. Try again."
-	}
-	b.afterChange(ctx, m, prev)
-	return "Sent to the mods. Until they decide, the score stays. You'll see their decision on the post."
-}
-
 // claimKeep: claimOf's answer for "save nothing"; the caller answers the player.
 const claimKeep = "keep"
 
@@ -1724,8 +1687,10 @@ func (b *Bot) afterChangeLater(ctx context.Context, m *Match, prev string, force
 		b.postModQueue(ctx, m)
 	}
 	b.render(ctx, m)
-	if m.TID != 0 && (force || m.Report.State != prev) && !m.Report.Contested() { // batch 177: the set waits for the mods
-		b.onTournamentSession(ctx, m, m.Report.State == StateVoid || strings.HasPrefix(m.Report.FinalBy, "mod:"))
+	if m.TID != 0 && (force || m.Report.State != prev) && !m.Report.Contested() { // a contest changes nothing until it is decided
+		// Batch 198: true = a result that was there already has changed (a mod, both players, or newer results of the server).
+		changed := m.Report.State == StateVoid || strings.HasPrefix(m.Report.FinalBy, "mod:") || m.Report.FinalBy == FinalByAgreed || prev == StateFinal
+		b.onTournamentSession(ctx, m, changed)
 	}
 }
 
@@ -1764,7 +1729,7 @@ func (b *Bot) postModQueue(ctx context.Context, m *Match) {
 		if g == nil || have[gid] || b.hasDashboard(ctx, gid) { // batch 58 (U7): decided on the Mod dashboard post there
 			continue
 		}
-		text, comps := modQueuePost(m, "", b.displayName(gid, m.A), b.displayName(gid, m.B))
+		text, comps := modQueuePost(m, "", b.contestNote(ctx, m), b.displayName(gid, m.A), b.displayName(gid, m.B))
 		msg, err := b.postMessage(g.ModQueueChannel, &discordgo.MessageSend{Content: text, Components: comps, AllowedMentions: noMentions()})
 		if err != nil {
 			log.Printf("mod queue post %d: %v", m.ID, err)
@@ -1817,8 +1782,8 @@ func (b *Bot) promptServerScore(i *discordgo.InteractionCreate, g *GuildConfig, 
 		b.editReplyComps(i, matchReadText(err), nil)
 		return
 	}
-	claim, guess, ok := ServerClaim(m, "")
-	if m.Report.State != StateDisputed || !ok || guess {
+	claim, ok := ServerClaim(m, "")
+	if m.Report.State != StateDisputed || !ok {
 		b.editReplyComps(i, "That changed in the meantime. Nothing was saved. Look at the match again.", nil)
 		return
 	}
@@ -1897,6 +1862,7 @@ func (b *Bot) tick() {
 	for _, m := range ms {
 		b.tickMatch(m.ID, now)
 	}
+	b.tickContests(now) // batch 198: contest.go
 	b.tickDisputes(now)
 	b.tickAutoWindows(now)
 	rctx, rcancel := context.WithTimeout(context.Background(), 2*time.Minute)

@@ -67,22 +67,13 @@ func TestBatch44Prefill(t *testing.T) {
 	m := &Match{ID: 12, A: "1", B: "2", BoardTier: "A"}
 	m.Report = Report{State: StatePending}
 	text, comps := ResultPicker(m)
-	if text != "**Who won?**\nTier: **A** (from the board)\n-# Optional: add the exact battle score after." || len(comps) != 2 ||
+	if text != "**Who won?**\nTier: **A** (from the board)\n-# Optional: add the exact battle score after." || len(comps) != 1 || // batch 198: no tier menu
+
 		strings.Contains(text, "More battle wins") || strings.Contains(text, "#12") {
 		t.Fatal(text, comps)
 	}
 	if id := comps[0].(discordgo.ActionsRow).Components[0].(discordgo.Button).CustomID; id != "ux:q:12:won:A" {
 		t.Fatal(id)
-	}
-	sel := comps[1].(discordgo.ActionsRow).Components[0].(discordgo.SelectMenu)
-	if len(sel.Options) != 9 || sel.CustomID != "ux:qt:12" || sel.Options[0].Label != "No tier" || sel.Options[1].Label != "S+" ||
-		sel.Options[8].Label != "F" {
-		t.Fatal(sel)
-	}
-	for _, o := range sel.Options {
-		if o.Default != (o.Value == "A") {
-			t.Fatalf("default %+v", o)
-		}
 	}
 	if ReportTier(m, ClaimA) != "A" {
 		t.Fatal("board")
@@ -100,7 +91,7 @@ func TestBatch44Prefill(t *testing.T) {
 		t.Fatal("tournament set")
 	}
 	none := &Match{ID: 13}
-	if text, comps := ResultPicker(none); !strings.Contains(text, "\nTier: none yet (the teams set it; no teams seen? Pick one below)\n") ||
+	if text, comps := ResultPicker(none); strings.Contains(text, "Tier") ||
 		comps[0].(discordgo.ActionsRow).Components[3].(discordgo.Button).CustomID != "ux:q:13:dnf:none" {
 		t.Fatal(text)
 	}

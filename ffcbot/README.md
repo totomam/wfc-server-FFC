@@ -4,7 +4,7 @@ Separate Go module (own `go.mod`, so the game server never links discordgo). It 
 through the loopback bot API (`/api/ffc/bot/*`, FFC.md "Discord bot data") and keeps its state in its own Postgres
 database. No privileged gateway intents; it cannot read chat.
 
-## Now (batch 197); everything below is the history, oldest first
+## Now (batch 198); everything below is the history, oldest first
 - **Players**: `/link`, `/settings` (unlink, Ranked or Casual, delete my data), `/profile`, `/code`, `/leaderboard`, `/tournament`,
   `/help` and the buttons on the bot's posts. There is no `/unlink` or `/forget-me` command any more.
 - **Replay videos** (batch 178, `video.go`; only with `"replay_videos": true` in ffcbot.json, after a restart): `/video` lists the player's
@@ -21,10 +21,15 @@ database. No privileged gateway intents; it cannot read chat.
   - The post shows the score, with **That's right** (`serverclaim.go`). "I won" becomes the exact score when the server's is clear.
   - The tier is the highest tier of a vivosaur on either team, by the mods' tier list (`teamtier.go`). Nigo or a vivosaur that isn't
     listed = no tier. Without results the players pick it.
-  - `server_finals` (`serverfinal.go`): a match whose battles all ended in a knockout becomes final by itself. `"auto"` (default) starts
-    after 10 decided matches that agree with the server and none that differs, and stops at the first one that differs; `"on"`,
-    `"off"`. Changed with SIGHUP.
-  - **That's wrong** on such a score: either player, 24 hours, once per match. It counts until a mod decides.
+  - `server_finals` (`serverfinal.go`), batch 198: `"on"` (default): the game server's result makes a match final by itself, seconds after the
+    players left: knockouts, give-ups and a console that vanished. What players answered before doesn't matter. The post waits for the
+    result for up to 3 minutes (`holdPost`), so it is the result; a session without a battle gets no post. Players are asked only when the
+    server can't tell a battle or has no recording. `"off"`: the players answer and see the server's score, as before. `"auto"`: "on" after 10
+    decided matches that agree with the server and none that differs. Changed with SIGHUP.
+  - **Contest** (`contest.go`) on such a result: either player, 24 hours, once per match: another score, or "it doesn't count". The other
+    player's **Agree** applies it; **No** or 24 hours of silence sends it to the mods with both views, and how often the player contested in
+    the last 30 days (from 3 on). The result stands until it is decided. **No** by the player who asked takes it back.
+  - `Match.Result()` is the result that counts now; `onTournamentSession` is called each time it changes.
   - Older matches of two linked players join their match lists as casual ones (`pastbattles.go`).
   - A tournament can have a tier limit (`tierlimit.go`): the mods are told when a team is above it.
 - **Dates**: a mod can enter a match of the last 7 days. A set's deadline goes by **Ready** only while nothing was played; after that
@@ -622,19 +627,16 @@ Ranked player who joins another one later gets the role there when they open `/s
 `/mod setup` posts it again.
 
 ### Server results (batch 124, `serverresults.go`)
-The game server replays each recorded battle about 15 minutes after a match. Every 2 minutes the bot copies the results of
-its own matches (both players linked) into `server_games` and their sum into `matches.server_saw`. On a score disagreement
-mods see "The game server saw A 3–2 B". Battles that ended by giving up are named apart: who gave up is the replay's guess.
-`/stats` counts final scores the server saw too, and ones it saw differently (also in the journal); a match with a guess or
-an unclear battle isn't counted. A match is compared 5 minutes after its newest result, after a poll that read everything.
-Nothing is decided or rated from it by itself.
+The game server replays each recorded battle; the results are there seconds after the players left (batch 198). Every 5 seconds the bot
+copies those of its own matches (both players linked) into `server_games` and their sum into `matches.server_saw`. The server says how
+many battles the match has (`total`), so the sum is complete when they are all there; without that number (an older server) it is taken
+5 minutes after the newest one. `matches.server_shown` is the sum the bot has handled. What it does with it: `server_finals`, at the top.
+`/stats` counts final scores that are what the server saw, and ones that differ (also in the journal).
 
-Batch 172 (`serverclaim.go`): five minutes after the newest result the post of an open match is edited (no new ping) and shows
-"The game server saw: A 3–2 B" with **That's right**; the private who-won card has the same button. A press saves that score as the
-player's own answer, so the usual rules decide: both agree = final, one answer and 24 h = final, different answers = a mod. A player who
-has answered is never changed by it. With a give-up in the match it says "The server's guess" (the replay can't be sure who gave up);
-with a battle it couldn't tell at all there is nothing to confirm. More battles later: a new score after five more minutes, and an
-old button saves nothing. `matches.server_shown` is the score the players see. Tournament sets have the button on the post, without a tier.
+With `server_finals` `"off"` (and `"auto"` until it starts): the post of an open match shows "The game server saw: A 3–2 B" with **That's
+right** (`serverclaim.go`, batch 172); the private who-won card has the same button. A press saves that score as the player's own answer, so
+the usual rules decide: both agree = final, one answer and 24 h = final, different answers = a mod. With a battle it couldn't tell there is
+nothing to confirm.
 
 ### What the bot keeps
 The text players see is `DataPolicyText()` in `data_policy.go` (`/help`, "What the bot keeps"). It is the only copy: change it there.

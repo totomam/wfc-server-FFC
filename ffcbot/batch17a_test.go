@@ -337,7 +337,7 @@ func TestQuickClaim(t *testing.T) {
 	}
 	text, comps := ResultPicker(&Match{ID: 12})
 	row := comps[0].(discordgo.ActionsRow)
-	if !strings.HasPrefix(text, "**Who won?**") || len(row.Components) != 4 || row.Components[0].(discordgo.Button).CustomID != "ux:q:12:won:none" || len(comps) != 2 ||
+	if !strings.HasPrefix(text, "**Who won?**") || len(row.Components) != 4 || row.Components[0].(discordgo.Button).CustomID != "ux:q:12:won:none" || len(comps) != 1 ||
 		row.Components[3].(discordgo.Button).Label != "Didn't finish" {
 		t.Fatal(text, row)
 	}

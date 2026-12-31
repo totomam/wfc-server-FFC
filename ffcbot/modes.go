@@ -129,7 +129,7 @@ func CasualLine(m *Match, who string) string {
 		return "casual"
 	}
 	if m.A != who {
-		s.A, s.B, s.GA, s.GB = s.B, s.A, s.GB, s.GA
+		s.A, s.B = s.B, s.A
 	}
 	line := "casual"
 	if s.Total() > 0 {
@@ -138,7 +138,7 @@ func CasualLine(m *Match, who string) string {
 			line += ", " + plural(s.D, "draw", "draws")
 		}
 	}
-	if n := s.GA + s.GB + s.Unclear; n > 0 {
+	if n := s.Unclear; n > 0 {
 		line += fmt.Sprintf(" · %d without a sure winner", n)
 	}
 	return line
@@ -150,7 +150,7 @@ func (s *Store) CasualRecord(ctx context.Context, id string) (Score, error) {
 	err := s.pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE (m.a_discord = $1) = (g.winner = 'a') AND g.winner IN ('a', 'b')),
 		count(*) FILTER (WHERE (m.a_discord = $1) <> (g.winner = 'a') AND g.winner IN ('a', 'b')), count(*) FILTER (WHERE g.winner = 'd')
 		FROM server_games g JOIN matches m ON m.id = g.match_id
-		WHERE m.skip_reason = $2 AND NOT g.guessed AND (m.a_discord = $1 OR m.b_discord = $1)`, id, SkipCasual).Scan(&r.A, &r.B, &r.D)
+		WHERE m.skip_reason = $2 AND (m.a_discord = $1 OR m.b_discord = $1)`, id, SkipCasual).Scan(&r.A, &r.B, &r.D)
 	return r, err
 }
 

@@ -92,12 +92,12 @@ func TestBatch55BattlePostButtons(t *testing.T) {
 	if bt := RematchButton(7).(discordgo.ActionsRow).Components[0].(discordgo.Button); bt.Label != "Ask for a rematch" || bt.CustomID != "rematch:7" {
 		t.Fatal(bt)
 	}
-	// U9: the button on a result that finished by itself; its press asks first (DisputePromptText).
+	// U9: the button on a result that finished by itself; its press asks what is right (contest.go).
 	m.Report = Report{State: StateFinal, Outcome: sc(2, 0, 0), FinalBy: FinalByModded, FinalAt: t0}
-	if bt := BattleButtons(m, "Nate", "Tyra")[0].(discordgo.ActionsRow).Components[0].(discordgo.Button); bt.Label != "That's wrong" || bt.CustomID != "rep:7:dispute" {
+	if bt := BattleButtons(m, "Nate", "Tyra")[0].(discordgo.ActionsRow).Components[0].(discordgo.Button); bt.Label != "Contest" || bt.CustomID != "rep:7:dispute" {
 		t.Fatal(bt)
 	}
-	if p := DisputePromptText(m); !strings.HasPrefix(p, "**Send match `#7` to the mods?**") || !strings.Contains(p, "modded ROM score stays") {
+	if p, _ := ContestCard(m, ClaimB, "Nate"); !strings.HasPrefix(p, "**What's wrong with match `#7`?**\nThe modded ROM score: you lost 0–2.") {
 		t.Fatal(p)
 	}
 }
@@ -117,14 +117,14 @@ func TestBatch55ReportCardTheirAnswerFirst(t *testing.T) {
 		t.Fatal(text)
 	}
 	first := comps[0].(discordgo.ActionsRow).Components
-	if len(comps) != 3 || len(first) != 1 || first[0].(discordgo.Button).Label != "That's right" || first[0].(discordgo.Button).CustomID != "ux:q:7:agree:A:"+m.Report.ClaimB {
+	if len(comps) != 2 || len(first) != 1 || first[0].(discordgo.Button).Label != "That's right" || first[0].(discordgo.Button).CustomID != "ux:q:7:agree:A:"+m.Report.ClaimB {
 		t.Fatal(comps)
 	}
 	if n := len(comps[1].(discordgo.ActionsRow).Components); n != 4 {
 		t.Fatal("pick row", n)
 	}
 	// B's own card (their answer is theirs), a tournament set, and a draw / a loss / didn't finish as read by A.
-	if _, c := ResultPickerFor(m, ClaimB, "A", "Nate"); len(c) != 2 {
+	if _, c := ResultPickerFor(m, ClaimB, "A", "Nate"); len(c) != 1 {
 		t.Fatal("own answer: no That's right")
 	}
 	for claim, want := range map[string]string{sc(1, 3, 0): "you lost 1–3", sc(2, 2, 0): "a draw 2–2", ClaimDNF: "it didn't finish"} {
@@ -136,7 +136,7 @@ func TestBatch55ReportCardTheirAnswerFirst(t *testing.T) {
 		t.Fatal(got)
 	}
 	m.TID = 3
-	if _, c := ResultPickerFor(m, ClaimA, "", "Tyra"); len(c) != 2 {
+	if _, c := ResultPickerFor(m, ClaimA, "", "Tyra"); len(c) != 1 {
 		t.Fatal("tournament set")
 	}
 }
@@ -246,7 +246,7 @@ func TestBatch55ConfirmButtonsChecked(t *testing.T) {
 		{mod, "x17:mx:" + testMod, "Nothing changed."},
 		{mod, "x17:uk:" + testMod, "Nothing changed."},
 		{player, "x17:ls:1001", "You're still in."},
-		{player, "rep:7:disputekeep", "Nothing was sent. The score stays."},
+		{player, "rep:7:disputekeep", "Nothing was sent. The result stays."},
 	} {
 		b.onInteraction(b.s, button(testMain, c.m, c.id))
 		if out := b55Calls(fd.take()); !strings.Contains(out, c.want) {

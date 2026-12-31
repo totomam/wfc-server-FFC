@@ -129,7 +129,8 @@ func TestIntegrityDisputes(t *testing.T) {
 		m := sess(k, "z", "w", "", t0, t0)
 		m.Report = Report{EndedAt: t0, State: StatePending}
 		m.Report.AutoFinal(sc(2, 1, 0), t0)
-		m.Report.DisputeAuto("z", t0.Add(time.Hour))
+		m.Report.Contest("z", sc(0, 2, 0), t0.Add(time.Hour))
+		m.Report.ContestToMods(ContestNo, t0.Add(time.Hour))
 		m.Report.ModResolve(ClaimA, "mod", t0.Add(2*time.Hour))
 		ms = append(ms, m)
 	}

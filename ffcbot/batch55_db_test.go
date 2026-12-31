@@ -113,37 +113,6 @@ func TestBatch55TournamentConfirmsPostgres(t *testing.T) {
 	}
 }
 
-// U5: Score is wrong asks first (Send to mods / Never mind); only a player of the match; Send to mods disputes.
-func TestBatch55ScoreIsWrongConfirmPostgres(t *testing.T) {
-	b, fd, _, s := dbBot(t)
-	ctx := context.Background()
-	m := b51Match(t, s, 5501, "111", "222", 11, 12)
-	m.Report = Report{EndedAt: m.EndedAt, State: StateFinal, Outcome: sc(2, 0, 0), FinalBy: FinalByModded, FinalAt: time.Now().Add(-time.Hour)}
-	if err := s.SaveReport(ctx, m); err != nil {
-		t.Fatal(err)
-	}
-	b.onInteraction(b.s, button(testMain, member("333"), "rep:5501:dispute"))
-	if out := sent17(fd.take()); !strings.Contains(out, "This isn't your match") {
-		t.Fatal(out)
-	}
-	b.onInteraction(b.s, button(testMain, member("222"), "rep:5501:dispute"))
-	calls := fd.take()
-	if out := sent17(calls); b55YesID(calls) != "rep:5501:disputeok" || !strings.Contains(out, "**Send match `#5501` to the mods?**") ||
-		!strings.Contains(out, `"label":"Never mind"`) || !strings.Contains(out, `"flags":64`) {
-		t.Fatal(out)
-	}
-	if got, _ := s.Match(ctx, 5501); got.Report.State != StateFinal {
-		t.Fatal("sent before Yes")
-	}
-	b.onInteraction(b.s, b31Prompt(testMain, member("222"), "rep:5501:disputeok"))
-	if out := sent17(fd.take()); !strings.Contains(out, "Sent to the mods.") {
-		t.Fatal(out)
-	}
-	if got, _ := s.Match(ctx, 5501); got.Report.State != StateDisputed || got.Report.DisputedBy != "222" {
-		t.Fatalf("%+v", got.Report)
-	}
-}
-
 // U10: the other player's answer first on the card; That's right takes it as it is (one tap: final).
 func TestBatch55ThatsRightPostgres(t *testing.T) {
 	b, fd, _, s := dbBot(t)

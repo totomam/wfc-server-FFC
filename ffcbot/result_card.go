@@ -111,11 +111,12 @@ func ResultCard(m *Match, nameA, nameB string) *discordgo.MessageEmbed {
 // exactScore: the final score of m is more than who won. The players' and mods' "won" is saved as 1–0.
 func exactScore(m *Match) bool {
 	r := m.Report
-	if !onlyWinner(m, r.Outcome) || r.FinalBy == FinalByModded || r.FinalBy == FinalByServer {
+	if !onlyWinner(m, r.Outcome) || r.FinalBy == FinalByModded || r.FinalBy == FinalByServer || r.FinalBy == FinalByAgreed ||
+		r.DisputedBy != "" { // a contest names an exact score
 		return true
 	}
-	claim, guess, ok := ServerClaim(m, "")
-	return ok && !guess && SameScore(claim, r.Outcome)
+	claim, ok := ServerClaim(m, "")
+	return ok && SameScore(claim, r.Outcome)
 }
 
 // ratingMove: "↑12" / "↓12" (the game's up/down icons when uploaded) / "±0".
