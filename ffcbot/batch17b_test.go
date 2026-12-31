@@ -199,7 +199,7 @@ func TestWeeklyHighlights(t *testing.T) {
 	}
 }
 
-func TestSeasonRecap(t *testing.T) {
+func TestBestMoments(t *testing.T) {
 	start := time.Date(2027, 1, 4, 12, 0, 0, 0, time.UTC)
 	m1 := achM(1, "a", "b", 2, 0, start, true, 1030, 1070)
 	m1.DeltaA, m1.DeltaB = 30, -30 // a (1000) beat b (1100)
@@ -209,45 +209,10 @@ func TestSeasonRecap(t *testing.T) {
 	}
 	ms = append(ms, achM(20, "e", "hid", 0, 0, start.Add(5*time.Hour), false, 0, 0))
 	ms[len(ms)-1].Report.Outcome = sc(0, 0, 2) // two draws
-	in := RecapInputs{Finals: ms, Levels: map[string]int{"a": 3, "c": 5, "champ": 9}, Champions: map[string]string{"d": "Winter *Cup*"},
-		Finalists: map[string]string{"b": "Winter *Cup*"}}
-	lines := SeasonRecap(in, func(id string) bool { return id != "hid" })
-	got := map[string]RecapLine{}
-	for _, l := range lines {
-		got[l.ID] = l
-	}
-	if len(lines) != 5 || lines[0].ID != "c" || got["c"].Level != 5 || got["c"].Matches != 3 || got["c"].Best != "3 wins in a row" {
-		t.Fatal(lines)
-	}
-	if got["a"].Best != "beat a player rated 100 higher" || got["d"].Best != "won Winter \\*Cup\\*" ||
-		got["b"].Best != "finalist in Winter \\*Cup\\*" || got["e"].Best != "played this season" || got["e"].Level != 1 {
+	got := BestMoments(RecapInputs{Finals: ms, Champions: map[string]string{"d": "Winter *Cup*"}, Finalists: map[string]string{"b": "Winter *Cup*"}})
+	if len(got) != 4 || got["c"] != "3 wins in a row" || got["a"] != "beat a player rated 100 higher" || got["d"] != "won Winter \\*Cup\\*" ||
+		got["b"] != "finalist in Winter \\*Cup\\*" { // e and hid only drew
 		t.Fatal(got)
-	}
-	if _, ok := got["champ"]; ok {
-		t.Fatal("a player without a match is in the recap")
-	}
-	// Many players: within Discord's limits (10 embeds, 4096 each, 6000 in all), the rest counted.
-	var many []RecapLine
-	names := map[string]string{}
-	for k := 0; k < 300; k++ {
-		id := strconv.Itoa(k)
-		many = append(many, RecapLine{ID: id, Level: 3, Matches: 12, Best: "4 wins in a row"})
-		names[id] = strings.Repeat("N", 20)
-	}
-	msg := RecapMessage(2, many, names)
-	total := 0
-	for _, e := range msg.Embeds {
-		if n := len([]rune(e.Description)); n > 4096 {
-			t.Fatal(n)
-		} else {
-			total += n
-		}
-	}
-	if len(msg.Embeds) > 10 || total > 6000 || !strings.Contains(msg.Embeds[len(msg.Embeds)-1].Description, "more players") {
-		t.Fatal(len(msg.Embeds), total)
-	}
-	if len(msg.AllowedMentions.Parse) != 0 || strings.Contains(msg.Content, "<@") {
-		t.Fatal("recap may ping")
 	}
 }
 

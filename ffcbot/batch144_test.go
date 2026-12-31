@@ -187,8 +187,8 @@ func TestUndoMoreTimeWarns(t *testing.T) {
 	}
 }
 
-// The season's top 10 is posted before its recap.
-func TestSeasonPostsInOrderPostgres(t *testing.T) {
+// A season ends with one post: the top 10 with everybody's best moment.
+func TestSeasonEndsWithOnePostPostgres(t *testing.T) {
 	b, rd, fs, s := bot17b(t)
 	ctx := context.Background()
 	cfg := *b.cfg()
@@ -197,7 +197,7 @@ func TestSeasonPostsInOrderPostgres(t *testing.T) {
 	fs.answers["/api/ffc/bot/banned"] = answer(200, `{"banned":[]}`)
 	fs.answers["/api/ffc/bot/profiles"] = answer(200, `{"profiles":[{"profile_id":5,"discord_id":"111"},{"profile_id":6,"discord_id":"222"}]}`)
 	fs.answers["/api/ffc/bot/playtime"] = answer(200, `{"days":{}}`)
-	for _, k := range []string{metaSeasonPosts, metaSeasonRecap, metaSeasonSettle, "season_posts_try", "season_recap_try", "season_post:" + testMain, "season_recap:" + testMain} {
+	for _, k := range []string{metaSeasonPosts, metaSeasonSettle, "season_posts_try", "season_post:" + testMain} {
 		_ = s.SetMeta(ctx, k, "")
 	}
 	_, _ = s.pool.Exec(ctx, `DELETE FROM season_results`)
@@ -214,10 +214,8 @@ func TestSeasonPostsInOrderPostgres(t *testing.T) {
 	for _, c := range callsTo(rd.take(), "POST", "/channels/lb/messages") {
 		posts = append(posts, c.Body)
 	}
-	all := strings.Join(posts, "\n")
-	top, recap := strings.Index(all, "top 10"), strings.Index(all, "recap")
-	if top < 0 || recap < 0 || top > recap {
-		t.Errorf("top 10 at %d, recap at %d in %d posts:\n%.900s", top, recap, len(posts), all)
+	if len(posts) != 1 || !strings.Contains(posts[0], "top 10") || !strings.Contains(posts[0], "XP · 2 battles won") || strings.Contains(posts[0], "<@") {
+		t.Errorf("%d posts: %.900s", len(posts), strings.Join(posts, "\n"))
 	}
 }
 

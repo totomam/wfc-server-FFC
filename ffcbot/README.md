@@ -495,7 +495,7 @@ No DMs; nothing reads chat.
   finished link this week) and new badges (stored this week, `announce = true`). Players are mentions inside the
   embed, with the post's allowed_mentions empty: nobody is pinged. Hidden, banned and deleted players are left out; a
   server with `weekly_scope` "server" gets its members only. Nothing to show = no embed.
-- **Season recap** (`recap.go`): at a season rollover, after the top 10, ONE recap message per server with a leaderboard
+- **Season recap** (`recap.go`; since batch 198 only the best moments, in the top 10's post): at a season rollover, after the top 10, ONE recap message per server with a leaderboard
   channel: every active player (a final match with a score in that season) with the level reached (`season_results`),
   their matches and their best moment (the first that applies: won a tournament; tournament finalist; biggest upset
   won, "beat a player rated N higher"; longest win streak of 3+; battles won; "played this season"). Plain-text names,
@@ -1517,3 +1517,4 @@ edited move to the new text at the first use after an update (`UpdateWiFiTexts`)
 - `/leaderboard` says why the reader isn't on it (`boardWhy`); a hidden or banned player gets no reason, as others can read it.
 - **Delete my data** deletes the public link post (`link_requests.post`). For links from before this version the answer still says to ask a mod.
 - `/settings unlink` asks first, like the menu.
+- A season ends with one post: the top 10 with level, XP and best moment (`SeasonEndText`, `BestMoments`). It pings nobody.

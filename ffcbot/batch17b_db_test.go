@@ -504,53 +504,6 @@ func TestWeeklyHighlightsPostPostgres(t *testing.T) {
 	}
 }
 
-// Season recap: queued at the rollover, posted once per server with a leaderboard channel, no pings, hidden players
-// left out, retried when a post failed.
-func TestSeasonRecapPostgres(t *testing.T) {
-	b, rd, _, s := bot17b(t)
-	ctx := context.Background()
-	cfg := *b.cfg()
-	cfg.Guilds = []GuildConfig{{GuildID: testMain, Main: true, LeaderboardChannel: "lb"}, {GuildID: testOff, LeaderboardChannel: "lbfail"},
-		{GuildID: "nolb"}}
-	b.cfgp.Store(&cfg)
-	s1 := cfg.SeasonRule().ByNumber(1)
-	now := s1.End.Add(time.Hour)
-	b.now = func() time.Time { return now }
-	finalMatch(t, s, 1, "111", "222", 2, 1, s1.End.Add(-48*time.Hour))
-	finalMatch(t, s, 2, "111", "333", 2, 1, s1.End.Add(-47*time.Hour))
-	finalMatch(t, s, 3, "111", "222", 2, 1, s1.End.Add(time.Minute)) // next season: not in it
-	_ = s.SaveSeasonResults(ctx, 1, []SeasonResult{{DiscordID: "111", XP: 300, Rank: 3}, {DiscordID: "222", XP: 100, Rank: 2}})
-	_ = s.SetSettings(ctx, "333", MemberSettings{HideBoard: true})
-	fail := &failDiscord{fakeDiscord: rd.fakeDiscord, fail: map[string]bool{"lbfail": true}}
-	b.s.Client = &http.Client{Transport: fail}
-	b.queueSeasonRecap(ctx, 1, now)
-	b.seasonRecapPosts(ctx)
-	calls := rd.take()
-	posts := callsTo(calls, "POST", "/channels/lb/messages")
-	if len(posts) != 1 || !strings.Contains(posts[0].Body, "Season 1 recap") || !strings.Contains(posts[0].Body, "Level 3 · 2 matches") ||
-		strings.Contains(posts[0].Body, "333") || strings.Contains(posts[0].Body, `<@`) {
-		t.Fatal(sentText(calls))
-	}
-	if parse, users, roles, ok := allowed(t, posts[0].Body); !ok || len(parse)+len(users)+len(roles) != 0 {
-		t.Fatal("recap may ping")
-	}
-	// The failed server is retried after seasonPostRetry, the done one not again.
-	b.s.Client = &http.Client{Transport: rd}
-	b.seasonRecapPosts(ctx)
-	if c := rd.take(); len(c) != 0 {
-		t.Fatal("retried too soon", sentText(c))
-	}
-	now = now.Add(seasonPostRetry)
-	b.seasonRecapPosts(ctx)
-	calls = rd.take()
-	if len(callsTo(calls, "POST", "/channels/lbfail/messages")) != 1 || len(callsTo(calls, "POST", "/channels/lb/messages")) != 0 {
-		t.Fatal(sentText(calls))
-	}
-	if v, _ := s.Meta(ctx, metaSeasonRecap); v != "" {
-		t.Fatal("still pending", v)
-	}
-}
-
 // ---------------------------------------------------------------- rating tiers
 
 func TestRatingTiersPostgres(t *testing.T) {

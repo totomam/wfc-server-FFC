@@ -770,8 +770,8 @@ func TopSeason(rs []SeasonResult, n int) []SeasonResult {
 	return out
 }
 
-// SeasonEndText: the season-end post (Discord names as plain text; players with 0 XP are left out).
-func SeasonEndText(season int, rs []SeasonResult, names map[string]string) string {
+// SeasonEndText: the season-end post (Discord names as plain text; players with 0 XP are left out). best: BestMoments.
+func SeasonEndText(season int, rs []SeasonResult, names, best map[string]string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "**Season %d ended** · top 10 by season XP:\n", season)
 	n := 0
@@ -780,7 +780,11 @@ func SeasonEndText(season int, rs []SeasonResult, names map[string]string) strin
 			continue
 		}
 		n++
-		fmt.Fprintf(&b, "%d. %s · Level %d · %d XP\n", n, escapeName(names[r.DiscordID]), r.Rank, r.XP)
+		fmt.Fprintf(&b, "%d. %s · Level %d · %d XP", n, escapeName(names[r.DiscordID]), r.Rank, r.XP)
+		if m := best[r.DiscordID]; m != "" {
+			b.WriteString(" · " + m)
+		}
+		b.WriteString("\n")
 	}
 	if n == 0 {
 		b.WriteString("Nobody earned XP this season.\n")

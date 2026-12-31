@@ -103,7 +103,6 @@ func (b *Bot) tick17b() {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	b.achievementsTick(ctx)
-	b.seasonRecapPosts(ctx)
 }
 
 // setup17b applies this batch's /setup options (Manage Server already checked) and returns lines for the reply.

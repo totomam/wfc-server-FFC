@@ -2445,7 +2445,7 @@ func (b *Bot) seasonRollover() {
 		_ = b.store.SetMeta(ctx, metaSeasonSettle, SeasonPostsPending{Season: ended.N, Since: since}.String())
 	}
 	_ = b.store.SetMeta(ctx, metaSeasonPosts, SeasonPostsPending{Season: ended.N, Since: since}.String())
-	b.queueSeasonRecap(ctx, ended.N, since) // batch 17b: recap.go (posted by tick17b, after the top 10)
+
 	b.seasonEndPosts(ctx)
 	log.Printf("season %d ended, season %d started", ended.N, cur.N)
 	b.modLogAll(ctx, fmt.Sprintf("Season %d ended and Season %d started: levels reset to 1, %s.", ended.N, cur.N, saved))
@@ -2667,7 +2667,7 @@ func ParseSeasonPosts(v string) (SeasonPostsPending, bool) {
 	return SeasonPostsPending{Season: s, Since: time.Unix(u, 0)}, true
 }
 
-// seasonEndPosts posts the ended season's top 10 in every server with a leaderboard channel that doesn't have it
+// seasonEndPosts posts the ended season's top 10, with everybody's best moment (recap.go), in every server with a leaderboard channel that doesn't have it
 // yet (meta season_post:<guild> = the season posted). Servers without a leaderboard channel are skipped. A failed
 // post is retried every seasonPostRetry (tick) until seasonPostGiveUp after the rollover; then the pending mark is
 // cleared with a log line. The top 10 leaves out banned and hidden players and deleted accounts (boardShown), like
@@ -2695,6 +2695,15 @@ func (b *Bot) seasonEndPosts(ctx context.Context) {
 	if err != nil {
 		return // batch 51 (bot audit R1): who is hidden is unknown; retried after seasonPostRetry
 	}
+	var best map[string]string
+	if in, err := b.recapInputs(ctx, pend.Season); err == nil {
+		best = BestMoments(in)
+	} else if b.now().Sub(pend.Since) < seasonSettleGiveUp {
+		log.Printf("season %d best moments: %v (retried)", pend.Season, err)
+		return
+	} else {
+		log.Printf("season %d best moments: %v; posted without them", pend.Season, err)
+	}
 	var rs []SeasonResult
 	for _, r := range all {
 		if shown(r.DiscordID) {
@@ -2721,7 +2730,7 @@ func (b *Bot) seasonEndPosts(ctx context.Context) {
 			names[r.DiscordID] = b.displayName(g.GuildID, r.DiscordID)
 		}
 		if _, err := b.postMessage(g.LeaderboardChannel, &discordgo.MessageSend{
-			Content: SeasonEndText(pend.Season, rs, names), AllowedMentions: noMentions(),
+			Content: SeasonEndText(pend.Season, rs, names, best), AllowedMentions: noMentions(),
 		}); err != nil {
 			log.Printf("season post in %s: %v (retried)", g.GuildID, err)
 			missing++
