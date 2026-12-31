@@ -15,18 +15,19 @@ func TestOldLevelRolesGoPostgres(t *testing.T) {
 	ctx := context.Background()
 	rd := &routeDiscord{routes: map[string]string{}, gone: map[string]bool{}}
 	b.s.Client = &http.Client{Transport: rd}
-	var roles []string
+	// What Discord copies into a role made without naming permissions: @everyone's of that moment. The server has taken some away since.
+	roles := []string{`{"id":"main","name":"@everyone","position":0,"permissions":"66560"}`}
 	for r := 1; r <= 10; r++ {
 		id := "r" + strconv.Itoa(r)
 		if err := s.SetRankRole(ctx, testMain, r, id); err != nil {
 			t.Fatal(err)
 		}
-		name, perm := "FFC Level "+strconv.Itoa(r), "0"
+		name, perm := "FFC Level "+strconv.Itoa(r), "104324673"
 		switch r {
 		case 8:
 			name = "Champions" // renamed by the server
 		case 9:
-			perm = "8192" // the server gave it a permission
+			perm = "104332865" // the server let it manage messages
 		case 10:
 			continue // deleted by hand
 		}

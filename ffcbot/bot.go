@@ -2265,12 +2265,16 @@ func (b *Bot) ensureRankRoles(ctx context.Context, guildID string) (map[int]stri
 	for _, r := range existing {
 		names[r.ID] = r.Name
 	}
+	everyone := int64(0) // the @everyone role has the server's id
+	if r := roleByID(existing, guildID); r != nil {
+		everyone = r.Permissions
+	}
 	for rank, id := range roles {
 		if rank <= MaxRank {
 			continue
 		}
 		delete(roles, rank)
-		if r := roleByID(existing, id); r != nil && strings.HasPrefix(r.Name, RankRolePrefix) && !r.Managed && r.Permissions == 0 { // a role somebody made into something else stays
+		if r := roleByID(existing, id); r != nil && r.Name == RankRoleName(rank) && !r.Managed && r.Permissions&^everyone&staffPermissions == 0 { // a role somebody made into something else stays
 			if err := b.s.GuildRoleDelete(guildID, id); err != nil {
 				log.Printf("delete role of old level %d in %s: %v", rank, guildID, err)
 				continue // the next sync tries again
@@ -2318,6 +2322,14 @@ func (b *Bot) ensureRankRoles(ctx context.Context, guildID string) (map[int]stri
 	}
 	return roles, nil
 }
+
+// staffPermissions: what somebody gives a role to make it a staff role. The bot made the level roles without naming permissions, and Discord
+// then copies those of @everyone at that moment, so "no permissions at all" is not the sign of an untouched one.
+const staffPermissions int64 = discordgo.PermissionAdministrator | discordgo.PermissionManageGuild | discordgo.PermissionManageRoles |
+	discordgo.PermissionManageChannels | discordgo.PermissionManageMessages | discordgo.PermissionManageThreads | discordgo.PermissionManageWebhooks |
+	discordgo.PermissionManageGuildExpressions | discordgo.PermissionManageEvents | discordgo.PermissionManageNicknames |
+	discordgo.PermissionKickMembers | discordgo.PermissionBanMembers | discordgo.PermissionModerateMembers | discordgo.PermissionViewAuditLogs |
+	discordgo.PermissionVoiceMuteMembers | discordgo.PermissionVoiceDeafenMembers | discordgo.PermissionVoiceMoveMembers
 
 func roleByID(roles []*discordgo.Role, id string) *discordgo.Role {
 	for _, r := range roles {

@@ -71,7 +71,7 @@ database. No privileged gateway intents; it cannot read chat.
   holds exactly their current level's role (checked every 15 min). Servers can rename the roles: the bot
   knows them by their stored id and leaves the name (batch 195; only its own old "FFC Rank N" becomes "FFC Level N"). The bot's
   messages still say "Level N". The bot only ever deletes roles of the first level system, and since batch 195 those of levels 6-10 it made itself
-  (still called "FFC Level N" and without permissions), by their stored id, never by name. (Batch 17a's themed level names and the `level_names` key were removed
+  (still called "FFC Level N" and without staff permissions), by their stored id, never by name. (Batch 17a's themed level names and the `level_names` key were removed
   again, owner 2026-12-12.)
 - Seasons: quarters starting Jan 1, Apr 1, Jul 1, Oct 1 at the server day's reset (06:00 America/New_York),
   except Season 1, which runs from launch to `seasons.first_season_end` (default 2027-04-01: the Jan 1 2027 reset
