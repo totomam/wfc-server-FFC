@@ -1494,7 +1494,6 @@ edited move to the new text at the first use after an update (`UpdateWiFiTexts`)
   - Swiss: played sets stay, points and champion follow. The newest round is paired again while nothing in it was played, or taken back while an earlier set is open.
   - Round robin: only the points change; a round that was opened too early is taken back in the same way.
 - **What a mod sees** (`tournament_change.go`): the prompt lists what else changes (`PlanLines`); its Yes carries a hash of that list, so a Yes to something else asks again.
-  The typed `/mod tournament set-result` applies at once when nothing else changes. It has a `tournament` option for older ones, and so has `manage`.
 - **Undo** without a time limit for everything in a tournament (results, players, seeds, settings, check-in, start, cancel). An undo has its own Undo. What was changed since stays.
 - Late entries: a free place, or an extra set before somebody's first set (its loser goes to the losers bracket); round robin: a set against everybody; Swiss: the next round.
 - Always a second grand final when the losers-bracket player wins the first; a bracket that runs without one gets it. `bracket_reset` is gone as an option.
@@ -1505,7 +1504,8 @@ edited move to the new text at the first use after an update (`UpdateWiFiTexts`)
 - **Undo** is on the mod's private answer as well (`withUndo`); every answer and every "no" (`x59:kt`) leads back to that tournament's card. Notes for the mods have **Decide set** or
   **Open the tournament** (`modQueueNote` takes buttons). A player who leaves after the start is a mod action without a mod, so that **Undo** puts them back.
 - A start time doesn't start anything: when it comes, the mods get one note (`signupsClosed`, meta `start_due:<tournament>`).
-- `/mod tournament set-result`: the option is `set` (was `match`; still read).
+- `/mod tournament`: only `create` (its one option is the name; the card asks the rest), `manage` and `export`. `start`, `forfeit`, `set-result`, `next-round` and `cancel`
+  are gone: the card does all of it. A Discord that still shows them gets the card (`goneTournamentSubs`). Menus with more than 25 players or sets have pages.
 
 ## Batch 198: easier for players
 - **Linking**: a code whose check part fits neither game gets a warning (`friendCodeTypo`), never a refusal. The card with the link code turns into the

@@ -27,10 +27,10 @@ func TestBatch59CreateCardPostgres(t *testing.T) {
 	b, rd, _, s := b17cBot(t)
 	ctx := context.Background()
 	omod := member("9", testModRole)
-	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("create", strOpt("name", "Winter Cup"), intOpt("round_hours", 12))))
+	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("create", strOpt("name", "Winter Cup"))))
 	calls := rd.take()
 	key := b59Key(t, calls)
-	if out := sent17(calls); !strings.Contains(out, "**New tournament: Winter Cup**") || !strings.Contains(out, "Sets: 12 hours each") ||
+	if out := sent17(calls); !strings.Contains(out, "**New tournament: Winter Cup**") || !strings.Contains(out, "Sets: no time limit") ||
 		!strings.Contains(out, `"flags":64`) {
 		t.Fatal(out)
 	}
@@ -69,7 +69,7 @@ func TestBatch59CreateCardPostgres(t *testing.T) {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, modal(testOff, omod, id("dmm"), map[string]string{"h": "999", "c": "0", "r": "0", "w": ""}))
-	if out := sent17(rd.take()); !strings.Contains(out, "Hours to play each set: a number from 0 to 720.") || !strings.Contains(out, "Sets: 12 hours each") {
+	if out := sent17(rd.take()); !strings.Contains(out, "Hours to play each set: a number from 0 to 720.") || !strings.Contains(out, "Sets: no time limit") {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, modal(testOff, omod, id("dmm"), map[string]string{"h": "24", "c": "0", "r": "15", "w": "3"}))
@@ -121,7 +121,7 @@ func TestBatch59EditPostgres(t *testing.T) {
 	b, rd, _, s := b17cBot(t)
 	ctx := context.Background()
 	omod := member("9", testModRole)
-	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("create", strOpt("name", "Winter Cup"), strOpt("format", FormatDoubleElim), intOpt("best_of", 3))))
+	b.onInteraction(b.s, tCreate(b, testOff, omod, tConf("Winter Cup", FormatDoubleElim, 3)))
 	tr, _ := s.ActiveTournament(ctx, testOff)
 	for _, p := range []string{"1001", "1002"} {
 		_, _ = s.AddPlayer(ctx, tr.ID, p, 1000)
@@ -171,7 +171,7 @@ func TestBatch59EditPostgres(t *testing.T) {
 	key = b59Key(t, rd.take())
 	b.onInteraction(b.s, selectMenu(testOff, omod, "x59:db:"+key+":9", true, "1"))
 	rd.take()
-	b55Do(t, b, rd.take, slash(testOff, omod, "tournament-admin", subOpt("start")))
+	b55Do(t, b, rd.take, tPress(b, testOff, omod, "st"))
 	rd.take()
 	b.onInteraction(b.s, button(testOff, omod, "x59:dc:"+key+":9"))
 	if out := sent17(rd.take()); !strings.Contains(out, "The tournament has started meanwhile") {
@@ -206,8 +206,7 @@ func TestBatch59PlayersPostgres(t *testing.T) {
 	ctx := context.Background()
 	fs.answers["/api/ffc/bot/banned"] = answer(200, `{"banned":[]}`)
 	omod := member("9", testModRole)
-	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("create", strOpt("name", "Winter Cup"), strOpt("format", FormatSwiss),
-		intOpt("best_of", 3), intOpt("check_in_minutes", 30))))
+	b.onInteraction(b.s, tCreate(b, testOff, omod, tConf("Winter Cup", FormatSwiss, 3, func(c *TConfSnap) { c.CheckIn = 30 })))
 	tr, _ := s.ActiveTournament(ctx, testOff)
 	rd.take()
 	b.onInteraction(b.s, button(testOff, omod, fmt.Sprintf("x59:pl:%d:9", tr.ID)))
@@ -493,7 +492,7 @@ func TestBatch59NextSetNewsPostgres(t *testing.T) {
 	// A new tournament's sign-ups ping only the role.
 	b.onInteraction(b.s, button(testOff, omod, fmt.Sprintf("x17:tc:%d:9", tr.ID)))
 	rd.take()
-	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("create", strOpt("name", "Spring Cup"), strOpt("format", FormatSwiss), intOpt("best_of", 1))))
+	b.onInteraction(b.s, tCreate(b, testOff, omod, tConf("Spring Cup", FormatSwiss, 1)))
 	ping := ""
 	for _, c := range rd.take() {
 		if c.Method == "POST" && strings.HasSuffix(c.Path, "/channels/tch/messages") && strings.Contains(c.Body, "Sign-ups are open") {

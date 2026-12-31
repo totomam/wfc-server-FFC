@@ -7,7 +7,7 @@ import "github.com/bwmarrin/discordgo"
 //
 //	/mod match create|set-score|void          (was /match)
 //	/mod restore list|resolve|dismiss|undo|check (was /restore)
-//	/mod tournament create|start|...          (was /tournament-admin)
+//	/mod tournament create|manage|export          (was /tournament-admin)
 //	/mod setup channels|create_channels       (was /setup; batch 43: /admin setup; batch 54: /mod again, without
 //	                                          mod_role, admin43.go)
 //	/mod bot stats|regulars|error-edit|error-list|transfer (batch 54: were /admin <sub>; they run as "/mod <sub>")

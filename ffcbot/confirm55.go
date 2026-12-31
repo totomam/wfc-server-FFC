@@ -19,9 +19,9 @@ import (
 //
 //	x17:mq:<match>:<a|b|void>:<mod>   a score disagreement decided (mod queue post, or the dashboard's private copy)
 //	x17:mx:<mod>                      … not decided
-//	x17:ts:<tournament>:<state>:<mod> /mod tournament start (or open check-in)
-//	x17:tc:<tournament>:<mod>         /mod tournament cancel
-//	x17:tf:<tournament>:<player>:<mod> /mod tournament forfeit
+//	x17:ts:<tournament>:<state>:<mod> the tournament card's Start… (or Open check-in…)
+//	x17:tc:<tournament>:<mod>         its Cancel tournament…
+//	x17:tf:<tournament>:<player>:<mod> its Remove a player…
 //	x17:tk:<mod>                      any of the three: not now (older prompts; now x59:kt:<tournament>:<mod>, tourn59.go)
 //	x17:lv:<tournament>:<player>      /tournament leave once sign-ups are closed (check-in or running)
 //	x17:ls:<player>                   … stay
@@ -312,7 +312,7 @@ func (b *Bot) matchPostRow(ctx context.Context, id int64, guildID string) []disc
 
 // ---------------------------------------------------------------- tournaments (U5, U14)
 
-// StartPrompt: the /mod tournament start prompt for t with players ps, and its Yes label ("" = no prompt: text is
+// StartPrompt: the start prompt for t with players ps, and its Yes label ("" = no prompt: text is
 // the refusal).
 func StartPrompt(t *Tournament, ps []TPlayer) (text, yes string) {
 	name := escapeName(t.Name)
@@ -330,7 +330,7 @@ func StartPrompt(t *Tournament, ps []TPlayer) (text, yes string) {
 	return fmt.Sprintf("**Start %s with %d players?** Sign-ups close and the bracket is posted.", name, len(ps)), "Start"
 }
 
-// CancelPromptText: the /mod tournament cancel prompt for t with n players.
+// CancelPromptText: the cancel prompt for t with n players.
 func CancelPromptText(t *Tournament, n int) string {
 	where := plural(n, "player", "players") + " signed up"
 	if t.State == TStateRunning {

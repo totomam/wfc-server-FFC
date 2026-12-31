@@ -52,8 +52,7 @@ func TestModMenuHasEveryCommand(t *testing.T) {
 		"rating remove-pair": "pairs", "rating not-same-person": "pairs", // Remove on the pairs list
 		"rating allow-pair": "pairs", "rating same-person": "pairs", "rating cancel-pair": "pairs", // the pick of two accounts
 		"restore resolve": "restore", "restore dismiss": "restore", "restore check": "restore", // Review
-		"tournament create": "tournament", "tournament start": "tournament", "tournament manage": "tournament", "tournament forfeit": "tournament",
-		"tournament next-round": "tournament", "tournament cancel": "tournament"}
+		"tournament create": "tournament", "tournament manage": "tournament"}
 	for p := range paths {
 		if v, ok := tools[p]; !named[p] {
 			if _, _, _, known := modTopic(v, ""); !ok || !known {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 	"strings"
 	"testing"
@@ -37,8 +38,8 @@ func TestRTTournCrossServerMatchCreateDecidesSetPostgres(t *testing.T) {
 	rd.take()
 	xmod := member("555", testModRole) // a plain mod in testMain only
 	// The intended gate holds: set-result in X sees no tournament.
-	b.onInteraction(b.s, slash(testMain, xmod, "tournament-admin", subOpt("set-result", intOpt("match", 1), intOpt("a_wins", 2), intOpt("b_wins", 0))))
-	if out := sent17(rd.take()); !strings.Contains(out, "no tournament here with sets") {
+	b.onInteraction(b.s, button(testMain, xmod, fmt.Sprintf("x59:sy:%d:0:2:0:555", tr.ID)))
+	if out := sent17(rd.take()); !strings.Contains(out, "That tournament can't be found.") {
 		t.Fatal("set-result from X:", out)
 	}
 	// The bypass: /match create in X with Y's two players.
@@ -116,7 +117,7 @@ func TestRTTournReadyAfterCancelPostgres(t *testing.T) {
 	tr := b17Start(t, b, rd, s, FormatDoubleElim)
 	ms, _ := s.TMatches(ctx, tr.ID)
 	th, a := ms[0].MsgChannel, ms[0].A
-	b55Do(t, b, rd.take, slash(testOff, member("9", testModRole), "tournament-admin", subOpt("cancel"))) // batch 55: Yes on the prompt
+	b55Do(t, b, rd.take, tPress(b, testOff, member("9", testModRole), "cx")) // batch 55: Yes on the prompt
 	if got, ok, _ := s.TournamentThread(ctx, th); !ok || !got.Archived {
 		t.Fatal("setup: thread not archived on cancel")
 	}

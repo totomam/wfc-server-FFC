@@ -246,12 +246,12 @@ func TestUndoStartAndCancelPostgres(t *testing.T) {
 		t.Fatal("its match:", x.TID)
 	}
 	c.same("start put back", was)
-	b55Do(t, c.b, c.rd.take, slash(testOff, member("9", testModRole), "tournament-admin", subOpt("cancel")))
+	b55Do(t, c.b, c.rd.take, tPress(c.b, testOff, member("9", testModRole), "cx"))
 	if c.reload().State != TStateCancelled {
 		t.Fatal(c.tr.State)
 	}
 	cancelled := lastAction(t, c.s)
-	c.b.onInteraction(c.b.s, slash(testOff, member("9", testModRole), "tournament-admin", subOpt("create", strOpt("name", "Other Cup"), strOpt("format", FormatSwiss), intOpt("best_of", 3))))
+	c.b.onInteraction(c.b.s, tCreate(c.b, testOff, member("9", testModRole), tConf("Other Cup", FormatSwiss, 3)))
 	if out := sent17(c.press(fmt.Sprintf("x57:uy:%d:9", cancelled.ID))); !strings.Contains(out, "Undone.") {
 		t.Fatal(out)
 	}
@@ -295,7 +295,7 @@ func TestChangeRunningTournamentPostgres(t *testing.T) {
 	c.undo()
 	c.same("taken off again", was)
 	// Out and back.
-	b55Do(t, c.b, c.rd.take, slash(testOff, member("9", testModRole), "tournament-admin", subOpt("forfeit", strOpt("player", "1002"))))
+	b55Do(t, c.b, c.rd.take, tRemove(c.b, testOff, member("9", testModRole), "1002"))
 	if st := c.state(); !st.player("1002").Dropped {
 		t.Fatal(st.Ps)
 	}
@@ -371,7 +371,7 @@ func TestSeedsBeforeStartPostgres(t *testing.T) {
 		t.Fatal(order(), c.tr.Seeding)
 	}
 	_, _ = s.AddPlayer(ctx, tr.ID, "1005", 3000)
-	b55Do(t, b, rd.take, slash(testOff, member("9", testModRole), "tournament-admin", subOpt("start")))
+	b55Do(t, b, rd.take, tPress(b, testOff, member("9", testModRole), "st"))
 	if got := seedList(c.state().Ps); strings.Join(got, ",") != "1004,1001,1002,1003,1005" {
 		t.Fatal(got)
 	}

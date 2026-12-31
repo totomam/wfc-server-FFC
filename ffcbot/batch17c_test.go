@@ -95,14 +95,6 @@ func TestWhenPresets(t *testing.T) {
 			t.Fatal("tonight offered at 7:45 PM")
 		}
 	}
-	cs := WhenChoices("sat", now, loc) // "sat" alone reads as Saturday 8 PM (tonight), then the matching preset
-	if len(cs) != 2 || cs[0][1] != "2026-12-12 20:00" || !strings.HasPrefix(cs[1][0], "Saturday 2 PM ET · Sat Dec 19, 2:00 PM ET") || cs[1][1] != "2026-12-19 14:00" {
-		t.Fatal(cs)
-	}
-	cs = WhenChoices("tomorrow 6pm", now, loc)
-	if cs[0][1] != "2026-12-13 18:00" || !strings.Contains(cs[0][0], "→ Sun Dec 13, 6:00 PM ET") || len(cs) != 1+len(ps) {
-		t.Fatal(cs)
-	}
 	if !strings.HasPrefix(WhenConfirm(now), "<t:") || !strings.Contains(WhenConfirm(now), ":R>") {
 		t.Fatal(WhenConfirm(now))
 	}
@@ -193,7 +185,6 @@ func TestPickersRestoreAndUnlink(t *testing.T) {
 		autocomplete(testMain, member("1"), "restore", subOpt("dismiss", focused(strOpt("request", "")))),
 		autocomplete(testOff, member("1"), "restore", subOpt("dismiss", focused(strOpt("request", "")))),
 		autocomplete(testMain, member("1"), "match", subOpt("void", focused(typedInt("match", "")))),
-		autocomplete(testMain, member("1"), "tournament-admin", subOpt("create", focused(strOpt("signup_deadline", "")))),
 	} {
 		b.onInteraction(b.s, who)
 		if cs := choicesOf(t, fd.take()); len(cs) != 0 {
@@ -208,11 +199,6 @@ func TestPickersRestoreAndUnlink(t *testing.T) {
 	}
 	if r := fs.take(); len(r) != 1 || !strings.Contains(r[0], "discord_id=111") && !strings.Contains(r[0], "profiles") {
 		t.Fatal(r)
-	}
-	// Tournament dates: presets for this server's mods.
-	b.onInteraction(b.s, autocomplete(testOff, member("1", testModRole), "tournament-admin", subOpt("create", focused(strOpt("signup_deadline", "")))))
-	if cs := choicesOf(t, fd.take()); len(cs) < 5 || !strings.HasPrefix(cs[0][0], "In 1 hour · ") || len(cs[0][1]) != len(whenLayout) {
-		t.Fatal(cs)
 	}
 }
 
@@ -237,20 +223,6 @@ func TestPickerTexts(t *testing.T) {
 	ps := pickableSets(ms)
 	if len(ps) != 2 || ps[0].Key != 2 || ps[1].Key != 0 {
 		t.Fatal(ps)
-	}
-	if got := SetChoiceName(ps[1], "Alice", "Bob"); got != "Set 1 · Winners R1 · Alice vs Bob · done 2–1 (a correction)" {
-		t.Fatal(got)
-	}
-	if got := SetChoiceName(ps[0], "Alice", "Cat"); got != "Set 3 · Winners R2 · Alice vs Cat · open" {
-		t.Fatal(got)
-	}
-	for in, want := range map[string]string{"123": "123", "<@123>": "123", "<@!123>": "123", "Bob": "", "": ""} {
-		if got := optPlayerID([]*discordgo.ApplicationCommandInteractionDataOption{strOpt("player", in)}, "player"); got != want {
-			t.Fatal(in, got)
-		}
-	}
-	if got := optPlayerID([]*discordgo.ApplicationCommandInteractionDataOption{userOpt("player", "77")}, "player"); got != "77" {
-		t.Fatal(got)
 	}
 	long := choice(strings.Repeat("é", 150), 1)
 	if len([]rune(long.Name)) != 100 {

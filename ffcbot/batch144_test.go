@@ -29,7 +29,7 @@ func (c *cup100) playToFinal() *TMatch {
 func (c *cup100) setResult(key int, aw, bw float64) string {
 	c.t.Helper()
 	c.rd.take()
-	c.b.onInteraction(c.b.s, slash(testOff, member("9", testModRole), "tournament-admin", subOpt("set-result", intOpt("match", float64(key+1)), intOpt("a_wins", aw), intOpt("b_wins", bw))))
+	c.b.onInteraction(c.b.s, tScore(c.b, testOff, member("9", testModRole), key+1, int(aw), int(bw)))
 	calls := c.rd.take()
 	if yes := yes198(calls); yes != "" { // more changes than this set: asked first
 		c.b.onInteraction(c.b.s, button(testOff, member("9", testModRole), yes))
@@ -76,9 +76,6 @@ func TestModFinalCorrectedPostgres(t *testing.T) {
 		t.Fatalf("champion %s, want %s", wrong, f.B)
 	}
 	c.badges()
-	if ch := c.b.setChoices(ctx, c.b.guild(testOff), "", ""); len(ch) == 0 {
-		t.Error("the picker offers no set of the finished tournament")
-	}
 	out := c.setResult(f.Key, 2, 0)
 	if c.reload(); c.tr.State != TStateFinished || c.tr.Champion != f.A || !c.tr.FinishedAt.Equal(ended) || !strings.Contains(out, "Correction") {
 		t.Fatalf("after the correction: %s, champion %s, want %s\n%s", c.tr.State, c.tr.Champion, f.A, out)
@@ -99,7 +96,7 @@ func TestModFinalCorrectedPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	out = c.setResult(f.Key, 0, 2)
-	if c.reload().Champion != f.B || !strings.Contains(out, "is now") || len(c.b.setChoices(ctx, c.b.guild(testOff), "", "")) == 0 {
+	if c.reload().Champion != f.B || !strings.Contains(out, "is now") {
 		t.Errorf("after 24 hours: champion %s\n%s", c.tr.Champion, out)
 	}
 }

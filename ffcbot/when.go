@@ -248,30 +248,6 @@ func whenShort(t time.Time, loc *time.Location) string {
 	return t.In(loc).Format("Mon Jan 2, 3:04 PM") + " ET"
 }
 
-// WhenChoices: the autocomplete suggestions for a typed date: what the typed text means (when it reads as a future
-// time), then the presets that match it (all of them when none does). Values are canonical (whenLayout).
-func WhenChoices(typed string, now time.Time, loc *time.Location) [][2]string {
-	var out [][2]string
-	typed = strings.TrimSpace(typed)
-	if t, ok := ParseWhen(typed, now, loc); ok && t.After(now) {
-		out = append(out, [2]string{truncRunes(fmt.Sprintf("%s → %s", typed, whenShort(t, loc)), 100), whenValue(t, loc)})
-	}
-	ps := WhenPresets(now, loc)
-	low := strings.ToLower(typed)
-	var match [][2]string
-	for _, p := range ps {
-		if low == "" || strings.Contains(strings.ToLower(p.Label), low) {
-			match = append(match, [2]string{p.Label + " · " + whenShort(p.At, loc), whenValue(p.At, loc)})
-		}
-	}
-	if len(match) == 0 {
-		for _, p := range ps {
-			match = append(match, [2]string{p.Label + " · " + whenShort(p.At, loc), whenValue(p.At, loc)})
-		}
-	}
-	return append(out, match...)
-}
-
 // WhenConfirm: how a stored tournament time is shown back to the mod: "<t:..:F> (<t:..:R>)".
 func WhenConfirm(t time.Time) string { return ts(t, "F") + " (" + ts(t, "R") + ")" }
 

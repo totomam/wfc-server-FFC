@@ -75,7 +75,7 @@ func TestBatch57ModDescriptions(t *testing.T) {
 		}
 	}
 	walk("", modCommand.Options)
-	if seen < 40 {
+	if seen < 35 {
 		t.Fatal("only", seen)
 	}
 	// The old standalone command lists keep their own descriptions (copies were changed, not the shared options).

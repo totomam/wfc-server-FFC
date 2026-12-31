@@ -31,7 +31,7 @@ func TestBatch29UnwrapModGroups(t *testing.T) {
 		{discordgo.ApplicationCommandInteractionData{Name: "mod", Options: []*discordgo.ApplicationCommandInteractionDataOption{
 			groupOpt("restore", subOpt("list"))}}, "restore", "list"},
 		{discordgo.ApplicationCommandInteractionData{Name: "mod", Options: []*discordgo.ApplicationCommandInteractionDataOption{
-			groupOpt("tournament", subOpt("cancel"))}}, "tournament-admin", "cancel"},
+			groupOpt("tournament", subOpt("manage"))}}, "tournament-admin", "manage"},
 		{discordgo.ApplicationCommandInteractionData{Name: "mod", Options: []*discordgo.ApplicationCommandInteractionDataOption{
 			groupOpt("setup", subOpt("channels", chanOpt("links_channel", "L")))}}, "setup", "links_channel"},
 		{discordgo.ApplicationCommandInteractionData{Name: "mod", Options: []*discordgo.ApplicationCommandInteractionDataOption{

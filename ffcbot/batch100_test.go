@@ -333,7 +333,7 @@ func openKeys(ms []*TMatch) (out string) {
 func TestSignupsClosedPostgres(t *testing.T) {
 	b, rd, _, s := b17cBot(t)
 	ctx := context.Background()
-	b.onInteraction(b.s, slash(testOff, member("9", testModRole), "tournament-admin", subOpt("create", strOpt("name", "Winter Cup"), strOpt("format", FormatDoubleElim), intOpt("best_of", 3))))
+	b.onInteraction(b.s, tCreate(b, testOff, member("9", testModRole), tConf("Winter Cup", FormatDoubleElim, 3)))
 	tr, err := s.ActiveTournament(ctx, testOff)
 	if err != nil || tr == nil {
 		t.Fatal(err)

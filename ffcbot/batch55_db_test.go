@@ -16,7 +16,7 @@ func TestBatch55TournamentConfirmsPostgres(t *testing.T) {
 	b, rd, _, s := b17cBot(t)
 	ctx := context.Background()
 	omod, other := member("9", testModRole), member("10", testModRole)
-	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("create", strOpt("name", "Winter Cup"), strOpt("format", FormatSwiss), intOpt("best_of", 3))))
+	b.onInteraction(b.s, tCreate(b, testOff, omod, tConf("Winter Cup", FormatSwiss, 3)))
 	out := sent17(rd.take())
 	if !strings.Contains(out, `"label":"Open sign-up post","style":5`) || !strings.Contains(out, `"url":"https://discord.com/channels/off/`) ||
 		strings.Contains(out, "[the post]") {
@@ -28,7 +28,7 @@ func TestBatch55TournamentConfirmsPostgres(t *testing.T) {
 	}
 	state := func() string { cur, _ := s.Tournament(ctx, tr.ID); return cur.State }
 	// Start: the prompt; Not yet; someone else's Yes; then Yes.
-	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("start")))
+	b.onInteraction(b.s, tPress(b, testOff, omod, "st"))
 	calls := rd.take()
 	yes := b55YesID(calls)
 	if out := sent17(calls); yes != fmt.Sprintf("x17:ts:%d:signup:9", tr.ID) || !strings.Contains(out, "**Start Winter Cup with 4 players?**") ||
@@ -86,7 +86,7 @@ func TestBatch55TournamentConfirmsPostgres(t *testing.T) {
 		t.Fatal(out)
 	}
 	// Forfeit: the prompt names the player; Yes removes them.
-	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("forfeit", strOpt("player", "1002"))))
+	b.onInteraction(b.s, tRemove(b, testOff, omod, "1002"))
 	calls = rd.take()
 	if out := sent17(calls); b55YesID(calls) != fmt.Sprintf("x17:tf:%d:1002:9", tr.ID) || !strings.Contains(out, "**Remove <@1002> from Winter Cup?**") || dropped("1002") {
 		t.Fatal(out)
@@ -96,7 +96,7 @@ func TestBatch55TournamentConfirmsPostgres(t *testing.T) {
 		t.Fatal(out)
 	}
 	// Cancel: Keep it changes nothing; Yes cancels.
-	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("cancel")))
+	b.onInteraction(b.s, tPress(b, testOff, omod, "cx"))
 	calls = rd.take()
 	if out := sent17(calls); b55YesID(calls) != fmt.Sprintf("x17:tc:%d:9", tr.ID) || !strings.Contains(out, "**Cancel Winter Cup?** 4 players, round 1. You can undo it.") ||
 		!strings.Contains(out, `"label":"Keep it"`) || strings.Contains(out, `"label":"Cancel"`) {

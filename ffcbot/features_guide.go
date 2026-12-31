@@ -56,7 +56,7 @@ var modMenuTopics = []struct {
 			"A player can look up their own ban: <" + bansURL(DefaultRestoreURL) + ">", false},
 	{"board", "Someone shouldn't be on the board", "The Looking for a battle board", "", true},
 	{"tournament", "Tournament", "Create, edit, players, sets",
-		"Wrong result, also after the end: **Change a result…** or `/mod tournament set-result`. Files: `/mod tournament export`.", true},
+		"Wrong result, also after the end: **Change a result…**. Files: `/mod tournament export`.", true},
 	{"tiers", "Tier list changes", "A vivosaur's tier, the picture",
 		"One vivosaur, as `/vivo` shows it: `/mod tier-set` or `/mod tier-remove`.\n" +
 			"The `/tierlist` picture doesn't change by itself: upload a new one with `/mod tier-image`.", false},

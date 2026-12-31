@@ -371,7 +371,7 @@ func TestModsCantDecideOwnMatchesPostgres(t *testing.T) {
 	tr.State = TStateRunning
 	_ = s.SaveTournament(ctx, tr)
 	_ = s.SaveTMatches(ctx, tr.ID, []*TMatch{{Key: 0, Bracket: "S", Round: 1, A: testMod, B: "222", State: TMPlayable}})
-	b.onInteraction(b.s, slash(testMain, mod, "tournament-admin", subOpt("set-result", intOpt("match", 1), intOpt("a_wins", 2), intOpt("b_wins", 0))))
+	b.onInteraction(b.s, tScore(b, testMain, mod, 1, 2, 0))
 	if out := sentText(fd.take()); strings.Contains(out, "another mod") {
 		t.Fatal(out)
 	}

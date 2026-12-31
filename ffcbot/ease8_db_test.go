@@ -154,3 +154,24 @@ func TestClosedSignupsPostgres(t *testing.T) {
 		t.Fatal(out)
 	}
 }
+
+// A Discord that still shows the commands of before batch 198: the card, privately; the typed options of create aren't lost silently.
+func TestGoneTournamentCommandsPostgres(t *testing.T) {
+	c := cup198(t, FormatDoubleElim)
+	mod := member("9", testModRole)
+	for sub := range goneTournamentSubs {
+		c.rd.take()
+		c.b.onInteraction(c.b.s, slash(testOff, mod, "mod", groupOpt("tournament", subOpt(sub, intOpt("match", 1)))))
+		if out := sent17(c.rd.take()); !strings.Contains(out, goneCommandNote) || !strings.Contains(out, "**Winter Cup** · running") || !strings.Contains(out, `"flags":64`) {
+			t.Fatal(sub, out)
+		}
+		c.b.onInteraction(c.b.s, slash(testOff, member("1001"), "mod", groupOpt("tournament", subOpt(sub))))
+		if out := sent17(c.rd.take()); !strings.Contains(out, "Only this server's mods can do that.") {
+			t.Fatal(sub, out)
+		}
+	}
+	c.b.onInteraction(c.b.s, slash(testMain, mod, "mod", groupOpt("tournament", subOpt("create", strOpt("name", "Old Cup"), strOpt("format", FormatSwiss), intOpt("best_of", 5)))))
+	if out := sent17(c.rd.take()); !strings.Contains(out, "**New tournament: Old Cup**") || !strings.Contains(out, "Only the name was taken over.") {
+		t.Fatal(out)
+	}
+}

@@ -248,7 +248,7 @@ func TestCommandList(t *testing.T) {
 		}
 	}
 	for g, want := range map[string]string{"match": "enter,fix-score,cancel", // batch 43: were create,set-score,void "restore": "list,resolve,dismiss,undo,check",
-		"tournament": "create,start,manage,forfeit,set-result,next-round,cancel,export", "setup": "channels,create_channels",
+		"tournament": "create,manage,export", "setup": "channels,create_channels",
 		"rating": "allow-pair,remove-pair,same-person,not-same-person,cancel-pair", // batch 48
 		"bot":    "stats,regulars,error-edit,error-list,transfer"} {                // batch 54
 		if got := subs(group(g)); got != want {

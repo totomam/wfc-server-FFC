@@ -14,7 +14,7 @@ func TestBatch38TournamentEventsPostgres(t *testing.T) {
 	b38Clean(t, s)
 	ctx := context.Background()
 	omod := member("9", testModRole)
-	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("create", strOpt("name", "Winter Cup"), strOpt("format", FormatDoubleElim), intOpt("best_of", 3))))
+	b.onInteraction(b.s, tCreate(b, testOff, omod, tConf("Winter Cup", FormatDoubleElim, 3)))
 	tr, err := s.ActiveTournament(ctx, testOff)
 	if err != nil || tr == nil {
 		t.Fatal(err)
@@ -35,7 +35,7 @@ func TestBatch38TournamentEventsPostgres(t *testing.T) {
 	tr.State = TStateSignup
 	_ = s.SaveTournament(ctx, tr)
 	rd.take()
-	b55Do(t, b, rd.take, slash(testOff, omod, "tournament-admin", subOpt("start"))) // batch 55: Yes on the prompt
+	b55Do(t, b, rd.take, tPress(b, testOff, omod, "st")) // batch 55: Yes on the prompt
 	tr, _ = s.Tournament(ctx, tr.ID)
 	if tr.State != TStateRunning {
 		t.Fatal(tr.State, sent17(rd.take()))

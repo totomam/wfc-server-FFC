@@ -20,7 +20,7 @@ import (
 //
 //   - U11: `/mod tournament create name:` alone (or Mod tools → Tournament → New tournament) opens a short private
 //     create card: Format, Best of and Sign-ups close menus, [Create], [Name and times…] (a form: name, sign-ups
-//     close, start) and [More options…] (a form: hours per set, check-in, Ready time, Swiss rounds). The typed options keep working: with format and best_of given it is created at once, as before.
+//     close, start) and [More options…] (a form: hours per set, check-in, Ready time, Swiss rounds).
 //   - M40: [Edit] on the tournament card reopens the same card; the players stay. Batch 198: after the start too (not the
 //     format and the sign-up times). Saved with Undo.
 //   - M41 + M46: [Players] on the tournament card: add a player (member pick: a linked game, not banned), take one
@@ -504,36 +504,6 @@ func ParseTimesForm(c TConfSnap, name, closeAt, starts string, now time.Time, lo
 		return c, msg
 	}
 	return out, ""
-}
-
-// createCardFromCommand: /mod tournament create name: without format or best_of: the create card with the typed
-// options filled in (U11).
-func (b *Bot) createCardFromCommand(i *discordgo.InteractionCreate, g *GuildConfig, t *Tournament, rawDeadline, rawStarts string) {
-	b.deferPrivate(i)
-	c := DefaultConf(t.Name)
-	if t.Format != "" {
-		c.Format = t.Format
-	}
-	if ValidBestOf(t.BestOf) {
-		c.BestOf = t.BestOf
-	}
-	c.Seeding, c.RoundHours, c.SwissRounds, c.CheckIn, c.NoShow = t.Seeding, t.RoundHours, t.SwissRounds, t.CheckInMinutes, t.NoShowMinutes
-	c.TierLimit = t.TierLimit
-	note := ""
-	for _, x := range []struct {
-		raw string
-		dst *time.Time
-	}{{rawDeadline, &c.Deadline}, {rawStarts, &c.StartsAt}} {
-		if x.raw == "" {
-			continue
-		}
-		if at, ok := ParseWhen(x.raw, b.now(), b.zone()); ok && at.After(b.now()) {
-			*x.dst = at
-		} else {
-			note = "-# A time you typed can't be read or has passed: set it with **Name and times…**."
-		}
-	}
-	b.openDraft(i, g, tDraft{Mod: i.Member.User.ID, Guild: g.GuildID, Conf: c}, note)
 }
 
 // openDraft: a new draft shown as its card (deferred answer); refused when the server can't have one now.
