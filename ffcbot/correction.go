@@ -37,7 +37,7 @@ type RatingChange struct {
 }
 
 // CorrectionEffect replays the ratings without and with `changed` (a modified copy of one session; it counts when
-// final) and returns the players whose shown rating moves, biggest change first (ties by id).
+// it has a Result) and returns the players whose shown rating moves, biggest change first (ties by id).
 func CorrectionEffect(finals []*Match, changed *Match, dayOf DayFunc) []RatingChange {
 	return CorrectionEffectRules(finals, changed, DefaultRatingRules(dayOf))
 }
@@ -50,8 +50,10 @@ func CorrectionEffectRules(finals []*Match, changed *Match, rules RatingRules) [
 			with = append(with, m)
 		}
 	}
-	if changed.Report.State == StateFinal {
-		with = append(with, changed)
+	if claim, ok := changed.Result(); ok {
+		cp := *changed
+		cp.Report.Outcome = claim // as FinalMatches gives a contested one
+		with = append(with, &cp)
 	}
 	before, _ := ReplayRules(ratedInputs(finals), rules)
 	after, _ := ReplayRules(ratedInputs(with), rules)

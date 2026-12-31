@@ -147,13 +147,37 @@ func ContestLine(m *Match) string {
 		mention(r.ContestBy), contestText(m, r.ContestClaim), mention(OtherPlayer(m, SideOf(m, r.ContestBy))), ts(r.ContestAt.Add(ContestWindow), "R"))
 }
 
+// contestNr: which contest of the match this is; every one after the first follows one that was taken back. The answer buttons carry
+// it, so an answer is only taken for the contest it was shown with.
+func (r *Report) contestNr() int { return len(r.ContestBacks) }
+
+func contestAnswerID(m *Match, act string) string {
+	return fmt.Sprintf("rep:%d:%s%d", m.ID, act, m.Report.contestNr())
+}
+
+// parseContestAnswer: "cyes0" -> "cyes", 0. An id without a number is answered as an outdated one (-1). ok = false: something else.
+func parseContestAnswer(answer string) (act string, nr int, ok bool) {
+	for _, act := range []string{"cyes", "cno"} {
+		if n, found := strings.CutPrefix(answer, act); found {
+			if n == "" {
+				return act, -1, true
+			}
+			nr, err := strconv.Atoi(n)
+			return act, nr, err == nil && nr >= 0
+		}
+	}
+	return "", 0, false
+}
+
 // ContestButtons: Agree and No on the post.
-func ContestButtons(id int64) []discordgo.MessageComponent {
-	ids := strconv.FormatInt(id, 10)
-	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
-		discordgo.Button{Label: "Agree", Style: discordgo.SuccessButton, CustomID: "rep:" + ids + ":cyes"},
-		discordgo.Button{Label: "No", Style: discordgo.SecondaryButton, CustomID: "rep:" + ids + ":cno"},
-	}}}
+func ContestButtons(m *Match) []discordgo.MessageComponent {
+	return buttonRow(
+		discordgo.Button{Label: "Agree", Style: discordgo.SuccessButton, CustomID: contestAnswerID(m, "cyes")},
+		discordgo.Button{Label: "No", Style: discordgo.SecondaryButton, CustomID: contestAnswerID(m, "cno")})
+}
+
+func takeBackButton(m *Match) []discordgo.MessageComponent {
+	return buttonRow(discordgo.Button{Label: "Take it back", Style: discordgo.SecondaryButton, CustomID: contestAnswerID(m, "cno")})
 }
 
 // ContestScores: the scores side can pick: every other way the same battles can have ended, their own wins first.
@@ -216,11 +240,11 @@ func contestRefusedText(r Report, now time.Time) string {
 // ---------------------------------------------------------------- presses
 
 // onContest: the buttons and the menu of a contest, for a player of m (side). answer: dispute (the Contest button, also on posts
-// from before), cpick, cvoid, cyes, cno.
-func (b *Bot) onContest(i *discordgo.InteractionCreate, m *Match, side, answer string) {
+// from before), cpick, cvoid, cyes, cno (nr: contestNr of the button).
+func (b *Bot) onContest(i *discordgo.InteractionCreate, m *Match, side, answer string, nr int) {
 	switch answer {
 	case "cyes", "cno":
-		b.answerContest(i, m.ID, side, answer == "cyes")
+		b.answerContest(i, m.ID, side, answer == "cyes", nr)
 		return
 	}
 	if !m.Report.CanContest(side, b.now()) {
@@ -329,7 +353,7 @@ func (b *Bot) startContest(id int64, side, claim string) (string, []discordgo.Me
 	b.render(ctx, m)
 	b.contestPing(ctx, m, me, other)
 	return fmt.Sprintf("Sent. %s can agree on the post. If not, the mods decide. Until then the result stands.", mention(other)),
-		buttonRow(discordgo.Button{Label: "Take it back", Style: discordgo.SecondaryButton, CustomID: "rep:" + strconv.FormatInt(m.ID, 10) + ":cno"})
+		takeBackButton(m)
 }
 
 // ContestPingText: the reply under the post for the other player.
@@ -364,14 +388,29 @@ func (b *Bot) contestPing(ctx context.Context, m *Match, me, other string) {
 }
 
 // answerContest: Agree or No on the post, or on a private card (from My matches, or **Take it back**), which then shows the answer.
-func (b *Bot) answerContest(i *discordgo.InteractionCreate, id int64, side string, yes bool) {
+func (b *Bot) answerContest(i *discordgo.InteractionCreate, id int64, side string, yes bool, nr int) {
 	if fromEphemeral(i) {
 		b.updateComponentMessage(i, "Saving…", nil)
-		b.editComponentMessage(i, b.applyContestAnswer(id, side, yes), nil)
+		text, comps := b.applyContestAnswer(id, side, yes, nr)
+		b.editComponentMessage(i, text, comps)
 		return
 	}
 	b.ackUpdate(i)
-	b.followup(i, b.applyContestAnswer(id, side, yes))
+	text, comps := b.applyContestAnswer(id, side, yes, nr)
+	if comps == nil {
+		b.followup(i, text)
+		return
+	}
+	b.followupComps(i, text, comps)
+}
+
+// contestChanged: the answer to a press on a button of another contest than the open one: nothing was saved, and what is asked now.
+func contestChanged(m *Match, side string) (string, []discordgo.MessageComponent) {
+	comps := ContestButtons(m)
+	if SideOf(m, m.Report.ContestBy) == side {
+		comps = takeBackButton(m)
+	}
+	return truncRunes("**That changed in the meantime.** Nothing was saved. Now it is:\n"+BattleText(m), 1990), comps
 }
 
 // openContestAnswer: "ux:ans:<match>" on My matches: what the post says, with Agree and No, as a new private message (the list stays).
@@ -392,30 +431,35 @@ func (b *Bot) openContestAnswer(i *discordgo.InteractionCreate, rest string) {
 	case !ContestAsks(m, i.Member.User.ID):
 		b.replyEphemeral(i, "That was decided already.")
 	default:
-		b.replyEphemeralComps(i, truncRunes(BattleText(m), 1990), ContestButtons(m.ID))
+		b.replyEphemeralComps(i, truncRunes(BattleText(m), 1990), ContestButtons(m))
 	}
 }
 
-func (b *Bot) applyContestAnswer(id int64, side string, yes bool) string {
+// applyContestAnswer saves side's answer to contest nr of match id. The buttons it returns are only there when another contest is open.
+func (b *Bot) applyContestAnswer(id int64, side string, yes bool, nr int) (string, []discordgo.MessageComponent) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	ctx, cancel := b.ctx()
 	defer cancel()
 	m, err := b.store.Match(ctx, id)
 	if err != nil {
-		return matchReadText(err)
+		return matchReadText(err), nil
 	}
 	r := &m.Report
-	if !r.ContestOpen() {
-		if r.State == StateFinal {
-			return "That was decided already. Look at the post."
-		}
-		return ClosedText(*r)
+	switch {
+	case r.State == StateFinal && r.ContestState == ContestBack:
+		return "That was taken back already. The result stands.", nil
+	case r.State == StateFinal && !r.ContestOpen():
+		return "That was decided already. Look at the post.", nil
+	case !r.ContestOpen():
+		return ClosedText(*r), nil
+	case nr != r.contestNr():
+		return contestChanged(m, side)
 	}
 	mine, prev, text := SideOf(m, r.ContestBy) == side, r.State, ""
 	switch {
 	case mine && yes:
-		return "You said that yourself. " + mention(OtherPlayer(m, side)) + " has to agree."
+		return "You said that yourself. " + mention(OtherPlayer(m, side)) + " has to agree.", nil
 	case mine:
 		r.ContestState = ContestBack
 		r.ContestBacks += side
@@ -432,7 +476,7 @@ func (b *Bot) applyContestAnswer(id int64, side string, yes bool) string {
 	}
 	if err := b.store.SaveReport(ctx, m); err != nil {
 		log.Printf("contest %d: %v", id, err)
-		return "Couldn't save that. Try again."
+		return "Couldn't save that. Try again.", nil
 	}
 	switch {
 	case mine:
@@ -443,7 +487,7 @@ func (b *Bot) applyContestAnswer(id int64, side string, yes bool) string {
 	default:
 		b.afterChange(ctx, m, prev)
 	}
-	return text
+	return text, nil
 }
 
 // ---------------------------------------------------------------- time, and what the mods see

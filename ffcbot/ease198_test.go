@@ -253,7 +253,7 @@ func TestContestInMyMatchesPostgres(t *testing.T) {
 		b.onInteraction(b.s, privatePress(member(user), "card", id))
 		return b55Calls(fd.take())
 	}
-	if out := press("222", "rep:9003:cvoid"); !strings.Contains(out, `"label":"Take it back"`) || !strings.Contains(out, "rep:9003:cno") {
+	if out := press("222", "rep:9003:cvoid"); !strings.Contains(out, `"label":"Take it back"`) || !strings.Contains(out, "rep:9003:cno0") {
 		t.Fatal(out)
 	}
 	if out := press("222", "ux:mm"); strings.Contains(out, "your answer") || !strings.Contains(out, "contested") || !strings.Contains(out, "/battles/p9003)") {
@@ -271,10 +271,10 @@ func TestContestInMyMatchesPostgres(t *testing.T) {
 			t.Fatal(user, out)
 		}
 	}
-	if out = press("222", "rep:9003:cno"); !strings.Contains(out, `"content":"Taken back. The result stands. You can contest it once more.`) {
+	if out = press("222", "rep:9003:cno0"); !strings.Contains(out, `"content":"Taken back. The result stands. You can contest it once more.`) {
 		t.Fatal(out)
 	}
-	if out = press("111", "rep:9003:cyes"); !strings.Contains(out, "decided already") {
+	if out = press("111", "rep:9003:cyes0"); !strings.Contains(out, "taken back already") {
 		t.Fatal(out)
 	}
 	if ms, _ := b.waitingMatches(ctx, testMain, "111"); len(ms) != 0 {

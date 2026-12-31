@@ -197,8 +197,8 @@ func (b *Bot) rerenderPairAll(ctx context.Context, pa, pb string) {
 	}
 }
 
-// pairVoidable: the pair's matches that `/mod rating cancel-pair` takes out (open, or with a score that is at most VoidWindow
-// old), oldest first.
+// pairVoidable: the pair's matches that `/mod rating cancel-pair` takes out (open, with the mods, or with a score that is at most
+// VoidWindow old), oldest first.
 func (b *Bot) pairVoidable(ctx context.Context, pa, pb string) ([]*Match, error) {
 	now := b.now()
 	var out []*Match
@@ -207,16 +207,20 @@ func (b *Bot) pairVoidable(ctx context.Context, pa, pb string) ([]*Match, error)
 	if err != nil {
 		return nil, err
 	}
+	disputed, err := b.store.DisputedMatches(ctx) // a contested one still counts for the ratings
+	if err != nil {
+		return nil, err
+	}
 	fin, err := b.store.FinalOf(ctx, pa)
 	if err != nil {
 		return nil, err
 	}
-	for _, m := range append(open, fin...) {
+	for _, m := range slices.Concat(open, disputed, fin) {
 		if seen[m.ID] || pairKey(m.A, m.B) != pairKey(pa, pb) {
 			continue
 		}
 		r := m.Report
-		if !r.Open() && !(r.State == StateFinal && now.Sub(r.FinalAt) <= VoidWindow && r.Outcome != ClaimDNF) {
+		if !r.Open() && r.State != StateDisputed && !(r.State == StateFinal && now.Sub(r.FinalAt) <= VoidWindow && r.Outcome != ClaimDNF) {
 			continue
 		}
 		seen[m.ID] = true

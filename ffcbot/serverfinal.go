@@ -99,14 +99,23 @@ func noBattlePlayed(m *Match) bool {
 	return m.Report.State == StateFinal && m.Report.FinalBy == FinalByServer && m.Report.Outcome == ClaimDNF
 }
 
-// postHold: how long after a match its post waits for the server's result.
-const postHold = 3 * time.Minute
+// postHold: how long after a match its post waits for the server's result. startHold: how long after the bot's start every new post
+// waits: nothing was read yet, and the results of matches from while it was away follow within seconds.
+const (
+	postHold  = 3 * time.Minute
+	startHold = time.Minute
+)
 
-// holdPost: the post of m waits for the server's result. Not when there is no recording, when the server's results can't be read
-// now, or when they are there.
+// holdPost: the post of m waits for the server's result. Not when there is no recording, when the server's results couldn't be
+// read for a minute, or when they are there.
 func (b *Bot) holdPost(ctx context.Context, m *Match) bool {
-	if m.Report.State != StatePending || m.ID < 0 || m.NoRecord || m.ServerSaw != "" && m.ServerShown == m.ServerSaw ||
-		!b.now().Before(m.EndedAt.Add(postHold)) {
+	if m.Report.State != StatePending || m.ID < 0 || m.NoRecord || m.ServerSaw != "" && m.ServerShown == m.ServerSaw {
+		return false
+	}
+	if !m.Posted && !b.started.IsZero() && b.now().Before(b.started.Add(startHold)) {
+		return b.serverFinalsOn(ctx)
+	}
+	if !b.now().Before(m.EndedAt.Add(postHold)) {
 		return false
 	}
 	read := b.resultsRead.Load()

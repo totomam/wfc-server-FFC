@@ -312,7 +312,7 @@ func CapText(kind string) string {
 func BattleButtons(m *Match, nameA, nameB string) []discordgo.MessageComponent {
 	id := strconv.FormatInt(m.ID, 10)
 	if m.Report.ContestOpen() {
-		return ContestButtons(m.ID)
+		return ContestButtons(m)
 	}
 	if by := m.Report.FinalBy; m.Report.State == StateFinal && (by == FinalByModded || by == FinalByServer) && !m.AutoWindowDone && m.Report.contestLeft() &&
 		!noBattlePlayed(m) {

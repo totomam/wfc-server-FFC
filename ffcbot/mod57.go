@@ -497,7 +497,7 @@ func (b *Bot) onUndo(i *discordgo.InteractionCreate, g *GuildConfig, id int64) {
 		cp := *cur[0]
 		was := a.Before.Matches[0]
 		cp.Report = was.Report
-		if was.Report.State == StateFinal { // as undoDo puts it back (RestoreFrozen)
+		if _, counted := was.Report.Result(); counted { // as undoDo puts it back (RestoreFrozen)
 			cp.Frozen, cp.Rated, cp.Capped, cp.CapKind = was.Frozen, was.Rated, was.Capped, was.CapKind
 		}
 		var changes []RatingChange
@@ -613,7 +613,8 @@ func (b *Bot) undoMatchAction(ctx context.Context, a ModAction, mod string) stri
 			}
 			return UndoChangedText
 		}
-		if was := a.Before.Matches[k]; was.Report.State == StateFinal {
+		was := a.Before.Matches[k]
+		if _, counted := was.Report.Result(); counted {
 			if err := b.store.RestoreFrozen(ctx, m.ID, was.Frozen, was.Rated, was.Capped, was.CapKind); err != nil {
 				log.Printf("undo %d: match %d frozen status: %v", a.ID, m.ID, err)
 			}

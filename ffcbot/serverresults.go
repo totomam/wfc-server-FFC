@@ -296,13 +296,14 @@ func (b *Bot) serverResultsPage() (more, clean bool) {
 	after, _ := strconv.ParseInt(cur, 10, 64)
 	gs, err := b.api.BattleResults(ctx, after, serverResultsPage)
 	if err != nil {
-		if b.resultsRead.Swap(nil) != nil { // once: it asks every few seconds
-			log.Printf("server results: %v (posts don't wait for them until they work again)", err)
+		if !b.resultsDown.Swap(true) { // once: it asks every few seconds
+			log.Printf("server results: %v (after a minute posts don't wait for them until they work again)", err)
 		}
 		return false, false
 	}
 	now := b.now()
 	b.resultsRead.Store(&now)
+	b.resultsDown.Store(false)
 	for _, g := range gs {
 		// The match must be stored first. A result is made after its session ended, so every battle poll that started later
 		// and read all there was has seen that session (ids say nothing: sessions overlap, and Battle with Anyone is never

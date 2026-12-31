@@ -296,12 +296,15 @@ func (r *Report) ServerFinal(claim string, now time.Time) bool {
 
 // Result (batch 198): the result of the match that counts now; ok=false = none yet. It is a score claim, or ClaimDNF when the
 // match doesn't count. A contested result counts until the contest is decided.
-func (m *Match) Result() (claim string, ok bool) {
+func (m *Match) Result() (claim string, ok bool) { return m.Report.Result() }
+
+// Result is Match.Result, also for a report from the mod log (Undo).
+func (r *Report) Result() (claim string, ok bool) {
 	switch {
-	case m.Report.State == StateFinal:
-		return m.Report.Outcome, true
-	case m.Report.Contested():
-		return m.Report.ClaimA, true
+	case r.State == StateFinal:
+		return r.Outcome, true
+	case r.Contested():
+		return r.ClaimA, true
 	}
 	return "", false
 }

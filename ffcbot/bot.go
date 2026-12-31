@@ -29,8 +29,10 @@ type Bot struct {
 	now     func() time.Time
 
 	battlesRead atomic.Pointer[time.Time] // batch 124: battlesReadAt (serverresults.go)
-	resultsRead atomic.Pointer[time.Time] // batch 198: when the server's results were last read, nil = they can't be (holdPost)
+	resultsRead atomic.Pointer[time.Time] // batch 198: when the server's results were last read, nil = not yet (holdPost)
 	pastDue     atomic.Bool               // batch 177: older battles to add (pastbattles.go)
+	resultsDown atomic.Bool               // … and the last read failed
+	started     time.Time                 // batch 198: when the bot started, zero in tests (holdPost)
 
 	mu     sync.Mutex // match state changes (buttons, mod actions, ticker) one at a time
 	postMu sync.Mutex // battle posts one at a time (the poll loop and the retry in tick)
@@ -1177,6 +1179,10 @@ func (b *Bot) onReportButton(i *discordgo.InteractionCreate, customID string) {
 	if _, score := ParseClaim(shown); saw && score {
 		answer = sawAnswer
 	}
+	contest := 0 // which contest an answer belongs to (contest.go)
+	if act, nr, isAnswer := parseContestAnswer(answer); isAnswer {
+		answer, contest = act, nr
+	}
 	switch answer {
 	case sawAnswer, "score", "dnf", "dispute", "disputeok", "disputekeep", "cpick", "cvoid", "cyes", "cno", "agreea", "agreeb", "fix", "mods":
 	default:
@@ -1209,7 +1215,7 @@ func (b *Bot) onReportButton(i *discordgo.InteractionCreate, customID string) {
 	}
 	switch answer {
 	case "dispute", "cpick", "cvoid", "cyes", "cno": // batch 198: contest.go
-		b.onContest(i, m, side, answer)
+		b.onContest(i, m, side, answer, contest)
 		return
 	}
 	if !m.Report.Open() {
@@ -1559,11 +1565,22 @@ func (b *Bot) afterChangeLater(ctx context.Context, m *Match, prev string, force
 	if m.Report.State == StateFinal && (m.Report.State != prev || force) {
 		b.calibEvent(ctx, m) // batch 38 item 5: (games, duration) of a final session
 	}
-	if force || m.Report.State == StateFinal || prev == StateFinal {
-		changed := b.replay(ctx)
+	replayed := force || m.Report.State == StateFinal || prev == StateFinal
+	var changed []int64
+	if replayed {
+		changed = b.replay(ctx)
 		if fresh, err := b.store.Match(ctx, m.ID); err == nil {
 			*m = *fresh
 		}
+	}
+	// The set before any post is edited: the edits can take a while, and a restart in between would lose the set's result
+	// (recountOpenSets finds what is lost all the same).
+	if m.TID != 0 && (force || m.Report.State != prev) && !m.Report.Contested() { // a contest changes nothing until it is decided
+		// Batch 198: true = a result that was there already has changed (a mod, both players, or newer results of the server).
+		was := strings.HasPrefix(m.Report.FinalBy, "mod:") || m.Report.FinalBy == FinalByAgreed || prev == StateFinal
+		b.onTournamentSession(ctx, m, was)
+	}
+	if replayed {
 		var others []int64
 		for _, id := range changed {
 			if id == m.ID {
@@ -1583,11 +1600,6 @@ func (b *Bot) afterChangeLater(ctx context.Context, m *Match, prev string, force
 		b.postModQueue(ctx, m)
 	}
 	b.render(ctx, m)
-	if m.TID != 0 && (force || m.Report.State != prev) && !m.Report.Contested() { // a contest changes nothing until it is decided
-		// Batch 198: true = a result that was there already has changed (a mod, both players, or newer results of the server).
-		changed := strings.HasPrefix(m.Report.FinalBy, "mod:") || m.Report.FinalBy == FinalByAgreed || prev == StateFinal
-		b.onTournamentSession(ctx, m, changed)
-	}
 }
 
 // replay recomputes every rating; returns matches whose numbers changed.

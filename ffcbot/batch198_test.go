@@ -21,7 +21,7 @@ func contested198(t *testing.T, b *Bot, id int64, side, claim string) {
 	if s, comps := b.startContest(id, side, claim); !strings.HasPrefix(s, "Sent.") || len(comps) != 1 {
 		t.Fatal(s)
 	}
-	if s := b.applyContestAnswer(id, other, false); !strings.HasPrefix(s, "The mods decide now.") {
+	if s, _ := b.applyContestAnswer(id, other, false, 0); !strings.HasPrefix(s, "The mods decide now.") {
 		t.Fatal(s)
 	}
 }
@@ -189,13 +189,13 @@ func TestB198InstantPostgres(t *testing.T) {
 	if out := sent17(fd.take()); !strings.Contains(out, "says it was a draw 1–1 in match `#9003`") || strings.Count(out, `"users":["111"]`) != 1 {
 		t.Fatal(out)
 	}
-	if out := press("222", "rep:9003:cyes"); !strings.Contains(out, "You said that yourself") || !get().Report.ContestOpen() {
+	if out := press("222", "rep:9003:cyes0"); !strings.Contains(out, "You said that yourself") || !get().Report.ContestOpen() {
 		t.Fatal(out)
 	}
 	if out := press("111", "rep:9003:dispute"); !strings.Contains(out, ContestOpenText) {
 		t.Fatal(out)
 	}
-	if out := press("111", "rep:9003:cyes"); !strings.Contains(out, "The result was changed") || !strings.Contains(out, "both players agreed") {
+	if out := press("111", "rep:9003:cyes0"); !strings.Contains(out, "The result was changed") || !strings.Contains(out, "both players agreed") {
 		t.Fatal(out)
 	}
 	m = get()
@@ -242,9 +242,25 @@ func TestB198HoldPostgres(t *testing.T) {
 	finalsMode(b, "on")
 	serve() // the server doesn't answer
 	b.pollServerResults()
+	if !b.holdPost(ctx, m) {
+		t.Error("one failed read, and the player is asked")
+	}
+	*now = now.Add(time.Minute)
+	b.pollServerResults()
 	if b.holdPost(ctx, m) {
 		t.Error("waits for a server that doesn't answer")
 	}
+	// The bot's first minute: nothing was read yet, and the match can be from while it was away.
+	b.resultsRead.Store(nil)
+	b.started, m.EndedAt = *now, now.Add(-10*time.Minute)
+	if !b.holdPost(ctx, m) {
+		t.Error("asks right after a restart")
+	}
+	*now = now.Add(startHold)
+	if b.holdPost(ctx, m) {
+		t.Error("waits longer than the first minute")
+	}
+	b.started = time.Time{}
 	serve(strings.Replace(totals(result(1, 9003, 0, 5, 6, 0, "incomplete", "02:59"), 0), `"flags":[]`, `"flags":["no_battle"]`, 1))
 	b.pollServerResults()
 	if m, _ = s.Match(ctx, 9003); m.Report.Outcome != ClaimDNF || !m.Posted || m.Rated {
@@ -279,7 +295,7 @@ func TestB198ContestEndsPostgres(t *testing.T) {
 		t.Fatal(out)
 	}
 	b.startContest(9001, ClaimB, ClaimDNF)
-	if out := b.applyContestAnswer(9001, ClaimB, false); !strings.HasPrefix(out, "Taken back.") || get(9001).Report.Outcome != "s1-0-0" {
+	if out, _ := b.applyContestAnswer(9001, ClaimB, false, 0); !strings.HasPrefix(out, "Taken back.") || get(9001).Report.Outcome != "s1-0-0" {
 		t.Fatal(out)
 	}
 	// Once more in the same 24 hours, and that's it; the other player still has their own.
@@ -292,7 +308,7 @@ func TestB198ContestEndsPostgres(t *testing.T) {
 	if out, _ := b.startContest(9001, ClaimA, "s2-0-0"); out != ContestOpenText {
 		t.Fatal(out)
 	}
-	if out := b.applyContestAnswer(9001, ClaimB, false); out != "Taken back. The result stands." {
+	if out, _ := b.applyContestAnswer(9001, ClaimB, false, 1); out != "Taken back. The result stands." {
 		t.Fatal(out)
 	}
 	if out, comps := b.startContest(9001, ClaimB, ClaimDNF); out != ContestedText || comps != nil {
@@ -302,9 +318,9 @@ func TestB198ContestEndsPostgres(t *testing.T) {
 		t.Fatalf("%+v", m.Report)
 	}
 	b.startContest(9001, ClaimA, "s2-0-0")
-	b.applyContestAnswer(9001, ClaimA, false)
+	b.applyContestAnswer(9001, ClaimA, false, 2)
 	b.startContest(9001, ClaimA, "s2-0-0")
-	b.applyContestAnswer(9001, ClaimA, false)
+	b.applyContestAnswer(9001, ClaimA, false, 3)
 	if m := get(9001); len(BattleButtons(m, "A", "B")) != 0 || strings.Contains(finalNotes(m), "**Contest**") {
 		t.Fatalf("%+v", m.Report)
 	}
@@ -404,11 +420,11 @@ func TestB198ContestPressesPostgres(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 	send(button(testMain, member("111"), "rep:9001:cvoid"))
-	send(button(testMain, member("222"), "rep:9001:cyes"))
+	send(button(testMain, member("222"), "rep:9001:cyes0"))
 	if m, _ := s.Match(ctx, 9001); m.Report.Outcome != ClaimDNF || m.Rated || m.DeltaA != 0 || m.Report.FinalBy != FinalByAgreed {
 		t.Fatalf("%+v rated %v %d", m.Report, m.Rated, m.DeltaA)
 	}
-	if out := send(button(testMain, member("222"), "rep:9001:cyes")); !strings.Contains(out, "decided already") {
+	if out := send(button(testMain, member("222"), "rep:9001:cyes0")); !strings.Contains(out, "decided already") {
 		t.Fatal(out)
 	}
 }
