@@ -329,7 +329,11 @@ func (b *Bot) onLinkStatus(i *discordgo.InteractionCreate, g *GuildConfig, rest 
 	}
 	if err != nil {
 		log.Printf("link status %d: %v", req, err)
-		b.editReplyComps(i, "The game server didn't answer. Try again in a minute.", promptButtons(i))
+		text := linkNoAnswerText // batch 198: over the steps with the code, which stays valid
+		if end := time.Unix(exp, 0); b.now().Before(end) {
+			text += "\n\n" + LinkWaitingText(code, end.Sub(b.now()), end)
+		}
+		b.editReplyComps(i, text, promptButtons(i))
 		return
 	}
 	if st.DiscordID != "" && st.DiscordID != user {

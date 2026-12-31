@@ -312,7 +312,7 @@ func TestBatch56LinkStatus(t *testing.T) {
 	}
 	// The game server doesn't answer: the buttons stay.
 	fs.answers["/api/ffc/bot/link/status"] = answer(500, `{"error":"database_error"}`)
-	if out := press(check.CustomID); !strings.Contains(out, "didn't answer") || !strings.Contains(out, check.CustomID) {
+	if out := press(check.CustomID); !strings.Contains(out, "didn't answer") || !strings.Contains(out, check.CustomID) || strings.Contains(out, "999100 000123") { // the code ran out above
 		t.Fatal(out)
 	}
 	// Someone else's request id: refused.

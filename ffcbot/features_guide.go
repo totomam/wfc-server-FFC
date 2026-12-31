@@ -58,14 +58,15 @@ var modMenuTopics = []struct {
 			"A player can look up their own ban: <" + bansURL(DefaultRestoreURL) + ">", false},
 	{"board", "Someone shouldn't be on the board", "The Looking for a battle board", "", true},
 	{"tournament", "Tournament", "Create, edit, players, sets",
-		"One card has everything: create, edit, players, sets. Players leave with **Leave**; or remove them on the card.\n" +
-			"No-show or time ran out: it also shows on the **Mod dashboard** post in #mod, select **Decide set**. Over the tier limit: a note in #mod.\n" +
-			"A set is wrong: `/mod tournament set-result`. Bracket and results as files: `/mod tournament export`.", false},
+		"One card has everything: create, edit, sets. **Players**: add, remove or put somebody back, also after the start.\n" +
+			"No-show or time ran out: **Decide set** on the **Mod dashboard** post in #mod.\n" +
+			"A result is wrong: **Change a result…** or `/mod tournament set-result`, any time. You see first what else changes, and **Undo** is in the mod log. " +
+			"As files: `/mod tournament export`.", false},
 	{"tiers", "Tier list changes", "A vivosaur's tier, the picture",
 		"One vivosaur, as `/vivo` shows it: `/mod tier-set` or `/mod tier-remove`.\n" +
 			"The `/tierlist` picture doesn't change by itself: upload a new one with `/mod tier-image`.", false},
 	{"log", "A mod made a mistake, mod log", "Recent mod actions, with Undo",
-		"**Undo** works for 24 hours, here or under the mod log line. It shows what changes back first. " +
+		"**Undo** works for 24 hours (tournaments: any time), here or under the mod log line. It shows what changes back first. " +
 			"No **Undo** there? Then the bot can't take it back, for example an unlinked game. An added match can be cancelled.", true},
 	{"roles", "What do the bot's roles mean?", "Fighter, Ranked, levels",
 		fmt.Sprintf("**Fighter**: linked a game. **Ranked**: chose Ranked. **FFC Level 1–%d**: XP this season; levels start again at 1 each season.\n", MaxRank) +

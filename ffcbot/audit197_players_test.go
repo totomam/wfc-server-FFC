@@ -169,6 +169,12 @@ func TestAudit197PingRole(t *testing.T) {
 	if c := callsTo(calls, "PATCH", "/guilds/"+testMain+"/roles/ping1"); len(c) != 1 || !strings.Contains(c[0].Body, `"permissions":"0"`) {
 		t.Fatal(sentText(calls))
 	}
+	rd.set("GET /api/v9/guilds/"+testMain+"/members/111", 200, `{"user":{"id":"111"},"roles":["ping1"]}`)
+	rd.set("GET /api/v9/guilds/"+testMain+"/members/222", 200, `{"user":{"id":"222"},"roles":[]}`)
+	if on, off := b.pingServers(ctx, "111"), b.pingServers(ctx, "222"); len(on) != 1 || on[testMain] != "ping1" || len(off) != 0 {
+		t.Fatal(on, off)
+	}
+	rd.take()
 	b.dropPingRoles(ctx, "111")
 	if c := callsTo(rd.take(), "DELETE", "/guilds/"+testMain+"/members/111/roles/ping1"); len(c) != 1 {
 		t.Fatal(c)

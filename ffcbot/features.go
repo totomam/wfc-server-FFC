@@ -1177,7 +1177,11 @@ func (b *Bot) onTransferConfirm(i *discordgo.InteractionCreate, g *GuildConfig, 
 			_ = b.s.GuildMemberRoleAdd(gc.GuildID, newID, gs.ChampionRole)
 		}
 	}
+	pings := b.pingServers(ctx, oldID)
 	b.removeMemberRoles(ctx, oldID)
+	for guild, role := range pings { // batch 198
+		_ = b.s.GuildMemberRoleAdd(guild, newID, role)
+	}
 	if b.cfg().RatingModes { // batch 126: the choice moved, so the Ranked role follows
 		if ranked, err := b.store.RankedAt(ctx, newID, b.now()); err == nil && ranked {
 			b.setRankedRoles(ctx, newID, true)

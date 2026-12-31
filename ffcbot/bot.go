@@ -2287,6 +2287,12 @@ func (b *Bot) ensureRankRoles(ctx context.Context, guildID string) (map[int]stri
 	}
 	for rank := 1; rank <= MaxRank; rank++ {
 		if id, ok := roles[rank]; ok && present[id] {
+			// Until batch 196 the bot named no permissions, so Discord gave these roles a copy of those of @everyone.
+			if none, r := int64(0), roleByID(existing, id); r != nil && r.Permissions != 0 && r.Permissions&^everyone == 0 {
+				if _, err := b.s.GuildRoleEdit(guildID, id, &discordgo.RoleParams{Permissions: &none}); err != nil {
+					log.Printf("level role permissions in %s: %v", guildID, err)
+				}
+			}
 			if want := RankRoleName(rank); names[id] == "FFC Rank "+strconv.Itoa(rank) { // the bot's own old name; a name the server gave stays (batch 195)
 				if _, err := b.s.GuildRoleEdit(guildID, id, &discordgo.RoleParams{Name: want}); err != nil {
 					log.Printf("rename role %s to %q in %s: %v", id, want, guildID, err)

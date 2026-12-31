@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -463,6 +464,21 @@ func (b *Bot) dropPingRoles(ctx context.Context, user string) {
 			_ = b.s.GuildMemberRoleRemove(g.GuildID, user, role)
 		}
 	}
+}
+
+// pingServers: the servers in which user has the battle-ping role, with that role (a moved account keeps it).
+func (b *Bot) pingServers(ctx context.Context, user string) map[string]string {
+	out := map[string]string{}
+	for _, g := range b.guildList() {
+		role, _ := b.store.Meta(ctx, "lfb_role:"+g.GuildID)
+		if role == "" {
+			continue
+		}
+		if mem, err := b.s.GuildMember(g.GuildID, user); err == nil && slices.Contains(mem.Roles, role) {
+			out[g.GuildID] = role
+		}
+	}
+	return out
 }
 
 // lfbPing: someone started looking: one ping per server that pings, has the role and hasn't pinged in LFBPingEvery.
