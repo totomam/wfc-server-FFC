@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/bwmarrin/discordgo"
@@ -82,6 +83,11 @@ func PanelMessageSeason(statusLine string, s Season) *discordgo.MessageSend {
 func (b *Bot) panelMessage(statusLine string) *discordgo.MessageSend {
 	m := PanelMessageSeason(statusLine, b.cfg().SeasonRule().At(b.now()))
 	m.Embeds[0].Description = b.modesText(m.Embeds[0].Description)
+	if b.cfg().RatingModes { // batch 198: the choice in plain sight, above the help menu
+		row := discordgo.ActionsRow{Components: []discordgo.MessageComponent{
+			discordgo.Button{Label: "Ranked or Casual", Style: discordgo.PrimaryButton, CustomID: uxPrefix + "p:mode"}}}
+		m.Components = slices.Insert(m.Components, len(m.Components)-1, discordgo.MessageComponent(row))
+	}
 	return m
 }
 
@@ -142,6 +148,8 @@ func (b *Bot) onPanelButton(i *discordgo.InteractionCreate, g *GuildConfig, act 
 		b.showMyMatches(i, g)
 	case "lfb": // batch 56 (U3): the board, privately, with its buttons
 		b.showBoardPrivately(i, g)
+	case "mode": // batch 198: modes.go
+		b.showModeCard(i)
 	case "set": // batch 56 (U1): the settings card
 		b.showSettingsCard(i, g)
 	case "lb": // batch 29: the leaderboard, privately (the leaderboard channel is gone from the default layout)

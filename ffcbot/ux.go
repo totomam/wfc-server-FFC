@@ -141,5 +141,8 @@ func (b *Bot) uxTick() {
 	lcancel()
 	if due {
 		b.syncLinkedRoles(full)
+		if full {
+			b.syncModeRoles()
+		}
 	}
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -60,7 +61,7 @@ func modesOn(b *Bot, on bool) {
 
 // The Ranked role follows the choice in every server; the bot's restart, switching off and forget_me clean it up.
 func TestRankedRolesPostgres(t *testing.T) {
-	b, rd, _, s := bot17b(t)
+	b, rd, fs, s := bot17b(t)
 	ctx := context.Background()
 	if _, err := s.pool.Exec(ctx, `DELETE FROM member_modes`); err != nil {
 		t.Fatal(err)
@@ -69,7 +70,8 @@ func TestRankedRolesPostgres(t *testing.T) {
 	var servers []string
 	for _, g := range b.guildList() {
 		servers = append(servers, g.GuildID)
-		rd.set("GET /api/v9/guilds/"+g.GuildID+"/roles", 200, `[{"id":"1","name":"Ranked"}]`)
+		rd.set("GET /api/v9/guilds/"+g.GuildID+"/roles", 200, `[{"id":"1","name":"Ranked"},{"id":"2","name":"Casual"}]`)
+		rd.set("POST /api/v9/guilds/"+g.GuildID+"/roles", 200, `{"id":"1","name":"Ranked"}`)
 	}
 	if len(servers) < 2 {
 		t.Fatalf("the test needs two servers: %v", servers)
@@ -89,9 +91,40 @@ func TestRankedRolesPostgres(t *testing.T) {
 	out := sentText(rd.take())
 	each("POST /api/v9/guilds/G/roles ", out)
 	each("PUT /api/v9/guilds/G/members/111/roles/1 ", out)
+	for _, g := range servers { // batch 198: Casual has a role too
+		rd.set("POST /api/v9/guilds/"+g+"/roles", 200, `{"id":"2","name":"Casual"}`)
+	}
 	b.setMode(ctx, member("111"), false)
 	out = sentText(rd.take())
 	each("DELETE /api/v9/guilds/G/members/111/roles/1 ", out)
+	each("PUT /api/v9/guilds/G/members/111/roles/2 ", out)
+	b.setMode(ctx, member("111"), true)
+	out = sentText(rd.take())
+	each("PUT /api/v9/guilds/G/members/111/roles/1 ", out)
+	each("DELETE /api/v9/guilds/G/members/111/roles/2 ", out)
+	b.setMode(ctx, member("111"), false)
+	rd.take()
+
+	// The sync: a linked player who never chose is Casual; one with the wrong role gets the right one; nothing to do = no calls.
+	fs.answers["/api/ffc/bot/profiles"] = answer(200, `{"profiles":[{"profile_id":1,"discord_id":"444"}]}`)
+	mem := func(roles string) {
+		for _, g := range servers {
+			rd.set("GET /api/v9/guilds/"+g+"/members/444", 200, `{"user":{"id":"444"},"roles":[`+roles+`]}`)
+		}
+	}
+	mem(`"1"`)
+	b.syncModeRoles()
+	out = sentText(rd.take())
+	each("PUT /api/v9/guilds/G/members/444/roles/2 ", out)
+	each("DELETE /api/v9/guilds/G/members/444/roles/1 ", out)
+	mem(`"2"`)
+	b.syncModeRoles()
+	if out := sentText(rd.take()); strings.Contains(out, "PUT ") || strings.Contains(out, "DELETE ") {
+		t.Fatal(out)
+	}
+	fs.answers["/api/ffc/bot/profiles"] = answer(200, `{"profiles":[]}`)
+	b.dropModeRoles(ctx, "444")
+	rd.take()
 
 	// First tick with the modes on: everybody who is Ranked has the role; the next tick does nothing.
 	if err := s.SetMode(ctx, "222", true, time.Now().Add(-time.Hour)); err != nil {
@@ -121,7 +154,9 @@ func TestRankedRolesPostgres(t *testing.T) {
 	modesOn(b, false)
 	rd.set("DELETE /api/v9/guilds/"+servers[1]+"/roles/1", 403, `{"code":50013,"message":"Missing Permissions"}`)
 	b.modesTick()
-	each("DELETE /api/v9/guilds/G/roles/1 ", sentText(rd.take()))
+	out = sentText(rd.take())
+	each("DELETE /api/v9/guilds/G/roles/1 ", out)
+	each("DELETE /api/v9/guilds/G/roles/2 ", out)
 	rd.set("DELETE /api/v9/guilds/"+servers[1]+"/roles/1", 204, ``)
 	b.modesTick()
 	if out := sentText(rd.take()); strings.Count(out, "DELETE") != 1 || !strings.Contains(out, "DELETE /api/v9/guilds/"+servers[1]+"/roles/1 ") {
@@ -163,6 +198,30 @@ func TestRankedRoleFailsPostgres(t *testing.T) {
 		}
 		if r, err := s.RankedAt(ctx, "111", b.now()); err != nil || !r {
 			t.Errorf("%s: not saved: %v %v", step, r, err)
+		}
+	}
+}
+
+// The panel's Ranked or Casual button: only while the modes are on; its card says the choice and has both buttons.
+func TestModeCardAndPanel(t *testing.T) {
+	b := &Bot{now: time.Now}
+	b.cfgp.Store(&Config{})
+	for _, on := range []bool{false, true} {
+		modesOn(b, on)
+		raw, _ := json.Marshal(b.panelMessage(""))
+		if strings.Contains(string(raw), `"custom_id":"ux:p:mode"`) != on {
+			t.Error(on, string(raw))
+		}
+		if m := b.panelMessage(""); len(m.Components) > 5 || m.Components[len(m.Components)-1].(discordgo.ActionsRow).Components[0].Type() != discordgo.SelectMenuComponent {
+			t.Error("the help menu isn't last")
+		}
+	}
+	for _, ranked := range []bool{true, false} {
+		text, comps := ModeCard(ranked, "5")
+		raw, _ := json.Marshal(comps)
+		if now := map[bool]string{true: "Ranked", false: "Casual"}[ranked]; !strings.HasPrefix(text, "**You're "+now+" now.**") ||
+			!strings.Contains(string(raw), "Stay "+now) || !strings.Contains(string(raw), settingsID("ranked", "5")) || !strings.Contains(string(raw), settingsID("casual", "5")) {
+			t.Error(text, string(raw))
 		}
 	}
 }

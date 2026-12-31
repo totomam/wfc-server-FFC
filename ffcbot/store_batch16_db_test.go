@@ -361,7 +361,7 @@ func TestModsCantDecideOwnMatchesPostgres(t *testing.T) {
 	if !PlayedIn("1", "1", "2") || PlayedIn("3", "1", "2") || PlayedIn("", "", "2") {
 		t.Fatal("PlayedIn")
 	}
-	// Tournament sets: set-result of their own set, and forfeiting others while they play, are refused.
+	// Their own tournament is theirs to run since batch 198.
 	tr := &Tournament{GuildID: testMain, Name: "Cup", Format: FormatSwiss, BestOf: 3, Seeding: "elo", CreatedBy: "9"}
 	if err := s.CreateTournament(ctx, tr); err != nil {
 		t.Fatal(err)
@@ -372,15 +372,11 @@ func TestModsCantDecideOwnMatchesPostgres(t *testing.T) {
 	_ = s.SaveTournament(ctx, tr)
 	_ = s.SaveTMatches(ctx, tr.ID, []*TMatch{{Key: 0, Bracket: "S", Round: 1, A: testMod, B: "222", State: TMPlayable}})
 	b.onInteraction(b.s, slash(testMain, mod, "tournament-admin", subOpt("set-result", intOpt("match", 1), intOpt("a_wins", 2), intOpt("b_wins", 0))))
-	if out := sentText(fd.take()); !strings.Contains(out, OwnMatchText) {
+	if out := sentText(fd.take()); strings.Contains(out, "another mod") {
 		t.Fatal(out)
 	}
-	b.onInteraction(b.s, slash(testMain, mod, "tournament-admin", subOpt("forfeit", userOpt("player", "222"))))
-	if out := sentText(fd.take()); !strings.Contains(out, "another mod has to remove players") {
-		t.Fatal(out)
-	}
-	if ms, _ := s.TMatches(ctx, tr.ID); ms[0].State != TMPlayable {
-		t.Fatal(ms[0].State)
+	if ms, _ := s.TMatches(ctx, tr.ID); ms[0].State != TMDone || ms[0].Winner != testMod {
+		t.Fatal(ms[0])
 	}
 }
 

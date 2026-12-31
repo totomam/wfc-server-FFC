@@ -69,7 +69,7 @@ var modMenuTopics = []struct {
 		"**Undo** works for 24 hours (tournaments: any time), here or under the mod log line. It shows what changes back first. " +
 			"No **Undo** there? Then the bot can't take it back, for example an unlinked game. An added match can be cancelled.", true},
 	{"roles", "What do the bot's roles mean?", "Fighter, Ranked, levels",
-		fmt.Sprintf("**Fighter**: linked a game. **Ranked**: chose Ranked. **FFC Level 1–%d**: XP this season; levels start again at 1 each season.\n", MaxRank) +
+		fmt.Sprintf("**Fighter**: linked a game. **Ranked** or **Casual**: their choice. **FFC Level 1–%d**: XP this season; levels start again at 1 each season.\n", MaxRank) +
 			"You may rename the level roles. Keep all of them below the bot's own role.", false},
 	{"setup", "The bot's channels and posts", "Panel, boards, channels",
 		"This server's channels, panel and boards: `/mod setup channels` (nothing picked: it shows them).\n" +

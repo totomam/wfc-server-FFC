@@ -200,10 +200,7 @@ func TestBatch55TournamentPrompts(t *testing.T) {
 	if s := LeavePromptText(tr); !strings.Contains(s, "can't join again") {
 		t.Fatal(s)
 	}
-	if msg := forfeitRefusal(ps, "2", "3"); !strings.Contains(msg, "another mod has to remove players") {
-		t.Fatal(msg)
-	}
-	if forfeitRefusal(ps, "9", "3") != "" || !strings.Contains(forfeitRefusal(ps, "9", "7"), "isn't in this tournament") {
+	if forfeitRefusal(ps, "3") != "" || !strings.Contains(forfeitRefusal(ps, "7"), "isn't in this tournament") {
 		t.Fatal("forfeit checks")
 	}
 	// U14: one Leave; the mod commands say they ask first.

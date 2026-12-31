@@ -700,6 +700,7 @@ func (b *Bot) unlinkPlayerDo(i *discordgo.InteractionCreate, g *GuildConfig, pla
 	all := n == len(ps) // nothing linked any more
 	if all {
 		b.dropLinkedRole(ctx, player) // batch 17a
+		b.dropModeRoles(ctx, player)  // batch 198: modes.go
 	}
 	if n > 0 {
 		b.lfbUnlinked(ctx, player, gone, all) // batch 17: integration17.go
@@ -2072,6 +2073,7 @@ func (b *Bot) pollLinks() {
 				log.Printf("home server of %s: %v", r.DiscordID, err)
 			}
 			b.giveLinkedRole(ctx, r.DiscordID) // batch 17a: linkedrole.go
+			b.giveModeRoles(ctx, r.DiscordID)  // batch 198: modes.go
 			if b.cfg().AnnounceLinks {
 				b.announceLink(ctx, r)
 			}

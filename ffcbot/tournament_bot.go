@@ -1050,7 +1050,7 @@ func (b *Bot) tForfeit(i *discordgo.InteractionCreate, g *GuildConfig, opts []*d
 		b.editReply(i, "Couldn't read the tournament. Try again.")
 		return
 	}
-	if msg := forfeitRefusal(ps, i.Member.User.ID, player); msg != "" {
+	if msg := forfeitRefusal(ps, player); msg != "" {
 		b.editReply(i, msg)
 		return
 	}
@@ -1061,13 +1061,8 @@ func (b *Bot) tForfeit(i *discordgo.InteractionCreate, g *GuildConfig, opts []*d
 			label("Keep "+name), b17Prefix+"tk:"+mod))
 }
 
-// forfeitRefusal: why mod can't forfeit player out of a tournament with players ps ("" = they can).
-func forfeitRefusal(ps []TPlayer, mod, player string) string {
-	// A mod who still plays in this tournament doesn't forfeit others (that decides their sets); /tournament leave
-	// is for themselves (batch 16, owner).
-	if playingIn(ps, mod) {
-		return "You play in this tournament, so another mod has to remove players. (Use `/tournament leave` to leave it yourself.)"
-	}
+// forfeitRefusal: why a mod can't forfeit player out of a tournament with players ps ("" = they can).
+func forfeitRefusal(ps []TPlayer, player string) string {
 	for _, p := range ps {
 		if p.ID == player {
 			if p.Dropped {
@@ -1088,7 +1083,7 @@ func (b *Bot) tForfeitDo(i *discordgo.InteractionCreate, g *GuildConfig, tid int
 	mod := i.Member.User.ID
 	st, msg := b.startedT(ctx, g, tid)
 	if msg == "" {
-		msg = forfeitRefusal(st.Ps, mod, player)
+		msg = forfeitRefusal(st.Ps, player)
 	}
 	if msg != "" {
 		b.editReply(i, msg)

@@ -228,10 +228,6 @@ func TestBatch59PlayersPostgres(t *testing.T) {
 	if out := sent17(rd.take()); !strings.Contains(out, "is already in.") {
 		t.Fatal(out)
 	}
-	b.onInteraction(b.s, selectMenu(testOff, omod, add, true, "9"))
-	if out := sent17(rd.take()); !strings.Contains(out, "That's you") {
-		t.Fatal(out)
-	}
 	fs.answers["/api/ffc/bot/profiles"] = answer(200, `{"profiles":[]}`)
 	b.onInteraction(b.s, selectMenu(testOff, omod, add, true, "1009"))
 	if out := sent17(rd.take()); !strings.Contains(out, "has no linked game") {
@@ -310,11 +306,7 @@ func TestBatch59PlayersPostgres(t *testing.T) {
 	if ps := b59Players(t, s, tr.ID); !ps["1004"].CheckedIn {
 		t.Fatal(ps)
 	}
-	// A mod who plays in it, and a player, are refused.
-	b.onInteraction(b.s, selectMenu(testOff, member("1002", testModRole), fmt.Sprintf("x59:pd:%d:1002", tr.ID), true, "1003"))
-	if out := sent17(rd.take()); !strings.Contains(out, "You play in this tournament") {
-		t.Fatal(out)
-	}
+	// A player is refused.
 	b.onInteraction(b.s, selectMenu(testOff, member("1003"), fmt.Sprintf("x59:pd:%d:1003", tr.ID), true, "1002"))
 	if out := sent17(rd.take()); !strings.Contains(out, "Only this server's mods can do that.") {
 		t.Fatal(out)
@@ -371,13 +363,13 @@ func TestBatch59SetCardPostgres(t *testing.T) {
 	if ext.Kind != ActTMoreTime || ext.A != ms[0].A || ext.B != ms[0].B {
 		t.Fatalf("%+v", ext)
 	}
-	// A mod who plays the set can't undo it, or open its card.
+	// A mod who plays the set can undo it too, and open its card (batch 198).
 	b.onInteraction(b.s, button(testOff, member(ms[0].A, testModRole), fmt.Sprintf("x57:u:%d", ext.ID)))
-	if out := sent17(rd.take()); !strings.Contains(out, UndoOwnText) {
+	if out := sent17(rd.take()); strings.Contains(out, UndoOwnText) || !strings.Contains(out, fmt.Sprintf("x57:uy:%d:%s", ext.ID, ms[0].A)) {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, selectMenu(testOff, member(ms[0].A, testModRole), fmt.Sprintf("x59:sp:%d:%s", tr.ID, ms[0].A), true, "0"))
-	if out := sent17(rd.take()); !strings.Contains(out, OwnMatchText) {
+	if out := sent17(rd.take()); strings.Contains(out, OwnMatchText) || !strings.Contains(out, "x59:sn:") {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, button(testOff, omod, fmt.Sprintf("x57:uy:%d:9", ext.ID)))

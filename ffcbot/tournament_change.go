@@ -211,9 +211,6 @@ func (b *Bot) changeableSet(ctx context.Context, g *GuildConfig, mod string, tid
 		return st, nil, msg
 	}
 	m, msg := setAt(&st, key)
-	if msg == "" && PlayedIn(mod, m.A, m.B) {
-		msg = OwnMatchText
-	}
 	return st, m, msg
 }
 
@@ -386,9 +383,6 @@ func memberPrompt(before, after TState, player, mod string, name func(string) st
 func (b *Bot) addStarted(ctx context.Context, g *GuildConfig, mod string, tid int64, player, hash string) (string, []discordgo.MessageComponent) {
 	row := tcardRowT(tid, mod)
 	st, msg := b.startedT(ctx, g, tid)
-	if msg == "" {
-		msg = playerChangeRefusal(st.Ps, mod, player)
-	}
 	if msg != "" {
 		return msg, row
 	}
@@ -428,9 +422,6 @@ func (b *Bot) addStarted(ctx context.Context, g *GuildConfig, mod string, tid in
 func (b *Bot) swapSeeds(ctx context.Context, g *GuildConfig, mod string, tid int64, x, y, hash string) (string, []discordgo.MessageComponent) {
 	row := tcardRowT(tid, mod)
 	st, msg := b.startedT(ctx, g, tid)
-	if msg == "" && playingIn(st.Ps, mod) {
-		msg = "You play in this tournament, so another mod has to change the seeds."
-	}
 	if msg == "" && st.T.Format != FormatDoubleElim {
 		msg = "After the start, seeds only matter in a double elimination."
 	}
@@ -473,9 +464,6 @@ func (b *Bot) setSeeding(ctx context.Context, g *GuildConfig, mod string, tid in
 	ps, err := b.store.Players(ctx, tid)
 	if err != nil {
 		return "Couldn't read the tournament. Try again."
-	}
-	if playingIn(ps, mod) {
-		return "You play in this tournament, so another mod has to change the seeds."
 	}
 	before := seedSnap(t, ps)
 	what := map[string]string{"elo": "seeded by rating", "random": "random seeds"}[seeding]
@@ -638,9 +626,6 @@ func (b *Bot) undoStarted(ctx context.Context, a ModAction, st TState, mod strin
 		}
 		return opPut(s.TRes.Key, s.TRes.Res, all), s.TRes.Key, ""
 	case (a.Kind == ActTAdd || a.Kind == ActTRemove) && s.TP != nil:
-		if no := playerChangeRefusal(st.Ps, mod, a.A); no != "" {
-			return nil, -1, no
-		}
 		switch p := st.player(a.A); {
 		case s.TP.wasIn() && p == nil:
 			return opAdd(s.TP.Player), -1, ""
@@ -657,9 +642,6 @@ func (b *Bot) undoStarted(ctx context.Context, a ModAction, st TState, mod strin
 		}
 		return opConf(undoneConf(confOf(&st.T, b.startsAt(ctx, &st.T)), *s.TConf, *a.After.TConf), ss), -1, ""
 	case a.Kind == ActTSeeds && s.TSeeds != nil:
-		if playingIn(st.Ps, mod) {
-			return nil, -1, "You play in this tournament, so another mod has to change the seeds."
-		}
 		if st.T.Format != FormatDoubleElim || a.B == "" {
 			return nil, -1, "**" + escapeName(st.T.Name) + "** has started since. Undo its start first, or swap players on the tournament card."
 		}
@@ -807,9 +789,6 @@ func (b *Bot) undoBeforeStart(ctx context.Context, st TState, a ModAction, mod s
 		if a.Before.TSeeds == nil {
 			return "That action can't be undone with a button."
 		}
-		if playingIn(st.Ps, mod) {
-			return "You play in this tournament, so another mod has to change the seeds."
-		}
 		at := map[string]int{}
 		for k, id := range a.Before.TSeeds.IDs {
 			at[id] = k + 1
@@ -824,9 +803,6 @@ func (b *Bot) undoBeforeStart(ctx context.Context, st TState, a ModAction, mod s
 	case ActTAdd, ActTRemove, ActTCheckIn:
 		if a.Before.TP == nil {
 			return "That action can't be undone with a button."
-		}
-		if no := playerChangeRefusal(st.Ps, mod, a.A); no != "" { // batch 168: as for the action itself
-			return no
 		}
 		cur, was := st.player(a.A), a.Before.TP
 		var err error

@@ -247,15 +247,6 @@ func TestBatch59PlayersCard(t *testing.T) {
 	if !strings.Contains(text, "Checked in (1): P2\nNot yet (1): P1") || len(rows) != 4 || pc.CustomID != "x59:pc:7:9" || len(pc.Options) != 1 || pc.Options[0].Value != "1" {
 		t.Fatal(text, rows)
 	}
-	if msg := playerChangeRefusal(ps, "9", "9"); !strings.Contains(msg, "That's you") {
-		t.Fatal(msg)
-	}
-	if msg := playerChangeRefusal(ps, "1", "2"); !strings.Contains(msg, "You play in this tournament") {
-		t.Fatal(msg)
-	}
-	if msg := playerChangeRefusal(ps, "9", "2"); msg != "" {
-		t.Fatal(msg)
-	}
 }
 
 func TestBatch59SetCard(t *testing.T) {

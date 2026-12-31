@@ -392,7 +392,7 @@ func (b *Bot) undoCheck(a ModAction, mod string) string {
 		return fmt.Sprintf("Already undone by %s %s.", mention(a.UndoneBy), ts(a.UndoneAt, "R"))
 	case b.now().Sub(a.At) > UndoWindow && !tournamentKind[a.Kind]: // batch 198: a tournament's changes can always be undone
 		return fmt.Sprintf("%s This was %s.", undoExpiredText, ts(a.At, "R"))
-	case PlayedIn(mod, a.A, a.B):
+	case PlayedIn(mod, a.A, a.B) && !tournamentKind[a.Kind]: // batch 198: mods run their own tournaments
 		return UndoOwnText
 	}
 	return ""

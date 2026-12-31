@@ -1002,11 +1002,11 @@ func (b *Bot) removeMemberRoles(ctx context.Context, user string) {
 			_ = b.s.GuildMemberRoleRemove(g.GuildID, user, gs.ChampionRole)
 		}
 	}
-	b.dropLinkedRole(ctx, user)        // batch 17a: linkedrole.go
-	b.dropTournamentRoles(ctx, user)   // batch 17c: tournament_threads.go
-	b.dropNewsRoles(ctx, user)         // batch 59: the Tournament news role (tourn59.go)
-	b.dropPingRoles(ctx, user)         // batch 197: else a deleted player is still pinged (lfb.go)
-	b.setRankedRoles(ctx, user, false) // batch 126: modes.go
+	b.dropLinkedRole(ctx, user)      // batch 17a: linkedrole.go
+	b.dropTournamentRoles(ctx, user) // batch 17c: tournament_threads.go
+	b.dropNewsRoles(ctx, user)       // batch 59: the Tournament news role (tourn59.go)
+	b.dropPingRoles(ctx, user)       // batch 197: else a deleted player is still pinged (lfb.go)
+	b.dropModeRoles(ctx, user)       // batch 126: modes.go
 	b.reloadGuilds(ctx)
 }
 
@@ -1182,11 +1182,7 @@ func (b *Bot) onTransferConfirm(i *discordgo.InteractionCreate, g *GuildConfig, 
 	for guild, role := range pings { // batch 198
 		_ = b.s.GuildMemberRoleAdd(guild, newID, role)
 	}
-	if b.cfg().RatingModes { // batch 126: the choice moved, so the Ranked role follows
-		if ranked, err := b.store.RankedAt(ctx, newID, b.now()); err == nil && ranked {
-			b.setRankedRoles(ctx, newID, true)
-		}
-	}
+	b.giveModeRoles(ctx, newID)       // batch 126: the choice moved, so its role follows
 	b.memberGone17(ctx, newID, moved) // batch 17: integration17.go
 	undo := fmt.Sprintf("Undo: `/mod bot transfer old:%s new:%s` (%s had nothing before, so that restores it exactly).", newID, oldID, mention(newID))
 	if !clean {

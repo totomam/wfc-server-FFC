@@ -258,7 +258,7 @@ func LinkedNextButtons(modes bool) []discordgo.MessageComponent {
 		discordgo.Button{Label: "How battles work", Style: discordgo.SecondaryButton, CustomID: uxPrefix + helpBtnKind + ":" + HelpBattles},
 	}
 	if modes { // batch 126: Ranked or Casual (modes.go)
-		row = append(row, discordgo.Button{Label: "My settings", Style: discordgo.SecondaryButton, CustomID: uxPrefix + "p:set"})
+		row = append(row, discordgo.Button{Label: "Ranked or Casual", Style: discordgo.SecondaryButton, CustomID: uxPrefix + "p:mode"})
 	}
 	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: row}}
 }
@@ -537,8 +537,8 @@ func (b *Bot) fillSettingsCard(i *discordgo.InteractionCreate, head string) {
 	}
 	text, comps := SettingsCard(v)
 	b.editReplyComps(i, text, comps)
-	if head == "" && v.Modes && v.Ranked && b.guild(i.GuildID) != nil { // batch 127: modes.go
-		b.giveMissingRankedRole(ctx, i.GuildID, i.Member)
+	if head == "" && v.Modes && (v.Ranked || len(v.Games) > 0) && b.guild(i.GuildID) != nil { // batch 127: joined this server after choosing
+		b.fixModeRoles(ctx, i.GuildID, i.Member.User.ID, i.Member.Roles)
 	}
 }
 
@@ -684,6 +684,7 @@ func (b *Bot) unlinkProfile(ctx context.Context, user string, p *Profile, n int)
 	last := ""
 	if n == 1 {
 		b.dropLinkedRole(ctx, user) // batch 17a: the last profile went
+		b.dropModeRoles(ctx, user)
 		last = " " + lastUnlinkText
 	}
 	b.lfbUnlinked(ctx, user, []uint32{p.ProfileID}, n == 1) // batch 17: integration17.go

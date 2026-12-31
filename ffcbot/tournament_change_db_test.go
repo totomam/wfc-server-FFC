@@ -338,7 +338,7 @@ func TestChangeRunningTournamentPostgres(t *testing.T) {
 	}
 	c.rd.take()
 	c.b.onInteraction(c.b.s, selectMenu(testOff, member("1001", testModRole), fmt.Sprintf("x59:sq:%d:1003:1001", c.tr.ID), true, "1004"))
-	if out := sent17(c.rd.take()); !strings.Contains(out, "another mod has to change the seeds") {
+	if out := sent17(c.rd.take()); !strings.Contains(out, "Yes, swap them") { // a mod who plays in it (batch 198)
 		t.Fatal(out)
 	}
 }

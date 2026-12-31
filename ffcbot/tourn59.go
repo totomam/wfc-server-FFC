@@ -36,8 +36,8 @@ import (
 //     turns it on or off for the player (privately); when sign-ups open, the bot pings only that role. Never DMs.
 //
 // Every mod component carries the mod who opened it (re-checked: "That button isn't yours.") and is for this
-// server's tournament mods (CanRunTournament, on every press). A mod never decides, extends or nudges a set they play
-// in (PlayedIn) and doesn't add, remove or check in players of a tournament they play in. Tournaments stay not rated
+// server's tournament mods (CanRunTournament, on every press). Since batch 198 that includes
+// the tournaments and sets they play in: the mod log names them. Tournaments stay not rated
 // (owner 2026-12-09).
 //
 //	x59:c:<mod>                     the tournament card       x59:new:<mod> → the name form x59:nm:<mod>
@@ -1315,17 +1315,6 @@ func (b *Bot) showPlayers(i *discordgo.InteractionCreate, g *GuildConfig, tid in
 	b.editReplyComps(i, text, comps)
 }
 
-// playerChangeRefusal: why mod can't add, remove or check in player in a tournament with players ps.
-func playerChangeRefusal(ps []TPlayer, mod, player string) string {
-	switch {
-	case player == mod:
-		return "That's you: use **Sign up** or **Leave** on the tournament post."
-	case playingIn(ps, mod):
-		return "You play in this tournament, so another mod has to add, remove or check in players."
-	}
-	return ""
-}
-
 // addTPlayer: a member picked in "Add a player…" (M41): a linked game, not banned, not in yet. During check-in they
 // are checked in too (a mod added them).
 func (b *Bot) addTPlayer(i *discordgo.InteractionCreate, g *GuildConfig, tid int64, player string) {
@@ -1334,10 +1323,6 @@ func (b *Bot) addTPlayer(i *discordgo.InteractionCreate, g *GuildConfig, tid int
 	who := "**" + escapeName(b.quickName(g.GuildID, player)) + "**"
 	if player == "" {
 		b.showPlayers(i, g, tid, "-# Pick a member.")
-		return
-	}
-	if player == mod {
-		b.showPlayers(i, g, tid, "-# "+playerChangeRefusal(nil, mod, player))
 		return
 	}
 	ctx, cancel := b.ctx()
@@ -1378,13 +1363,6 @@ func (b *Bot) addTPlayerLocked(g *GuildConfig, mod string, tid int64, player, wh
 	defer cancel()
 	t, msg := b.cardTournament(ctx, g, tid, TStateSignup, TStateCheckIn)
 	if msg != "" {
-		return "-# " + msg
-	}
-	cur, err := b.store.Players(ctx, t.ID)
-	if err != nil {
-		return "-# Couldn't read the tournament. Try again."
-	}
-	if msg := playerChangeRefusal(cur, mod, player); msg != "" {
 		return "-# " + msg
 	}
 	rating := StartRating
@@ -1428,9 +1406,6 @@ func (b *Bot) removeTPlayer(i *discordgo.InteractionCreate, g *GuildConfig, tid 
 		ps, err := b.store.Players(ctx, t.ID)
 		if err != nil {
 			return "-# Couldn't read the tournament. Try again."
-		}
-		if msg := playerChangeRefusal(ps, mod, player); msg != "" {
-			return "-# " + msg
 		}
 		who := "**" + escapeName(b.quickName(g.GuildID, player)) + "**"
 		var row *TPlayer
@@ -1476,9 +1451,6 @@ func (b *Bot) checkInTPlayer(i *discordgo.InteractionCreate, g *GuildConfig, tid
 		ps, err := b.store.Players(ctx, t.ID)
 		if err != nil {
 			return "-# Couldn't read the tournament. Try again."
-		}
-		if msg := playerChangeRefusal(ps, mod, player); msg != "" {
-			return "-# " + msg
 		}
 		who := "**" + escapeName(b.quickName(g.GuildID, player)) + "**"
 		var row *TPlayer
@@ -2409,7 +2381,7 @@ func (b *Bot) tcardPrompt(i *discordgo.InteractionCreate, g *GuildConfig, kind s
 			fmt.Sprintf("%stc:%d:%s", b17Prefix, t.ID, mod), "Keep it", b17Prefix+"tk:"+mod))
 	case "fp":
 		player := pickedValue(i)
-		if msg := forfeitRefusal(ps, mod, player); msg != "" || player == "" {
+		if msg := forfeitRefusal(ps, player); msg != "" || player == "" {
 			if player == "" {
 				msg = "Pick the player."
 			}
@@ -2468,13 +2440,9 @@ func (b *Bot) setPrompt(i *discordgo.InteractionCreate, g *GuildConfig, kind str
 			b.editReplyComps(i, "Couldn't read the tournament. Try again.", tcardRow(mod))
 			return
 		}
-		if playingIn(ps, mod) {
-			b.editReplyComps(i, forfeitRefusal(ps, mod, m.A), tcardRow(mod))
-			return
-		}
 		var row []discordgo.MessageComponent
 		for _, p := range []struct{ id, name string }{{m.A, nameA}, {m.B, nameB}} {
-			if forfeitRefusal(ps, mod, p.id) == "" {
+			if forfeitRefusal(ps, p.id) == "" {
 				row = append(row, discordgo.Button{Label: label("Remove " + p.name), Style: discordgo.DangerButton,
 					CustomID: fmt.Sprintf("%stf:%d:%s:%s", b17Prefix, t.ID, p.id, mod)})
 			}
