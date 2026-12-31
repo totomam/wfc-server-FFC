@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -57,10 +58,13 @@ type TFullSnap struct {
 	Detached []int64    `json:"detached,omitempty"`
 }
 
-func resSnap(tid int64, m *TMatch) *ActSnap {
+func resSnap(t *Tournament, m *TMatch) *ActSnap {
 	p := pastOf(m)
+	if p.Winner != "" {
+		p.Bo = t.bo(m) // the setting may be another one when it is put back
+	}
 	p.MsgChannel, p.MsgID = "", "" // its post stays
-	return &ActSnap{TRes: &TResSnap{TID: tid, Key: m.Key, Res: p}}
+	return &ActSnap{TRes: &TResSnap{TID: t.ID, Key: m.Key, Res: p}}
 }
 
 // loadT reads t's players and sets. A double elimination that started without a second grand final gets it, unless it has
@@ -165,7 +169,7 @@ func (b *Bot) setResult(ctx context.Context, g *GuildConfig, mod string, tid int
 	}
 	log.Printf("tournament %d: mod %s set match %d to %d-%d", tid, mod, key+1, aw, bw)
 	id := b.modAct(ctx, false, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActTResult, Target: strconv.FormatInt(tid, 10), A: m.A, B: m.B,
-		Before: resSnap(tid, m), After: resSnap(tid, now)},
+		Before: resSnap(&st.T, m), After: resSnap(&after.T, now)},
 		withLines(fmt.Sprintf("%s set **%s** set %d to %s %d–%d %s.", mention(mod), escapeName(st.T.Name), key+1, mention(m.A), aw, bw, mention(m.B)), lines))
 	return fmt.Sprintf("Set %d is now %s %d–%d %s.", key+1, mention(m.A), aw, bw, mention(m.B)), withUndo(row, id)
 }
@@ -195,7 +199,7 @@ func (b *Bot) replaySet(ctx context.Context, g *GuildConfig, mod string, tid int
 			mention(m.A), mention(m.B), key+1), nil, []string{m.A, m.B})
 	}
 	id := b.modAct(ctx, false, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActTResult, Target: strconv.FormatInt(tid, 10), A: m.A, B: m.B,
-		Before: resSnap(tid, m), After: resSnap(tid, after.Ms[key])},
+		Before: resSnap(&st.T, m), After: resSnap(&after.T, after.Ms[key])},
 		withLines(fmt.Sprintf("%s opened **%s** set %d again (was %s).", mention(mod), escapeName(st.T.Name), key+1, setResultText(m, mention)), lines))
 	return fmt.Sprintf("Set %d is open again.", key+1), withUndo(row, id)
 }
@@ -233,8 +237,8 @@ func (b *Bot) onTournamentSession(ctx context.Context, m *Match, byMod bool) {
 	if !samePair(set.A, set.B, m.A, m.B) { // the set has other players since: the old result in its history follows
 		for k, p := range set.History {
 			if samePair(p.A, p.B, m.A, m.B) && (p.DecidedBy == "play" || p.DecidedBy == "") {
-				old := TMatch{A: p.A, B: p.B, State: TMPlayable, CountsFrom: p.CountsFrom}
-				old.count(t.bo(set), all, b.now(), 0)
+				old := TMatch{Bracket: set.Bracket, A: p.A, B: p.B, State: TMPlayable, CountsFrom: p.CountsFrom, Bo: p.Bo}
+				old.count(t.bo(&old), all, b.now(), 0)
 				set.History[k].Winner, set.History[k].AWins, set.History[k].BWins, set.History[k].DecidedBy = old.Winner, old.AWins, old.BWins, old.DecidedBy
 				if err := b.store.SaveTMatches(ctx, t.ID, st.Ms); err != nil {
 					log.Printf("tournament %d set %d: save its history: %v", t.ID, set.Key+1, err)
@@ -259,8 +263,12 @@ func (b *Bot) onTournamentSession(ctx context.Context, m *Match, byMod bool) {
 		}
 		return
 	}
-	if set.State == TMDone {
-		b.correctPlayedSet(ctx, st, set, m.ID, aw, bw, winner, tie, winner == cur)
+	if set.State == TMDone && winner == cur && aw == set.AWins && bw == set.BWins {
+		return // looked at again, and it was right
+	}
+	// A set that a correction opened and another one decides: later sets take their old results back.
+	if set.State == TMDone || byMod && winner != "" && slices.ContainsFunc(st.Ms, func(x *TMatch) bool { return len(x.History) > 0 }) {
+		b.correctPlayedSet(ctx, st, set, m.ID, all, winner == cur)
 		return
 	}
 	set.SessionID = m.ID
@@ -307,28 +315,23 @@ func (b *Bot) onTournamentSession(ctx context.Context, m *Match, byMod bool) {
 	b.advance(ctx, t)
 }
 
-// correctPlayedSet: a match of set (decided by play) changed: the set is aw–bw now, and winner ("" = open again).
-func (b *Bot) correctPlayedSet(ctx context.Context, st TState, set *TMatch, matchID int64, aw, bw int, winner string, tie, same bool) {
-	after, _ := PlanChange(st, b.now(), func(s *TState, now time.Time) string {
-		m := s.Ms[set.Key]
-		m.SessionID = matchID
-		if winner != "" {
-			SetResult(m, aw, bw, "play")
-			return ""
-		}
-		Reopen(m, now, s.T.RoundHours)
-		m.AWins, m.BWins, m.TieFlagged = aw, bw, tie
-		return ""
-	})
+// correctPlayedSet: a match of set changed: the set is worked out from all its matches, and may be open again.
+func (b *Bot) correctPlayedSet(ctx context.Context, st TState, set *TMatch, matchID int64, all []*Match, same bool) {
+	after, msg := PlanChange(st, b.now(), opPlayed(set.Key, matchID, all))
+	if msg != "" {
+		log.Printf("tournament %d set %d: %s", st.T.ID, set.Key+1, msg)
+		return
+	}
 	lines := PlanLines(st, after, set.Key, mention)
 	if b.applyChange(ctx, st, after) != "" {
 		return
 	}
-	if winner == "" {
-		now := after.Ms[set.Key]
+	now := after.Ms[set.Key]
+	aw, bw := now.AWins, now.BWins
+	if now.State == TMPlayable {
 		_, _ = b.sendTo(b.setChannel(ctx, &st.T, now), iconPrefix("ui_restore")+fmt.Sprintf("**%s** set %d: one of its matches was corrected, so the set is open again at %d–%d. %s",
-			escapeName(st.T.Name), set.Key+1, aw, bw, SetGoal(st.T.bo(set), aw, bw)), nil, []string{set.A, set.B})
-		if tie { // Batch 52 (bot audit T6)
+			escapeName(st.T.Name), set.Key+1, aw, bw, SetGoal(st.T.bo(now), aw, bw)), nil, []string{set.A, set.B})
+		if now.TieFlagged { // Batch 52 (bot audit T6)
 			b.modQueueNote(ctx, st.T.GuildID, tieModNote(&st.T, now), decideSetRow(st.T.ID, set.Key))
 		}
 	}
@@ -764,7 +767,7 @@ func (b *Bot) undoTournament(ctx context.Context, g *GuildConfig, a ModAction, m
 		}
 		switch a.Kind {
 		case ActTResult:
-			redo.Before, redo.After = resSnap(tid, st.Ms[key]), resSnap(tid, after.Ms[key])
+			redo.Before, redo.After = resSnap(&st.T, st.Ms[key]), resSnap(&after.T, after.Ms[key])
 		case ActTAdd, ActTRemove:
 			redo.Before, redo.After = &ActSnap{TP: playerSnap(st, a.A)}, &ActSnap{TP: playerSnap(after, a.A)}
 		}
@@ -859,6 +862,9 @@ func (b *Bot) undoMoreTime(ctx context.Context, st TState, a ModAction) string {
 		return "That set isn't open any more, so its time no longer matters."
 	}
 	m := st.Ms[s.Key]
+	if now := a.After.TSet; !samePair(m.A, m.B, a.A, a.B) || now == nil || !sameTime(m.Deadline, now.Deadline) || m.MoreTime != now.MoreTime {
+		return "That set has other players or another time by now, so this can't be undone."
+	}
 	m.Deadline, m.Flagged, m.NoShowFlagged, m.TieFlagged = s.Deadline, s.Flagged, s.NoShowFlagged, s.TieFlagged
 	m.RemindHalf, m.RemindHour, m.MoreTime = s.RemindHalf, s.RemindHour, s.MoreTime
 	if err := b.store.SaveTMatches(ctx, st.T.ID, st.Ms); err != nil {

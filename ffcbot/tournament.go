@@ -132,6 +132,7 @@ type TMatch struct {
 	MoreTime               int    // batch 59 (M43): hours a mod added; the no-show rule is off for the set then
 
 	History    []PastResult // batch 198: results it had with other players (tournament_settle.go)
+	Bo         int          // the best of it was decided with, when the tournament's was changed since (0 = the tournament's: Tournament.bo)
 	CountsFrom time.Time    // batch 198: a mod opened it to be played again: only battles from here on count
 }
 

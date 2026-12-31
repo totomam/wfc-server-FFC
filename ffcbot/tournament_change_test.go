@@ -255,6 +255,72 @@ func TestCorrectAnySetAfterTheEnd(t *testing.T) {
 	})
 }
 
+// Matches that change while the tournament runs or after its end: one is cancelled and that is undone, it is contested and upheld, and
+// the best of is edited in between. Each time everything that was played comes back.
+func TestMatchChangesComeBack(t *testing.T) {
+	each198(t, func(t *testing.T, format string, n int, rnd *rand.Rand) {
+		s := start198(format, n)
+		matches := map[int][]*Match{}
+		id := int64(0)
+		for step := 0; step < 40; step++ {
+			for _, bo := range []int{3, 5, 1} {
+				c := confOf(&s.T, time.Time{})
+				c.BestOf = bo
+				x := plan198(t, s, opConf(c, matches))
+				check198(t, "best of", x)
+				for k, m := range s.Ms {
+					if m.played() && !sameResult(m, x.Ms[k]) {
+						t.Fatalf("best of %d: set %d changed\n%s", bo, k, dump198(x))
+					}
+				}
+				for k, m := range x.Ms {
+					ms := matches[k]
+					if !m.played() || len(ms) == 0 {
+						continue
+					}
+					last := ms[len(ms)-1]
+					if up := plan198(t, x, opPlayed(k, last.ID, ms)); results198(up) != results198(x) {
+						t.Fatalf("best of %d: set %d upheld:\n%s\nwas\n%s", bo, k, results198(up), results198(x))
+					}
+					was := last.Report
+					last.Report.State = StateVoid
+					gone := plan198(t, x, opPlayed(k, last.ID, ms))
+					check198(t, "cancelled", gone)
+					for _, y := range gone.Ms {
+						if y.State == TMPlayable && y.AWins+y.BWins > 0 && y.Key != k && !y.PlayableAt.IsZero() {
+							t.Fatalf("set %d came back open with its old time", y.Key)
+						}
+					}
+					last.Report = was
+					back := plan198(t, gone, opPlayed(k, last.ID, ms))
+					if results198(back) != results198(x) {
+						t.Fatalf("best of %d: set %d cancelled and undone:\n%s\nwas\n%s", bo, k, results198(back), results198(x))
+					}
+				}
+			}
+			if s.Champ != "" {
+				return
+			}
+			var open []*TMatch
+			for _, m := range s.Ms {
+				if m.State == TMPlayable {
+					open = append(open, m)
+				}
+			}
+			m := open[rnd.Intn(len(open))] // one battle, or the whole set in one match
+			aw, bw := score198(&s, m, 2*rnd.Intn(2), 1)
+			if rnd.Intn(3) == 0 {
+				aw, bw = 1, 0
+			}
+			id++
+			matches[m.Key] = append(matches[m.Key], &Match{ID: id, A: m.A, B: m.B, StartedAt: t0, Report: Report{State: StateFinal, Outcome: sc(aw, bw, 0)}})
+			m.SessionID = id
+			m.count(s.T.bo(m), matches[m.Key], t0, 0)
+			s = s.forward()
+		}
+	})
+}
+
 // The same while it runs, at every point: corrected, played again, cancelled out by a mod.
 func TestChangeWhileItRuns(t *testing.T) {
 	each198(t, func(t *testing.T, format string, n int, rnd *rand.Rand) {

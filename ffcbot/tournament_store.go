@@ -69,6 +69,8 @@ ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS tier_limit text NOT NULL DEFAUL
 -- batch 198: the results a set had with other players, and since when battles count for a set that is played again.
 ALTER TABLE tournament_matches ADD COLUMN IF NOT EXISTS history jsonb;
 ALTER TABLE tournament_matches ADD COLUMN IF NOT EXISTS counts_from timestamptz;
+-- batch 198: the best of a set was decided with before that setting was edited (0 = the tournament's).
+ALTER TABLE tournament_matches ADD COLUMN IF NOT EXISTS best_of int NOT NULL DEFAULT 0;
 -- batch 198: the organizer's other rules (TRules); {} = the usual ones.
 ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS rules jsonb NOT NULL DEFAULT '{}';
 `
@@ -354,8 +356,8 @@ func saveTMatchesTx(ctx context.Context, tx pgx.Tx, tid int64, ms []*TMatch) err
 		src, _ := json.Marshal([2]Source{m.SrcA, m.SrcB})
 		if _, err := tx.Exec(ctx, `INSERT INTO tournament_matches (tournament_id, key, bracket, round, src, a, b, state, winner, loser,
 			a_wins, b_wins, forfeit, not_needed, session_id, decided_by, ready_a, ready_b, playable_at, deadline, flagged, msg_channel, msg_id,
-			remind_half, remind_hour, msg_hash, tie_flagged, noshow_flagged, more_time, history, counts_from)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30::jsonb, $31)
+			remind_half, remind_hour, msg_hash, tie_flagged, noshow_flagged, more_time, history, counts_from, best_of)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30::jsonb, $31, $32)
 			ON CONFLICT (tournament_id, key) DO UPDATE SET bracket = EXCLUDED.bracket, round = EXCLUDED.round, src = EXCLUDED.src,
 			a = EXCLUDED.a, b = EXCLUDED.b, state = EXCLUDED.state, winner = EXCLUDED.winner, loser = EXCLUDED.loser,
 			a_wins = EXCLUDED.a_wins, b_wins = EXCLUDED.b_wins, forfeit = EXCLUDED.forfeit, not_needed = EXCLUDED.not_needed,
@@ -364,11 +366,11 @@ func saveTMatchesTx(ctx context.Context, tx pgx.Tx, tid int64, ms []*TMatch) err
 			msg_channel = EXCLUDED.msg_channel, msg_id = EXCLUDED.msg_id, remind_half = EXCLUDED.remind_half,
 			remind_hour = EXCLUDED.remind_hour, msg_hash = EXCLUDED.msg_hash, tie_flagged = EXCLUDED.tie_flagged,
 			noshow_flagged = EXCLUDED.noshow_flagged, more_time = EXCLUDED.more_time,
-			history = EXCLUDED.history, counts_from = EXCLUDED.counts_from`,
+			history = EXCLUDED.history, counts_from = EXCLUDED.counts_from, best_of = EXCLUDED.best_of`,
 			tid, m.Key, m.Bracket, m.Round, string(src), m.A, m.B, m.State, m.Winner, m.Loser, m.AWins, m.BWins, m.Forfeit, m.NotNeeded,
 			m.SessionID, m.DecidedBy, m.ReadyA, m.ReadyB, nullTime(m.PlayableAt), nullTime(m.Deadline), m.Flagged, m.MsgChannel, m.MsgID,
 			m.RemindHalf, m.RemindHour, m.MsgHash, m.TieFlagged, m.NoShowFlagged, m.MoreTime,
-			historyJSON(m.History), nullTime(m.CountsFrom)); err != nil {
+			historyJSON(m.History), nullTime(m.CountsFrom), m.Bo); err != nil {
 			return err
 		}
 	}
@@ -379,7 +381,7 @@ func saveTMatchesTx(ctx context.Context, tx pgx.Tx, tid int64, ms []*TMatch) err
 func (s *Store) TMatches(ctx context.Context, tid int64) ([]*TMatch, error) {
 	rows, err := s.pool.Query(ctx, `SELECT key, bracket, round, src, a, b, state, winner, loser, a_wins, b_wins, forfeit, not_needed,
 		session_id, decided_by, ready_a, ready_b, playable_at, deadline, flagged, msg_channel, msg_id, remind_half, remind_hour, msg_hash,
-		tie_flagged, noshow_flagged, more_time, history::text, counts_from FROM tournament_matches WHERE tournament_id = $1 ORDER BY key`, tid)
+		tie_flagged, noshow_flagged, more_time, history::text, counts_from, best_of FROM tournament_matches WHERE tournament_id = $1 ORDER BY key`, tid)
 	if err != nil {
 		return nil, err
 	}
@@ -393,7 +395,7 @@ func (s *Store) TMatches(ctx context.Context, tid int64) ([]*TMatch, error) {
 		if err := rows.Scan(&m.Key, &m.Bracket, &m.Round, &src, &m.A, &m.B, &m.State, &m.Winner, &m.Loser, &m.AWins, &m.BWins,
 			&m.Forfeit, &m.NotNeeded, &m.SessionID, &m.DecidedBy, &m.ReadyA, &m.ReadyB, &pa, &dl, &m.Flagged, &m.MsgChannel, &m.MsgID,
 			&m.RemindHalf, &m.RemindHour, &m.MsgHash, &m.TieFlagged, &m.NoShowFlagged, &m.MoreTime,
-			&hist, &cf); err != nil {
+			&hist, &cf, &m.Bo); err != nil {
 			return nil, err
 		}
 		var srcs [2]Source

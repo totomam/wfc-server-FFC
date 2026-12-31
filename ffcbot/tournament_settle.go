@@ -37,12 +37,13 @@ type PastResult struct {
 	ReadyA, ReadyB      bool   `json:",omitempty"`
 	MoreTime            int    `json:",omitempty"`
 	TieFlagged, Flagged bool   `json:",omitempty"`
+	Bo                  int    `json:",omitempty"` // as TMatch.Bo
 }
 
 // pastOf: m's result now (Winner "" = open).
 func pastOf(m *TMatch) PastResult {
 	p := PastResult{A: m.A, B: m.B, AWins: m.AWins, BWins: m.BWins, SessionID: m.SessionID, PlayableAt: m.PlayableAt, CountsFrom: m.CountsFrom,
-		MsgChannel: m.MsgChannel, MsgID: m.MsgID, ReadyA: m.ReadyA, ReadyB: m.ReadyB, MoreTime: m.MoreTime, TieFlagged: m.TieFlagged, Flagged: m.Flagged}
+		MsgChannel: m.MsgChannel, MsgID: m.MsgID, ReadyA: m.ReadyA, ReadyB: m.ReadyB, MoreTime: m.MoreTime, TieFlagged: m.TieFlagged, Flagged: m.Flagged, Bo: m.Bo}
 	if m.State == TMDone {
 		p.Winner, p.DecidedBy, p.Forfeit = m.Winner, m.DecidedBy, m.Forfeit
 	}
@@ -58,7 +59,7 @@ func (m *TMatch) put(p PastResult) {
 		p.A, p.B, p.AWins, p.BWins, p.ReadyA, p.ReadyB = p.B, p.A, p.BWins, p.AWins, p.ReadyB, p.ReadyA
 	}
 	m.AWins, m.BWins, m.SessionID, m.CountsFrom = p.AWins, p.BWins, p.SessionID, p.CountsFrom
-	m.TieFlagged, m.NotNeeded = p.TieFlagged, false
+	m.TieFlagged, m.NotNeeded, m.Bo = p.TieFlagged, false, p.Bo
 	m.Winner, m.Loser, m.DecidedBy, m.Forfeit = p.Winner, "", p.DecidedBy, p.Forfeit
 	m.State = TMPlayable
 	if p.Winner != "" {
@@ -93,6 +94,9 @@ func (m *TMatch) putBack() {
 		if samePair(p.A, p.B, m.A, m.B) {
 			m.put(p)
 			m.MoreTime, m.PlayableAt, m.MsgChannel, m.MsgID = p.MoreTime, p.PlayableAt, p.MsgChannel, p.MsgID // MsgHash is empty: the old post is edited
+			if p.Winner == "" {                                                                               // still to be played: its time starts again
+				m.PlayableAt = time.Time{}
+			}
 			m.History = append(append([]PastResult(nil), m.History[:k]...), m.History[k+1:]...)
 			return
 		}
@@ -490,6 +494,27 @@ func opResult(key, aw, bw int, by string) TOp {
 	}
 }
 
+// opPlayed: match id of set key has another result than before: the set is worked out from its matches again.
+func opPlayed(key int, id int64, sessions []*Match) TOp {
+	return func(s *TState, now time.Time) string {
+		m, msg := setAt(s, key)
+		if msg != "" {
+			return msg
+		}
+		aw, bw, winner, tie, _ := RecomputeSet(s.T.bo(m), m.A, setSessions(m.A, m.B, m.CountsFrom, sessions))
+		m.SessionID = id
+		if winner != "" {
+			SetResult(m, aw, bw, "play")
+			return ""
+		}
+		if m.State == TMDone {
+			Reopen(m, now, s.T.RoundHours)
+		}
+		m.AWins, m.BWins, m.TieFlagged = aw, bw, tie
+		return ""
+	}
+}
+
 // opReplay: set key is played again from the start; battles before now don't count for it.
 func opReplay(key int) TOp {
 	return func(s *TState, now time.Time) string {
@@ -498,7 +523,7 @@ func opReplay(key int) TOp {
 			return msg
 		}
 		Reopen(m, now, s.T.RoundHours)
-		m.SessionID, m.CountsFrom = 0, now
+		m.SessionID, m.CountsFrom, m.Bo = 0, now, 0
 		return ""
 	}
 }
@@ -519,6 +544,11 @@ func opPut(key int, p PastResult, sessions []*Match) TOp {
 		}
 		m.put(p)
 		if p.DecidedBy == "" || p.DecidedBy == "play" {
+			for _, x := range sessions {
+				if _, counts := sessionResult(x); x.ID == p.SessionID && !counts && m.State == TMDone { // the match that decided it was cancelled since
+					Reopen(m, now, s.T.RoundHours)
+				}
+			}
 			m.count(s.T.bo(m), sessions, now, s.T.RoundHours)
 		}
 		return ""
@@ -746,6 +776,16 @@ func opConf(c TConfSnap, sessions map[int][]*Match) TOp {
 			s.T.SwissRounds = max(s.T.SwissRounds, s.T.Round) // rounds that were posted stay
 		}
 		for _, m := range s.Ms {
+			if bo := was.ruleBo(m); bo != s.T.ruleBo(m) { // what is decided stays, also when one of its matches is looked at again
+				if m.played() && m.Bo == 0 {
+					m.Bo = bo
+				}
+				for k, p := range m.History {
+					if p.Winner != "" && p.Bo == 0 {
+						m.History[k].Bo = bo
+					}
+				}
+			}
 			if m.State != TMPlayable {
 				continue
 			}
@@ -758,7 +798,8 @@ func opConf(c TConfSnap, sessions map[int][]*Match) TOp {
 			if s.T.NoShowMinutes != was.NoShowMinutes && m.MoreTime == 0 {
 				m.MoreTime = 1
 			}
-			if s.T.bo(m) != was.bo(m) {
+			if was.ruleBo(m) != s.T.ruleBo(m) {
+				m.Bo = 0
 				m.count(s.T.bo(m), sessions[m.Key], now, s.T.RoundHours)
 			}
 		}

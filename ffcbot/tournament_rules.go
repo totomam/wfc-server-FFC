@@ -50,8 +50,17 @@ const (
 // defaultRoundHours: how long a set of a new tournament has (owner 2026-12-31: 5 days).
 const defaultRoundHours = 120
 
-// bo: the best of that set m is played as.
+// bo: the best of that set m is played as; one that was decided before an edit keeps its own (also when one of its matches is
+// corrected: opConf).
 func (t *Tournament) bo(m *TMatch) int {
+	if m.Bo > 0 {
+		return m.Bo
+	}
+	return t.ruleBo(m)
+}
+
+// ruleBo: the best of for sets like m by the settings of now.
+func (t *Tournament) ruleBo(m *TMatch) int {
 	if t.Rules.FinalBestOf > 0 && (m.Bracket == BracketFinal || m.Bracket == BracketReset) {
 		return t.Rules.FinalBestOf
 	}
