@@ -1013,20 +1013,19 @@ func (b *Bot) startsAt(ctx context.Context, t *Tournament) time.Time {
 }
 
 func (b *Bot) tBracket(i *discordgo.InteractionCreate, g *GuildConfig, pick string) {
-	b.defer_(i, false)
+	b.defer_(i, true) // the bracket post is in the channel for everybody
 	ctx, cancel := b.ctx()
 	defer cancel()
 	t, err := b.pickedTournament(ctx, g, pick) // batch 17c: an older tournament by name (pickers.go)
-	// Batch 52 (bot audit T14): the error answers are private (the public "thinking" answer is removed).
 	if errors.Is(err, errNoSuchTournament) {
-		b.replyPrivateAfterPublicDefer(i, "There's no tournament of that name here.")
+		b.editReply(i, "There's no tournament of that name here.")
 		return
 	}
 	if err == nil && t == nil {
 		t, err = b.store.LatestTournament(ctx, g.GuildID)
 	}
 	if err != nil || t == nil {
-		b.replyPrivateAfterPublicDefer(i, "No tournaments here yet.")
+		b.editReply(i, "No tournaments here yet.")
 		return
 	}
 	b.editReplyEmbed(i, b.tournamentEmbed(ctx, t)) // an embed reads better on phones than the code block (tournament_bracket.go)

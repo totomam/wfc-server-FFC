@@ -139,7 +139,7 @@ database. No privileged gateway intents; it cannot read chat.
   format `double_elimination`, `swiss` or `round_robin` (batch 14, below); best of 1, 3 or 5; tournament sets never count for Elo (owner 2026-12-09:
   no `rated` option; they change no Elo and give no match XP, their battles still count in the battle record); sign-up deadline `YYYY-MM-DD HH:MM` Eastern; `round_hours` = time to play each set
   (0 = none); Swiss rounds default ceil(log2 players); seeding by Elo (default) or random.
-- Players: `/tournament join`, `/tournament leave` (before the start), `/tournament bracket` (anyone).
+- Players: `/tournament join`, `/tournament leave` (before the start), `/tournament bracket` (anyone, privately).
 - Mods: `/tournament-admin start` (seeds, posts the bracket and the pairings), `/tournament-admin forfeit @player` (drops the
   player: every remaining set is lost), `/tournament-admin set-result set a_wins b_wins` (set = its number on the bracket;
   a_wins = the first-listed player; it must be a score the set can end on: the winner has exactly 1/2/3 wins in a
