@@ -45,7 +45,7 @@ func (c *cup100) edit8(f func(conf *TConfSnap)) string {
 	return out
 }
 
-// A match of the first set doesn't count, and that is undone; it is upheld after the best of was edited: nothing that was played is lost.
+// A match of the first set doesn't count, and that is undone: every later result comes back.
 func TestCancelledMatchBackPostgres(t *testing.T) {
 	for _, format := range []string{FormatDoubleElim, FormatSwiss, FormatRoundRobin} {
 		c := cup198(t, format)
@@ -61,6 +61,17 @@ func TestCancelledMatchBackPostgres(t *testing.T) {
 		m.Report = was
 		c.changed(m, true)
 		c.same(format+": cancelled and undone", end)
+	}
+}
+
+// Decided sets keep their result when the best of is edited and one of their matches is looked at again, or cancelled and put back.
+func TestUpheldAfterBestOfEditPostgres(t *testing.T) {
+	for _, format := range []string{FormatDoubleElim, FormatSwiss, FormatRoundRobin} {
+		c := cup198(t, format)
+		ms := played8(c)
+		end := results198(c.state())
+		m := ms[0]
+		was := m.Report
 		for _, bo := range []int{5, 1} {
 			c.edit8(func(conf *TConfSnap) { conf.BestOf = bo })
 			for _, x := range ms {
@@ -78,10 +89,10 @@ func TestCancelledMatchBackPostgres(t *testing.T) {
 	}
 }
 
-// A set that comes back half played has a time limit; one whose match was cancelled doesn't come back as decided by it; the undo of
-// more time is for the set as it was.
-func TestSetsComeBackRightPostgres(t *testing.T) {
-	ctx := context.Background()
+// A double elimination whose set 3 is half played, and gets other players by a correction of set 1; the set as it was, and the action
+// that gave it more time.
+func half8(t *testing.T) (*cup100, TMatch, ModAction) {
+	t.Helper()
 	c := cup198(t, FormatDoubleElim)
 	c.edit8(func(conf *TConfSnap) { conf.RoundHours = 120 })
 	for k := 0; k < 2; k++ {
@@ -100,19 +111,33 @@ func TestSetsComeBackRightPostgres(t *testing.T) {
 	if samePair(now.A, now.B, half.A, half.B) {
 		t.Fatal(now)
 	}
+	return c, half, more
+}
+
+func TestUndoMoreTimeOfAnotherPairPostgres(t *testing.T) {
+	c, _, more := half8(t)
+	now := *c.state().Ms[2]
 	out := sent17(c.press(fmt.Sprintf("x57:uy:%d:9", more.ID)))
 	if m := c.state().Ms[2]; strings.Contains(out, "Undone.") || !m.Deadline.Equal(now.Deadline) {
 		t.Fatal(out, m.Deadline)
 	}
-	if a, _, _ := c.s.ModActionByID(ctx, more.ID); !a.UndoneAt.IsZero() {
+	if a, _, _ := c.s.ModActionByID(context.Background(), more.ID); !a.UndoneAt.IsZero() {
 		t.Fatal("the refused undo is used up")
 	}
+}
+
+// A set that comes back half played has a time limit again.
+func TestHalfPlayedSetHasTimePostgres(t *testing.T) {
+	c, half, _ := half8(t)
 	c.undo()
 	if m := c.state().Ms[2]; !samePair(m.A, m.B, half.A, half.B) || m.AWins+m.BWins != 1 || m.Deadline.Before(time.Now().Add(100*time.Hour)) {
 		t.Fatalf("%+v", m)
 	}
-	// Decided by a match, then by a mod, then the match is cancelled: the undo of the mod's result opens it.
-	c = cup198(t, FormatRoundRobin)
+}
+
+// Decided by a match, then by a mod, then the match is cancelled: the undo of the mod's result opens the set.
+func TestUndoResultOfCancelledMatchPostgres(t *testing.T) {
+	c := cup198(t, FormatRoundRobin)
 	m := c.report(c.state().Ms[0], StateFinal, sc(2, 0, 0), time.Minute)
 	c.changed(m, false)
 	c.press(fmt.Sprintf("x59:sy:%d:0:0:2:9", c.tr.ID))
@@ -211,6 +236,7 @@ func TestCancelTwiceKeepsResultsPostgres(t *testing.T) {
 	if out := c.at8(un); !strings.Contains(out, "Undone.") || c.reload().State != TStateCancelled {
 		t.Fatal(out, c.tr.State)
 	}
+	c.same("cancelled again", was)
 	c.undo()
 	c.same("played on in between", was)
 	if c.tr.State != TStateRunning {
@@ -242,9 +268,12 @@ func TestTwoStartsPostgres(t *testing.T) {
 	if len(all) != 1 || all[0].ID == second.ID {
 		t.Fatal(len(all), "matches")
 	}
-	// Played to its end, the start undone, played again: a new end, told as one.
-	c = cup198(t, FormatRoundRobin)
-	start = lastAction(t, c.s)
+}
+
+// Played to its end, the start undone, played again: a new end, told as one.
+func TestPlayedToTheEndTwicePostgres(t *testing.T) {
+	c := cup198(t, FormatRoundRobin)
+	start := lastAction(t, c.s)
 	played8(c)
 	ended := c.tr.FinishedAt
 	role := c.b.guildSettings(testOff).ChampionHolder
@@ -254,7 +283,7 @@ func TestTwoStartsPostgres(t *testing.T) {
 	if h := c.b.guildSettings(testOff).ChampionHolder; h != "" {
 		t.Fatal("the role stayed with ", h)
 	}
-	back = lastAction(t, c.s)
+	back := lastAction(t, c.s)
 	c.rd.take()
 	c.press(fmt.Sprintf("x17:ts:%d:signup:9", c.tr.ID))
 	wins := ""
@@ -359,10 +388,35 @@ func TestStartsByItselfAsShownPostgres(t *testing.T) {
 	if tick(); c.reload().State != TStateRunning {
 		t.Fatal(c.tr.State)
 	}
+}
+
+// A start that was undone doesn't happen again by an edit, only at a new time that is ahead.
+func TestUndoneStartStaysUndonePostgres(t *testing.T) {
+	ctx := context.Background()
+	b, rd, _, s := b17cBot(t)
+	now := b.now().Truncate(time.Minute)
+	b.now = func() time.Time { return now }
+	c := &cup100{t: t, b: b, rd: rd, s: s}
+	tick := func() string {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		rd.take()
+		b.tournamentTick(ctx)
+		return sent17(rd.take())
+	}
+	start := now.Add(time.Hour)
+	b.onInteraction(b.s, tCreate(b, testOff, member("9", testModRole), tConf("Cup", FormatSwiss, 3, func(c *TConfSnap) { c.Deadline, c.StartsAt, c.Rules.AutoStart = start, start, true })))
+	c.tr, _ = s.ActiveTournament(ctx, testOff)
+	_, _ = s.AddPlayer(ctx, c.tr.ID, "1001", 1000)
+	_, _ = s.AddPlayer(ctx, c.tr.ID, "1002", 1000)
+	now = start.Add(time.Second)
+	if tick(); c.reload().State != TStateRunning {
+		t.Fatal(c.tr.State)
+	}
 	// Back to sign-ups, then edits: a check-in of another length, no start time, only a deadline that has passed.
 	as, _ := s.RecentModActions(ctx, 20)
 	for _, a := range as {
-		if strings.Contains(a.Summary, "opened by itself") {
+		if strings.Contains(a.Summary, "started by itself") {
 			c.at8(a)
 		}
 	}
