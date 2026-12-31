@@ -388,7 +388,7 @@ func (b *Bot) onQuickPick(i *discordgo.InteractionCreate, rest string) {
 // QuickSavedText: what was saved for a pick.
 func QuickSavedText(side, pick, claim string, adopted bool, otherName string) string {
 	if adopted {
-		return "Saved: " + claimFromSide(side, claim) + " (the same as " + otherName + "'s answer)."
+		return "Saved: " + claimFromSideVs(side, ClaimWithTier(claim, ""), ClaimNone, true) + " (the same as " + otherName + "'s answer)."
 	}
 	switch pick {
 	case pickWon:

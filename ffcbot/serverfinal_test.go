@@ -186,7 +186,7 @@ func TestContestServerScorePostgres(t *testing.T) {
 	serve(result(1, 9003, 1, 5, 6, 5, "ko", "02:15"), result(2, 9003, 2, 5, 6, 5, "ko", "02:15"))
 	b.pollBattles()
 	b.pollServerResults()
-	if out := sent17(fd.take()); !strings.Contains(out, "Select **Contest** by") || !strings.Contains(out, `"label":"Contest"`) || !strings.Contains(out, "rep:9003:dispute") {
+	if out := sent17(fd.take()); !strings.Contains(out, "Select **Contest**. It closes") || !strings.Contains(out, `"label":"Contest"`) || !strings.Contains(out, "rep:9003:dispute") {
 		t.Fatal(out)
 	}
 	first, firstXP := get(), xp()

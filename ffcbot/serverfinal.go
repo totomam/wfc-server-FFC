@@ -113,7 +113,8 @@ func (b *Bot) holdPost(ctx context.Context, m *Match) bool {
 }
 
 // autoScoreBy: whose score a result that finished by itself has, for "the ... score". Once it is contested its FinalBy is gone;
-// then only a match without a server score is surely the modded ROM's (the server's score may have changed since).
+// then only a match without a server score is surely the modded ROM's (the server's score may have changed since). Players read this:
+// the modded ROM is just "the game" for them.
 func autoScoreBy(m *Match) string {
 	server := m.Report.FinalBy == FinalByServer
 	if m.Report.DisputedBy != "" {
@@ -122,5 +123,5 @@ func autoScoreBy(m *Match) string {
 	if server {
 		return "game server"
 	}
-	return "modded ROM"
+	return "game"
 }

@@ -318,6 +318,9 @@ const (
 func undoMatchState(m *Match, r Report) string {
 	switch r.State {
 	case StateFinal:
+		if r.takenOut() {
+			return "final, doesn't count"
+		}
 		if r.Outcome == ClaimDNF {
 			return "final, didn't finish"
 		}

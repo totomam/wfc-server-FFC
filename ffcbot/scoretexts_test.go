@@ -71,7 +71,7 @@ func TestAutoScoreByAfterChange(t *testing.T) {
 	if autoScoreBy(m) != "game server" {
 		t.Error(autoScoreBy(m))
 	}
-	if m.ServerShown = ""; autoScoreBy(m) != "modded ROM" {
+	if m.ServerShown = ""; autoScoreBy(m) != "game" {
 		t.Error(autoScoreBy(m))
 	}
 }

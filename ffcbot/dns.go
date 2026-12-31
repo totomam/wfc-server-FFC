@@ -77,7 +77,8 @@ func DNSSelect(current string) discordgo.MessageComponent {
 // DNSSection: one section of the owner's join instructions ("" for an unknown one). dns = DNSPadded, restoreURL =
 // the restore page, owner = the owner's mention.
 func DNSSection(section, dns, restoreURL, owner string) string {
-	dnsSteps := []string{"3. Auto-obtain DNS: No", "   Primary and Secondary DNS: `" + dns + "`", "4. Save > Test Connection"}
+	dnsSteps := []string{"3. Auto-obtain DNS: No", "   Primary and Secondary DNS: `" + dns + "`", "4. Save > Test Connection",
+		"5. In the game, go online once. Then select **Link my game**."} // the test alone doesn't count as being online
 	var lines []string
 	switch section {
 	case "ds":
@@ -109,7 +110,7 @@ func DNSSection(section, dns, restoreURL, owner string) string {
 			"If the page says it didn't work, message " + owner}
 	case "errors":
 		lines = []string{"**Other errors**",
-			"Any other code: `/help error:<code>`",
+			"Any other code: select **I have an error code**",
 			"20100 / 20110: DNS wrong or still on auto. Recheck the DNS.",
 			"23502: Usually DNS too. Recheck it first.",
 			"52xxx, 53xxx, 003-xxxx (3DS): Recheck the DNS first.",
@@ -147,6 +148,12 @@ func (b *Bot) onDNSSelect(i *discordgo.InteractionCreate) {
 		return
 	}
 	comps := []discordgo.MessageComponent{DNSSelect(section)}
+	switch section {
+	case "ds", "dsi", "3ds", "melonds":
+		comps = append(comps, linkFirstButtons()...)
+	case "errors":
+		comps = append(comps, buttonRow(errorCodeButton())...)
+	}
 	if fromEphemeral(i) { // the help card: keep the way back to the other topics
 		comps = append(comps, HelpMenu(HelpConnection))
 	}

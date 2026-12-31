@@ -65,6 +65,8 @@ func MyMatchLine(m *Match, viewer, otherName, link string) string {
 	}
 	what := "no score yet"
 	switch {
+	case m.Report.ContestOpen():
+		what = otherName + " says " + contestSays(side, m.Report.ContestClaim)
 	case other != ClaimNone && mine != ClaimNone && mine != other:
 		what = "scores differ: " + otherName + " says " + saysText(side, other)
 	case other != ClaimNone:
@@ -79,19 +81,17 @@ func myMatchesButton(int) discordgo.MessageComponent {
 	return discordgo.Button{Label: "My matches", Style: discordgo.PrimaryButton, CustomID: uxPrefix + "mm"}
 }
 
-// lastMatchesButton: the viewer's matches from the newest (history page 0).
-func lastMatchesButton(viewer string) discordgo.MessageComponent {
-	return discordgo.Button{Label: "Last matches", Style: discordgo.SecondaryButton, CustomID: historyPrefix + viewer + ":0"}
-}
-
-// MyMatchesCard: the private "My matches" card of viewer: the matches waiting for their score (name = a display
-// name, links[match] = its post), a Report button each (3 a row), and Last matches.
-func MyMatchesCard(ms []*Match, viewer string, name func(id string) string, links map[int64]string) (string, []discordgo.MessageComponent) {
-	last := discordgo.ActionsRow{Components: []discordgo.MessageComponent{lastMatchesButton(viewer)}}
-	if len(ms) == 0 {
-		return "**Nothing needs your score right now.**\nSelect **Last matches** to see your matches.", []discordgo.MessageComponent{last}
+// MyMatchesCard: the private "My matches" card of viewer: what waits for them (name = a display name, links[match] = its post) with
+// a button each (3 a row), then their last matches (hist) and, when there are more, More matches.
+func MyMatchesCard(ms []*Match, viewer string, name func(id string) string, links map[int64]string, hist string, more bool) (string, []discordgo.MessageComponent) {
+	var last []discordgo.MessageComponent
+	if more {
+		last = historyButton(viewer, 1)
 	}
-	lines := []string{"**" + plural(len(ms), "match needs", "matches need") + " your score**"}
+	if len(ms) == 0 {
+		return hist, last
+	}
+	lines := []string{"**" + needsAnswer(len(ms)) + "**"}
 	shown := len(ms)
 	if shown > myMatchesShown {
 		shown = myMatchesShown - 1
@@ -108,8 +108,7 @@ func MyMatchesCard(ms []*Match, viewer string, name func(id string) string, link
 		if k == myMatchesButtons {
 			break
 		}
-		row = append(row, discordgo.Button{Label: label(fmt.Sprintf("Report #%d vs %s", m.ID, truncRunes(name(OtherPlayer(m, SideOf(m, viewer))), 40))),
-			Style: discordgo.PrimaryButton, CustomID: fmt.Sprintf("%sq:%d:%s", uxPrefix, m.ID, pickCard)})
+		row = append(row, waitingButton(m, viewer, name))
 		if len(row) == 3 {
 			rows = append(rows, discordgo.ActionsRow{Components: row})
 			row = nil
@@ -118,7 +117,7 @@ func MyMatchesCard(ms []*Match, viewer string, name func(id string) string, link
 	if len(row) > 0 {
 		rows = append(rows, discordgo.ActionsRow{Components: row})
 	}
-	return truncRunes(strings.Join(lines, "\n"), 1990), append(rows, last)
+	return fitLines(strings.Join(append(lines, hist), "\n"), 1990), append(rows, last...)
 }
 
 // showMyMatches: the presser's My matches card, privately (a new private message from a public post).
@@ -128,7 +127,11 @@ func (b *Bot) showMyMatches(i *discordgo.InteractionCreate, g *GuildConfig) {
 	defer cancel()
 	user := i.Member.User.ID
 	mine, links := b.waitingMatches(ctx, g.GuildID, user)
-	text, comps := MyMatchesCard(mine, user, func(id string) string { return b.quickName(g.GuildID, id) }, links)
+	hist, more := b.historyBlock(ctx, g.GuildID, user)
+	if hist == "" {
+		hist = "Couldn't read your last matches. Try again in a minute."
+	}
+	text, comps := MyMatchesCard(mine, user, func(id string) string { return b.quickName(g.GuildID, id) }, links, hist, more)
 	b.editReplyComps(i, text, comps)
 }
 
@@ -273,7 +276,7 @@ func LinkWaitingText(code string, left time.Duration, expires time.Time) string 
 	mins := int((left + time.Minute - 1) / time.Minute)
 	return "**Waiting for you to add the code in the game: " + plural(mins, "minute", "minutes") + " left**\n" +
 		"# " + fmtFC(code) + "\n" +
-		"Add it to your friend roster, then go online from the Wi-Fi menu. Then select **Check again**.\n" +
+		"Add it to your friend roster, then go online from the Wi-Fi menu. Not linked after a minute? Select **Check again**.\n" +
 		"-# The code stops working " + ts(expires, "R") + "."
 }
 
@@ -333,7 +336,7 @@ func (b *Bot) onLinkStatus(i *discordgo.InteractionCreate, g *GuildConfig, rest 
 		if end := time.Unix(exp, 0); b.now().Before(end) {
 			text += "\n\n" + LinkWaitingText(code, end.Sub(b.now()), end)
 		}
-		b.editReplyComps(i, text, promptButtons(i))
+		b.showLinkCard(i, linkCard{request: req, fc: fc}, text, promptButtons(i))
 		return
 	}
 	if st.DiscordID != "" && st.DiscordID != user {
@@ -343,19 +346,14 @@ func (b *Bot) onLinkStatus(i *discordgo.InteractionCreate, g *GuildConfig, rest 
 	expires := time.Unix(exp, 0)
 	switch {
 	case st.State == "linked":
-		name := "Your game"
-		if ps, err := b.api.Profiles(ctx, user); err == nil {
-			for _, p := range ps {
-				if p.ProfileID == st.ProfileID {
-					name = p.Name
-				}
-			}
-		}
-		b.editReplyComps(i, b.linkedText(ctx, user, name), LinkedNextButtons(b.cfg().RatingModes))
+		b.dropLinkCard(i)
+		text, comps := b.linkedAnswer(ctx, user, st.ProfileID)
+		b.editReplyComps(i, text, comps)
 	case st.State == "pending" && b.now().Before(expires):
-		b.editReplyComps(i, LinkWaitingText(code, expires.Sub(b.now()), expires), LinkStepsButtons(user, req, expires, code, fc))
+		b.showLinkCard(i, linkCard{request: req, fc: fc}, LinkWaitingText(code, expires.Sub(b.now()), expires), LinkStepsButtons(user, req, expires, code, fc))
 	default:
-		b.editReplyComps(i, LinkExpiredText, []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{newCodeButton(user, fc)}}})
+		b.dropLinkCard(i)
+		b.editReplyComps(i, LinkExpiredText, buttonRow(newCodeButton(user, fc)))
 	}
 }
 
@@ -413,15 +411,17 @@ func SettingsCard(v settingsView) (string, []discordgo.MessageComponent) {
 	}
 	lines = append(lines, board)
 	if v.HomeName == "" {
-		lines = append(lines, "Home server: none (battle posts don't ping you)")
+		lines = append(lines, "Home server: none (match posts don't ping you)")
 	} else {
-		lines = append(lines, "Home server: "+escapeName(v.HomeName)+" (battle posts ping you there)")
+		lines = append(lines, "Home server: "+escapeName(v.HomeName)+" (match posts ping you there)")
 		if v.HomeAway {
 			lines = append(lines, "-# You aren't in that server, so nothing pings you. Pick another below.")
 		}
 	}
 	if v.GamesErr {
 		lines = append(lines, "-# Your games couldn't be loaded right now, so unlinking is not shown.")
+	} else if len(v.Games) == 0 {
+		lines = append(lines, "No game linked yet: your matches don't count.")
 	}
 	var row1 []discordgo.MessageComponent
 	if v.Hidden {
@@ -459,7 +459,7 @@ func SettingsCard(v settingsView) (string, []discordgo.MessageComponent) {
 			opts = append(opts, discordgo.SelectMenuOption{Label: label(c.Name), Value: id, Default: id == v.HomeID})
 		}
 		comps = append(comps, discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.SelectMenu{
-			MenuType: discordgo.StringSelectMenu, CustomID: settingsID("home", v.User), Placeholder: "Home server (where battle posts ping you)…", Options: opts}}})
+			MenuType: discordgo.StringSelectMenu, CustomID: settingsID("home", v.User), Placeholder: "Home server (where match posts ping you)…", Options: opts}}})
 	}
 	if len(v.Games) > 0 {
 		var opts []discordgo.SelectMenuOption
@@ -472,6 +472,8 @@ func SettingsCard(v settingsView) (string, []discordgo.MessageComponent) {
 		}
 		comps = append(comps, discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.SelectMenu{
 			MenuType: discordgo.StringSelectMenu, CustomID: settingsID("ul", v.User), Placeholder: "Unlink a game…", Options: opts}}})
+	} else if !v.GamesErr {
+		comps = append(comps, linkFirstButtons()...)
 	}
 	comps = append(comps, discordgo.ActionsRow{Components: []discordgo.MessageComponent{
 		discordgo.Button{Label: "Delete my data…", Style: discordgo.DangerButton, CustomID: settingsID("del", v.User)}}})
@@ -594,13 +596,8 @@ func (b *Bot) onSettingsComponent(i *discordgo.InteractionCreate, g *GuildConfig
 		}
 		for _, p := range ps {
 			if strconv.FormatUint(uint64(p.ProfileID), 10) == value {
-				last := ""
-				if len(ps) == 1 {
-					last = " " + lastUnlinkText
-				}
-				b.editReplyComps(i, fmt.Sprintf("**Unlink %s (%s)?** Your rating and matches stay.%s You can link it again with **Link my game**.",
-					escapeName(p.Name), fmtFC(p.FriendCode), last),
-					confirmRow("Unlink "+truncRunes(p.Name, 40), discordgo.DangerButton, settingsID("uy", user, value), "Keep it", settingsID("un", user)))
+				text, comps := unlinkOwnPrompt(p, user, len(ps))
+				b.editReplyComps(i, text, comps)
 				return
 			}
 		}
@@ -639,13 +636,32 @@ func (b *Bot) onSettingsComponent(i *discordgo.InteractionCreate, g *GuildConfig
 			head = msg
 		}
 	case "ranked", "casual": // batch 125: modes.go
-		head = b.setMode(ctx, i.Member, parts[0] == "ranked")
+		saved, note := b.setMode(ctx, i.Member, parts[0] == "ranked")
+		switch {
+		case !saved:
+			head = note
+		case b.noGame(ctx, user):
+			head = "**Saved.** " + linkNowText + note
+		default:
+			head = "**Saved.** It counts from your next match." + note
+		}
 	case "un":
 		head = ""
 	case "uy":
 		head = b.unlinkOwn(ctx, user, parts[2])
 	}
 	b.fillSettingsCard(i, head)
+}
+
+// unlinkOwnPrompt asks user, who has n games, before p is unlinked (the settings card's menu and /settings unlink).
+func unlinkOwnPrompt(p Profile, user string, n int) (string, []discordgo.MessageComponent) {
+	last := ""
+	if n == 1 {
+		last = " " + lastUnlinkText
+	}
+	return fmt.Sprintf("**Unlink %s (%s)?** Your rating and matches stay.%s You can link it again with **Link my game**.", escapeName(p.Name), fmtFC(p.FriendCode), last),
+		confirmRow("Unlink "+truncRunes(p.Name, 40), discordgo.DangerButton, settingsID("uy", user, strconv.FormatUint(uint64(p.ProfileID), 10)),
+			"Keep it", settingsID("un", user))
 }
 
 // lastUnlinkText: what unlinking the only game means.

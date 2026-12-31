@@ -112,15 +112,15 @@ func TestAudit197EveryWeek(t *testing.T) {
 
 func TestAudit197MatchListWords(t *testing.T) {
 	m := &Match{ID: 1, A: "1", B: "2", Report: Report{State: StateWaiting, ClaimA: sc(2, 0, 0)}}
-	if l := HistoryLine(m, "1"); !strings.Contains(l, "waiting for the second score") {
+	if l := HistoryLine(m, "1", ""); !strings.Contains(l, "waiting for the second score") {
 		t.Fatal(l)
 	}
 	m.Report.ClaimB = sc(0, 2, 0)
-	if l := HistoryLine(m, "1"); !strings.Contains(l, "different scores") || matchStateText(m) != "scores differ" {
+	if l := HistoryLine(m, "1", ""); !strings.Contains(l, "the scores differ") || matchStateText(m) != "scores differ" {
 		t.Fatal(l, matchStateText(m))
 	}
 	m.Report = Report{State: StateDisputed, DisputedBy: "2"}
-	if l := HistoryLine(m, "1"); strings.Contains(l, "differ") || strings.Contains(matchStateText(m), "differ") {
+	if l := HistoryLine(m, "1", ""); strings.Contains(l, "differ") || strings.Contains(matchStateText(m), "differ") {
 		t.Fatal(l, matchStateText(m))
 	}
 }

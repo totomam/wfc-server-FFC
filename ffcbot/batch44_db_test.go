@@ -77,11 +77,11 @@ func TestBatch44FlowPostgres(t *testing.T) {
 
 	// /leaderboard tier:A answers with the tier board (nobody established in A yet).
 	b.onInteraction(b.s, slash(testMain, member("111"), "leaderboard", strOpt("tier", "A")))
-	if out := sentText(g.calls21()); !strings.Contains(out, "Nobody on the A tier board yet") {
+	if out := sentText(g.calls21()); !strings.Contains(out, "Nobody on the A tier leaderboard yet") {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, slash(testMain, member("222"), "leaderboard", strOpt("tier", boardCombined)))
-	if out := sentText(g.calls21()); !strings.Contains(out, "No one on the board yet") || strings.Contains(out, "tier board") {
+	if out := sentText(g.calls21()); !strings.Contains(out, "Nobody on the leaderboard yet") || strings.Contains(out, "tier leaderboard") {
 		t.Fatal(out)
 	}
 

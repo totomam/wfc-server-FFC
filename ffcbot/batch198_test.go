@@ -18,7 +18,7 @@ func contested198(t *testing.T, b *Bot, id int64, side, claim string) {
 	if side == ClaimA {
 		other = ClaimB
 	}
-	if s := b.startContest(id, side, claim); !strings.HasPrefix(s, "Sent.") {
+	if s, comps := b.startContest(id, side, claim); !strings.HasPrefix(s, "Sent.") || len(comps) != 1 {
 		t.Fatal(s)
 	}
 	if s := b.applyContestAnswer(id, other, false); !strings.HasPrefix(s, "The mods decide now.") {
@@ -81,7 +81,7 @@ func TestB198ContestReport(t *testing.T) {
 func TestB198Texts(t *testing.T) {
 	m := &Match{ID: 7, A: "111", B: "222", StartedAt: t0, DurationS: 725, ServerSaw: "2-1-0-0-0-0", ServerShown: "2-1-0-0-0-0", ServerQuit: ClaimB, Rated: true,
 		Report: Report{State: StateFinal, Outcome: "s2-1-0", FinalBy: FinalByServer, FinalAt: t0}}
-	if n := finalNotes(m); !strings.HasPrefix(n, "<@222> left the last battle, so <@111> won it.\nScore from the game server. Wrong? Select **Contest** by <t:") {
+	if n := finalNotes(m); !strings.HasPrefix(n, "<@222> left the last battle, so <@111> won it.\nScore from the game server. Wrong? Select **Contest**. It closes <t:") {
 		t.Error(n)
 	}
 	var got []string
@@ -182,11 +182,11 @@ func TestB198InstantPostgres(t *testing.T) {
 	if out := press("333", "rep:9003:cvoid"); !strings.Contains(out, "This isn't your match") || get().Report.ContestState != "" {
 		t.Fatal(out)
 	}
-	out = b.startContest(9003, ClaimB, "s1-1-0")
+	out, _ = b.startContest(9003, ClaimB, "s1-1-0")
 	if get().Report.Outcome != "s2-0-0" || get().DeltaA != delta || !get().Report.ContestOpen() {
 		t.Fatalf("%s %+v", out, get().Report)
 	}
-	if out := sent17(fd.take()); !strings.Contains(out, "contests match `#9003`") || strings.Count(out, `"users":["111"]`) != 1 {
+	if out := sent17(fd.take()); !strings.Contains(out, "says it was a draw 1–1 in match `#9003`") || strings.Count(out, `"users":["111"]`) != 1 {
 		t.Fatal(out)
 	}
 	if out := press("222", "rep:9003:cyes"); !strings.Contains(out, "You said that yourself") || !get().Report.ContestOpen() {
@@ -282,7 +282,7 @@ func TestB198ContestEndsPostgres(t *testing.T) {
 	if out := b.applyContestAnswer(9001, ClaimB, false); !strings.HasPrefix(out, "Taken back.") || get(9001).Report.Outcome != "s1-0-0" {
 		t.Fatal(out)
 	}
-	if out := b.startContest(9001, ClaimB, ClaimDNF); out != ContestedText {
+	if out, comps := b.startContest(9001, ClaimB, ClaimDNF); out != ContestedText || comps != nil {
 		t.Fatal(out)
 	}
 	b.startContest(9003, ClaimB, "s0-1-0")

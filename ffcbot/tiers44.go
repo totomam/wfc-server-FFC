@@ -160,9 +160,9 @@ func (b *Bot) boardTierAt(ctx context.Context, m *Match) string {
 	return BoardTierPrefill(ts[m.A], ts[m.B])
 }
 
-// leaderboardTierChoices: /leaderboard's tier option: Combined (the default), then the 8 tiers.
+// leaderboardTierChoices: /leaderboard's tier option: all tiers (the default), then the 8 tiers.
 func leaderboardTierChoices() []*discordgo.ApplicationCommandOptionChoice {
-	out := []*discordgo.ApplicationCommandOptionChoice{{Name: "Combined", Value: boardCombined}}
+	out := []*discordgo.ApplicationCommandOptionChoice{{Name: "All tiers", Value: boardCombined}}
 	for _, t := range FormatTiers {
 		out = append(out, &discordgo.ApplicationCommandOptionChoice{Name: TierName(t), Value: t})
 	}

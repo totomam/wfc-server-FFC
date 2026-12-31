@@ -103,7 +103,7 @@ func TestBatch29PlayerCommands(t *testing.T) {
 	}
 	b.onInteraction(b.s, slash(testMain, member("2"), "help", strOpt("topic", HelpConnection)))
 	out := sentText(fd.take())
-	for _, w := range []string{"Connection help", "066.042.113.101", "Select your system below", `"custom_id":"dns:sys"`, `/help error:\u003ccode\u003e`} {
+	for _, w := range []string{"Connection help", "066.042.113.101", "Select your system below", `"custom_id":"dns:sys"`, `"custom_id":"ux:ec"`} {
 		if !strings.Contains(out, w) {
 			t.Fatal(w, out)
 		}

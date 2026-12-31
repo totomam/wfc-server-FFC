@@ -35,7 +35,7 @@ func TestBatch36ResultCardPostsPostgres(t *testing.T) {
 		}
 		body := cs[0].Body
 		if !strings.Contains(body, `"content":"**<@111> vs <@222>**`) || !strings.Contains(body, `"title":"Rated"`) ||
-			!strings.Contains(body, `<@111> won **2–0** vs <@222>\n<@111> 1020 ↑20 · <@222> 980 ↓20\nScore from the modded ROM.`) || !strings.Contains(body, `"thumbnail":{"url":"https://cdn.discordapp.com/emojis/501.png"`) {
+			!strings.Contains(body, `<@111> won **2–0** vs <@222>\n<@111> 1020 ↑20 · <@222> 980 ↓20\nScore from the game.`) || !strings.Contains(body, `"thumbnail":{"url":"https://cdn.discordapp.com/emojis/501.png"`) {
 			t.Fatal(body)
 		}
 	}

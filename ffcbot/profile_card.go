@@ -263,7 +263,7 @@ func (b *Bot) cmdProfile(i *discordgo.InteractionCreate, g *GuildConfig, opts []
 			parts = append(parts, line)
 		}
 		if CanModerate(g, i.Member) {
-			hist, more := b.historyBlock(ctx, target)
+			hist, more := b.historyBlock(ctx, g.GuildID, target)
 			if hist != "" {
 				parts = append(parts, hist)
 			}
@@ -277,7 +277,7 @@ func (b *Bot) cmdProfile(i *discordgo.InteractionCreate, g *GuildConfig, opts []
 		if len(parts) == 0 {
 			parts = append(parts, "Want a battle with **"+escapeName(name)+"**?")
 		}
-		b.followupComps(i, truncRunes(strings.Join(parts, "\n"), 1990), comps)
+		b.followupComps(i, fitLines(strings.Join(parts, "\n"), 1990), comps)
 	} else {
 		// Batch 56 (U2, U19): the public card has My matches (N); the rated matches left today, the matches waiting
 		// for your score and your last matches are one private reply (they were public under the card).
@@ -294,7 +294,7 @@ func (b *Bot) cmdProfile(i *discordgo.InteractionCreate, g *GuildConfig, opts []
 			}
 			parts = append(parts, b.shortLines(ctx, target)...) // shortnote.go
 		}
-		hist, more := b.historyBlock(ctx, target) // batch 16: /history folded in
+		hist, more := b.historyBlock(ctx, g.GuildID, target) // batch 16: /history folded in
 		if hist != "" {
 			parts = append(parts, hist)
 		}
@@ -307,7 +307,7 @@ func (b *Bot) cmdProfile(i *discordgo.InteractionCreate, g *GuildConfig, opts []
 		}
 		if len(parts) > 0 {
 			// Batch 53 (wording audit W52): Discord already labels these "Only you can see this".
-			b.followupComps(i, truncRunes(strings.Join(parts, "\n"), 1990), comps)
+			b.followupComps(i, fitLines(strings.Join(parts, "\n"), 1990), comps)
 		}
 	}
 }

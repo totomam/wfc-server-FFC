@@ -53,7 +53,7 @@ func TestBatch27DNSSections(t *testing.T) {
 				t.Errorf("%s says %q", sec.Value, bad)
 			}
 		}
-		if n := strings.Count(s, "\n") + 1; n > 8 || utf8.RuneCountInString(s) > 700 {
+		if n := strings.Count(s, "\n") + 1; n > 9 || utf8.RuneCountInString(s) > 700 {
 			t.Errorf("%s: %d lines, %d characters", sec.Value, n, utf8.RuneCountInString(s))
 		}
 	}
@@ -122,7 +122,7 @@ func TestBatch27OwnerNotMod(t *testing.T) {
 	s := texts["60000"]
 	for _, w := range []string{"1. Connect once.", "2. Within 24 hours, and before battling anyone,", DefaultRestoreURL, "3. Connect again",
 		"If the page says it didn't work, message @totomam.",
-		"No old friend code, or more than 24 hours passed? Message @totomam: they can move your old friend code for you, or set you up with a new profile."} {
+		"No old friend code, or more than 24 hours passed? Message @totomam: they can move your old friend code for you, or give you a new friend code."} {
 		if !strings.Contains(s, w) {
 			t.Fatal(w, s)
 		}

@@ -117,8 +117,10 @@ func (b *Bot) helpCard(g *GuildConfig, member *discordgo.Member, topic string) *
 	}
 	var comps []discordgo.MessageComponent
 	switch current {
+	case helpStart, HelpLinking:
+		comps = append(comps, linkFirstButtons()...)
 	case HelpConnection:
-		comps = append(comps, DNSSelect(""))
+		comps = append(append(comps, DNSSelect("")), buttonRow(errorCodeButton())...)
 	case HelpData:
 		comps = append(comps, discordgo.ActionsRow{Components: []discordgo.MessageComponent{HelpButton(HelpPolicy)}})
 	case HelpPolicy:

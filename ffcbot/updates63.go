@@ -25,7 +25,7 @@ const FeatureListText = `Here is everything the FFC BOT can do. This post stays 
 
 **Getting started**
 • Connect the game to our server once: ` + "`" + `/help` + "`" + ` → **Connection help**.
-• Then link your game with ` + "`" + `/link` + "`" + ` (or **Link my game** on the panel). Add the code it gives you in-game, go online, and you're set.
+• Then link your game with ` + "`" + `/link` + "`" + ` (or **Link my game** on the Get started panel). Add the code it gives you in-game, go online, and you're set.
 • Lost your friend code on a new save? The restore page (` + "`" + `/help error:60000` + "`" + `) gets your old one back.
 
 **Playing**
@@ -37,7 +37,7 @@ const FeatureListText = `Here is everything the FFC BOT can do. This post stays 
 
 **Your stats**
 • ` + "`" + `/profile` + "`" + ` shows your rating, record, level and badges. Add a player to see your head-to-head.
-• ` + "`" + `/leaderboard` + "`" + ` has a combined board and one for every tier.
+• ` + "`" + `/leaderboard` + "`" + ` has one for all tiers and one for each tier.
 • Earn levels and badges as you play, and climb each season.
 • When there is something to show, a post on Monday has the top players, the biggest upsets and new badges.
 
@@ -48,20 +48,11 @@ const FeatureListText = `Here is everything the FFC BOT can do. This post stays 
 
 **Help and info**
 • ` + "`" + `/help` + "`" + ` explains everything, including how to connect.
-• Got an error code? ` + "`" + `/help error` + "`" + `, or hold the message → **Apps → Explain FFC error**.
 • ` + "`" + `/vivo` + "`" + ` for any vivosaur's stats and skills, and ` + "`" + `/tierlist` + "`" + ` for the community tier list.
-• ` + "`" + `/code` + "`" + ` shares your friend code.
-• ` + "`" + `/settings` + "`" + ` lets you hide from leaderboards, pick your home server, unlink a game or delete your data.
 
 **Fair play**
 • Rating limits per opponent and checks for second accounts keep the leaderboard honest.
-• The bot never DMs you.
-
-**For mods**
-• Everything that needs you shows up on the **Mod dashboard** post in #mod. Its menu has every tool and what to do when.
-• Fix or cancel matches with buttons, and undo most actions for 24 hours.
-• Look up a player: hold their name → **Apps → ` + LookupMenuName + `**.
-• Run tournaments, handle friend-code restores, edit the tier list, and manage the bot with ` + "`" + `/mod bot` + "`" + ` and ` + "`" + `/mod setup` + "`" + `.`
+• The bot never DMs you.`
 
 // FeatureListTitle: the card's title.
 const FeatureListTitle = "What FFC BOT can do"

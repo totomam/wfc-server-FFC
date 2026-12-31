@@ -116,10 +116,10 @@ func TestBatch22LFBTierText(t *testing.T) {
 	if got := LFBLine(e, "Nate"); got != "• **Nate** · `999100 000123` · since <t:1765569600:R>\n" {
 		t.Fatalf("%q", got)
 	}
-	if got := LFBPingText("Nate", "77", "A tier"); got != "**Nate** wants to battle (A tier)! <@&77> · friend code on the board" {
+	if got := LFBPingText("Nate", "77", "A tier"); got != "**Nate** wants to battle (A tier). <@&77>" {
 		t.Fatalf("%q", got)
 	}
-	if got := LFBPingText("Nate", "77", ""); got != "**Nate** wants to battle! <@&77> · friend code on the board" {
+	if got := LFBPingText("Nate", "77", ""); got != "**Nate** wants to battle. <@&77>" {
 		t.Fatalf("%q", got)
 	}
 	// No user mention gets into the ping line, whatever the name or the typed tier.
@@ -141,7 +141,7 @@ func TestBatch22LFBTierText(t *testing.T) {
 		t.Fatal(utf8.RuneCountInString(out), out)
 	}
 	// The select: Any tier, one per label, Other….
-	sel := LFBTierSelect([]string{"S", "A"}, 5, "A tier")[0].(discordgo.ActionsRow).Components[0].(discordgo.SelectMenu)
+	sel := LFBTierSelect([]string{"S", "A"}, 5, "A tier", true)[0].(discordgo.ActionsRow).Components[0].(discordgo.SelectMenu)
 	var opts []string
 	for _, o := range sel.Options {
 		opts = append(opts, fmt.Sprintf("%s=%s:%v", o.Label, o.Value, o.Default))
@@ -149,7 +149,7 @@ func TestBatch22LFBTierText(t *testing.T) {
 	if sel.CustomID != "lfb:tier:5" || fmt.Sprint(opts) != "[Any tier=any:false S tier=t:S:false A tier=t:A:true Other…=other:false]" {
 		t.Fatal(sel.CustomID, opts)
 	}
-	sel = LFBTierSelect([]string{"S"}, 5, "Mono fire")[0].(discordgo.ActionsRow).Components[0].(discordgo.SelectMenu)
+	sel = LFBTierSelect([]string{"S"}, 5, "Mono fire", true)[0].(discordgo.ActionsRow).Components[0].(discordgo.SelectMenu)
 	if !sel.Options[2].Default || sel.Options[0].Default {
 		t.Fatal(sel.Options)
 	}

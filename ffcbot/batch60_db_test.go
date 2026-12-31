@@ -83,7 +83,7 @@ func TestBatch60ChallengeAcceptPostgres(t *testing.T) {
 	calls = rd.take()
 	noDMs(t, calls)
 	posts := callsTo(calls, "POST", "/channels/lfbch/messages")
-	if len(posts) != 1 || !strings.Contains(posts[0].Body, "**Nate** challenges \\u003c@222\\u003e to a battle (A tier)!") ||
+	if len(posts) != 1 || !strings.Contains(posts[0].Body, "**Nate** challenges \\u003c@222\\u003e to a battle (A tier).") ||
 		!strings.Contains(posts[0].Body, `"custom_id":"x60:ca:`) || !strings.Contains(posts[0].Body, `"custom_id":"x60:cn:`) {
 		t.Fatal(sentText(calls))
 	}
@@ -224,7 +224,7 @@ func TestBatch60ChallengeWhoPostgres(t *testing.T) {
 	ctx := context.Background()
 	// Lu: not on the board, no battle pings.
 	b.onInteraction(b.s, menu(testMain, member("111"), ChallengeMenu, discordgo.UserApplicationCommand, "444", nil))
-	if out := sentText(rd.take()); !strings.Contains(out, "You can't challenge **Lu** right now.") || strings.Contains(out, "x60:cs") {
+	if out := sentText(rd.take()); !strings.Contains(out, "You can't challenge **Lu** right now:") || strings.Contains(out, "x60:cs") {
 		t.Fatal(out)
 	}
 	// Pia has battle pings on in her home server: the card opens.
@@ -241,7 +241,7 @@ func TestBatch60ChallengeWhoPostgres(t *testing.T) {
 	}
 	t.Cleanup(func() { _, _ = s.pool.Exec(ctx, "DELETE FROM member_settings") })
 	b60Send(b, "111", "222", "any")
-	if out := sentText(rd.take()); !strings.Contains(out, "You can't challenge **Tyra** right now.") || strings.Contains(out, "challenges \\u003c@") {
+	if out := sentText(rd.take()); !strings.Contains(out, "You can't challenge **Tyra** right now:") || strings.Contains(out, "challenges \\u003c@") {
 		t.Fatal(out)
 	}
 	b.lfbRefresh()

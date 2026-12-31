@@ -34,7 +34,8 @@ database. No privileged gateway intents; it cannot read chat.
     decided matches that agree with the server and none that differs. Changed with SIGHUP.
   - **Contest** (`contest.go`) on such a result: either player, 24 hours, once per match: another score, or "it doesn't count". The other
     player's **Agree** applies it; **No** or 24 hours of silence sends it to the mods with both views, and how often the player contested in
-    the last 30 days (from 3 on). The result stands until it is decided. **No** by the player who asked takes it back.
+    the last 30 days (from 3 on). The result stands until it is decided. **No** by the player who asked takes it back, and so does
+    **Take it back** under their private answer. A contest waits in the other player's **My matches** (**Answer #12**).
   - `Match.Result()` is the result that counts now; `onTournamentSession` is called each time it changes.
   - Older matches of two linked players join their match lists as casual ones (`pastbattles.go`).
   - A tournament can have a tier limit (`tierlimit.go`): the mods are told when a team is above it.
@@ -1493,3 +1494,15 @@ edited move to the new text at the first use after an update (`UpdateWiFiTexts`)
 - Ready only on sets with a time limit. `/tournament drop` is gone (`/tournament leave`).
 - After an undo or a correction two tournaments of a server can run at once: buttons carry the tournament's number, the card has **Another tournament…**.
 - Still refused: a mod changing a set they play in, or the players and seeds of a tournament they play in.
+
+## Batch 198: easier for players
+- **Linking**: a code whose check part fits neither game gets a warning (`friendCodeTypo`), never a refusal. The card with the link code turns into the
+  "linked" answer by itself (`linkcard.go`: the last press is kept in memory for 15 minutes; **Check again** does it after a restart).
+- **Connection help** has its own button on the panel; every system's steps end with going online in the game, then **Link my game**.
+- **I have an error code** on Connection help opens a form (`errorcodes.go`), for players who can't type a command there or only have a photo.
+- **Ranked or Casual** answers on its own card (`ux:p:mode:ranked`, `ux:p:mode:casual`); the settings card keeps its own buttons.
+- **My matches** shows what waits, then the last matches; numbers of the last 24 hours link to their post.
+- A battle ping has **Challenge**, an accepted challenge **Friend codes**, and a refused pick keeps the menu.
+- `/leaderboard` says why the reader isn't on it (`boardWhy`); a hidden or banned player gets no reason, as others can read it.
+- **Delete my data** deletes the public link post (`link_requests.post`). For links from before this version the answer still says to ask a mod.
+- `/settings unlink` asks first, like the menu.

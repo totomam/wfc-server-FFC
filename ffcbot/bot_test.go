@@ -603,7 +603,7 @@ func TestRender(t *testing.T) {
 		t.Fatal(s)
 	}
 	mt.Report = Report{State: StateWaiting, ClaimB: sc(0, 2, 0), FirstAt: t0}
-	if s := BattleText(mt); !strings.Contains(s, "<@222> reported <@111> 0–2 <@222>") || !strings.Contains(s, "<@111>: select ✓ **Agree**") {
+	if s := BattleText(mt); !strings.Contains(s, "<@222> says <@111> 0–2 <@222>") || !strings.Contains(s, "<@111>: select ✓ **Agree**") {
 		t.Fatal(s)
 	}
 	mt.Report = Report{State: StateSkipped}

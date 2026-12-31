@@ -275,7 +275,7 @@ func TestLeaderboardPageOf(t *testing.T) {
 	if strings.Contains(s, "Season") || !strings.Contains(s, HelpRef(HelpRating)) || !strings.Contains(s, "1. Tyra · 1043") {
 		t.Fatal(s)
 	}
-	if s := LeaderboardPage(nil, nil, nil, 1, 20, "", 0); !strings.Contains(s, "No one on the board yet") || !strings.Contains(s, HelpRef(HelpRating)) {
+	if s := LeaderboardPage(nil, nil, nil, 1, 20, "", 0); !strings.Contains(s, "Nobody on the leaderboard yet") || !strings.Contains(s, HelpRef(HelpRating)) {
 		t.Fatal(s)
 	}
 	// Batch 16: the season rating is gone; the Elo is the single rating.

@@ -18,17 +18,24 @@ const (
 	linkFCField = "fc"
 )
 
-// fcDigits: the digits of a typed friend code. A Japanese keyboard types full-width ones ("１２３"): they count too.
-func fcDigits(s string) string {
+// plainDigits: s with the full-width digits of a Japanese keyboard ("１２３") as plain ones.
+func plainDigits(s string) string {
 	return strings.Map(func(r rune) rune {
-		switch {
-		case r >= '0' && r <= '9':
-			return r
-		case r >= '０' && r <= '９':
+		if r >= '０' && r <= '９' {
 			return r - '０' + '0'
 		}
-		return -1
+		return r
 	}, s)
+}
+
+// fcDigits: the digits of a typed friend code or error code.
+func fcDigits(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= '0' && r <= '9' {
+			return r
+		}
+		return -1
+	}, plainDigits(s))
 }
 
 // ReadBack: the read-back card for a typed friend code; ok=false when it isn't 12 digits (text = why, with Try again).
@@ -36,6 +43,11 @@ func ReadBack(typed string) (string, []discordgo.MessageComponent, bool) {
 	d := fcDigits(typed)
 	if len(d) != 12 {
 		return linkErrors["bad_friend_code"], buttonRow(linkGameButton("Try again")), false
+	}
+	if friendCodeTypo(d) {
+		return "**There seems to be a typo.**\n# " + fmtFC(d) + "\nCheck every digit in your game, then select **Edit**. Sure it's right? Select **Confirm**.",
+			buttonRow(discordgo.Button{Label: "Edit", Style: discordgo.PrimaryButton, CustomID: uxPrefix + "fc:edit:" + d},
+				discordgo.Button{Label: "Confirm", Style: discordgo.SecondaryButton, CustomID: uxPrefix + "fc:ok:" + d}), true
 	}
 	return "**Is this your friend code?**\n# " + fmtFC(d) + "\nCheck it in your game, then select **Confirm**. Wrong? Select **Edit**.",
 		[]discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
@@ -68,7 +80,8 @@ func linkErrorButtons(code, fc string) []discordgo.MessageComponent {
 	case "":
 		return buttonRow(discordgo.Button{Label: "Try again", Style: discordgo.PrimaryButton, CustomID: uxPrefix + "fc:ok:" + fc})
 	case "unknown_profile":
-		return buttonRow(discordgo.Button{Label: "Try again", Style: discordgo.PrimaryButton, CustomID: uxPrefix + "fc:edit:" + fc}, HelpButton(HelpConnection))
+		return buttonRow(discordgo.Button{Label: "Try again", Style: discordgo.PrimaryButton, CustomID: uxPrefix + "fc:ok:" + fc},
+			discordgo.Button{Label: "Edit", Style: discordgo.SecondaryButton, CustomID: uxPrefix + "fc:edit:" + fc}, HelpButton(HelpConnection))
 	case "bad_friend_code":
 		return buttonRow(discordgo.Button{Label: "Try again", Style: discordgo.PrimaryButton, CustomID: uxPrefix + "fc:edit:" + fc})
 	}
@@ -160,12 +173,16 @@ func (b *Bot) onFCButton(i *discordgo.InteractionCreate, g *GuildConfig, rest st
 // three steps, or why not. The buttons of the read-back card go. card and buttons ("" = none): the link card New code was
 // on. When there is no new code it comes back under the error: its code may be the one being typed in right now.
 func (b *Bot) startLink(i *discordgo.InteractionCreate, g *GuildConfig, code, card string, buttons []discordgo.MessageComponent) {
+	old, watched := b.dropLinkCard(i) // from here on the end of the old code must not land on the new card
 	refuse := func(text, reason string) {
 		if card == "" {
 			b.editReplyComps(i, text, linkErrorButtons(reason, code))
 			return
 		}
-		b.editReplyComps(i, truncRunes(text+"\n\n"+card, 1990), buttons)
+		text = truncRunes(text+"\n\n"+card, 1990)
+		if !watched || !b.showLinkCard(i, old, text, buttons) {
+			b.editReplyComps(i, text, buttons)
+		}
 	}
 	user := i.Member.User.ID
 	ctx, cancel := b.ctx()
@@ -195,7 +212,7 @@ func (b *Bot) startLink(i *discordgo.InteractionCreate, g *GuildConfig, code, ca
 		}
 		b.event(ctx, EventLinkStarted, 0, i.GuildID)
 	}
-	text := LinkStepsText(g, res.Name, res.ChallengeCode, b.cfg().AnnounceLinks)
+	text := LinkStepsText(res.Name, res.ChallengeCode)
 	if w := b.waitingLine(ctx, i.GuildID, user); w != "" {
 		text += "\n" + w
 	}
@@ -204,5 +221,5 @@ func (b *Bot) startLink(i *discordgo.InteractionCreate, g *GuildConfig, code, ca
 	if exp.IsZero() {
 		exp = b.now().Add(linkCodeTTL)
 	}
-	b.editReplyComps(i, truncRunes(text, 1990), LinkStepsButtons(user, res.RequestID, exp, res.ChallengeCode, code))
+	b.showLinkCard(i, linkCard{request: res.RequestID, fc: code}, truncRunes(text, 1990), LinkStepsButtons(user, res.RequestID, exp, res.ChallengeCode, code))
 }

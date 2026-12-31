@@ -49,7 +49,7 @@ func (b *Bot) withRematch(ctx context.Context, m *Match, guildID string, comps [
 
 // RematchText: the rematch post (the presser first).
 func RematchText(by, other string) string {
-	return fmt.Sprintf("%s wants a rematch with %s!", mention(by), mention(other))
+	return fmt.Sprintf("%s wants a rematch with %s.", mention(by), mention(other))
 }
 
 // onRematchButton: a player pressed Rematch? on a battle post.
@@ -73,7 +73,7 @@ func (b *Bot) onRematchButton(i *discordgo.InteractionCreate, g *GuildConfig, cu
 		b.replyEphemeral(i, "Only the two players can ask for a rematch.")
 		return
 	case !RematchOffered(m, b.now()):
-		b.replyEphemeral(i, "Too old for the rematch button. Ask in the chat!")
+		b.replyEphemeral(i, "Too old for the rematch button. Ask in the chat.")
 		return
 	}
 	// Batch 52 (bot audit M9): the rematch is posted in this server's battle post channel of the match (was: the
@@ -107,6 +107,8 @@ func (b *Bot) onRematchButton(i *discordgo.InteractionCreate, g *GuildConfig, cu
 	}
 	if _, err := b.sendTo(postCh, RematchText(user, other), nil, ping); err != nil {
 		log.Printf("rematch post %d: %v", m.ID, err)
+	} else if ping == nil { // batch 198: say so, or the player waits for nothing
+		b.followup(i, "**"+escapeName(b.displayName(g.GuildID, other))+"** gets no ping here. Ask them in the chat too.")
 	}
 	b.mu.Lock()
 	// Batch 52 (bot audit M8): read again under the lock, so a void or fix made meanwhile isn't drawn over.

@@ -356,7 +356,7 @@ func TestHelpAndSettingsText(t *testing.T) {
 	for _, tp := range helpTopics {
 		h += HelpTopic(nil, tp.Value)
 	}
-	for _, w := range []string{"/link", "/leaderboard", "/tournament", "/settings"} {
+	for _, w := range []string{"**Link my game**", "/leaderboard", "/tournament", "/settings"} {
 		if !strings.Contains(h, w) {
 			t.Errorf("help lacks %s", w)
 		}

@@ -215,12 +215,15 @@ func TestBatch31SettingsUnlink(t *testing.T) {
 	api := &b31API{profiles: `{"profiles":[` + b31Profile("1900000004", "Toto", "123456789012") + `]}`}
 	b, fd := b31Bot(t, api)
 	b.onInteraction(b.s, slash(testMain, member(b31Owner), "settings", strOpt("unlink", "1234 5678 9012")))
-	if r, u := b31Reply(t, fd.take()), api.got(); !strings.HasPrefix(r, "Unlinked **Toto**") || len(u) != 1 || u[0]["mod"] != false {
+	if r, u := b31Reply(t, fd.take()), api.got(); !strings.HasPrefix(r, "**Unlink Toto (123456 789012)?**") || len(u) != 0 { // batch 198: asks first
+		t.Fatal(r, u)
+	}
+	unlink := func() string { return b.unlinkOwn(context.Background(), b31Owner, "1900000004") }
+	if r, u := unlink(), api.got(); !strings.HasPrefix(r, "Unlinked **Toto**") || len(u) != 1 || u[0]["mod"] != false {
 		t.Fatal(r, u)
 	}
 	api.setFail(map[uint32]func(http.ResponseWriter){1900000004: answer(500, `{"error":"database_error"}`)})
-	b.onInteraction(b.s, slash(testMain, member(b31Owner), "settings", strOpt("unlink", "1234 5678 9012")))
-	if r := b31Reply(t, fd.take()); r != "Couldn't unlink that game. Try again in a minute." {
+	if r := unlink(); r != "Couldn't unlink that game. Try again in a minute." {
 		t.Fatal(r)
 	}
 }
@@ -324,9 +327,8 @@ func TestBatch31DroppedErrorsLogged(t *testing.T) {
 	// /settings unlink: the user is told, and the log has the error.
 	api := &b31API{profiles: `{"profiles":[` + b31Profile("1900000004", "Toto", "123456789012") + `]}`,
 		fail: map[uint32]func(http.ResponseWriter){1900000004: answer(500, `{"error":"database_error"}`)}}
-	b, fd = b31Bot(t, api)
-	b.onInteraction(b.s, slash(testMain, member(b31Owner), "settings", strOpt("unlink", "1234 5678 9012")))
-	if r := b31Reply(t, fd.take()); r != "Couldn't unlink that game. Try again in a minute." {
+	b, _ = b31Bot(t, api)
+	if r := b.unlinkOwn(context.Background(), b31Owner, "1900000004"); r != "Couldn't unlink that game. Try again in a minute." {
 		t.Fatal(r)
 	}
 	if out := lg.String(); !strings.Contains(out, "unlink "+b31Owner+": profile 1900000004: ok=false err=server API 500 database_error") {
@@ -417,7 +419,7 @@ func TestBatch31ModVisibility(t *testing.T) {
 	}
 }
 
-// /settings unlink:X forget_me:False unlinks (False is the same as not giving forget_me); with forget_me:True it is
+// /settings unlink:X forget_me:False asks to unlink (False is the same as not giving forget_me); with forget_me:True it is
 // still refused (each on its own).
 func TestBatch31SettingsUnlinkForgetFalse(t *testing.T) {
 	api := &b31API{profiles: `{"profiles":[` + b31Profile("1900000004", "Toto", "123456789012") + `]}`}
@@ -434,7 +436,7 @@ func TestBatch31SettingsUnlinkForgetFalse(t *testing.T) {
 		calls := fd.take()
 		u := api.got()
 		if !v {
-			if r := b31Reply(t, calls); !strings.HasPrefix(r, "Unlinked **Toto**") || len(u) != 1 {
+			if r := b31Reply(t, calls); !strings.HasPrefix(r, "**Unlink Toto") || len(u) != 0 {
 				t.Fatal(r, u)
 			}
 		} else if out := sentText(calls); !strings.Contains(out, "Use `unlink` or `forget_me` on its own.") || len(u) != 0 {

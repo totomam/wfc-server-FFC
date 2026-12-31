@@ -141,14 +141,14 @@ func TestBatch56MyMatchesPostgres(t *testing.T) {
 	_ = s.AddPost(ctx, Post{MatchID: 61, GuildID: testMain, Kind: "battle", ChannelID: "battles", MessageID: "p61"})
 	b.onInteraction(b.s, button(testMain, member("111"), "ux:p:mm"))
 	out := b55Calls(fd.take())
-	if !strings.Contains(out, "**2 matches need your score**") || !strings.Contains(out, "[#61](https://discord.com/channels/"+testMain+"/battles/p61)") ||
+	if !strings.Contains(out, "**2 matches need your answer**") || !strings.Contains(out, "[#61](https://discord.com/channels/"+testMain+"/battles/p61)") ||
 		!strings.Contains(out, "says you lost 1–2") || !strings.Contains(out, `"custom_id":"ux:q:61:card"`) || !strings.Contains(out, `"custom_id":"ux:q:62:card"`) ||
-		!strings.Contains(out, `"custom_id":"hist:111:0"`) || !strings.Contains(out, `"flags":64`) {
+		!strings.Contains(out, "**Last matches**") || !strings.Contains(out, `"flags":64`) {
 		t.Fatal(out)
 	}
 	// Another player's My matches: their own list (nothing of 111's).
 	b.onInteraction(b.s, button(testMain, member("444"), "ux:mm"))
-	if out := b55Calls(fd.take()); !strings.Contains(out, "Nothing needs your score right now.") || strings.Contains(out, "#61") {
+	if out := b55Calls(fd.take()); !strings.Contains(out, "No matches yet.") || strings.Contains(out, "#61") {
 		t.Fatal(out)
 	}
 	// A Report button pressed by someone not in the match: refused (re-checked on the press).
@@ -158,7 +158,7 @@ func TestBatch56MyMatchesPostgres(t *testing.T) {
 	}
 	// Last matches: page 0 = the newest; someone else's is refused.
 	b.onInteraction(b.s, button(testMain, member("111"), "hist:111:0"))
-	if out := b55Calls(fd.take()); !strings.Contains(out, "`#61`") || !strings.Contains(out, "`#62`") || !strings.Contains(out, `"flags":64`) {
+	if out := b55Calls(fd.take()); !strings.Contains(out, "[#61](https://discord.com/channels/"+testMain+"/battles/p61)") || !strings.Contains(out, "`#62`") || !strings.Contains(out, `"flags":64`) {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, button(testMain, member("444"), "hist:111:0"))
@@ -182,10 +182,10 @@ func TestBatch56MyMatchesPostgres(t *testing.T) {
 	}
 	pub := strings.NewReplacer(`<`, "<", `>`, ">", `&`, "&").Replace(public[0])
 	if !strings.Contains(pub, `"label":"My matches"`) || !strings.Contains(pub, `"custom_id":"ux:mm"`) || strings.Contains(pub, "Last matches") ||
-		strings.Contains(pub, "need your score") || strings.Contains(pub, "Rated matches left") || !strings.Contains(pub, "-# Season ") {
+		strings.Contains(pub, "need your answer") || strings.Contains(pub, "Rated matches left") || !strings.Contains(pub, "-# Season ") {
 		t.Fatal(pub)
 	}
-	if !strings.Contains(private[0], `"flags":64`) || !strings.Contains(private[0], "Last matches") || !strings.Contains(private[0], "2 matches need your score") ||
+	if !strings.Contains(private[0], `"flags":64`) || !strings.Contains(private[0], "Last matches") || !strings.Contains(private[0], "2 matches need your answer") ||
 		!strings.Contains(private[0], "ux:q:61:card") {
 		t.Fatal(private[0])
 	}

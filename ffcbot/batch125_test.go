@@ -136,7 +136,7 @@ func TestCasualHistoryPostgres(t *testing.T) {
 	}
 	for who, want := range map[string][2]string{"111": {"Casual battles: 2 won, 2 lost", "casual · battles 2–2"},
 		"222": {"Casual battles: 2 won, 2 lost", "casual · battles 2–2"}} {
-		if text, _ := b.historyBlock(ctx, who); !strings.Contains(text, want[0]) || !strings.Contains(text, want[1]) {
+		if text, _ := b.historyBlock(ctx, testMain, who); !strings.Contains(text, want[0]) || !strings.Contains(text, want[1]) {
 			t.Errorf("%s: %s", who, text)
 		}
 	}

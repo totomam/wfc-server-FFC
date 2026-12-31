@@ -111,6 +111,19 @@ func contestText(m *Match, claim string) string {
 	return "the score was " + claimText(m, claim)
 }
 
+// contestSays: the same as side reads it: "you lost 1–2", "it was a draw 2–2" or "it doesn't count". No tier: a contest never changes it.
+func contestSays(side, claim string) string {
+	sc, ok := ParseClaim(claim)
+	if !ok {
+		return "it doesn't count"
+	}
+	t := saysText(side, sc.Claim())
+	if sc.A == sc.B {
+		t = "it was " + t
+	}
+	return t
+}
+
 // ContestLine: the post's lines while the other player is asked.
 func ContestLine(m *Match) string {
 	r := m.Report
@@ -194,7 +207,8 @@ func (b *Bot) onContest(i *discordgo.InteractionCreate, m *Match, side, answer s
 		b.replyEphemeralComps(i, text, comps)
 	case "cvoid":
 		b.updateComponentMessage(i, "Saving…", nil) // the buttons go at once
-		b.editComponentMessage(i, b.startContest(m.ID, side, ClaimDNF), nil)
+		text, comps := b.startContest(m.ID, side, ClaimDNF)
+		b.editComponentMessage(i, text, comps)
 	case "cpick":
 		v := i.MessageComponentData().Values
 		if len(v) != 1 {
@@ -214,7 +228,8 @@ func (b *Bot) onContest(i *discordgo.InteractionCreate, m *Match, side, answer s
 			return
 		}
 		b.updateComponentMessage(i, "Saving…", nil)
-		b.editComponentMessage(i, b.startContest(m.ID, side, v[0]), nil)
+		text, comps := b.startContest(m.ID, side, v[0])
+		b.editComponentMessage(i, text, comps)
 	}
 }
 
@@ -244,22 +259,24 @@ func (b *Bot) onContestForm(i *discordgo.InteractionCreate, d discordgo.ModalSub
 		return
 	}
 	b.ackUpdate(i)
-	b.editReplyComps(i, b.startContest(id, side, ScoreClaim(side, mine, theirs, draws)), []discordgo.MessageComponent{})
+	text, comps := b.startContest(id, side, ScoreClaim(side, mine, theirs, draws))
+	b.editReplyComps(i, text, comps)
 }
 
-// startContest saves side's contest of match id and tells the other player; the answer for the player who contests.
-func (b *Bot) startContest(id int64, side, claim string) string {
+// startContest saves side's contest of match id and tells the other player; the answer for the player who contests, with **Take it
+// back** while the other one is asked.
+func (b *Bot) startContest(id int64, side, claim string) (string, []discordgo.MessageComponent) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	ctx, cancel := b.ctx()
 	defer cancel()
 	m, err := b.store.Match(ctx, id)
 	if err != nil {
-		return matchReadText(err)
+		return matchReadText(err), nil
 	}
 	if _, ok := ParseClaim(claim); ok {
 		if SameScore(claim, m.Report.Outcome) {
-			return "That's the score it has already. Nothing was changed."
+			return "That's the score it has already. Nothing was changed.", nil
 		}
 		claim = ClaimWithTier(claim, m.Tier())
 	}
@@ -268,7 +285,7 @@ func (b *Bot) startContest(id int64, side, claim string) string {
 		me = m.B
 	}
 	if !m.Report.Contest(me, claim, now) {
-		return contestRefusedText(m.Report)
+		return contestRefusedText(m.Report), nil
 	}
 	prev := m.Report.State
 	if IsTombstone(other) { // nobody there to agree
@@ -276,22 +293,27 @@ func (b *Bot) startContest(id int64, side, claim string) string {
 	}
 	if err := b.store.SaveReport(ctx, m); err != nil {
 		log.Printf("contest %d: %v", id, err)
-		return "Couldn't save that. Try again."
+		return "Couldn't save that. Try again.", nil
 	}
 	b.event(ctx, EventContest, m.ID, "")
 	if m.Report.State != prev {
 		b.afterChange(ctx, m, prev)
-		return "Sent to the mods. Until they decide, the result stands."
+		return "Sent to the mods. Until they decide, the result stands.", nil
 	}
 	b.render(ctx, m)
 	b.contestPing(ctx, m, me, other)
-	return fmt.Sprintf("Sent. %s can agree on the post. If not, the mods decide. Until then the result stands.\nChanged your mind? Select **No** on the post.", mention(other))
+	return fmt.Sprintf("Sent. %s can agree on the post. If not, the mods decide. Until then the result stands.", mention(other)),
+		buttonRow(discordgo.Button{Label: "Take it back", Style: discordgo.SecondaryButton, CustomID: "rep:" + strconv.FormatInt(m.ID, 10) + ":cno"})
 }
 
 // ContestPingText: the reply under the post for the other player.
 func ContestPingText(m *Match, other, meName string) string {
-	return fmt.Sprintf("%s: %s contests match `#%d`. Select **Agree** or **No** on the post. Without an answer the mods decide %s.",
-		mention(other), meName, m.ID, ts(m.Report.ContestAt.Add(ContestWindow), "R"))
+	says := contestSays(SideOf(m, other), m.Report.ContestClaim) + fmt.Sprintf(" in match `#%d`", m.ID)
+	if m.Report.ContestClaim == ClaimDNF {
+		says = fmt.Sprintf("match `#%d` doesn't count", m.ID)
+	}
+	return fmt.Sprintf("%s: %s says %s. Select **Agree** or **No** on the post. Without an answer the mods decide %s.",
+		mention(other), meName, says, ts(m.Report.ContestAt.Add(ContestWindow), "R"))
 }
 
 // contestPing tells other, once, that their match is contested: a reply under the post in their home server.
@@ -315,10 +337,37 @@ func (b *Bot) contestPing(ctx context.Context, m *Match, me, other string) {
 	}
 }
 
-// answerContest: Agree or No on the post.
+// answerContest: Agree or No on the post, or on a private card (from My matches, or **Take it back**), which then shows the answer.
 func (b *Bot) answerContest(i *discordgo.InteractionCreate, id int64, side string, yes bool) {
+	if fromEphemeral(i) {
+		b.updateComponentMessage(i, "Saving…", nil)
+		b.editComponentMessage(i, b.applyContestAnswer(id, side, yes), nil)
+		return
+	}
 	b.ackUpdate(i)
 	b.followup(i, b.applyContestAnswer(id, side, yes))
+}
+
+// openContestAnswer: "ux:ans:<match>" on My matches: what the post says, with Agree and No, as a new private message (the list stays).
+func (b *Bot) openContestAnswer(i *discordgo.InteractionCreate, rest string) {
+	id, err := strconv.ParseInt(rest, 10, 64)
+	if err != nil {
+		b.replyEphemeral(i, StaleButtonText)
+		return
+	}
+	ctx, cancel := b.ctx()
+	defer cancel()
+	m, err := b.store.Match(ctx, id)
+	switch {
+	case err != nil:
+		b.replyEphemeral(i, matchReadText(err))
+	case SideOf(m, i.Member.User.ID) == "":
+		b.replyEphemeral(i, NotYourMatchText(m))
+	case !ContestAsks(m, i.Member.User.ID):
+		b.replyEphemeral(i, "That was decided already.")
+	default:
+		b.replyEphemeralComps(i, truncRunes(BattleText(m), 1990), ContestButtons(m.ID))
+	}
 }
 
 func (b *Bot) applyContestAnswer(id int64, side string, yes bool) string {
@@ -346,7 +395,7 @@ func (b *Bot) applyContestAnswer(id int64, side string, yes bool) string {
 		text = "Taken back. The result stands."
 	case yes:
 		r.AgreeContest()
-		text = "Thanks! The result was changed."
+		text = "The result was changed."
 	default:
 		r.ContestToMods(ContestNo, b.now())
 		text = "The mods decide now. Until then the result stands. You'll see their decision on the post."

@@ -121,7 +121,7 @@ func OpenStore(ctx context.Context, url string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := pool.Exec(ctx, schema+tournamentSchema+schema17b+batch17cSchema+schema21+schema22+schema23+schema38+schema42+schema44+schema48+schema57+schema58+schema59+schema60+schema124+schema125+schema172+schemaTeamTier+schema198); err != nil {
+	if _, err := pool.Exec(ctx, schema+tournamentSchema+schema17b+batch17cSchema+schema21+schema22+schema23+schema38+schema42+schema44+schema48+schema57+schema58+schema59+schema60+schema124+schema125+schema172+schemaTeamTier+schema198+schemaLinkPost); err != nil {
 		pool.Close()
 		return nil, err
 	}

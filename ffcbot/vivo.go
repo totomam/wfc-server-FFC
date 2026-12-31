@@ -716,6 +716,13 @@ func (b *Bot) vivoTier(short string) *VivoTier {
 func (b *Bot) cmdVivo(i *discordgo.InteractionCreate, opts []*discordgo.ApplicationCommandInteractionDataOption) {
 	raw := SanitizeVivoName(optString(opts, "name"))
 	d, v, ok := VivoByName(raw)
+	if !ok || d == nil { // a part of a name that fits only one
+		ctx, cancel := context.WithTimeout(context.Background(), tierPickTimeout)
+		if one := b.vivoNameChoices(ctx, raw); len(one) == 1 {
+			d, v, ok = VivoByName(fmt.Sprint(one[0].Value))
+		}
+		cancel()
+	}
 	if !ok || d == nil {
 		b.replyEphemeral(i, "No vivosaur called **"+escapeName(raw)+"**. Start typing its short or long name and pick one from the list.")
 		return

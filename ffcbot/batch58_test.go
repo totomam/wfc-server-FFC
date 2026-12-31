@@ -67,7 +67,7 @@ func TestBatch58FixCard(t *testing.T) {
 	}
 	// No tier; the other states' Now line.
 	for st, now := range map[string]string{StatePending: "Now: not final yet.", StateDisputed: "Now: the players' scores differ.",
-		StateExpired: "Now: dropped (nobody reported a score)."} {
+		StateExpired: "Now: dropped: nobody answered."} {
 		m := &Match{ID: 13, Report: Report{State: st}}
 		text, comps := ModFixCard(m, "Nate", "Tyra", "", "9")
 		if !strings.Contains(text, now) || !strings.Contains(text, "Tier: none (pick one below if they played a tier)") {

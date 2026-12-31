@@ -155,12 +155,8 @@ func BattleText(m *Match) string {
 		if r.ClaimA == ClaimNone {
 			who, silent, claim = m.B, m.A, r.ClaimB
 		}
-		verb := "reported"
-		if onlyWinner(m, claim) {
-			verb = "says"
-		}
-		return fmt.Sprintf("%s\n%s %s %s.\n%s: select "+iconText("ui_check", "**Agree**")+", or **Report score** if it's wrong. Otherwise it becomes final %s.", head,
-			mention(who), verb, reportedText(m, claim, ClaimNone), mention(silent), ts(r.FirstAt.Add(r.Window()), "R")) + serverOfferLine(m)
+		return fmt.Sprintf("%s\n%s says %s.\n%s: select "+iconText("ui_check", "**Agree**")+", or **Report score** if it's wrong. Otherwise it becomes final %s.", head,
+			mention(who), reportedText(m, claim, ClaimNone), mention(silent), ts(r.FirstAt.Add(r.Window()), "R")) + serverOfferLine(m)
 	case StateDisputed:
 		if r.DisputedBy != "" {
 			return iconPrefix("ui_warn") + vs + " · " + mention(r.DisputedBy) + " says the " + autoScoreBy(m) + " score is wrong: waiting for a mod" + ref +
@@ -168,7 +164,7 @@ func BattleText(m *Match) string {
 		}
 		return iconPrefix("ui_warn") + vs + " · scores differ: waiting for a mod" + ref + serverOfferLine(m)
 	case StateExpired:
-		return iconPrefix("ui_timer") + vs + " · nobody answered in time: dropped" + ref
+		return iconPrefix("ui_timer") + vs + " · dropped: nobody answered" + ref
 	case StateVoid:
 		return iconPrefix("ui_cross") + vs + " · cancelled by a mod" + ref
 	case StateSkipped:
@@ -179,7 +175,7 @@ func BattleText(m *Match) string {
 			switch {
 			case noBattlePlayed(m):
 				what = "no battle was played"
-			case r.ContestState != "":
+			case m.Report.takenOut():
 				what = "doesn't count"
 			}
 			t := vs + " · " + what + " · no rating change" + ref
@@ -231,7 +227,7 @@ func finalNotes(m *Match) string {
 		}
 		t := "Score from the " + autoScoreBy(m) + "."
 		if !m.AutoWindowDone && r.ContestState == "" {
-			t += " Wrong? Select **" + contestLabel + "** by " + ts(r.FinalAt.Add(AutoDisputeWindow), "f") + "."
+			t += " Wrong? Select **" + contestLabel + "**. It closes " + ts(r.FinalAt.Add(AutoDisputeWindow), "R") + "."
 		}
 		notes = append(notes, t)
 	case r.FinalBy == FinalByAgreed:
@@ -321,10 +317,10 @@ func BattleButtons(m *Match, nameA, nameB string) []discordgo.MessageComponent {
 	r := m.Report
 	both := r.ClaimA != ClaimNone && r.ClaimB != ClaimNone
 	if r.ClaimA != ClaimNone && r.ClaimA != r.ClaimB {
-		row = append(row, discordgo.Button{Label: AgreeLabel(r.ClaimA, nameA, nameB, nameA, both), Style: discordgo.SuccessButton, CustomID: "rep:" + id + ":agreea"})
+		row = append(row, discordgo.Button{Label: AgreeLabel(r.ClaimA, nameA, nameB, nameA, both, onlyWinner(m, r.ClaimA)), Style: discordgo.SuccessButton, CustomID: "rep:" + id + ":agreea"})
 	}
 	if r.ClaimB != ClaimNone && r.ClaimA != r.ClaimB {
-		row = append(row, discordgo.Button{Label: AgreeLabel(r.ClaimB, nameA, nameB, nameB, both), Style: discordgo.SuccessButton, CustomID: "rep:" + id + ":agreeb"})
+		row = append(row, discordgo.Button{Label: AgreeLabel(r.ClaimB, nameA, nameB, nameB, both, onlyWinner(m, r.ClaimB)), Style: discordgo.SuccessButton, CustomID: "rep:" + id + ":agreeb"})
 	}
 	if btn, ok := serverOfferButton(m); ok { // batch 172
 		row = append(row, btn)
@@ -344,13 +340,24 @@ func BattleButtons(m *Match, nameA, nameB string) []discordgo.MessageComponent {
 //
 // Batch 44: Agree means the score AND the tier: a claim with a tier ends in " · A tier", which is never cut (long
 // names are): "✓ Agree: Nate 3–1 Tyra · A tier".
-func AgreeLabel(claim, nameA, nameB, by string, both bool) string {
+//
+// winnerOnly (onlyWinner): "✓ Agree: Nate won", as nobody gave a score.
+func AgreeLabel(claim, nameA, nameB, by string, both, winnerOnly bool) string {
 	what := "didn't finish"
 	nameA, nameB, by = truncRunes(nameA, 20), truncRunes(nameB, 20), truncRunes(by, 20)
 	if sc, ok := ParseClaim(claim); ok {
 		what = fmt.Sprintf("%s %d–%d %s", nameA, sc.A, sc.B, nameB)
 		if sc.D > 0 {
 			what += " (" + plural(sc.D, "draw", "draws") + ")"
+		}
+		switch {
+		case !winnerOnly:
+		case sc.A > sc.B:
+			what = nameA + " won"
+		case sc.B > sc.A:
+			what = nameB + " won"
+		default:
+			what = "a draw"
 		}
 	}
 	text := "Agree: " + what
@@ -693,7 +700,7 @@ type BoardView struct {
 // LeaderboardPageOf is LeaderboardPage for a BoardView.
 func LeaderboardPageOf(board []*PlayerRating, names, igns map[string]string, page, per int, viewer string, own int, v BoardView) string {
 	if len(board) == 0 {
-		return "No one on the board yet. How to get on it: " + HelpRef(HelpRating) + "."
+		return "Nobody on the leaderboard yet. How to get on it: " + HelpRef(HelpRating) + "."
 	}
 	pages := (len(board) + per - 1) / per
 	if page < 1 {

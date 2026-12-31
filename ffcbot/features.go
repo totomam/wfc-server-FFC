@@ -369,7 +369,7 @@ func HelpIndex(mods bool) string {
 	lines := []string{
 		"**How it works**",
 		"1. Connect the game to our server once: **Connection help** in the menu below",
-		"2. Link your game: `/link`",
+		"2. Select **Link my game**",
 		"3. Battle a linked player online",
 		"4. The bot posts the score by itself",
 		"-# One **match** = every battle until one of you disconnects.", // batch 53 (wording audit W103)
@@ -382,8 +382,7 @@ func HelpIndex(mods bool) string {
 
 // connectionHelp: the Connection help topic with the DNS (dns.go; "" = the default one).
 func connectionHelp(dns string) string {
-	return "**Connection help**\n" + DNSText(dns) + "\n" +
-		"Error code? `/help error:<code>`, or hold (phone) or right-click the message → **Apps → " + ExplainErrorMenu + "**."
+	return "**Connection help**\n" + DNSText(dns)
 }
 
 // HelpTopic: one section ("" for an unknown topic). The first line is the title (help_card.go shows it as the
@@ -397,12 +396,12 @@ func HelpTopic(g *GuildConfig, topic string) string {
 	case HelpLinking:
 		return strings.Join([]string{"**Linking and friend codes**",
 			"1. Never been online on this server? Connect once first: " + HelpRef(HelpConnection),
-			"2. `/link` + your friend code (or **Link my game**), then **Confirm**",
+			"2. Select **Link my game**, type your friend code, then **Confirm**",
 			"3. Within 15 minutes, add the code you get to your friend roster in the game",
-			"4. Go online from the Wi-Fi menu. Linked within a minute!",
-			"• You can link more than one game. `/settings unlink` removes one.",
+			"4. Go online from the Wi-Fi menu. You're linked within a minute",
+			"• New console or friend code? Link it the same way, then unlink the old game in **My settings**. Your rating stays.",
 			"• `/code` posts your friend code so others can add you. **My friend code** on the Get started panel shows it only to you.",
-			"• Friend on the other version (US or Japanese)? Each of you runs `/crosscode` and gives the other that code."}, "\n") // batch 132
+			"• Friend has the other game (US or Japanese)? Each of you runs `/crosscode` and gives the other that code."}, "\n") // batch 132
 	case HelpBattles: // batch 198: the game server decides the score; Contest instead of reporting
 		return strings.Join([]string{"**Battles and scores**",
 			"• Only **2+ minute** battles between **linked** players count.",
@@ -427,7 +426,7 @@ func HelpTopic(g *GuildConfig, topic string) string {
 			"• **Find a battle** on the Get started panel, then **I want to battle**: your code goes on the board for 30 minutes to 2 hours, or until you battle a linked player.",
 			"• Then pick a tier (or **Other…** to type one).",
 			"• **Battle pings**: get pinged when someone starts looking (at most every 15 minutes, where the server uses them).",
-			"• **Challenge** someone who is on the board or has battle pings on: Apps → **Challenge to a battle**. You both get the codes and must add each other's. After a match: **Ask for a rematch**.",
+			"• **Challenge** someone who is on the board or has battle pings on: hold their name (computer: right-click) → **Apps → Challenge to a battle**. You both get the codes and must add each other's. After a match: **Ask for a rematch**.",
 			"• Nobody around? " + battleBotText}, "\n")
 	case HelpTierList:
 		return strings.Join([]string{"**Vivosaurs and tier list**",
@@ -438,9 +437,8 @@ func HelpTopic(g *GuildConfig, topic string) string {
 			"• `/tierlist`: the mods' tier-list picture. For one vivosaur, use `/vivo`."}, "\n")
 	case HelpTournaments:
 		return strings.Join([]string{"**Tournaments**",
-			"• Join: **Sign up** on the post, or `/tournament join`. Link your game first.",
-			"• Leave: **Leave** on the post or `/tournament leave`, any time. After the start you lose your remaining sets.",
-			"• Your set gets a private thread. **My next set** on the post or `/tournament next-set`: who, friend code, deadline.", // batch 59 (P34)
+			"• **Sign up** and **Leave** on the post. After the start, you lose your remaining sets.",
+			"• Your set gets a private thread. **My next set** on the post: who, friend code, deadline.", // batch 59 (P34)
 			"• Battle your opponent, also if you're Casual. The game server counts the battles and the bracket moves on by itself. Wrong? Select **Contest**.",
 			"• Your set has a time limit? Select **Ready** in time: if only your opponent is ready, you lose the set.",
 			"• **Tournament news** on the post: a ping when sign-ups open.", // batch 59 (P2)
@@ -451,7 +449,7 @@ func HelpTopic(g *GuildConfig, topic string) string {
 		return strings.Join([]string{"**Your profile, settings and data**",
 			"• `/profile`: your card, rating, level and matches. **More stats** there shows the rest.",
 			"• `/profile player:@x`: their card and your record vs them, also with **Apps → " + ViewProfileMenu + "** on a member. `/profile player:@x versus:@y`: x vs y.",
-			"• **My settings** on the panel (or `/settings`): leaderboards, home server, unlink a game.", // batch 56 (U1)
+			"• **My settings** on the Get started panel (or `/settings`): leaderboards, home server, unlink a game.", // batch 56 (U1)
 			"• **Delete my data…** there unlinks your games and deletes your bot data.",
 			"• The bot never DMs you. What it keeps, and for how long: the button below."}, "\n")
 	case HelpPolicy:
@@ -473,7 +471,7 @@ func ratingHelp(cfg *Config) string {
 		fmt.Sprintf("• Your first **%d** rated matches move it faster.", ProvisionalN),
 		fmt.Sprintf("• Leaderboard: after rated matches (%d+ min) vs **%d** different players; one every %d days keeps you on.",
 			r.EstMinS/60, r.EstOpponents, cfg.InactiveDays()),
-		"• `/leaderboard`: everyone, or this server. The teams you use set a match's tier, S+ to F; each has its own board: `/leaderboard tier:A`."}, "\n") // batch 44
+		"• `/leaderboard`: everyone, or this server. The teams you use set a match's tier, S+ to F; each has its own leaderboard: `/leaderboard tier:A`."}, "\n") // batch 44
 }
 
 func (b *Bot) cmdHelp(i *discordgo.InteractionCreate, g *GuildConfig, topic string) {
@@ -589,7 +587,7 @@ func (b *Bot) cmdH2H(i *discordgo.InteractionCreate, g *GuildConfig, opts []*dis
 	defer cancel()
 	ms, err := b.store.Between(ctx, a, other.ID)
 	if err != nil {
-		b.editReply(i, "Couldn't read the matches.")
+		b.editReply(i, "Couldn't read the matches. Try again in a minute.")
 		return
 	}
 	b.editReply(i, H2HText(HeadToHead(ms, a), b.displayName(g.GuildID, a), b.displayName(g.GuildID, other.ID)))
@@ -778,6 +776,7 @@ func (b *Bot) onForgetConfirm(i *discordgo.InteractionCreate, customID string) {
 	}
 	b.removeMemberRoles(ctx, user)
 	b.dropChallengePosts(ctx, user) // batch 60 (P8): find60.go
+	linkPostsGone := b.dropLinkPosts(ctx, user)
 	tomb := NewTombstone()
 	// Batch 51 (bot audit UX-2): only the rewrite and the replay under b.mu; the changed posts are re-rendered
 	// afterwards in the background (rerenderMember: b.mu per session, paced, its own long context).
@@ -801,7 +800,10 @@ func (b *Bot) onForgetConfirm(i *discordgo.InteractionCreate, customID string) {
 	if kept {
 		done = "Done: your FFC BOT data is deleted and your other games are unlinked. A banned game stays linked until its ban ends."
 	}
-	done += "\nMatch posts change to \"(deleted player)\" over the next few minutes. Another post names you, like the one from when you linked? Ask a mod to delete it."
+	done += "\nMatch posts change to \"(deleted player)\" over the next few minutes."
+	if !linkPostsGone {
+		done += " Another post names you, like the one from when you linked? Ask a mod to delete it."
+	}
 	b.editComponentMessage(i, done, nil)
 	go safely("re-render after forget_me", func() { b.rerenderMember(tomb, changed) })
 }
@@ -820,7 +822,7 @@ func (b *Bot) pace() {
 // rerenderMember edits every post that showed a member who is now the stand-in id (forget-me, batch 16 owner fix):
 // battle and mod-queue posts of their sessions, and the bracket, pairing and check-in posts of their tournaments,
 // so old posts no longer show their mention or name. One edit per editPace; each session under b.mu like any
-// other render. Posts the bot doesn't keep ids of (the link post, the champion announcement, the mod log) can't
+// other render. Posts the bot doesn't keep ids of (older link posts, the champion announcement, the mod log) can't
 // be edited; mods delete those by hand when asked. Batch 51 (bot audit UX-2): also the sessions in changed (the
 // replay's: other players' ratings moved), each once.
 func (b *Bot) rerenderMember(id string, changed []int64) {

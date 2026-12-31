@@ -94,7 +94,7 @@ func VideoErrorText(err error, opens time.Time) string {
 		case "videos_off":
 			return "Replay videos are switched off at the moment."
 		case "not_linked":
-			return "Link your game first: `/link`. Then your online battles show up here."
+			return LinkFirstText("use `/video` again") // with linkFirstButtons
 		case "daily_limit":
 			return "You've asked for as many videos as you can for now. Try again tomorrow."
 		case "day_full":
@@ -106,6 +106,13 @@ func VideoErrorText(err error, opens time.Time) string {
 		}
 	}
 	return "The game server didn't answer. Try again in a minute."
+}
+
+func videoErrorButtons(err error) []discordgo.MessageComponent {
+	if e := (*APIError)(nil); errors.As(err, &e) && e.Code == "not_linked" {
+		return linkFirstButtons()
+	}
+	return nil
 }
 
 func dayFullText(opens time.Time) string {
@@ -168,7 +175,7 @@ func VideoText(l VideoList, restore string) (text string, pick []discordgo.Selec
 		sb.WriteString("Pick a battle. The video is usually ready within a few hours and stays online for " + keepText(l.Hours) + ". Anyone with the link can watch it.\n")
 	}
 	if l.JPSkipped {
-		sb.WriteString("Battles with the Japanese version can't be made into a video yet.\n")
+		sb.WriteString("Battles with the Japanese game can't be made into a video yet.\n")
 	}
 	return truncRunes(sb.String(), 1990), pick
 }
@@ -180,7 +187,7 @@ func (b *Bot) cmdVideo(i *discordgo.InteractionCreate) {
 	l, err := b.api.Videos(ctx, i.Member.User.ID)
 	if err != nil {
 		b.logVideo(err)
-		b.editReply(i, VideoErrorText(err, time.Time{}))
+		b.editReplyComps(i, VideoErrorText(err, time.Time{}), videoErrorButtons(err))
 		return
 	}
 	text, pick := VideoText(l, b.cfg().Restore())
@@ -213,7 +220,7 @@ func (b *Bot) onVideoPick(i *discordgo.InteractionCreate) {
 		if l, lerr := b.api.Videos(ctx, i.Member.User.ID); lerr == nil {
 			opens = l.OpensAt
 		}
-		b.editReplyComps(i, VideoErrorText(err, opens), nil)
+		b.editReplyComps(i, VideoErrorText(err, opens), videoErrorButtons(err))
 		return
 	}
 	link := videoURL(b.cfg().Restore(), v.ID)

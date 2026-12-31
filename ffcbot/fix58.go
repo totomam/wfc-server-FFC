@@ -144,9 +144,12 @@ func fixNowLine(m *Match, nameA, nameB string) string {
 		if sc, ok := ParseClaim(r.Outcome); ok {
 			return "Now: " + namesScore(nameA, nameB, sc) + " · " + TierName(ClaimTier(r.Outcome)) + "."
 		}
+		if m.Report.takenOut() {
+			return "Now: it doesn't count."
+		}
 		return "Now: it didn't finish."
 	case StateExpired:
-		return "Now: dropped (nobody reported a score)."
+		return "Now: dropped: nobody answered."
 	case StateDisputed:
 		if r.DisputedBy != "" {
 			return "Now: a player says this score is wrong: " + namesScoreOf(r.ClaimA, nameA, nameB) + "."

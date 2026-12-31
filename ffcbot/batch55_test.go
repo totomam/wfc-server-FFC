@@ -97,7 +97,7 @@ func TestBatch55BattlePostButtons(t *testing.T) {
 	if bt := BattleButtons(m, "Nate", "Tyra")[0].(discordgo.ActionsRow).Components[0].(discordgo.Button); bt.Label != "Contest" || bt.CustomID != "rep:7:dispute" {
 		t.Fatal(bt)
 	}
-	if p, _ := ContestCard(m, ClaimB, "Nate"); !strings.HasPrefix(p, "**What's wrong with match `#7`?**\nThe modded ROM score: you lost 0–2.") {
+	if p, _ := ContestCard(m, ClaimB, "Nate"); !strings.HasPrefix(p, "**What's wrong with match `#7`?**\nThe game score: you lost 0–2.") {
 		t.Fatal(p)
 	}
 }
@@ -151,7 +151,7 @@ func TestBatch55SettlePrompt(t *testing.T) {
 		t.Fatal(h)
 	}
 	m.Report.DisputedBy = "222"
-	if h := SettlePromptHead(m, ClaimA); !strings.HasPrefix(h, "**Is the modded ROM score right: <@111> 3–1 <@222>?**") {
+	if h := SettlePromptHead(m, ClaimA); !strings.HasPrefix(h, "**Is the game score right: <@111> 3–1 <@222>?**") {
 		t.Fatal(h)
 	}
 	for pick, labels := range map[string][2]string{ClaimA: {"Yes, it's right", "Don't change it"}, StateVoid: {"Yes, cancel the match", "Keep the match"}} {
@@ -236,9 +236,9 @@ func TestBatch55ConfirmButtonsChecked(t *testing.T) {
 		{other, "x17:ul:1001:5:" + testMod, "That button isn't yours."},
 		{other, "x17:cp:1:2:" + testMod, "That button isn't yours."},
 		{member("1002"), "x17:lv:5:1001", "That button isn't yours."},
-		{mod, "x17:tc:x:" + testMod, "This button is out of date."},
-		{mod, "x17:mq:31:zz:" + testMod, "This button is out of date."},
-		{mod, "x17:mq:31:a", "This button is out of date."},
+		{mod, "x17:tc:x:" + testMod, StaleButtonText},
+		{mod, "x17:mq:31:zz:" + testMod, StaleButtonText},
+		{mod, "x17:mq:31:a", StaleButtonText},
 		{mod, "x17:tk:" + testMod, "Nothing changed."},
 		{mod, "x17:mx:" + testMod, "Nothing changed."},
 		{mod, "x17:uk:" + testMod, "Nothing changed."},

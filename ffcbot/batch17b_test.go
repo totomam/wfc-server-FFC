@@ -281,7 +281,7 @@ func TestFindErrorCodes(t *testing.T) {
 	if strings.Join(got, " ") != "86420 60000 020110" {
 		t.Fatal(got)
 	}
-	if out := ExplainText("hello 99", nil, known); out != "No error code found in that message." {
+	if out := ExplainText("hello 99", nil, known); !strings.HasPrefix(out, "No error code in that message.") {
 		t.Fatal(out)
 	}
 	out := ExplainText("I get 86420", func(c string) string { return ErrorTextURL(c, "", DefaultRestoreURL) }, known)

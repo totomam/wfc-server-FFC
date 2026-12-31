@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"log"
 	"strconv"
 	"strings"
 
@@ -73,7 +74,7 @@ var ErrorTable = []ErrorEntry{
 			"2. Within 24 hours, and before battling anyone, put your friend code and in-game name here: " + restorePage + "\n" +
 			"3. Connect again\n" +
 			"If the page says it didn't work, message " + ownerContactToken + ".\n" +
-			"No old friend code, or more than 24 hours passed? Message " + ownerContactToken + ": they can move your old friend code for you, or set you up with a new profile.",
+			"No old friend code, or more than 24 hours passed? Message " + ownerContactToken + ": they can move your old friend code for you, or give you a new friend code.",
 		false, "owner's join instructions 2026-12-13; ops notes 2026-11-28 + wwfc api/ffc_restore_fc.go (profile id mismatch at login, DWCi_GPConnectCallback)"},
 	{60001, 60999, "Login problem",
 		"A 60xxx code comes from the login step. The usual cause is the same as **60000**: the save was used on another online service. " +
@@ -177,13 +178,7 @@ func LookupError(typed string) (code string, e ErrorEntry, ok bool) {
 
 // LookupErrorIn is LookupError in a given table (batch 17b: the mods' copy in the database, errorcodes_db.go).
 func LookupErrorIn(table []ErrorEntry, typed string) (code string, e ErrorEntry, ok bool) {
-	t := strings.TrimSpace(typed)
-	digits := strings.Map(func(r rune) rune {
-		if r >= '0' && r <= '9' {
-			return r
-		}
-		return -1
-	}, t)
+	digits := fcDigits(typed)
 	if digits == "" || len(digits) > 7 {
 		return "", ErrorEntry{}, false
 	}
@@ -238,7 +233,7 @@ func ErrorTextOwner(table []ErrorEntry, typed, dnsIP, restoreURL, owner string) 
 		if shown == "" {
 			shown = truncRunes(strings.TrimSpace(typed), 20)
 		}
-		return fmt.Sprintf("**Error %s**\n• No fix steps for this code yet.\n• Check your DNS (`/help` > **Connection help**) and run the connection test.\n"+
+		return fmt.Sprintf("**Error %s**\n• No fix steps for this code yet.\n• Check your DNS (select **Connection help**) and run the connection test.\n"+
 			"• Still stuck? Ask in this Discord with the code and what you were doing (%s).", escapeName(shown), discordInvite)
 	}
 	// Batch 20: the table's text is kept as it is (mods edit it); each of its lines becomes a bullet.
@@ -255,7 +250,7 @@ func ErrorTextOwner(table []ErrorEntry, typed, dnsIP, restoreURL, owner string) 
 		}
 	}
 	if e.DNS { // batch 27: the DNS as the owner's instructions give it
-		fmt.Fprintf(&sb, "\n• DNS: `%s` for Primary and Secondary DNS, with Auto-obtain DNS: No. Steps: `/help` > **Connection help**.", DNSPadded(dnsIP))
+		fmt.Fprintf(&sb, "\n• DNS: `%s` for Primary and Secondary DNS, with Auto-obtain DNS: No. Steps: select **Connection help**.", DNSPadded(dnsIP))
 	}
 	if strings.HasPrefix(e.Src, "unverified") {
 		sb.WriteString("\n-# This code's meaning is not confirmed.")
@@ -269,5 +264,49 @@ func (b *Bot) cmdError(i *discordgo.InteractionCreate, opts []*discordgo.Applica
 	b.defer_(i, false)
 	table := b.errorTable()
 	b.countUsage(UsageErrorCode, ErrorCodeUsageName(table, optString(opts, "code"))) // batch 38: code and count only
-	b.editReply(i, ErrorTextFor(b.cfg(), table, optString(opts, "code")))            // batch 17b: mods' table; batch 27: owner contact
+	code := optString(opts, "code")
+	b.editReplyComps(i, ErrorTextFor(b.cfg(), table, code), errorHelpButtons(table, code)) // batch 17b: mods' table; batch 27: owner contact
+}
+
+// errorHelpButtons: **Connection help** under an answer that names it: the DNS is part of the fix, or the code isn't known.
+func errorHelpButtons(table []ErrorEntry, typed string) []discordgo.MessageComponent {
+	if _, e, ok := LookupErrorIn(table, typed); ok && !e.DNS {
+		return nil
+	}
+	return buttonRow(HelpButton(HelpConnection))
+}
+
+// The form behind **I have an error code** (batch 198): on a phone a player can't type a command where the button is, and the bot
+// can't read a photo of the error.
+const (
+	errorFormID    = uxPrefix + "ecm"
+	errorCodeField = "code"
+)
+
+func errorCodeButton() discordgo.MessageComponent {
+	return discordgo.Button{Label: "I have an error code", Style: discordgo.SecondaryButton, CustomID: uxPrefix + "ec"}
+}
+
+// openErrorForm: the form (it must be the first answer to a press).
+func (b *Bot) openErrorForm(i *discordgo.InteractionCreate) {
+	form := &discordgo.InteractionResponseData{CustomID: errorFormID, Title: "I have an error code",
+		Components: buttonRow(discordgo.TextInput{CustomID: errorCodeField, Label: "The code the game shows", Style: discordgo.TextInputShort,
+			Placeholder: "60000", Required: true, MinLength: 3, MaxLength: 20})}
+	if err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{Type: discordgo.InteractionResponseModal, Data: form}); err != nil {
+		log.Printf("error form: %v", err)
+	}
+}
+
+// onErrorForm: the code came back: the fix steps, privately, on the card the form was opened from.
+func (b *Bot) onErrorForm(i *discordgo.InteractionCreate, d discordgo.ModalSubmitInteractionData) {
+	code := ModalValues(d.Components)[errorCodeField]
+	b.deferPrivate(i) // the table can be slow (cmdError)
+	table := b.errorTable()
+	b.countUsage(UsageErrorCode, ErrorCodeUsageName(table, code))
+	text, none := ErrorTextFor(b.cfg(), table, code), []*discordgo.MessageEmbed{} // the help card is an embed
+	comps := append(buttonRow(HelpButton(HelpConnection), errorCodeButton()), HelpMenu(HelpConnection))
+	if _, err := b.s.InteractionResponseEdit(i.Interaction, &discordgo.WebhookEdit{Content: &text, Embeds: &none, Components: &comps,
+		AllowedMentions: noMentions()}); err != nil {
+		log.Printf("error form answer: %v", err)
+	}
 }

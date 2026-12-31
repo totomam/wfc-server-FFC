@@ -84,6 +84,13 @@ func codeVersion(code string) (pid uint32, gameID string) {
 	return pid, gameID
 }
 
+// friendCodeTypo: neither version of the game shows the 12 digits d as a friend code (the check part doesn't fit), so a digit is
+// probably wrong. Nobody checked which game id every modded copy uses for its codes: this is a reason to ask again, never to refuse.
+func friendCodeTypo(d string) bool {
+	n, err := strconv.ParseUint(d, 10, 64)
+	return err != nil || friendCodeFor(uint32(n), gameEnglish) != d && friendCodeFor(uint32(n), gameJapanese) != d
+}
+
 // codeFor (batch 152): code as a player whose own code is viewer can add it: the same one, or the other
 // version's when the two play different versions, because each game refuses the other's codes.
 func codeFor(viewer, code string) string {
@@ -118,7 +125,7 @@ func profilesFor(viewer, ps []Profile) []Profile {
 // sees a US one).
 func CrossCodeText(ps []Profile) (string, bool) {
 	if len(ps) == 0 {
-		return "No game linked yet. Use `/link` with your friend code first.", false
+		return LinkFirstText("use `/crosscode` again"), false // with linkFirstButtons
 	}
 	var lines []string
 	for _, p := range ps {
@@ -132,7 +139,7 @@ func CrossCodeText(ps []Profile) (string, bool) {
 		lines = append(lines, fmt.Sprintf("**%s**: friends with the %s game add `%s`", escapeName(p.Name), version, fmtFC(other)))
 	}
 	if len(lines) == 0 {
-		return "The bot has no code for the other version of your game. Ask a mod.", false
+		return "The bot has no code of the other game for you. Ask a mod.", false
 	}
 	return strings.Join(lines, "\n") + "\n-# You must add each other: they run `/crosscode` too and give you their code.", true
 }
@@ -161,6 +168,8 @@ func (b *Bot) cmdCrossCode(i *discordgo.InteractionCreate) {
 	text, ok := CrossCodeText(ps)
 	if len(ps) == 0 {
 		text += "\nNot linked? This page makes the code too: <" + strings.TrimSuffix(b.cfg().Restore(), "/restore_fc") + "/crossplay>"
+		b.replyPrivateAfterPublicDeferComps(i, text, linkFirstButtons())
+		return
 	}
 	if !ok {
 		b.replyPrivateAfterPublicDefer(i, text)

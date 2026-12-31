@@ -182,18 +182,26 @@ func modeButton(ranked bool, user string) discordgo.MessageComponent {
 	return discordgo.Button{Label: "Switch to Ranked", Style: discordgo.SuccessButton, CustomID: settingsID("ranked", user)}
 }
 
-// ModeCard: the private answer to **Ranked or Casual** on the Get started panel (batch 198). Its buttons are those of the settings card.
-func ModeCard(ranked bool, user string) (string, []discordgo.MessageComponent) {
-	now := CasualRoleName
+// rankedOrCasualButton opens the presser's own ModeCard, privately.
+func rankedOrCasualButton() discordgo.MessageComponent {
+	return discordgo.Button{Label: "Ranked or Casual", Style: discordgo.PrimaryButton, CustomID: uxPrefix + "p:mode"}
+}
+
+// ModeCard: the private answer to **Ranked or Casual** on the Get started panel (batch 198); head "" = what they are now. Its button
+// has its own id, so the answer is this card again and not the settings card.
+func ModeCard(ranked bool, head string) (string, []discordgo.MessageComponent) {
+	now, btn := CasualRoleName, discordgo.Button{Label: "Switch to Ranked", Style: discordgo.SuccessButton, CustomID: uxPrefix + "p:mode:ranked"}
 	if ranked {
-		now = RankedRoleName
+		now, btn = RankedRoleName, discordgo.Button{Label: "Switch to Casual", Style: discordgo.SecondaryButton, CustomID: uxPrefix + "p:mode:casual"}
 	}
-	text := "**You're " + now + " now.**\n" +
+	if head == "" {
+		head = "**You're " + now + " now.**"
+	}
+	text := head + "\n" +
 		"• **Ranked**: when your opponent is Ranked too, the match is posted and changes your rating.\n" +
-		"• **Casual**: no posts, no rating. Tournament sets are posted anyway.\n" +
+		"• **Casual**: no posts, no rating. See them in **My matches**. Tournament sets are posted anyway.\n" +
 		"Your choice shows as a role on your Discord profile and on `/profile`. Change it any time."
-	keep := discordgo.Button{Label: "Stay " + now, Style: discordgo.SecondaryButton, CustomID: settingsID(strings.ToLower(now), user)}
-	return text, []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{modeButton(ranked, user), keep}}}
+	return text, buttonRow(btn)
 }
 
 // showModeCard answers the panel's Ranked or Casual button.
@@ -212,24 +220,65 @@ func (b *Bot) showModeCard(i *discordgo.InteractionCreate) {
 		b.editReplyComps(i, "Couldn't read your settings. Try again.", nil)
 		return
 	}
-	text, comps := ModeCard(ranked, user)
+	text, comps := ModeCard(ranked, "")
 	b.editReplyComps(i, text, comps)
 }
 
-// setMode saves the choice and gives its role: the settings card's first line.
-func (b *Bot) setMode(ctx context.Context, member *discordgo.Member, ranked bool) string {
+// pickMode: the button of ModeCard.
+func (b *Bot) pickMode(i *discordgo.InteractionCreate, ranked bool) {
+	b.deferPrivate(i)
+	ctx, cancel := b.ctx()
+	defer cancel()
+	if !b.cfg().RatingModes || b.store == nil {
+		b.editReplyComps(i, StaleButtonText, nil)
+		return
+	}
+	saved, note := b.setMode(ctx, i.Member, ranked)
+	if !saved {
+		b.editReplyComps(i, note, promptButtons(i))
+		return
+	}
+	now := CasualRoleName
+	if ranked {
+		now = RankedRoleName
+	}
+	noGame := b.noGame(ctx, i.Member.User.ID)
+	head := "**Saved. You're " + now + " from your next match.**" + note
+	if noGame {
+		head += " " + linkNowText
+	}
+	text, comps := ModeCard(ranked, head)
+	if noGame {
+		comps = append(linkFirstButtons(), comps...)
+	}
+	b.editReplyComps(i, text, comps)
+}
+
+// linkNowText: after a choice of a player without a game, whose matches can't count yet.
+const linkNowText = "Now link your game."
+
+// noGame: user surely has no linked game (false when the game server doesn't answer).
+func (b *Bot) noGame(ctx context.Context, user string) bool {
+	ps, err := b.api.Profiles(ctx, user)
+	if err != nil {
+		log.Printf("games of %s: %v", user, err)
+	}
+	return err == nil && len(ps) == 0
+}
+
+// setMode saves the choice and gives its role. saved = false: note says why not; else note is "" or a sentence about the role.
+func (b *Bot) setMode(ctx context.Context, member *discordgo.Member, ranked bool) (saved bool, note string) {
 	if !b.cfg().RatingModes {
-		return StaleButtonText
+		return false, StaleButtonText
 	}
 	if err := b.store.SetMode(ctx, member.User.ID, ranked, b.now()); err != nil {
 		log.Printf("mode %s: %v", member.User.ID, err)
-		return "Couldn't save that. Try again."
+		return false, "Couldn't save that. Try again."
 	}
-	head := "**Saved.** It counts from your next match."
 	if !b.setModeRoles(ctx, member.User.ID, ranked) {
-		head += " The bot couldn't change your role (it needs Manage Roles); your choice counts anyway."
+		note = " Your role didn't change, but your choice counts."
 	}
-	return head
+	return true, note
 }
 
 // setModeRoles: user has the role of their choice, Ranked or Casual, and not the other one, in every server of the bot they are in

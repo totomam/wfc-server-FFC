@@ -71,20 +71,10 @@ func TestAPICommandsDeferFirst(t *testing.T) {
 	}
 }
 
-// Batch 16: /link's steps match the configuration and never show a broken channel mention. Batch 21: no main-server
-// line or invite in any server.
+// /link's steps: the code to add, and that this card itself says when it worked.
 func TestLinkStepsText(t *testing.T) {
-	main := &GuildConfig{GuildID: "m", Main: true, LinksChannel: "L", BattleChannel: "B"}
-	s := LinkStepsText(main, "Nate", "999100000123", true)
-	if !strings.Contains(s, "link message in <#L>") || !strings.Contains(s, HelpRef(HelpBattles)) || !strings.Contains(s, "999100 000123") {
-		t.Fatal(s)
-	}
-	if s := LinkStepsText(main, "Nate", "1", false); strings.Contains(s, "link message") || !strings.Contains(s, "/profile") {
-		t.Fatal("announce_links off still promises the link message:", s)
-	}
-	off := &GuildConfig{GuildID: "o"}
-	s = LinkStepsText(off, "Nate", "1", true)
-	if strings.Contains(s, "<#") || strings.Contains(s, "link message") || strings.Contains(strings.ToLower(s), "main") || !strings.Contains(s, "/profile") {
+	if s := LinkStepsText("Nate", "999100000123"); !strings.Contains(s, "999100 000123") || !strings.Contains(s, "This card then says you're linked.") ||
+		!strings.Contains(s, "**Check again**") || strings.Contains(s, "<#") {
 		t.Fatal(s)
 	}
 }
@@ -426,7 +416,7 @@ func TestRenderMismatchAndAgree(t *testing.T) {
 		!strings.HasPrefix(row.Components[1].(discordgo.Button).Label, "✓ Agree with TTTT") || len([]rune(row.Components[0].(discordgo.Button).Label)) > 80 {
 		t.Fatal(row.Components)
 	}
-	if s := MismatchText(ClaimB, ClaimDNF, sc(3, 2, 1), "<@111>", t0); !strings.Contains(s, "Yours: didn't finish · <@111>: you 2, them 3, 1 draw") {
+	if s := MismatchText(ClaimB, ClaimDNF, sc(3, 2, 1), "<@111>", t0, true); !strings.Contains(s, "Yours: didn't finish · <@111>: you 2, them 3, 1 draw") {
 		t.Fatal(s)
 	}
 }
@@ -450,10 +440,10 @@ func TestWaitingReports(t *testing.T) {
 		t.Fatal("final")
 	}
 	ms := []*Match{{ID: 12}, {ID: 13}}
-	if s := WaitingText(ms, map[int64]string{12: "https://discord.com/channels/g/c/m"}); s != "2 matches need your score: [#12](https://discord.com/channels/g/c/m) · #13" {
+	if s := WaitingText(ms, map[int64]string{12: "https://discord.com/channels/g/c/m"}); s != "2 matches need your answer: [#12](https://discord.com/channels/g/c/m) · #13" {
 		t.Fatal(s)
 	}
-	if WaitingText(nil, nil) != "" || !strings.Contains(WaitingText(ms[:1], nil), "1 match needs your score") {
+	if WaitingText(nil, nil) != "" || !strings.Contains(WaitingText(ms[:1], nil), "1 match needs your answer") {
 		t.Fatal("counts")
 	}
 	if r := (Report{LongWindow: true}); r.Window() != 48*time.Hour || (&Report{}).Window() != 24*time.Hour {

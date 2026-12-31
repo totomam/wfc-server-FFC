@@ -253,6 +253,9 @@ func matchStateText(m *Match) string {
 			}
 			return s
 		}
+		if m.Report.takenOut() {
+			return "final, doesn't count"
+		}
 		return "final, didn't finish"
 	}
 	return m.Report.State

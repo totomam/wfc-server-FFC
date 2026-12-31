@@ -21,8 +21,9 @@ const (
 	historyPer    = 10
 )
 
-// HistoryLine: one match from player who's side, e.g. "`#123` · <date> · vs @B · won 3–2".
-func HistoryLine(m *Match, who string) string {
+// HistoryLine: one match from player who's side, e.g. "`#123` · <date> · vs @B · won 3–2"; the number links to its post when link
+// is set.
+func HistoryLine(m *Match, who, link string) string {
 	opp := m.B
 	if m.B == who {
 		opp = m.A
@@ -37,7 +38,7 @@ func HistoryLine(m *Match, who string) string {
 	case StateWaiting:
 		what = "waiting for the second score"
 		if r.Mismatch() {
-			what = "you two gave different scores"
+			what = "the scores differ"
 		}
 	case StateDisputed:
 		what = "with the mods (the scores differ)"
@@ -45,13 +46,13 @@ func HistoryLine(m *Match, who string) string {
 			what = "with the mods (a player says the score is wrong)"
 		}
 	case StateExpired:
-		what = "nobody reported it (dropped)"
+		what = "dropped: nobody answered"
 	case StateVoid:
 		what = "cancelled by a mod"
 	case StateFinal:
 		if r.Outcome == ClaimDNF {
 			what = "didn't finish"
-			if r.ContestState != "" {
+			if m.Report.takenOut() {
 				what = "doesn't count"
 			}
 			break
@@ -79,19 +80,57 @@ func HistoryLine(m *Match, who string) string {
 	default:
 		what = r.State
 	}
-	return fmt.Sprintf("`#%d` · %s · vs %s · %s", m.ID, ts(m.StartedAt, "d"), mention(opp), what)
+	if r.ContestOpen() {
+		what += " · contested"
+	}
+	num := fmt.Sprintf("`#%d`", m.ID)
+	if link != "" {
+		num = fmt.Sprintf("[#%d](%s)", m.ID, link)
+	}
+	return fmt.Sprintf("%s · %s · vs %s · %s", num, ts(m.StartedAt, "d"), mention(opp), what)
 }
 
-// HistoryText: the lines of ms for player who, with a header; total = all their matches.
-func HistoryText(head string, ms []*Match, who string) string {
+// takenOut: the result doesn't count because a player contested it (and not because the battle broke off).
+func (r Report) takenOut() bool { return r.Outcome == ClaimDNF && r.ContestState != "" }
+
+// HistoryText: the lines of ms for player who, with a header; total = all their matches. links[match] = its post.
+func HistoryText(head string, ms []*Match, who string, links map[int64]string) string {
 	if len(ms) == 0 {
 		return head + "\nNo matches yet."
 	}
 	lines := []string{head}
 	for _, m := range ms {
-		lines = append(lines, HistoryLine(m, who))
+		lines = append(lines, HistoryLine(m, who, links[m.ID]))
 	}
-	return truncRunes(strings.Join(lines, "\n"), 1900)
+	return fitLines(strings.Join(lines, "\n"), 1900)
+}
+
+// fitLines: s without the last lines that don't fit in n characters (a cut link would show as raw text).
+func fitLines(s string, n int) string {
+	for len([]rune(s)) > n {
+		k := strings.LastIndex(s, "\n")
+		if k < 0 {
+			return truncRunes(s, n)
+		}
+		s = s[:k]
+	}
+	return s
+}
+
+// historyLinks: the posts of target's matches in ms that can still be contested or answered (the last 24 hours); older ones are
+// only read about.
+func (b *Bot) historyLinks(ctx context.Context, guildID, target string, ms []*Match) map[int64]string {
+	var fresh []*Match
+	for _, m := range ms {
+		at := m.Report.FinalAt
+		if at.IsZero() {
+			at = m.EndedAt
+		}
+		if m.Report.State != StateSkipped && b.now().Sub(at) < AutoDisputeWindow {
+			fresh = append(fresh, m)
+		}
+	}
+	return b.matchLinks(ctx, guildID, target, fresh)
 }
 
 // historyButton: "More matches" for page (1 = the matches after the first historyFirst).
@@ -101,8 +140,8 @@ func historyButton(target string, page int) []discordgo.MessageComponent {
 	}}}
 }
 
-// historyBlock: the first historyFirst matches of target for /profile and whether there are more.
-func (b *Bot) historyBlock(ctx context.Context, target string) (string, bool) {
+// historyBlock: the first historyFirst matches of target for /profile and My matches, and whether there are more.
+func (b *Bot) historyBlock(ctx context.Context, guildID, target string) (string, bool) {
 	ms, total, err := b.store.HistoryPage(ctx, target, 0, historyFirst)
 	if err != nil {
 		log.Printf("history %s: %v", target, err)
@@ -114,7 +153,7 @@ func (b *Bot) historyBlock(ctx context.Context, target string) (string, bool) {
 	} else if l := CasualRecordLine(r); l != "" {
 		head = l + "\n" + head
 	}
-	return HistoryText(head, ms, target), total > historyFirst
+	return HistoryText(head, ms, target, b.historyLinks(ctx, guildID, target, ms)), total > historyFirst
 }
 
 // onHistoryButton: the next page of a player's matches, privately; only that player or a mod.
@@ -150,7 +189,7 @@ func (b *Bot) onHistoryButton(i *discordgo.InteractionCreate, g *GuildConfig, cu
 	if len(ms) == 0 {
 		head = fmt.Sprintf("**Matches of %s**", escapeName(b.displayName(g.GuildID, target)))
 	}
-	text := HistoryText(head, ms, target)
+	text := HistoryText(head, ms, target, b.historyLinks(ctx, g.GuildID, target, ms))
 	comps := []discordgo.MessageComponent{}
 	if off+len(ms) < total {
 		comps = historyButton(target, page+1)

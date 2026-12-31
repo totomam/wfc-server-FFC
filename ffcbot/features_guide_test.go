@@ -359,7 +359,7 @@ func TestCorrectedConnectionTexts(t *testing.T) {
 			t.Error(s)
 		}
 	}
-	if s := DNSSection("errors", "", "", "@totomam"); !strings.HasPrefix(s, "**Other errors**\nAny other code: `/help error:<code>`\n") {
+	if s := DNSSection("errors", "", "", "@totomam"); !strings.HasPrefix(s, "**Other errors**\nAny other code: select **I have an error code**\n") {
 		t.Error(s)
 	}
 	if s := DNSSection("3ds", "", "", ""); !strings.HasSuffix(s, "set Auto-obtain DNS back to Yes for other online use.") {

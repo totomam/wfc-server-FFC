@@ -85,8 +85,8 @@ func TestRankedRolesPostgres(t *testing.T) {
 		}
 	}
 	rd.take()
-	if head := b.setMode(ctx, member("111"), true); strings.Contains(head, "couldn't") {
-		t.Fatal(head)
+	if saved, note := b.setMode(ctx, member("111"), true); !saved || note != "" {
+		t.Fatal(note)
 	}
 	out := sentText(rd.take())
 	each("POST /api/v9/guilds/G/roles ", out)
@@ -192,9 +192,9 @@ func TestRankedRoleFailsPostgres(t *testing.T) {
 		if err := s.SetMode(ctx, "111", false, b.now()); err != nil {
 			t.Fatal(err)
 		}
-		head := b.setMode(ctx, member("111"), true)
-		if !strings.Contains(head, "**Saved.**") || !strings.Contains(head, "your choice counts anyway") {
-			t.Errorf("%s: %s", step, head)
+		saved, note := b.setMode(ctx, member("111"), true)
+		if !saved || !strings.Contains(note, "your choice counts") {
+			t.Errorf("%s: %s", step, note)
 		}
 		if r, err := s.RankedAt(ctx, "111", b.now()); err != nil || !r {
 			t.Errorf("%s: not saved: %v %v", step, r, err)
@@ -202,7 +202,8 @@ func TestRankedRoleFailsPostgres(t *testing.T) {
 	}
 }
 
-// The panel's Ranked or Casual button: only while the modes are on; its card says the choice and has both buttons.
+// The panel's Ranked or Casual button: only while the modes are on; its card says the choice and has the button for the other one,
+// which answers with this card and not with the settings.
 func TestModeCardAndPanel(t *testing.T) {
 	b := &Bot{now: time.Now}
 	b.cfgp.Store(&Config{})
@@ -217,10 +218,13 @@ func TestModeCardAndPanel(t *testing.T) {
 		}
 	}
 	for _, ranked := range []bool{true, false} {
-		text, comps := ModeCard(ranked, "5")
+		text, comps := ModeCard(ranked, "")
 		raw, _ := json.Marshal(comps)
-		if now := map[bool]string{true: "Ranked", false: "Casual"}[ranked]; !strings.HasPrefix(text, "**You're "+now+" now.**") ||
-			!strings.Contains(string(raw), "Stay "+now) || !strings.Contains(string(raw), settingsID("ranked", "5")) || !strings.Contains(string(raw), settingsID("casual", "5")) {
+		now, other := "Ranked", "casual"
+		if !ranked {
+			now, other = "Casual", "ranked"
+		}
+		if !strings.HasPrefix(text, "**You're "+now+" now.**") || strings.Count(string(raw), "custom_id") != 1 || !strings.Contains(string(raw), `"ux:p:mode:`+other+`"`) {
 			t.Error(text, string(raw))
 		}
 	}

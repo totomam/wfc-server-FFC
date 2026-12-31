@@ -5,7 +5,6 @@ import (
 	"errors"
 	"log"
 	"net/http"
-	"slices"
 	"time"
 
 	"github.com/bwmarrin/discordgo"
@@ -44,7 +43,7 @@ func PanelMessageSeason(statusLine string, s Season) *discordgo.MessageSend {
 	// Linking needs a friend code the server has seen, so connecting is step 1.
 	// Batch 53 (wording audit W1): step 2 names the key step (adding the bot's code); "friend" suggested they must
 	// already be friends.
-	desc := "1. Connect the game to our server once: **Help…** → **Connection help**\n" +
+	desc := "1. Connect the game to our server once: **Connection help**\n" +
 		"2. Select **Link my game**. Add the code it gives you in the game, then go online\n" +
 		"3. Battle a linked player. The score shows by itself"
 	if statusLine != "" {
@@ -73,6 +72,7 @@ func PanelMessageSeason(statusLine string, s Season) *discordgo.MessageSend {
 				btn("Leaderboard", "lb", discordgo.SecondaryButton),
 				btn("My settings", "set", discordgo.SecondaryButton),
 			}},
+			discordgo.ActionsRow{Components: []discordgo.MessageComponent{HelpButton(HelpConnection)}},
 			HelpMenu(""),
 		},
 		AllowedMentions: noMentions(),
@@ -84,9 +84,7 @@ func (b *Bot) panelMessage(statusLine string) *discordgo.MessageSend {
 	m := PanelMessageSeason(statusLine, b.cfg().SeasonRule().At(b.now()))
 	m.Embeds[0].Description = b.modesText(m.Embeds[0].Description)
 	if b.cfg().RatingModes { // batch 198: the choice in plain sight, above the help menu
-		row := discordgo.ActionsRow{Components: []discordgo.MessageComponent{
-			discordgo.Button{Label: "Ranked or Casual", Style: discordgo.PrimaryButton, CustomID: uxPrefix + "p:mode"}}}
-		m.Components = slices.Insert(m.Components, len(m.Components)-1, discordgo.MessageComponent(row))
+		m.Components[len(m.Components)-2] = discordgo.ActionsRow{Components: []discordgo.MessageComponent{HelpButton(HelpConnection), rankedOrCasualButton()}}
 	}
 	return m
 }
@@ -135,10 +133,11 @@ func (b *Bot) onPanelButton(i *discordgo.InteractionCreate, g *GuildConfig, act 
 			b.editReply(i, "The game server didn't answer. Try again in a minute.")
 			return
 		}
-		text, _ := CodeText(ps, "")
 		if len(ps) == 0 {
-			text = "No game linked yet. Select **Link my game** first."
+			b.editReplyComps(i, LinkFirstText("select **My friend code** again"), linkFirstButtons())
+			return
 		}
+		text, _ := CodeText(ps, "")
 		b.editReply(i, text)
 	case "conn": // old posts
 		b.openHelp(i, g, HelpConnection)
@@ -150,6 +149,8 @@ func (b *Bot) onPanelButton(i *discordgo.InteractionCreate, g *GuildConfig, act 
 		b.showBoardPrivately(i, g)
 	case "mode": // batch 198: modes.go
 		b.showModeCard(i)
+	case "mode:ranked", "mode:casual": // batch 198: the choice on that card
+		b.pickMode(i, act == "mode:ranked")
 	case "set": // batch 56 (U1): the settings card
 		b.showSettingsCard(i, g)
 	case "lb": // batch 29: the leaderboard, privately (the leaderboard channel is gone from the default layout)
@@ -244,7 +245,7 @@ func (b *Bot) panelSetupLine(g *GuildConfig) string {
 	ctx, cancel := b.ctx()
 	defer cancel()
 	if ch, _ := store.Meta(ctx, metaPanelChannel+g.GuildID); ch != "" {
-		return "\nGet-started panel: <#" + ch + ">"
+		return "\nGet started panel: <#" + ch + ">"
 	}
-	return "\nGet-started panel: not set"
+	return "\nGet started panel: not set"
 }

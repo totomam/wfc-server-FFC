@@ -40,8 +40,7 @@ func TestBatch20ShortHelp(t *testing.T) {
 	check("panel", PanelMessage("12 online · 3 battling").Embeds[0].Description, 5, 300)
 	rb, _, _ := ReadBack("123456789012")
 	check("read-back", rb, 5, 300)
-	main := &GuildConfig{GuildID: "m", Main: true, LinksChannel: "L", BattleChannel: "B"}
-	check("link steps", LinkStepsText(main, "Nate", "999100000123", true), 8, 600)
+	check("link steps", LinkStepsText("Nate", "999100000123"), 8, 600)
 }
 
 // Each rule is explained in one topic only (batch 20 rule 3).
@@ -54,7 +53,6 @@ func TestBatch20OneHome(t *testing.T) {
 		"36 XP":                 HelpLevels,
 		"never** change":        HelpTournaments,
 		"I want to battle":      HelpFinding,
-		"/help error:<code>":    HelpConnection,
 		"Auto-obtain DNS":       HelpConnection, // batch 29: /dns folded into the connection topic
 		"never DMs":             HelpData,
 		"/settings home_server": HelpBattles,  // batch 21

@@ -128,7 +128,7 @@ func TestBatch44AgreeScoreAndTier(t *testing.T) {
 	}
 	long := strings.Repeat("W", 30)
 	for _, both := range []bool{false, true} {
-		l := AgreeLabel(tc(20, 19, 18, "S+"), long, long, long, both)
+		l := AgreeLabel(tc(20, 19, 18, "S+"), long, long, long, both, false)
 		if utf8.RuneCountInString(l) > 80 || !strings.HasSuffix(l, " · S+ tier") {
 			t.Fatal(l)
 		}
@@ -176,7 +176,7 @@ func TestBatch44TierMismatchDecide(t *testing.T) {
 		!strings.Contains(s, "<@1> 3–1 <@2> (A tier)") || !strings.Contains(s, "<@1> 3–1 <@2> (no tier)") {
 		t.Fatal(s)
 	}
-	if s := MismatchText(ClaimB, r.ClaimB, r.ClaimA, "<@1>", t0); !strings.Contains(s, "Your tier doesn't match <@1>'s.") ||
+	if s := MismatchText(ClaimB, r.ClaimB, r.ClaimA, "<@1>", t0, true); !strings.Contains(s, "Your tier doesn't match <@1>'s.") ||
 		!strings.Contains(s, "you 1, them 3 (no tier)") || !strings.Contains(s, "you 1, them 3 (A tier)") {
 		t.Fatal(s)
 	}
@@ -393,7 +393,7 @@ func TestBatch44LeaderboardTierOption(t *testing.T) {
 			}
 		}
 	}
-	if opt == nil || len(opt.Choices) != 9 || opt.Choices[0].Name != "Combined" || opt.Choices[0].Value != boardCombined ||
+	if opt == nil || len(opt.Choices) != 9 || opt.Choices[0].Name != "All tiers" || opt.Choices[0].Value != boardCombined ||
 		opt.Choices[3].Value != "A" || opt.Choices[3].Name != "A tier" {
 		t.Fatalf("%+v", opt)
 	}
@@ -402,18 +402,18 @@ func TestBatch44LeaderboardTierOption(t *testing.T) {
 	q := BoardQuery{Scope: scopeAll, Sort: SortRating, Page: 1, Owner: "9", Tier: "A"}
 	text := BoardText(d, q, "2")
 	for _, w := range []string{"**FFC leaderboard · A tier** · rating · W–L–D", "1. Nate · 1032 · 4–1–0", "You are #2.",
-		"-# To get on this board: rated A tier matches vs 5 different players."} {
+		"-# To get on this leaderboard: rated A tier matches vs 5 different players."} {
 		if !strings.Contains(text, w) {
 			t.Fatalf("%q missing:\n%s", w, text)
 		}
 	}
-	if s := BoardText(BoardData{}, q, ""); !strings.Contains(s, "Nobody on the A tier board yet") {
+	if s := BoardText(BoardData{}, q, ""); !strings.Contains(s, "Nobody on the A tier leaderboard yet") {
 		t.Fatal(s)
 	}
 	if s := BoardText(d, BoardQuery{Scope: scopeAll, Sort: SortRating, Page: 1, Owner: "9"}, ""); !strings.HasPrefix(s, "**FFC leaderboard** ·") {
 		t.Fatal(s)
 	}
-	comps := BoardComponents(q, 2)
+	comps := BoardComponents(q, 45)
 	me := comps[0].(discordgo.ActionsRow).Components[2].(discordgo.Button).CustomID
 	if me != "ux:lb:g:r:1:9:me:A" {
 		t.Fatal(me)
@@ -425,7 +425,7 @@ func TestBatch44LeaderboardTierOption(t *testing.T) {
 		t.Fatal(sel.CustomID)
 	}
 	// Combined: the ids are as before batch 44 (old messages keep working).
-	if id := BoardComponents(BoardQuery{Scope: scopeAll, Sort: SortRating, Page: 1, Owner: "9"}, 2)[0].(discordgo.ActionsRow).Components[2].(discordgo.Button).CustomID; id != "ux:lb:g:r:1:9:me" {
+	if id := BoardComponents(BoardQuery{Scope: scopeAll, Sort: SortRating, Page: 1, Owner: "9"}, 45)[0].(discordgo.ActionsRow).Components[2].(discordgo.Button).CustomID; id != "ux:lb:g:r:1:9:me" {
 		t.Fatal(id)
 	}
 	if got, _, ok := ParseBoardButton("ux:lb:g:r:1:9:me"); !ok || got.Tier != "" {

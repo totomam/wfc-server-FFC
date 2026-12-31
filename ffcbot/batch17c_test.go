@@ -509,7 +509,7 @@ func TestDashboardTexts(t *testing.T) {
 	for _, want := range []string{"**Mod dashboard · 34 things need you**", "**Scores to decide**", "… and 20 more", "· waiting over 2 days",
 		"**Tournament sets to decide**", "Cup: Nate vs Tyra · tied 2–2", "**Neither player showed up**",
 		"**Suspicious matches**", "2 pairs played each other unusually often", "1 player gave many scores within minutes",
-		"Nate says the modded ROM score vs Tyra is wrong · <t:1797084000:R>", "Nate and Tyra gave different scores · <t:1797105600:R>"} {
+		"Nate says the game score vs Tyra is wrong · <t:1797084000:R>", "Nate and Tyra gave different scores · <t:1797105600:R>"} {
 		if !strings.Contains(text, want) {
 			t.Fatal(want, "\n", text)
 		}
@@ -539,7 +539,7 @@ func TestDashboardTexts(t *testing.T) {
 
 func TestDataPolicy(t *testing.T) {
 	p := DataPolicyText()
-	for _, want := range []string{"15 minutes", "after 1 year", "login history 2 years", "/ffc/privacy", "device IDs kept", "ownership checks**: kept", "/settings forget_me", "can't read it", "never sends any", "IP addresses",
+	for _, want := range []string{"15 minutes", "after 1 year", "login history 2 years", "/ffc/privacy", "device IDs kept", "ownership checks**: kept", "after **Delete my data…**", "can't read it", "never sends any", "IP addresses",
 		"Playtime", "Restore requests", "mod log", "(deleted player)"} {
 		if !strings.Contains(p, want) {
 			t.Fatal(want)

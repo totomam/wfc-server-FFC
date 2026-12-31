@@ -66,6 +66,8 @@ type Bot struct {
 
 	noPace bool // tests: no pause between the edits of a bulk re-render (features.go pace)
 
+	linkCards linkCards // batch 198: the cards with a link code (linkcard.go)
+
 	cool   cooldowns   // batch 16: per-user cooldowns on public answers (cooldown.go)
 	ux     uxState     // batch 17a: player UX (ux.go)
 	b17    social17b   // batch 17b: social features (hooks17b.go)
@@ -128,7 +130,7 @@ var commands = []*discordgo.ApplicationCommand{
 	{Name: "code", Description: "Show your in-game friend code(s)", Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionString, Name: "name", Description: "Which in-game name (if you linked more than one)", Autocomplete: true},
 	}},
-	{Name: "crosscode", Description: "Your friend code for a friend with the other version (US or Japanese)"},
+	{Name: "crosscode", Description: "Your friend code for a friend with the other game (US or Japanese)"},
 	// Batch 29: /profile absorbs /h2h (player, versus) and /reports (your waiting matches with Report buttons).
 	{Name: "profile", Description: "Your card, or a player's (with your record vs them)", Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionUser, Name: "player", Description: "A player: their card and your record against them"},
@@ -138,7 +140,7 @@ var commands = []*discordgo.ApplicationCommand{
 		{Type: discordgo.ApplicationCommandOptionString, Name: "scope", Description: "Everyone (default) or only this server's members",
 			Choices: []*discordgo.ApplicationCommandOptionChoice{{Name: "Everyone", Value: "global"}, {Name: "This server", Value: "here"}}},
 		{Type: discordgo.ApplicationCommandOptionInteger, Name: "page", Description: "Page (20 players each)", MinValue: ptrF(1)},
-		{Type: discordgo.ApplicationCommandOptionString, Name: "tier", Description: "Combined (default) or one tier's board",
+		{Type: discordgo.ApplicationCommandOptionString, Name: "tier", Description: "All tiers, or only one",
 			Choices: leaderboardTierChoices()}, // batch 44
 	}},
 	helpCommand,
@@ -317,10 +319,18 @@ func (b *Bot) editReplyComps(i *discordgo.InteractionCreate, text string, comps 
 // replyPrivateAfterPublicDefer: a command deferred publicly (its normal answer is public) but has to answer privately
 // (an error): the public "thinking" answer is deleted and the text goes in an ephemeral followup.
 func (b *Bot) replyPrivateAfterPublicDefer(i *discordgo.InteractionCreate, text string) {
+	b.replyPrivateAfterPublicDeferComps(i, text, nil)
+}
+
+func (b *Bot) replyPrivateAfterPublicDeferComps(i *discordgo.InteractionCreate, text string, comps []discordgo.MessageComponent) {
 	if err := b.s.InteractionResponseDelete(i.Interaction); err != nil {
 		log.Printf("delete deferred answer: %v", err)
 	}
-	b.followup(i, text)
+	if comps == nil {
+		b.followup(i, text)
+		return
+	}
+	b.followupComps(i, text, comps)
 }
 
 // Commands that call the game API answer within Discord's 3 s by deferring FIRST (ephemeral when the answer is
@@ -532,31 +542,21 @@ func (b *Bot) answerAfterPanic(i *discordgo.InteractionCreate) {
 
 var linkErrors = map[string]string{
 	"bad_friend_code":         "That isn't a valid friend code. Type your own 12 digits from the game, like 123456 789012.",
-	"unknown_profile":         "This server hasn't seen that friend code online yet. Connect once (`/help` → **Connection help**), then try again.",
+	"unknown_profile":         "Our game server hasn't seen this code yet. Is it right? Then go online in the game once and select **Try again**.",
 	"linked_to_other_account": "That game is already linked to another Discord account. If it's yours, ask a mod: they can move it.", // batch 54: /mod bot transfer
 	"too_many_requests":       "That's too many link codes for now. Add one you already have, or try again in 15 minutes. Still not working? Try tomorrow, or ask a mod.",
 	"no_free_challenge":       "Linking is down right now. Please tell @totomam.",
 	"bad_discord_id":          "Linking is down right now. Please tell @totomam.",
 }
 
-// LinkStepsText: the private /link answer. Step 3 matches the configuration (batch 16): the link post only exists when
-// announce_links is on and this server has a links channel; otherwise the player checks /profile. The battle channel
-// named is this server's when it has one (never a broken "<#>"). Batch 21: no main-server line; the server where a
-// player links becomes their home server (where reports ping them).
-func LinkStepsText(g *GuildConfig, name, code string, announce bool) string {
-	// Batch 53 (wording audit W4, W5): 5 lines; the old step 3 is folded into step 2. Which battles count is in
-	// /help Battles and reports (the battle post's channel there too).
-	done := "check `/profile`: it shows your game."
-	if announce && g.LinksChannel != "" {
-		done = "watch for the link message in <#" + g.LinksChannel + ">."
-	}
+// LinkStepsText: the private card with the link code. It turns into the "linked" answer by itself (linkcard.go).
+func LinkStepsText(name, code string) string {
 	return fmt.Sprintf("**Link %s: do this within 15 minutes**\n"+
 		"1. In the game, add this friend code to your friend roster:\n"+
 		"# %s\n"+
-		"2. Go online from the Wi-Fi menu (no need to battle). In about a minute, %s\n"+
-		"-# Never add a link code someone else sends you: it would link your game to them. Too late? Select **New code**. "+ // batch 36 (red team)
-		"You can delete this friend afterwards. Battles: %s.",
-		escapeName(name), fmtFC(code), done, HelpRef(HelpBattles))
+		"2. Go online from the Wi-Fi menu (no need to battle). This card then says you're linked. If not, select **Check again**.\n"+
+		"-# Never add a link code from somebody else: it links your game to them. You can delete this friend afterwards.", // batch 36 (red team)
+		escapeName(name), fmtFC(code))
 }
 
 // pickProfile: the profile matching friendCode, or the only one when friendCode is empty.
@@ -598,7 +598,8 @@ func (b *Bot) cmdUnlink(i *discordgo.InteractionCreate, opts []*discordgo.Applic
 		b.editReply(i, msg)
 		return
 	}
-	b.editReply(i, b.unlinkProfile(ctx, user, p, len(ps))) // batch 56: shared with the settings card (players56.go)
+	text, comps := unlinkOwnPrompt(*p, user, len(ps)) // batch 198: the command asks first, as the settings card does (players56.go)
+	b.editReplyComps(i, text, comps)
 }
 
 // unlinkAll: the friend_code value of "All their games" in the /mod unlink-player list (batch 55, U26).
@@ -1359,7 +1360,7 @@ func (b *Bot) onReportButton(i *discordgo.InteractionCreate, customID string) {
 			}
 			return claim
 		}) {
-			b.followup(i, "Thanks! It's final now.")
+			b.followup(i, "It's final now.")
 		} else if changed {
 			b.followup(i, "Their answer changed in the meantime. Nothing was saved for you. Look at the post again.")
 		}
@@ -1401,7 +1402,7 @@ func NotYourMatchText(m *Match) string {
 
 // StaleButtonText (batch 52, bot audit B13/M14): the answer to a button or form whose id the bot can't read (an old
 // message, or a forged id); it was no answer at all ("This interaction failed").
-const StaleButtonText = "This button is out of date."
+const StaleButtonText = "This button is too old. Use a newer post, or open it again."
 
 // StaleCardText (batch 52, bot audit M14): a who-won card whose tier isn't offered any more.
 const StaleCardText = "This card is out of date. Select **Report score** again."
@@ -1453,7 +1454,7 @@ func (b *Bot) answerReply(ctx context.Context, id int64, side, saved string) (st
 		discordgo.Button{Label: "Fix mine", Style: discordgo.PrimaryButton, CustomID: "rep:" + ids + ":fix"},
 		discordgo.Button{Label: "Send to mods", Style: discordgo.DangerButton, CustomID: "rep:" + ids + ":mods"},
 	}
-	text := MismatchText(side, mine, theirs, mention(other), r.FirstAt.Add(r.Window()))
+	text := MismatchText(side, mine, theirs, mention(other), r.FirstAt.Add(r.Window()), m.TID == 0)
 	if claim, ok := ServerClaim(m, ClaimTier(mine)); ok {
 		text = "**The game server saw: " + saysText(side, claim) + ".**\n" + text
 		if offered(m, claim) {
@@ -1463,8 +1464,9 @@ func (b *Bot) answerReply(ctx context.Context, id int64, side, saved string) (st
 	return text, []discordgo.MessageComponent{discordgo.ActionsRow{Components: row}}
 }
 
-// MismatchText: the private note to a player whose answer doesn't match the other's (scores from their side).
-func MismatchText(side, mine, theirs, otherName string, decideAt time.Time) string {
+// MismatchText: the private note to a player whose answer doesn't match the other's (scores from their side). winnerOnly: an answer
+// can say only who won (onlyWinner; not in a tournament set).
+func MismatchText(side, mine, theirs, otherName string, decideAt time.Time, winnerOnly bool) string {
 	// Batch 20: the action first; the deadline last. Batch 53 (wording audit W37): "Sure?" and "No change" were
 	// ambiguous; each choice says when to use it.
 	head, act := "**Your answer doesn't match "+otherName+"'s.**", "Yours is wrong? Select **Fix mine**."
@@ -1477,13 +1479,16 @@ func MismatchText(side, mine, theirs, otherName string, decideAt time.Time) stri
 		act = "Theirs is right? Select " + iconText("ui_check", "**Agree**") + " on the post. Yours is wrong? Select **Fix mine**."
 	}
 	return fmt.Sprintf("%s\n• Yours: %s · %s: %s\n%s\nSure you're right? Select **Send to mods**.\n-# If nothing changes, a mod decides %s.",
-		head, claimFromSideVs(side, mine, theirs), otherName, claimFromSideVs(side, theirs, mine), act, ts(decideAt, "R"))
+		head, claimFromSideVs(side, mine, theirs, winnerOnly), otherName, claimFromSideVs(side, theirs, mine, winnerOnly), act, ts(decideAt, "R"))
 }
 
 // claimFromSideVs is claimFromSide with the tier (batch 44): "you 3, them 1 (A tier)"; "(no tier)" when only the
 // other claim has one.
-func claimFromSideVs(side, claim, other string) string {
+func claimFromSideVs(side, claim, other string, winnerOnly bool) string {
 	t := claimFromSide(side, claim)
+	if sc, ok := ParseClaim(claim); ok && winnerOnly && sc.Total() == 1 {
+		t = answerSays(side, ClaimWithTier(claim, ""))
+	}
 	if _, ok := ParseClaim(claim); ok {
 		t += tierNote(claim, other)
 	}
@@ -2074,24 +2079,32 @@ func (b *Bot) pollLinks() {
 			}
 			b.giveLinkedRole(ctx, r.DiscordID) // batch 17a: linkedrole.go
 			b.giveModeRoles(ctx, r.DiscordID)  // batch 198: modes.go
+			post := linkPostNone
 			if b.cfg().AnnounceLinks {
-				b.announceLink(ctx, r)
+				post = b.announceLink(ctx, r)
 			}
+			if err := b.store.SetLinkPost(ctx, r.RequestID, post); err != nil {
+				log.Printf("link request %d: save post: %v", r.RequestID, err)
+			}
+			b.turnLinkCard(ctx, r, true)
 		default:
 			b.event(ctx, EventLinkExpired, 0, r.GuildID)
+			b.turnLinkCard(ctx, r, false)
 		}
 	}
 }
 
-func (b *Bot) announceLink(ctx context.Context, r LinkRequest) {
+// announceLink posts the link and returns the post ("channel/message", linkPostNone, "" = it may be there).
+func (b *Bot) announceLink(ctx context.Context, r LinkRequest) (post string) {
 	g := b.guild(r.GuildID)
+	post = linkPostNone
 	if g == nil || g.LinksChannel == "" {
-		return
+		return post
 	}
 	ps, err := b.api.Profiles(ctx, r.DiscordID)
 	if err != nil {
 		log.Printf("link announce of %s (request %d): profiles: %v; not posted", r.DiscordID, r.RequestID, err) // batch 31
-		return
+		return post
 	}
 	found := false
 	for _, p := range ps {
@@ -2106,16 +2119,20 @@ func (b *Bot) announceLink(ctx context.Context, r LinkRequest) {
 				text += " Find a battle on the board in <#" + lfb + ">."
 			}
 		}
-		if _, err := b.postMessage(g.LinksChannel, &discordgo.MessageSend{
+		msg, err := b.postMessage(g.LinksChannel, &discordgo.MessageSend{
 			Content: text, AllowedMentions: &discordgo.MessageAllowedMentions{Users: []string{r.DiscordID}},
 			Components: LinkedNextButtons(b.cfg().RatingModes), // batch 56 (P46): what next, for the new player (anyone's press is private)
-		}); err != nil {
+		})
+		if post = ""; err != nil {
 			log.Printf("link announce: %v", err)
+		} else if msg != nil && msg.ID != "" {
+			post = g.LinksChannel + "/" + msg.ID
 		}
 	}
 	if !found {
 		log.Printf("link announce of %s (request %d): profile %d isn't linked to them any more; not posted", r.DiscordID, r.RequestID, r.ProfileID)
 	}
+	return post
 }
 
 // linkedPlayers: every Discord account with a linked profile.
@@ -2457,7 +2474,7 @@ func fmtFC(code string) string {
 // in-game name matches ign (case-insensitive). ok=false means nothing matched (text explains, shown privately).
 func CodeText(ps []Profile, ign string) (string, bool) {
 	if len(ps) == 0 {
-		return "No game linked yet. Use `/link` with your friend code first.", false
+		return LinkFirstText("use `/code` again"), false // with linkFirstButtons
 	}
 	sel := ps
 	if q := strings.TrimSpace(ign); q != "" {
@@ -2500,10 +2517,14 @@ func (b *Bot) cmdCode(i *discordgo.InteractionCreate, opts []*discordgo.Applicat
 		if w != "" {
 			text += "\n" + w
 		}
+		if len(ps) == 0 {
+			b.replyPrivateAfterPublicDeferComps(i, text, linkFirstButtons())
+			return
+		}
 		b.replyPrivateAfterPublicDefer(i, text)
 		return
 	}
-	b.editReply(i, text+"\n-# Friend has the other version (US or Japanese)? `/crosscode`")
+	b.editReply(i, text+"\n-# Friend has the other game (US or Japanese)? `/crosscode`")
 	if w != "" {
 		b.followup(i, w)
 	}

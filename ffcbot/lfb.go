@@ -71,7 +71,7 @@ func LFBBoardTextBusy(es []LFBEntry, names map[string]string, online int, busy s
 		sb.WriteString("Online count unavailable right now\n")
 	}
 	if len(es) == 0 {
-		sb.WriteString("Nobody is looking. Select **I want to battle** to be the first!\n" + battleBotLine + "\n")
+		sb.WriteString("Nobody is looking. Select **I want to battle** to be the first.\n" + battleBotLine + "\n")
 		if l := LFBBusyLine(busy); l != "" {
 			sb.WriteString(l + "\n")
 		}
@@ -142,17 +142,18 @@ func LFBButtons(pings bool) []discordgo.MessageComponent {
 // picked, "" = any). The name and the tier are escaped: no user mention can get in.
 func LFBPingText(name, roleID, tier string) string { return LFBPingTextAt(name, roleID, tier, "") }
 
-// LFBPingTextAt is LFBPingText with a link to the board message (batch 53, wording audit W74; "" = no link).
+// LFBPingTextAt is LFBPingText with a link to the board, for a player who can't be challenged (batch 53, wording audit W74; "" = no
+// link: the ping has a **Challenge** button).
 func LFBPingTextAt(name, roleID, tier, boardLink string) string {
 	t := ""
 	if tier != "" {
 		t = " (" + escapeName(tier) + ")"
 	}
-	where := "friend code on the board"
+	where := ""
 	if boardLink != "" {
-		where = "friend code: [on the board](<" + boardLink + ">)"
+		where = " · friend code: [on the board](<" + boardLink + ">)"
 	}
-	return fmt.Sprintf("**%s** wants to battle%s! <@&%s> · %s", escapeName(name), t, roleID, where)
+	return fmt.Sprintf("**%s** wants to battle%s. <@&%s>%s", escapeName(name), t, roleID, where)
 }
 
 // LFBTierText: the stored tier of a tier_labels entry ("A" -> "A tier").
@@ -161,9 +162,10 @@ func LFBTierText(label string) string { return label + " tier" }
 // SanitizeLFBTier: the "Other…" text as stored: no mentions, no markdown, one line, trimmed, at most 40 characters.
 func SanitizeLFBTier(s string) string { return plainText(s, "@<>`*_~|#[]()\\", lfbTierMax) }
 
-// LFBTierSelect: the tier select for profile pid; current = the tier of their entry ("" = any or not listed).
-func LFBTierSelect(labels []string, pid uint32, current string) []discordgo.MessageComponent {
-	opts := []discordgo.SelectMenuOption{{Label: "Any tier", Value: lfbTierAny, Default: current == ""}}
+// LFBTierSelect: the tier select for profile pid; current = the tier of their entry ("" = any). Only a listed player's tier is marked:
+// Discord sends nothing when the marked entry is picked again.
+func LFBTierSelect(labels []string, pid uint32, current string, listed bool) []discordgo.MessageComponent {
+	opts := []discordgo.SelectMenuOption{{Label: "Any tier", Value: lfbTierAny, Default: listed && current == ""}}
 	other := current != ""
 	for _, l := range labels {
 		t := LFBTierText(l)
@@ -363,7 +365,7 @@ func (b *Bot) lfbPublish(ctx context.Context, g *GuildConfig, ch, text string, c
 // in a server that pings, makes sure the ping role exists. Returns the /setup reply line.
 func (b *Bot) lfbSetup(g *GuildConfig, ch string) string {
 	if ch == "" {
-		return "Looking-for-battle board: pick a text channel."
+		return "Looking for a battle board: pick a text channel."
 	}
 	ctx, cancel := b.ctx()
 	defer cancel()
@@ -371,7 +373,7 @@ func (b *Bot) lfbSetup(g *GuildConfig, ch string) string {
 	oldMsg, _ := b.store.Meta(ctx, "lfb_msg:"+g.GuildID)
 	if oldCh != ch {
 		if err := b.store.SetMeta(ctx, "lfb_channel:"+g.GuildID, ch); err != nil {
-			return "Looking-for-battle board: couldn't save that. Try again."
+			return "Looking for a battle board: couldn't save that. Try again."
 		}
 		b.stickyChannelsChanged() // batch 52 (bot audit UX-14)
 		_ = b.store.SetMeta(ctx, "lfb_msg:"+g.GuildID, "")
@@ -384,7 +386,7 @@ func (b *Bot) lfbSetup(g *GuildConfig, ch string) string {
 	delete(b.b17.shown, g.GuildID)
 	b.b17.mu.Unlock()
 	b.b17.refreshMu.Unlock()
-	line := "Looking-for-battle board: <#" + ch + ">"
+	line := "Looking for a battle board: <#" + ch + ">"
 	if b.cfg().LFBPings(g) {
 		if role := b.lfbRole(ctx, g.GuildID, true); role != "" {
 			line += " · pings <@&" + role + "> at most every 15 minutes (players turn it on with **Battle pings**). No ping arrives? Give me **Mention @everyone, @here, and All Roles** there"
@@ -488,6 +490,8 @@ func (b *Bot) lfbPing(ctx context.Context, user, tier string) (broken bool) {
 	b.b17.pingMu.Lock()
 	defer b.b17.pingMu.Unlock()
 	now := b.now()
+	st, err := b.store.Settings(ctx, user)
+	noChallenge := err != nil || st.HideBoard // challengeCheck refuses them: the ping links to the board instead
 	for _, g := range b.guildList() {
 		g := g
 		if !b.cfg().LFBPings(&g) {
@@ -509,11 +513,15 @@ func (b *Bot) lfbPing(ctx context.Context, user, tier string) (broken bool) {
 			b.pingWarn(ctx, g.GuildID, "Battle pings: the battle-ping role is gone, so nobody was pinged. Run `/mod setup channels lfb_channel` again (the bot needs **Manage Roles**).")
 			continue
 		}
-		link := ""
+		link, name := "", b.displayName(g.GuildID, user)
 		if msgID, _ := b.store.Meta(ctx, "lfb_msg:"+g.GuildID); digitsOnly(msgID) {
 			link = "https://discord.com/channels/" + g.GuildID + "/" + ch // the channel: the board is posted again below new messages
 		}
-		if _, err := b.postMessage(ch, &discordgo.MessageSend{Content: LFBPingTextAt(b.displayName(g.GuildID, user), role, tier, link),
+		var comps []discordgo.MessageComponent
+		if !noChallenge {
+			link, comps = "", buttonRow(ChallengePlayerButton(user, name))
+		}
+		if _, err := b.postMessage(ch, &discordgo.MessageSend{Content: LFBPingTextAt(name, role, tier, link), Components: comps,
 			AllowedMentions: &discordgo.MessageAllowedMentions{Roles: []string{role}}}); err != nil {
 			log.Printf("lfb ping in %s: %v", g.GuildID, err)
 			broken = true
@@ -556,8 +564,8 @@ func (b *Bot) onLFBButton(i *discordgo.InteractionCreate, g *GuildConfig, id str
 		case 0:
 			b.editReplyComps(i, LinkFirstText("select **I want to battle** again"), linkFirstButtons())
 		case 1:
-			text, cur := b.lfbTierPrompt(ctx, user)
-			b.editReplyComps(i, text, LFBTierSelect(FormatTiers, ps[0].ProfileID, cur)) // batch 22: the tier first
+			text, cur, listed := b.lfbTierPrompt(ctx, user)
+			b.editReplyComps(i, text, LFBTierSelect(FormatTiers, ps[0].ProfileID, cur, listed)) // batch 22: the tier first
 		default:
 			var opts []discordgo.SelectMenuOption
 			for k, p := range ps {
@@ -583,8 +591,8 @@ func (b *Bot) onLFBButton(i *discordgo.InteractionCreate, g *GuildConfig, id str
 		}
 		for _, p := range ps {
 			if strconv.FormatUint(uint64(p.ProfileID), 10) == vals[0] {
-				text, cur := b.lfbTierPrompt(ctx, user) // batch 22: then the tier
-				b.editReplyComps(i, text, LFBTierSelect(FormatTiers, p.ProfileID, cur))
+				text, cur, listed := b.lfbTierPrompt(ctx, user) // batch 22: then the tier
+				b.editReplyComps(i, text, LFBTierSelect(FormatTiers, p.ProfileID, cur, listed))
 				return
 			}
 		}
@@ -607,7 +615,7 @@ func (b *Bot) onLFBButton(i *discordgo.InteractionCreate, g *GuildConfig, id str
 		default:
 			b.eventData(ctx, EventLFBStopped, 0, "", map[string]any{"wait_min": waitMinutes(gone[0], b.now())}) // batch 38
 			b.lfbDirty()
-			answer("You're off the board. Thanks!")
+			answer("You're off the board.")
 		}
 	case "ping": // batch 56 (U28): the answer says on or off, with the way back (players56.go)
 		b.defer_(i, true)
@@ -615,8 +623,8 @@ func (b *Bot) onLFBButton(i *discordgo.InteractionCreate, g *GuildConfig, id str
 	}
 }
 
-// lfbTierPrompt: the text above the tier select, and the tier of the user's entry ("" = any, or not listed).
-func (b *Bot) lfbTierPrompt(ctx context.Context, user string) (string, string) {
+// lfbTierPrompt: the text above the tier select, the tier of the user's entry ("" = any) and whether they are listed.
+func (b *Bot) lfbTierPrompt(ctx context.Context, user string) (text, tier string, listed bool) {
 	es, err := b.store.LFBEntries(ctx, b.now())
 	if err == nil {
 		for _, e := range es {
@@ -625,11 +633,11 @@ func (b *Bot) lfbTierPrompt(ctx context.Context, user string) (string, string) {
 				if e.Tier != "" {
 					wants = escapeName(e.Tier)
 				}
-				return "You're on the board (" + wants + "). Pick a tier to change it, or select **Stop looking** on the board.", e.Tier
+				return "You're on the board (" + wants + "). Pick a tier to change it, or select **Stop looking** on the board.", e.Tier, true
 			}
 		}
 	}
-	return "Which tier do you want to play? A tier says how strong the vivosaurs are. Not sure? Pick **Any tier**.", ""
+	return "Which tier do you want to play? A tier says how strong the vivosaurs are. Not sure? Pick **Any tier**.", "", false
 }
 
 // onLFBTier: lfb:tier:<profile>, a tier picked. "Other…" opens the form (a modal must be the first answer).

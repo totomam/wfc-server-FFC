@@ -256,7 +256,7 @@ func TestBatch22LFBTierPostgres(t *testing.T) {
 		t.Fatal(sentText(calls))
 	}
 	pings := callsTo(calls, "POST", "/channels/lfbch/messages")
-	if len(pings) != 1 || !strings.Contains(pings[0].Body, "wants to battle (Mono 222 fire)!") || strings.Contains(pings[0].Body, `<@2`) {
+	if len(pings) != 1 || !strings.Contains(pings[0].Body, "wants to battle (Mono 222 fire).") || !strings.Contains(pings[0].Body, `"x60:pc:111"`) || strings.Contains(pings[0].Body, `<@2`) {
 		t.Fatal(sentText(calls))
 	}
 	if parse, users, roles, ok := allowed(t, pings[0].Body); !ok || len(parse)+len(users) != 0 || len(roles) != 1 || roles[0] != "pingrole" {

@@ -59,7 +59,7 @@ func TestBatch56PanelLayout(t *testing.T) {
 	b56Limits(t, "panel", m.Components)
 	want := [][]string{{"Link my game", "My matches", "Find a battle"}, {"My friend code", "Leaderboard", "My settings"}}
 	ids := [][]string{{"ux:p:link", "ux:p:mm", "ux:p:lfb"}, {"ux:p:code", "ux:p:lb", "ux:p:set"}}
-	if len(m.Components) != 3 {
+	if len(m.Components) != 4 {
 		t.Fatal(m.Components)
 	}
 	for r := 0; r < 2; r++ {
@@ -70,7 +70,10 @@ func TestBatch56PanelLayout(t *testing.T) {
 			}
 		}
 	}
-	menu := m.Components[2].(discordgo.ActionsRow).Components[0].(discordgo.SelectMenu)
+	if c := m.Components[2].(discordgo.ActionsRow).Components[0].(discordgo.Button); c.Label != "Connection help" || c.CustomID != "ux:ht:"+HelpConnection {
+		t.Fatal(c)
+	}
+	menu := m.Components[3].(discordgo.ActionsRow).Components[0].(discordgo.SelectMenu)
 	var labels []string
 	for _, o := range menu.Options {
 		labels = append(labels, o.Label)
@@ -94,16 +97,16 @@ func TestBatch56PanelLayout(t *testing.T) {
 	}
 }
 
-// U2: the My matches card: what the other player said, a Report button each (3 a row), Last matches; 5 lines.
+// U2: the My matches card: what the other player said, a Report button each (3 a row), then the last matches.
 func TestBatch56MyMatchesCard(t *testing.T) {
 	names := map[string]string{"ty": "Tyra", "bo": "Bob"}
 	name := func(id string) string { return names[id] }
 	m12 := &Match{ID: 12, A: "me", B: "ty", EndedAt: t0, Report: Report{State: StatePending}}
 	m12.Report.ClaimB = sc(3, 1, 0) // Tyra (B) says A (me) won 3–1
 	m15 := &Match{ID: 15, A: "bo", B: "me", EndedAt: t0.Add(-24 * time.Hour), Report: Report{State: StatePending}}
-	text, comps := MyMatchesCard([]*Match{m12, m15}, "me", name, map[int64]string{12: "https://discord.com/channels/g/c/m"})
-	want := fmt.Sprintf("**2 matches need your score**\n[#12](https://discord.com/channels/g/c/m) vs Tyra · <t:%d:R> · Tyra says you won 3–1\n"+
-		"#15 vs Bob · <t:%d:R> · no score yet", t0.Unix(), t0.Add(-24*time.Hour).Unix())
+	text, comps := MyMatchesCard([]*Match{m12, m15}, "me", name, map[int64]string{12: "https://discord.com/channels/g/c/m"}, "HIST", true)
+	want := fmt.Sprintf("**2 matches need your answer**\n[#12](https://discord.com/channels/g/c/m) vs Tyra · <t:%d:R> · Tyra says you won 3–1\n"+
+		"#15 vs Bob · <t:%d:R> · no score yet\nHIST", t0.Unix(), t0.Add(-24*time.Hour).Unix())
 	if text != want {
 		t.Fatalf("%q\n%q", text, want)
 	}
@@ -113,7 +116,7 @@ func TestBatch56MyMatchesCard(t *testing.T) {
 		row[1].(discordgo.Button).Label != "Report #15 vs Bob" {
 		t.Fatal(comps)
 	}
-	if last := comps[1].(discordgo.ActionsRow).Components[0].(discordgo.Button); last.Label != "Last matches" || last.CustomID != historyPrefix+"me:0" {
+	if last := comps[1].(discordgo.ActionsRow).Components[0].(discordgo.Button); last.Label != "More matches" || last.CustomID != historyPrefix+"me:1" {
 		t.Fatal(last)
 	}
 	// Scores differ: said so.
@@ -121,22 +124,22 @@ func TestBatch56MyMatchesCard(t *testing.T) {
 	if l := MyMatchLine(m15, "me", "Bob", ""); !strings.HasSuffix(l, "· scores differ: Bob says you lost 0–2") {
 		t.Fatal(l)
 	}
-	// Many: 3 lines and "And N more", 9 buttons (3 rows of 3) and Last matches.
+	// Many: 3 lines and "And N more", 9 buttons (3 rows of 3) and More matches.
 	var ms []*Match
 	for k := int64(1); k <= 12; k++ {
 		ms = append(ms, &Match{ID: k, A: "me", B: "ty", EndedAt: t0, Report: Report{State: StatePending}})
 	}
-	text, comps = MyMatchesCard(ms, "me", name, nil)
-	if strings.Count(text, "\n")+1 > 5 || !strings.HasPrefix(text, "**12 matches need your score**") || !strings.HasSuffix(text, "-# And 9 more: select their buttons below.") {
+	text, comps = MyMatchesCard(ms, "me", name, nil, "HIST", true)
+	if strings.Count(text, "\n")+1 > 6 || !strings.HasPrefix(text, "**12 matches need your answer**") || !strings.HasSuffix(text, "-# And 9 more: select their buttons below.\nHIST") {
 		t.Fatal(text)
 	}
 	b56Limits(t, "my matches (12)", comps)
 	if len(comps) != 4 {
 		t.Fatal(len(comps))
 	}
-	// None: says so, Last matches still there.
-	text, comps = MyMatchesCard(nil, "me", name, nil)
-	if !strings.HasPrefix(text, "**Nothing needs your score right now.**") || len(comps) != 1 {
+	// Nothing waits: the last matches at once.
+	text, comps = MyMatchesCard(nil, "me", name, nil, "HIST", false)
+	if text != "HIST" || len(comps) != 0 {
 		t.Fatal(text)
 	}
 	if bt := myMatchesButton(2).(discordgo.Button); bt.Label != "My matches" || bt.CustomID != "ux:mm" {
@@ -166,7 +169,7 @@ func TestBatch56SettingsCard(t *testing.T) {
 		Servers: []*discordgo.ApplicationCommandOptionChoice{choice("FFC Main", "main"), choice("Offshoot", "off")},
 		Games:   []Profile{{ProfileID: 5, Name: "Nate", FriendCode: "123456789012"}, {ProfileID: 6, Name: "Alt", FriendCode: "210987654321"}}}
 	text, comps := SettingsCard(v)
-	if text != "**Your settings**\nLeaderboards: shown · Rating role: off\nHome server: FFC Main (battle posts ping you there)" {
+	if text != "**Your settings**\nLeaderboards: shown · Rating role: off\nHome server: FFC Main (match posts ping you there)" {
 		t.Fatal(text)
 	}
 	b56Limits(t, "settings", comps)
