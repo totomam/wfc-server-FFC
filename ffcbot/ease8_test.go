@@ -26,22 +26,76 @@ func TestNextRoundOnlyWhenRoundIsDone(t *testing.T) {
 	}
 }
 
-func TestPlayersCardOver25(t *testing.T) {
-	name := func(id string) string { return id }
-	kind := func(n int) (discordgo.SelectMenu, discordgo.SelectMenu) {
-		var ps []TPlayer
-		for k := 0; k < n; k++ {
-			ps = append(ps, TPlayer{ID: fmt.Sprint(k + 1)})
-		}
-		_, comps := PlayersCard(b59Tour(TStateCheckIn), ps, name, "9", "")
+// More than 25 players or sets: every one of them is on a page of the menu.
+func TestLongMenusHavePages(t *testing.T) {
+	name := func(id string) string { return "P" + id }
+	menu := func(comps []discordgo.MessageComponent, id string) discordgo.SelectMenu {
 		b59Rows(t, comps)
-		return comps[1].(discordgo.ActionsRow).Components[0].(discordgo.SelectMenu), comps[2].(discordgo.ActionsRow).Components[0].(discordgo.SelectMenu)
+		for _, c := range comps {
+			if m, ok := c.(discordgo.ActionsRow).Components[0].(discordgo.SelectMenu); ok && strings.HasPrefix(m.CustomID, id) {
+				return m
+			}
+		}
+		t.Fatal("no menu ", id)
+		return discordgo.SelectMenu{}
 	}
-	if rm, in := kind(25); rm.MenuType != discordgo.StringSelectMenu || len(rm.Options) != 25 || len(in.Options) != 25 {
-		t.Fatal(rm, in)
+	all := func(what string, want int, page func(p int) discordgo.SelectMenu) {
+		t.Helper()
+		seen := map[string]bool{}
+		for p := 0; ; {
+			next := -1
+			for _, o := range page(p).Options {
+				if n, ok := pageOf(o.Value); !ok {
+					seen[o.Value] = true
+				} else if n > p {
+					next = n
+				}
+			}
+			if next < 0 {
+				break
+			}
+			p = next
+		}
+		if len(seen) != want {
+			t.Fatalf("%s: %d of %d", what, len(seen), want)
+		}
 	}
-	if rm, in := kind(26); rm.MenuType != discordgo.UserSelectMenu || in.MenuType != discordgo.UserSelectMenu || rm.CustomID != "x59:pd:7:9" || len(rm.Options) != 0 {
-		t.Fatal(rm, in)
+	for _, n := range []int{25, 26, 64} {
+		var ps []TPlayer
+		var ms []*TMatch
+		for k := 0; k < n; k++ {
+			ps = append(ps, TPlayer{ID: fmt.Sprint(k + 1), Seed: k + 1})
+			ms = append(ms, &TMatch{Key: k, Bracket: BracketRoundRobin, Round: 1, A: "a", B: "b", State: TMPlayable},
+				&TMatch{Key: n + k, Bracket: BracketRoundRobin, Round: 1, A: "a", B: "b", State: TMDone, Winner: "a", DecidedBy: "play"})
+		}
+		all("remove", n, func(p int) discordgo.SelectMenu {
+			_, comps := PlayersCard(b59Tour(TStateCheckIn), ps, name, "9", "", p)
+			return menu(comps, "x59:pd:")
+		})
+		all("check in", n, func(p int) discordgo.SelectMenu {
+			_, comps := PlayersCard(b59Tour(TStateCheckIn), ps, name, "9", "", 0, p)
+			return menu(comps, "x59:pc:")
+		})
+		all("remove after the start", n, func(p int) discordgo.SelectMenu {
+			_, comps := PlayersCard(b59Tour(TStateRunning), ps, name, "9", "", p)
+			return menu(comps, "x59:fp:")
+		})
+		for _, state := range []string{TStateSignup, TStateRunning} {
+			all("seeds", n, func(p int) discordgo.SelectMenu {
+				_, comps := SeedsCard(b59Tour(state), ps, name, "9", "", "", p)
+				return menu(comps, "x59:sm:")
+			})
+			all("places", n-1, func(p int) discordgo.SelectMenu {
+				_, comps := SeedsCard(b59Tour(state), ps, name, "9", "3", "", p)
+				return menu(comps, "x59:sq:")
+			})
+		}
+		for _, id := range []string{"x59:sp:", "x59:sd:"} {
+			all("sets "+id, n, func(p int) discordgo.SelectMenu {
+				_, comps := TCard(TCardData{T: b59Tour(TStateRunning), Players: ps, Sets: ms, Mod: "9", Now: time.Now(), Name: name, Page: p, OpenPage: p}, "")
+				return menu(comps, id)
+			})
+		}
 	}
 }
 

@@ -129,7 +129,7 @@ func (b *Bot) cmdTournament(i *discordgo.InteractionCreate, g *GuildConfig, d di
 	case "export":
 		b.tExport(i, g, opts)
 	case "manage":
-		b.showPickedTCard(i, g, optString(opts, "tournament"))
+		b.showPickedTCard(i, g, optString(opts, "tournament"), "")
 	}
 }
 

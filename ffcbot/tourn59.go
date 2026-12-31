@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -894,38 +895,53 @@ type TCardData struct {
 	Now      time.Time
 	Others   []*Tournament  // this server's other tournaments, newest first
 	Page     int            // which decided sets "Change a result…" lists
+	OpenPage int            // which open sets "Pick a set…" lists
 	Zone     *time.Location // for the dates in Others
 }
 
-// resultsPage: how many decided sets "Change a result…" lists at a time.
-const resultsPage = 23
+// menuPage: how many entries a menu lists at a time when they don't all fit (Discord: 25), with the ways to the other pages.
+const menuPage = 23
+
+// pagedOptions: opts, or one page of them (from 0) with next and prev ("page1") at the end when there are more than 25.
+func pagedOptions(opts []discordgo.SelectMenuOption, page int, next, prev string) []discordgo.SelectMenuOption {
+	if len(opts) <= 25 {
+		return opts
+	}
+	from := page * menuPage
+	if from < 0 || from >= len(opts) {
+		page, from = 0, 0
+	}
+	to := min(from+menuPage, len(opts))
+	out := append([]discordgo.SelectMenuOption(nil), opts[from:to]...)
+	if to < len(opts) {
+		out = append(out, discordgo.SelectMenuOption{Label: next, Value: fmt.Sprintf("page%d", page+1)})
+	}
+	if from > 0 {
+		out = append(out, discordgo.SelectMenuOption{Label: prev, Value: fmt.Sprintf("page%d", page-1)})
+	}
+	return out
+}
+
+// pageOf: the page a menu pick asks for (ok=false: it's an entry).
+func pageOf(v string) (int, bool) {
+	s, ok := strings.CutPrefix(v, "page")
+	n, err := strconv.Atoi(s)
+	return n, ok && err == nil
+}
 
 // changeMenu: every decided set, the newest first, a page at a time.
 func (d TCardData) changeMenu() []discordgo.MessageComponent {
-	var done []*TMatch
+	var opts []discordgo.SelectMenuOption
 	for _, m := range pickableSets(d.Sets) {
 		if m.State == TMDone {
-			done = append(done, m)
+			opts = append(opts, discordgo.SelectMenuOption{Label: label(fmt.Sprintf("Set %d: %s", m.Key+1, setResultText(m, d.name))),
+				Value: strconv.Itoa(m.Key), Description: roundLabelLong(m)})
 		}
-	}
-	from := d.Page * resultsPage
-	if from < 0 || from >= len(done) {
-		from = 0
-	}
-	var opts []discordgo.SelectMenuOption
-	for k := from; k < len(done) && k < from+resultsPage; k++ {
-		opts = append(opts, discordgo.SelectMenuOption{Label: label(fmt.Sprintf("Set %d: %s", done[k].Key+1, setResultText(done[k], d.name))),
-			Value: strconv.Itoa(done[k].Key), Description: roundLabelLong(done[k])})
 	}
 	if len(opts) == 0 {
 		return nil
 	}
-	if from+resultsPage < len(done) {
-		opts = append(opts, discordgo.SelectMenuOption{Label: "Earlier sets…", Value: "p" + strconv.Itoa(from/resultsPage+1)})
-	}
-	if from > 0 {
-		opts = append(opts, discordgo.SelectMenuOption{Label: "Later sets…", Value: "p" + strconv.Itoa(from/resultsPage-1)})
-	}
+	opts = pagedOptions(opts, d.Page, "Earlier sets…", "Later sets…")
 	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.SelectMenu{MenuType: discordgo.StringSelectMenu,
 		CustomID: tid59("sd", d.T.ID, d.Mod), Placeholder: "Change a result…", Options: opts}}}}
 }
@@ -1038,10 +1054,7 @@ func TCard(d TCardData, note string) (string, []discordgo.MessageComponent) {
 				later = append(later, o)
 			}
 		}
-		opts = append(opts, later...)
-		if len(opts) > 25 {
-			opts = opts[:25]
-		}
+		opts = pagedOptions(append(opts, later...), d.OpenPage, "More sets…", "Back to the sets before…")
 		head := fmt.Sprintf("**%s** · running · round %d", name, t.Round)
 		if t.Format == FormatDoubleElim {
 			head = fmt.Sprintf("**%s** · running", name)
@@ -1106,11 +1119,11 @@ func (b *Bot) showTCard(i *discordgo.InteractionCreate, g *GuildConfig, note str
 // tcardHint: the menu's lines about tournaments, for the card that Mod tools opens.
 func tcardHint() string { return strings.TrimPrefix(modHint("tournament"), "\n") }
 
-// showPickedTCard: the card of the tournament the command named ("" = the current one).
-func (b *Bot) showPickedTCard(i *discordgo.InteractionCreate, g *GuildConfig, raw string) {
+// showPickedTCard: the card of the tournament the command named ("" = the current one), with note.
+func (b *Bot) showPickedTCard(i *discordgo.InteractionCreate, g *GuildConfig, raw, note string) {
 	b.deferPrivate(i)
 	if raw == "" || b.store == nil {
-		b.fillTCard(i, g, "")
+		b.fillTCard(i, g, note)
 		return
 	}
 	ctx, cancel := b.ctx()
@@ -1120,7 +1133,7 @@ func (b *Bot) showPickedTCard(i *discordgo.InteractionCreate, g *GuildConfig, ra
 		b.fillTCard(i, g, "-# There's no tournament of that name here.")
 		return
 	}
-	b.fillTCardT(i, g, t.ID, 0, "")
+	b.fillTCardT(i, g, t.ID, 0, note)
 }
 
 // fillTCard: the (deferred) answer becomes the card of the current tournament.
@@ -1130,6 +1143,11 @@ func (b *Bot) fillTCard(i *discordgo.InteractionCreate, g *GuildConfig, note str
 
 // fillTCardT: the (deferred) answer becomes the card of tournament tid (0 = the current one), at a page of its decided sets.
 func (b *Bot) fillTCardT(i *discordgo.InteractionCreate, g *GuildConfig, tid int64, page int, note string) {
+	b.fillTCardAt(i, g, tid, page, 0, note)
+}
+
+// fillTCardAt is fillTCardT at a page of the open sets too.
+func (b *Bot) fillTCardAt(i *discordgo.InteractionCreate, g *GuildConfig, tid int64, page, openPage int, note string) {
 	if b.store == nil {
 		b.editReplyComps(i, "Couldn't read the tournament. Try again.", nil)
 		return
@@ -1137,7 +1155,7 @@ func (b *Bot) fillTCardT(i *discordgo.InteractionCreate, g *GuildConfig, tid int
 	ctx, cancel := b.ctx()
 	defer cancel()
 	d, err := b.tcardData(ctx, g, tid, i.Member.User.ID)
-	d.Page = page
+	d.Page, d.OpenPage = page, openPage
 	if err != nil {
 		b.editReplyComps(i, "Couldn't read the tournament. Try again.", nil)
 		return
@@ -1174,9 +1192,13 @@ func (b *Bot) cardTournament(ctx context.Context, g *GuildConfig, tid int64, sta
 
 // ---------------------------------------------------------------- players (M41, M46)
 
+const morePlayers, prevPlayers = "More players…", "Back to the players before…"
+
 // PlayersCard: the players of a tournament, with Add, Remove and (check-in) Check in by hand. After the start (batch 198),
-// Remove means that they lose their open sets, and Add also brings back somebody who is out.
-func PlayersCard(t *Tournament, ps []TPlayer, name func(string) string, mod, note string) (string, []discordgo.MessageComponent) {
+// Remove means that they lose their open sets, and Add also brings back somebody who is out. pages: which players the Remove
+// and the Check in menu list when there are more than 25 (they list everybody, also who left Discord).
+func PlayersCard(t *Tournament, ps []TPlayer, name func(string) string, mod, note string, pages ...int) (string, []discordgo.MessageComponent) {
+	pages = append(pages, 0, 0)
 	names := func(xs []TPlayer) string {
 		var out []string
 		for _, p := range xs {
@@ -1221,26 +1243,23 @@ func PlayersCard(t *Tournament, ps []TPlayer, name func(string) string, mod, not
 		return discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.SelectMenu{MenuType: discordgo.StringSelectMenu,
 			CustomID: tid59(kind, t.ID, mod), Placeholder: ph, Options: opts}}}
 	}
-	member := func(kind, ph string) discordgo.MessageComponent {
-		return discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.SelectMenu{MenuType: discordgo.UserSelectMenu,
-			CustomID: tid59(kind, t.ID, mod), Placeholder: ph}}}
-	}
-	pick := func(kind, ph string, xs []TPlayer) discordgo.MessageComponent {
-		if len(xs) > 25 { // more than a menu lists: any member can be picked, who isn't in it is refused
-			return member(kind, ph)
-		}
+	pick := func(kind, ph string, xs []TPlayer, page int) discordgo.MessageComponent {
 		var o []discordgo.SelectMenuOption
 		for _, p := range xs {
 			o = append(o, discordgo.SelectMenuOption{Label: label(name(p.ID)), Value: p.ID})
 		}
-		return sel(kind, ph, o)
+		if len(o) > 25 { // easier to find on a page
+			sort.SliceStable(o, func(i, j int) bool { return strings.ToLower(o[i].Label) < strings.ToLower(o[j].Label) })
+		}
+		return sel(kind, ph, pagedOptions(o, page, morePlayers, prevPlayers))
 	}
-	comps := []discordgo.MessageComponent{member("pa", add)}
+	comps := []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.SelectMenu{
+		MenuType: discordgo.UserSelectMenu, CustomID: tid59("pa", t.ID, mod), Placeholder: add}}}}
 	if len(rm) > 0 {
-		comps = append(comps, pick(remove, "Remove a player…", rm))
+		comps = append(comps, pick(remove, "Remove a player…", rm, pages[0]))
 	}
 	if len(out) > 0 {
-		comps = append(comps, pick("pc", "Check in by hand…", out))
+		comps = append(comps, pick("pc", "Check in by hand…", out, pages[1]))
 	}
 	var row []discordgo.MessageComponent
 	if len(ps) > 1 && (!started || t.Format == FormatDoubleElim) {
@@ -1252,8 +1271,9 @@ func PlayersCard(t *Tournament, ps []TPlayer, name func(string) string, mod, not
 }
 
 // SeedsCard: the players in seed order (batch 198). Before the start a player is moved to a place; after it two players of the
-// bracket swap. pick: the player that was picked ("" = none yet).
-func SeedsCard(t *Tournament, ps []TPlayer, name func(string) string, mod, pick, note string) (string, []discordgo.MessageComponent) {
+// bracket swap. pick: the player that was picked ("" = none yet). page: which players or places the menu lists.
+func SeedsCard(t *Tournament, ps []TPlayer, name func(string) string, mod, pick, note string, page ...int) (string, []discordgo.MessageComponent) {
+	page = append(page, 0)
 	started := t.State == TStateRunning || t.State == TStateFinished
 	how, order := "By rating (ties are drawn at the start).", SeedPlayers(ps, t.Seeding, nil)
 	switch {
@@ -1275,15 +1295,13 @@ func SeedsCard(t *Tournament, ps []TPlayer, name func(string) string, mod, pick,
 		} else {
 			list = append(list, name(p.ID))
 		}
-		if len(who) < 25 {
-			who = append(who, discordgo.SelectMenuOption{Label: label(fmt.Sprintf("%d. %s", k+1, name(p.ID))), Value: p.ID})
-			if p.ID != pick {
-				o := discordgo.SelectMenuOption{Label: label(fmt.Sprintf("Place %d (now %s)", k+1, name(p.ID))), Value: strconv.Itoa(k + 1)}
-				if started {
-					o.Value = p.ID
-				}
-				to = append(to, o)
+		who = append(who, discordgo.SelectMenuOption{Label: label(fmt.Sprintf("%d. %s", k+1, name(p.ID))), Value: p.ID})
+		if p.ID != pick {
+			o := discordgo.SelectMenuOption{Label: label(fmt.Sprintf("Place %d (now %s)", k+1, name(p.ID))), Value: strconv.Itoa(k + 1)}
+			if started {
+				o.Value = p.ID
 			}
+			to = append(to, o)
 		}
 	}
 	lines := []string{fmt.Sprintf("**%s: seeds**", escapeName(t.Name)), how, truncRunes(strings.Join(list, " · "), 1200)}
@@ -1302,13 +1320,13 @@ func SeedsCard(t *Tournament, ps []TPlayer, name func(string) string, mod, pick,
 		if started {
 			ph = "Swap a player…"
 		}
-		comps = append(comps, sel(tid59("sm", t.ID, mod), ph, who))
+		comps = append(comps, sel(tid59("sm", t.ID, mod), ph, pagedOptions(who, page[0], morePlayers, prevPlayers)))
 	} else {
 		ph := "To place…"
 		if started {
 			ph = "With…"
 		}
-		comps = append(comps, sel(fmt.Sprintf("%ssq:%d:%s:%s", b59Prefix, t.ID, pick, mod), ph, to))
+		comps = append(comps, sel(fmt.Sprintf("%ssq:%d:%s:%s", b59Prefix, t.ID, pick, mod), ph, pagedOptions(to, page[0], "More places…", "Back to the places before…")))
 	}
 	var row []discordgo.MessageComponent
 	if !started {
@@ -1321,7 +1339,7 @@ func SeedsCard(t *Tournament, ps []TPlayer, name func(string) string, mod, pick,
 }
 
 // showSeeds: the seeds card of tournament tid (deferred answer). undo: the mod action the note is about (0 = none).
-func (b *Bot) showSeeds(i *discordgo.InteractionCreate, g *GuildConfig, tid int64, pick, note string, undo int64) {
+func (b *Bot) showSeeds(i *discordgo.InteractionCreate, g *GuildConfig, tid int64, pick, note string, undo int64, page ...int) {
 	ctx, cancel := b.ctx()
 	defer cancel()
 	t, msg := b.cardTournament(ctx, g, tid, TStateSignup, TStateCheckIn, TStateRunning, TStateFinished)
@@ -1334,12 +1352,12 @@ func (b *Bot) showSeeds(i *discordgo.InteractionCreate, g *GuildConfig, tid int6
 		b.editReplyComps(i, "Couldn't read the tournament. Try again.", nil)
 		return
 	}
-	text, comps := SeedsCard(t, ps, b.tName(g.GuildID), i.Member.User.ID, pick, note)
+	text, comps := SeedsCard(t, ps, b.tName(g.GuildID), i.Member.User.ID, pick, note, page...)
 	b.editReplyComps(i, text, withUndo(comps, undo))
 }
 
 // showPlayers: the players card of tournament tid (deferred answer); undo as in showSeeds.
-func (b *Bot) showPlayers(i *discordgo.InteractionCreate, g *GuildConfig, tid int64, note string, undo int64) {
+func (b *Bot) showPlayers(i *discordgo.InteractionCreate, g *GuildConfig, tid int64, note string, undo int64, pages ...int) {
 	ctx, cancel := b.ctx()
 	defer cancel()
 	t, msg := b.cardTournament(ctx, g, tid, TStateSignup, TStateCheckIn, TStateRunning, TStateFinished)
@@ -1352,7 +1370,7 @@ func (b *Bot) showPlayers(i *discordgo.InteractionCreate, g *GuildConfig, tid in
 		b.editReplyComps(i, "Couldn't read the tournament. Try again.", nil)
 		return
 	}
-	text, comps := PlayersCard(t, ps, func(id string) string { return escapeName(b.quickName(g.GuildID, id)) }, i.Member.User.ID, note)
+	text, comps := PlayersCard(t, ps, func(id string) string { return escapeName(b.quickName(g.GuildID, id)) }, i.Member.User.ID, note, pages...)
 	b.editReplyComps(i, text, withUndo(comps, undo))
 }
 
@@ -2238,6 +2256,10 @@ func (b *Bot) onB59Component(i *discordgo.InteractionCreate, g *GuildConfig, id 
 		b.showSeeds(i, g, num(1), "", "", 0)
 	case "sm":
 		b.deferPrivate(i)
+		if p, ok := pageOf(pickedValue(i)); ok {
+			b.showSeeds(i, g, num(1), "", "", 0, p)
+			return
+		}
 		b.showSeeds(i, g, num(1), pickedValue(i), "", 0)
 	case "so", "sq":
 		b.pickSeeds(i, g, parts[0], num(1), parts[2])
@@ -2299,11 +2321,26 @@ func (b *Bot) onB59Component(i *discordgo.InteractionCreate, g *GuildConfig, id 
 		b.showPlayers(i, g, num(1), "", 0)
 	case "pa":
 		b.addTPlayer(i, g, num(1), pickedValue(i))
-	case "pd":
+	case "pd", "fp", "pc":
+		if p, ok := pageOf(pickedValue(i)); ok {
+			pages := []int{p, 0}
+			if parts[0] == "pc" {
+				pages = []int{0, p}
+			}
+			b.deferPrivate(i)
+			b.showPlayers(i, g, num(1), "", 0, pages...)
+			return
+		}
+		if parts[0] == "fp" {
+			b.tcardPrompt(i, g, "fp", num(1))
+			return
+		}
+		if parts[0] == "pc" {
+			b.checkInTPlayer(i, g, num(1), pickedValue(i))
+			return
+		}
 		b.removeTPlayer(i, g, num(1), pickedValue(i))
-	case "pc":
-		b.checkInTPlayer(i, g, num(1), pickedValue(i))
-	case "st", "cx", "nr", "fp":
+	case "st", "cx", "nr":
 		b.tcardPrompt(i, g, parts[0], num(1))
 	case "ny":
 		b.updateComponentMessage(i, "Posting…", nil)
@@ -2327,10 +2364,13 @@ func (b *Bot) onB59Component(i *discordgo.InteractionCreate, g *GuildConfig, id 
 		b.mu.Unlock()
 		b.editComponentMessage(i, text, tcardRowT(num(1), user))
 	case "sp", "sd":
-		if v := pickedValue(i); parts[0] == "sd" && strings.HasPrefix(v, "p") {
-			page, _ := strconv.Atoi(v[1:])
+		if p, ok := pageOf(pickedValue(i)); ok {
 			b.deferPrivate(i)
-			b.fillTCardT(i, g, num(1), page, "")
+			if parts[0] == "sd" {
+				b.fillTCardAt(i, g, num(1), p, 0, "")
+			} else {
+				b.fillTCardAt(i, g, num(1), 0, p, "")
+			}
 			return
 		}
 		key, err := strconv.Atoi(pickedValue(i))
@@ -2363,6 +2403,10 @@ func (b *Bot) onB59Component(i *discordgo.InteractionCreate, g *GuildConfig, id 
 // pickSeeds: By rating / Random (so), or the place or the other player for a picked one (sq).
 func (b *Bot) pickSeeds(i *discordgo.InteractionCreate, g *GuildConfig, kind string, tid int64, arg string) {
 	b.deferPrivate(i)
+	if p, ok := pageOf(pickedValue(i)); ok && kind == "sq" {
+		b.showSeeds(i, g, tid, arg, "", 0, p)
+		return
+	}
 	b.mu.Lock()
 	ctx, cancel := b.ctx()
 	mod := i.Member.User.ID
