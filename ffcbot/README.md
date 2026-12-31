@@ -62,15 +62,15 @@ database. No privileged gateway intents; it cannot read chat.
   or loss (batch 16, owner 2026-12-12: "give everyone the same amount"; was win 100, draw 30, loss 10. Sessions over a daily cap, voided, expired or didn't
   finish give none, so match XP has the same daily limits as rating, and a void takes it back). Levels by season XP
   (config `rank_xp`, one table so it can be retuned after real data; default `DefaultRankXP` in ranks.go): Level 1 = 0
-  (every linked player), 2 = 300, 3 = 1,500, 4 = 6,000, 5 = 21,500 (five levels since batch 195; ten before, with the same top). Basis
+  (every linked player), 2 = 300, 3 = 1,000, 4 = 3,000, 5 = 8,000, 6 = 21,500 (six levels since batch 196; ten before batch 195, with the same top). Basis
   (owner 2026-12-07) of the top level: "2 hours a day, every day, for the whole season" at the old match XP (≈ 237 XP a day x ~91 days
   ≈ 21,600 XP; with the match XP of batch 16 the same day is 222 XP, ≈ 20,200 a season, just short of it). They get
   retuned after Season 1. XP is recomputed from the stored sessions every time, so the new values apply to the whole
   current season at once (past seasons' saved final levels don't change). Roles
-  "FFC Level 1" .. "FFC Level 5" are created under the bot's role, ordered so Level 5 is highest; each linked member
+  "FFC Level 1" .. "FFC Level 6" are created under the bot's role, ordered so Level 6 is highest; each linked member
   holds exactly their current level's role (checked every 15 min). Servers can rename the roles: the bot
   knows them by their stored id and leaves the name (batch 195; only its own old "FFC Rank N" becomes "FFC Level N"). The bot's
-  messages still say "Level N". The bot only ever deletes roles of the first level system, and since batch 195 those of levels 6-10 it made itself
+  messages still say "Level N". The bot only ever deletes roles of the first level system, and since batch 195 those of the old levels (7-10) it made itself
   (still called "FFC Level N" and without staff permissions), by their stored id, never by name. (Batch 17a's themed level names and the `level_names` key were removed
   again, owner 2026-12-12.)
 - Seasons: quarters starting Jan 1, Apr 1, Jul 1, Oct 1 at the server day's reset (06:00 America/New_York),

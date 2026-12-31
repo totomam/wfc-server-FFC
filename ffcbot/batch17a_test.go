@@ -376,8 +376,8 @@ func TestReportButtons(t *testing.T) {
 // Item 4: the /profile headline: level with a progress bar, rating with its place, provisional while new, the
 // record in one line.
 func TestProfileCard(t *testing.T) {
-	bar, pct, next := LevelProgress(1500 + 2800) // Level 3 (1500..6000): 2800 of 4500
-	if bar != "▰▰▰▰▰▰▱▱▱▱ 62%" || pct != 62 || next != 1700 {
+	bar, pct, next := LevelProgress(1000 + 1250) // Level 3 (1000..3000): 1250 of 2000
+	if bar != "▰▰▰▰▰▰▱▱▱▱ 62%" || pct != 62 || next != 750 {
 		t.Fatal(bar, pct, next)
 	}
 	if bar, _, next := LevelProgress(0); bar != "▱▱▱▱▱▱▱▱▱▱ 0%" || next != 300 {
@@ -386,10 +386,10 @@ func TestProfileCard(t *testing.T) {
 	if bar, pct, next := LevelProgress(99999); pct != 100 || next != 0 || !strings.HasPrefix(bar, "▰▰▰▰▰▰▰▰▰▰") {
 		t.Fatal(bar)
 	}
-	c := ProfileCard{Name: "Nate", Level: 3, XP: 4300, PlaytimeOK: true, Rating: 1032, Rated: 12, Place: 4,
+	c := ProfileCard{Name: "Nate", Level: 3, XP: 2250, PlaytimeOK: true, Rating: 1032, Rated: 12, Place: 4,
 		MatchesWon: 12, BattlesWon: 31, MinN: 5, Days: 30, Opponents: 7}
 	h := c.Headline()
-	for _, want := range []string{"**Level 3**", "▰▰▰▰▰▰▱▱▱▱ 62% · 1700 XP to Level 4", "**Rating 1032** · #4 on the leaderboard",
+	for _, want := range []string{"**Level 3**", "▰▰▰▰▰▰▱▱▱▱ 62% · 750 XP to Level 4", "**Rating 1032** · #4 on the leaderboard",
 		"12 matches won · 31 battles won"} {
 		if !strings.Contains(h, want) {
 			t.Fatal(want, "\n", h)

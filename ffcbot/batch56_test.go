@@ -236,8 +236,8 @@ func TestBatch56MyMatchesCard(t *testing.T) {
 // P29: the season countdown on the /profile card.
 func TestBatch56ProfileSeasonLine(t *testing.T) {
 	end := time.Date(2027, 4, 1, 10, 0, 0, 0, time.UTC)
-	c := ProfileCard{Name: "Nate", Level: 3, XP: 4300, PlaytimeOK: true, Rating: 1032, Season: Season{N: 2, End: end}}
-	if h := c.Headline(); !strings.Contains(h, fmt.Sprintf("1700 XP to Level 4\n-# Season 2 ends <t:%d:R>", end.Unix())) {
+	c := ProfileCard{Name: "Nate", Level: 3, XP: 2250, PlaytimeOK: true, Rating: 1032, Season: Season{N: 2, End: end}}
+	if h := c.Headline(); !strings.Contains(h, fmt.Sprintf("750 XP to Level 4\n-# Season 2 ends <t:%d:R>", end.Unix())) {
 		t.Fatal(h)
 	}
 	c.Season = Season{}

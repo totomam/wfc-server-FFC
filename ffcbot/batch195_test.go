@@ -8,8 +8,8 @@ import (
 	"testing"
 )
 
-// Five levels: the bot deletes the roles it made for levels 6-10, but not one somebody has turned into something else, and
-// tries again after a failure. Levels 1-5 keep their roles.
+// Six levels: the bot deletes the roles it made for levels 7-10, but not one somebody has turned into something else, and
+// tries again after a failure. Levels 1-6 keep their roles.
 func TestOldLevelRolesGoPostgres(t *testing.T) {
 	b, _, _, s := dbBot(t)
 	ctx := context.Background()
@@ -47,16 +47,16 @@ func TestOldLevelRolesGoPostgres(t *testing.T) {
 	rd.gone = map[string]bool{}
 	rd.mu.Unlock()
 	got, err := b.ensureRankRoles(ctx, testMain)
-	if err != nil || len(got) != MaxRank || got[5] != "r5" {
+	if err != nil || len(got) != MaxRank || got[6] != "r6" {
 		t.Fatal(got, err)
 	}
 	out := sentText(rd.take())
-	for _, id := range []string{"r6", "r7"} {
+	for _, id := range []string{"r7"} {
 		if !strings.Contains(out, "DELETE /api/v9/guilds/main/roles/"+id) {
 			t.Errorf("%s was not deleted: %s", id, out)
 		}
 	}
-	if n := strings.Count(out, "DELETE "); n != 3 || strings.Contains(out, "POST ") { // r6, r7 refused, r7
+	if n := strings.Count(out, "DELETE "); n != 2 || strings.Contains(out, "POST ") { // r7 refused, r7
 		t.Errorf("%d deletions: %s", n, out)
 	}
 	left, err := s.RankRoles(ctx, testMain)

@@ -2228,7 +2228,7 @@ func (b *Bot) syncRanks() {
 
 // ensureRankRoles: deletes the first system's stored level roles once, creates any missing "FFC Level N" role, renames
 // its own old names ("FFC Rank N" -> "FFC Level N") so members keep them and leaves every name a server gave, keeps the top level highest. The roles of levels
-// that no longer exist (6-10, batch 195) are deleted.
+// that no longer exist (7-10, batches 195 and 196) are deleted.
 func (b *Bot) ensureRankRoles(ctx context.Context, guildID string) (map[int]string, error) {
 	existing, err := b.s.GuildRoles(guildID)
 	if err != nil {
@@ -2294,8 +2294,8 @@ func (b *Bot) ensureRankRoles(ctx context.Context, guildID string) (map[int]stri
 			}
 			continue
 		}
-		hoist, mentionable := false, false
-		r, err := b.s.GuildRoleCreate(guildID, &discordgo.RoleParams{Name: RankRoleName(rank), Hoist: &hoist, Mentionable: &mentionable})
+		hoist, mentionable, none := false, false, int64(0) // without permissions Discord copies those of @everyone
+		r, err := b.s.GuildRoleCreate(guildID, &discordgo.RoleParams{Name: RankRoleName(rank), Hoist: &hoist, Mentionable: &mentionable, Permissions: &none})
 		if err != nil {
 			return nil, err
 		}

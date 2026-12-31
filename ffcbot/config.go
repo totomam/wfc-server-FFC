@@ -25,7 +25,7 @@ type Config struct {
 	WeeklyPost    WeeklyPost    `json:"weekly_post"`
 	RatingDay     RatingDay     `json:"rating_day"`
 	Seasons       Seasons       `json:"seasons"`
-	RankXPTable   []int         `json:"rank_xp,omitempty"` // season XP for Rank 1..5; empty = DefaultRankXP
+	RankXPTable   []int         `json:"rank_xp,omitempty"` // season XP for Rank 1..6; empty = DefaultRankXP
 	Guilds        []GuildConfig `json:"guilds"`
 	// MainInviteURL: legacy (batch 21: no longer shown; every server is equal). Still accepted so old configs load.
 	MainInviteURL string `json:"main_invite_url,omitempty"`
