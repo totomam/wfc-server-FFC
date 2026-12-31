@@ -81,8 +81,8 @@ func TestBatch29ModGroupRouting(t *testing.T) {
 			t.Fatal(sub, sentText(c))
 		}
 	}
-	// The pickers see the old shape: /mod restore resolve ref autocomplete is the restore picker (mods only).
-	ac := slash(testMain, member("1"), "mod", groupOpt("restore", subOpt("resolve", focused(strOpt("request", "R-")))))
+	// The pickers see the old shape: /mod restore check request autocomplete is the restore picker (mods only).
+	ac := slash(testMain, member("1"), "mod", groupOpt("restore", subOpt("check", focused(strOpt("request", "R-")))))
 	ac.Type = discordgo.InteractionApplicationCommandAutocomplete
 	b.onInteraction(b.s, ac)
 	if cs := choicesOf(t, fd.take()); len(cs) != 0 {

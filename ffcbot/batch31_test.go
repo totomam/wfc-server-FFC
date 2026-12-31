@@ -90,23 +90,9 @@ func b31Profile(pid, name, fc string) string {
 		`","device":"3ds","linked_at":"2026-12-01T00:00:00Z","banned":false}`
 }
 
-// b31Slash: "/mod unlink-player user:<target> [friend_code:<fc>]" by member (with the mod role) as Discord's JSON.
-func b31Slash(t *testing.T, member, target, fc string) *discordgo.InteractionCreate {
-	t.Helper()
-	opts := `[{"type":6,"name":"user","value":"` + target + `"}`
-	if fc != "" {
-		opts += `,{"type":3,"name":"friend_code","value":"` + fc + `"}`
-	}
-	opts += `]`
-	raw := `{"id":"i31","application_id":"app","type":2,"token":"tok","guild_id":"` + testMain + `","channel_id":"public",
-	"member":{"user":{"id":"` + member + `","username":"totomam"},"roles":["` + testModRole + `"],"permissions":"2147483647"},
-	"data":{"id":"cmd","name":"mod","type":1,"options":[{"type":1,"name":"unlink-player","options":` + opts + `}],
-	"resolved":{"users":{"` + target + `":{"id":"` + target + `","username":"totomam"}}}}}`
-	var i discordgo.InteractionCreate
-	if err := json.Unmarshal([]byte(raw), &i); err != nil {
-		t.Fatal(err)
-	}
-	return &i
+// b31Ask: a game (fc) of target picked in the lookup card's Unlink menu by member, with the mod role.
+func b31Ask(mod, target, fc string) *discordgo.InteractionCreate {
+	return unlinkAsk(testMain, member(mod, testModRole), target, fc)
 }
 
 // b31Reply: the deferred answer's final text.
@@ -125,14 +111,14 @@ func b31Reply(t *testing.T, calls []discordCall) string {
 	return ""
 }
 
-// b31Unlink: /mod unlink-player by mod for target with fc ("" = "all", batch 55: a game must be picked), then Yes on
+// b31Unlink: an unlink by mod for target with fc ("" = "all", batch 55: a game must be picked), then Yes on
 // the prompt (batch 55, U5): nothing is unlinked before it. Returns the calls of the press.
 func b31Unlink(t *testing.T, b *Bot, fd *fakeDiscord, api *b31API, mod, target, fc string) []discordCall {
 	t.Helper()
 	if fc == "" {
 		fc = unlinkAll
 	}
-	b.onInteraction(b.s, b31Slash(t, mod, target, fc))
+	b.onInteraction(b.s, b31Ask(mod, target, fc))
 	calls := fd.take()
 	if len(api.got()) != 0 {
 		t.Fatal("unlinked before Yes:", sentText(calls))

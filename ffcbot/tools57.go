@@ -38,7 +38,7 @@ import (
 //	x57:lu:<mod>                 Look up: member pick
 //	x57:lf:<mod>                 … Find by name or friend code (form x57:lm:<mod>)
 //	x57:lk:<player>:<mod>        … one of several found
-//	x57:mv:<player>:<mod>        Move games to another account (then x57:ms:<player>:<mod>, a member pick)
+//	x57:mv:<player>:<mod>        Move games to another account (then x57:ms:<player>:<mod>, a member pick, or x57:mi / x57:mn, a typed ID)
 //	x57:gu:<player>:<mod>        Unlink a game… (menu; then the batch 55 prompt)
 //	x57:pl:<page>:<player|->:<mod> the pairs list
 //	x57:pr:<a|s>:<a>:<b>:<mod>   … Remove
@@ -94,6 +94,10 @@ func (b *Bot) onModTools(i *discordgo.InteractionCreate, g *GuildConfig, parts [
 		b.lookupSearch(i, g)
 	case "mv":
 		b.moveAskNew(i, parts[1])
+	case "mi":
+		b.moveForm(i, parts[1])
+	case "mn":
+		b.moveTyped(i, parts[1])
 	case "ms":
 		b.movePicked(i, parts[1], pickedValue(i))
 	case "gu":
@@ -250,7 +254,7 @@ func formValue(d discordgo.ModalSubmitInteractionData, id string) string {
 // ---------------------------------------------------------------- Look up a player (M10, M11, U17)
 
 // LookupStartText: Look up a player, the first step.
-const LookupStartText = "**Look up a player**\nPick the member, or find them by in-game name or friend code. Only you see the answer."
+const LookupStartText = "**Look up a player**\nPick the member, or find them another way, also when they left the server. Only you see the answer."
 
 // LookupStartComps: the member pick and the Find button.
 func LookupStartComps(mod string) []discordgo.MessageComponent {
@@ -540,7 +544,7 @@ func (b *Bot) lookupForm(i *discordgo.InteractionCreate, mod string) {
 	if err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{Type: discordgo.InteractionResponseModal,
 		Data: &discordgo.InteractionResponseData{CustomID: b57Prefix + "lm:" + mod, Title: "Look up a player",
 			Components: []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.TextInput{
-				CustomID: "q", Label: "In-game name or friend code", Style: discordgo.TextInputShort, Required: true, MaxLength: 32}}}}}}); err != nil {
+				CustomID: "q", Label: "In-game name, friend code or Discord ID", Style: discordgo.TextInputShort, Required: true, MaxLength: 32}}}}}}); err != nil {
 		log.Printf("lookup form: %v", err)
 	}
 }
@@ -600,8 +604,12 @@ func (b *Bot) lookupSearch(i *discordgo.InteractionCreate, g *GuildConfig) {
 // showFound answers the deferred interaction with the players whose games match q: one card, or a pick (M11).
 func (b *Bot) showFound(i *discordgo.InteractionCreate, g *GuildConfig, q string, ps []Profile) {
 	const most = 6
-	found := FindPlayers(ps, q, most)
 	mod := i.Member.User.ID
+	if id := strings.Trim(q, "<@!>"); digitsOnly(id) && len(id) >= 17 { // a Discord ID: also an account without a game
+		b.showLookup(i, g, id)
+		return
+	}
+	found := FindPlayers(ps, q, most)
 	switch len(found) {
 	case 0:
 		b.editReplyComps(i, "No linked game matches **"+escapeName(q)+"**. Check the spelling, or pick the member.", LookupStartComps(mod))
@@ -669,7 +677,33 @@ func (b *Bot) moveAskNew(i *discordgo.InteractionCreate, player string) {
 	b.respondComps(i, fmt.Sprintf("**Move %s's games to which account?** Pick their new Discord account. It shows what moves before anything changes.",
 		mention(player)),
 		[]discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.SelectMenu{
-			MenuType: discordgo.UserSelectMenu, CustomID: fmt.Sprintf("%sms:%s:%s", b57Prefix, player, mod), Placeholder: "Their new account"}}}})
+			MenuType: discordgo.UserSelectMenu, CustomID: fmt.Sprintf("%sms:%s:%s", b57Prefix, player, mod), Placeholder: "Their new account"}}},
+			discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.Button{Label: "Not in this server: type the Discord ID", Style: discordgo.SecondaryButton,
+				CustomID: fmt.Sprintf("%smi:%s:%s", b57Prefix, player, mod)}}}})
+}
+
+// moveForm: the new account by its Discord ID (the member menu only has members of this server).
+func (b *Bot) moveForm(i *discordgo.InteractionCreate, player string) {
+	if err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{Type: discordgo.InteractionResponseModal,
+		Data: &discordgo.InteractionResponseData{CustomID: fmt.Sprintf("%smn:%s:%s", b57Prefix, player, i.Member.User.ID), Title: "Their new account",
+			Components: []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.TextInput{
+				CustomID: "q", Label: "Discord ID", Style: discordgo.TextInputShort, Required: true, MinLength: 17, MaxLength: 24}}}}}}); err != nil {
+		log.Printf("move form: %v", err)
+	}
+}
+
+// moveTyped: the form sent.
+func (b *Bot) moveTyped(i *discordgo.InteractionCreate, player string) {
+	if i.Type != discordgo.InteractionModalSubmit {
+		b.replyEphemeral(i, StaleButtonText)
+		return
+	}
+	id := strings.Trim(strings.TrimSpace(formValue(i.ModalSubmitData(), "q")), "<@!>")
+	if !digitsOnly(id) || len(id) < 17 {
+		b.replyEphemeral(i, "That isn't a Discord ID: it has 17 to 20 digits.")
+		return
+	}
+	b.movePicked(i, player, id)
 }
 
 // movePicked: the new account picked: the /mod bot transfer preview with its Move it button.
@@ -1142,7 +1176,7 @@ func (b *Bot) helpPostDo(i *discordgo.InteractionCreate, g *GuildConfig, topic, 
 	b.respondComps(i, fmt.Sprintf("Posted in <#%s> for %s.", ch, mention(player)), []discordgo.MessageComponent{ModMenu(topic)})
 }
 
-// ---------------------------------------------------------------- /mod player (M10, M60, M38; U25)
+// ---------------------------------------------------------------- /mod player (M10; U25)
 
 const playerGroup = "player"
 
@@ -1151,15 +1185,11 @@ var playerSubcommands = []*discordgo.ApplicationCommandOption{
 		Description: "Look up a player: their games, rating, matches and marks (only you see it)",
 		Options: []*discordgo.ApplicationCommandOption{
 			{Type: discordgo.ApplicationCommandOptionUser, Name: "player", Description: "The member"},
-			{Type: discordgo.ApplicationCommandOptionString, Name: "name_or_code", Description: "Or: their in-game name or friend code", MaxLength: 32},
+			{Type: discordgo.ApplicationCommandOptionString, Name: "name_or_code", Description: "Or: their in-game name, friend code or Discord ID", MaxLength: 32},
 		}},
-	{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "pairs",
-		Description: "Which pairs are allowed or one person? The list, with Remove"},
-	{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "board",
-		Description: "Someone shouldn't be on the Looking for a battle board: take them off"},
 }
 
-// cmdPlayer57: /mod player lookup|pairs|board.
+// cmdPlayer57: /mod player lookup.
 func (b *Bot) cmdPlayer57(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {
 	if !CanModerate(g, i.Member) {
 		b.replyEphemeral(i, onlyModsText(g))
@@ -1191,12 +1221,6 @@ func (b *Bot) cmdPlayer57(i *discordgo.InteractionCreate, g *GuildConfig, opts [
 			return
 		}
 		b.showFound(i, g, q, ps)
-	case "pairs":
-		b.defer_(i, true)
-		b.showPairs(i, g, 0, "", "", 0)
-	case "board":
-		b.defer_(i, true)
-		b.showBoard(i, g, "", 0)
 	default:
 		b.replyEphemeral(i, "Pick a subcommand.")
 	}

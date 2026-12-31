@@ -43,8 +43,8 @@ func TestRTTournCrossServerMatchCreateDecidesSetPostgres(t *testing.T) {
 		t.Fatal("set-result from X:", out)
 	}
 	// The bypass: /match create in X with Y's two players.
-	b.onInteraction(b.s, slash(testMain, xmod, "match", subOpt("create", userOpt("a", m0.A), userOpt("b", m0.B), intOpt("a_wins", 0), intOpt("b_wins", 2))))
-	if out := sent17(rd.take()); strings.Contains(out, "Only members with the") {
+	out := b.enterMatch(xmod.User.ID, b.guild(testMain), m0.A, m0.B, Score{B: 2}, "", b.now())
+	if out += sent17(rd.take()); strings.Contains(out, "Only members with the") {
 		t.Error(out)
 	}
 	if ms, _ = s.TMatches(ctx, tr.ID); ms[0].State != TMDone {
@@ -71,17 +71,21 @@ func TestRTTournCrossServerSetScorePostgres(t *testing.T) {
 	}
 	rd.take()
 	xmod, ymod := member("555", testModRole), member("9", testModRole)
-	for _, sub := range []*discordgo.ApplicationCommandInteractionDataOption{
-		subOpt("set-score", intOpt("match", 961), intOpt("a_wins", 2), intOpt("b_wins", 0)),
-		subOpt("void", intOpt("match", 961)),
+	for name, ask := range map[string]func(m *discordgo.Member) *discordgo.InteractionCreate{
+		"the score form": func(m *discordgo.Member) *discordgo.InteractionCreate {
+			return fixScoreForm(testMain, m, "961", "2", "0")
+		},
+		"cancel": func(m *discordgo.Member) *discordgo.InteractionCreate {
+			return slash(testMain, m, "match", subOpt("void", intOpt("match", 961)))
+		},
 	} {
-		b.onInteraction(b.s, slash(testMain, member("557"), "match", sub))
+		b.onInteraction(b.s, ask(member("557")))
 		if out := sent17(rd.take()); !strings.Contains(out, "Only members with the") || strings.Contains(out, b17Prefix+"cf:") {
-			t.Errorf("FINDING: %s by a player: %s", sub.Name, out)
+			t.Errorf("FINDING: %s by a player: %s", name, out)
 		}
-		b.onInteraction(b.s, slash(testMain, xmod, "match", sub))
+		b.onInteraction(b.s, ask(xmod))
 		if out := sent17(rd.take()); strings.Contains(out, "Only members with the") || !strings.Contains(out, b17Prefix+"cf:") {
-			t.Errorf("batch 54: %s from another server's mod: %s", sub.Name, out)
+			t.Errorf("batch 54: %s from another server's mod: %s", name, out)
 		}
 	}
 	// A Confirm made up by hand by a player: refused.
@@ -94,7 +98,7 @@ func TestRTTournCrossServerSetScorePostgres(t *testing.T) {
 		t.Fatal("FINDING: a player decided a tournament set's session")
 	}
 	// The tournament's own server: the preview.
-	b.onInteraction(b.s, slash(testOff, ymod, "match", subOpt("set-score", intOpt("match", 961), intOpt("a_wins", 2), intOpt("b_wins", 0))))
+	b.onInteraction(b.s, fixScoreForm(testOff, ymod, "961", "2", "0"))
 	if out := sent17(rd.take()); strings.Contains(out, "Only members with the") || !strings.Contains(out, b17Prefix+"cf:") {
 		t.Error("the tournament's own mod:", out)
 	}

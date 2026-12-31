@@ -347,7 +347,7 @@ func TestBatch21RestoreFirstWinsPostgres(t *testing.T) {
 	if len(callsTo(calls, "POST", "/channels/"+testModLog+"/messages")) != 1 || len(callsTo(calls, "POST", "/channels/offlog/messages")) != 1 {
 		t.Fatal("every mod log:", sentText(calls))
 	}
-	b.onInteraction(b.s, slash(testMain, member("777", testModRole), "restore", subOpt("dismiss", strOpt("request", "R-12"))))
+	b.onInteraction(b.s, button(testMain, member("777", testModRole), "x17:rd:12"))
 	if reqs := fs.take(); len(reqs) != 0 {
 		t.Fatal("the second decision reached the game server:", reqs)
 	}
@@ -410,7 +410,7 @@ func TestBatch21HeadModCorrectionsPostgres(t *testing.T) {
 	}
 	g.take()
 	// ... and settles the live dispute, logged in every server.
-	b.onInteraction(b.s, slash(testOff, offMod, "match", subOpt("set-score", intOpt("match", 922), intOpt("a_wins", 2), intOpt("b_wins", 0))))
+	b.onInteraction(b.s, fixScoreForm(testOff, offMod, "922", "2", "0"))
 	if cf = confirmOf(); cf == "" {
 		t.Fatal("no preview for a live dispute")
 	}

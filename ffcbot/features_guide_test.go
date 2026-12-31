@@ -48,10 +48,9 @@ func TestModMenuHasEveryCommand(t *testing.T) {
 		}
 		named[m[1]] = true
 	}
-	tools := map[string]string{"match fix-score": "fix", "match cancel": "cancel", "player pairs": "pairs", "player board": "board",
-		"rating remove-pair": "pairs", "rating not-same-person": "pairs", // Remove on the pairs list
+	tools := map[string]string{"match fix-score": "fix", "match cancel": "cancel",
 		"rating allow-pair": "pairs", "rating same-person": "pairs", "rating cancel-pair": "pairs", // the pick of two accounts
-		"restore resolve": "restore", "restore dismiss": "restore", "restore check": "restore", // Review
+		"restore check":     "restore", // Review
 		"tournament create": "tournament", "tournament manage": "tournament"}
 	for p := range paths {
 		if v, ok := tools[p]; !named[p] {

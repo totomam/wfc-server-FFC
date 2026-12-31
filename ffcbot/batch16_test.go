@@ -239,18 +239,18 @@ func TestCommandList(t *testing.T) {
 		return nil
 	}
 	for n, want := range map[string]string{
-		"mod":        "unlink-player,rating,tier-set,tier-remove,tier-image,match,restore,tournament,setup,bot,player", // batch 54: + setup, bot; batch 57: + player
-		"admin":      "export,mod-role",                                                                                // batch 54: only the owner's
+		"mod":        "rating,tier-set,tier-remove,tier-image,match,restore,tournament,setup,bot,player", // batch 54: + setup, bot; batch 57: + player
+		"admin":      "export,mod-role",                                                                  // batch 54: only the owner's
 		"tournament": "join,leave,bracket,next-set", "profile": "player,versus", "help": "topic,error",
 		"settings": "", "leaderboard": "scope,tier", "vivo": "name"} {
 		if got := subs(byName[n].Options); got != want {
 			t.Fatalf("/%s: %s, want %s", n, got, want)
 		}
 	}
-	for g, want := range map[string]string{"match": "enter,fix-score,cancel", // batch 43: were create,set-score,void "restore": "list,resolve,dismiss,undo,check",
+	for g, want := range map[string]string{"match": "enter,fix-score,cancel", // batch 43: were create,set-score,void "restore": "list,undo,check",
 		"tournament": "create,manage,export", "setup": "channels,create-channels,turn-off",
-		"rating": "allow-pair,remove-pair,same-person,not-same-person,cancel-pair", // batch 48
-		"bot":    "stats,regulars,error-edit,error-list,transfer"} {                // batch 54
+		"rating": "allow-pair,same-person,cancel-pair", // batch 48
+		"bot":    "regulars,error-edit,error-list"} {   // batch 54
 		if got := subs(group(g)); got != want {
 			t.Fatalf("/mod %s: %s, want %s", g, got, want)
 		}
@@ -306,7 +306,7 @@ func TestCommandList(t *testing.T) {
 		slash(testMain, member("1"), "mod", subOpt("stats")):                  "Only members with the",
 		slash(testMain, member("1"), "mod", groupOpt("bot", subOpt("stats"))): "Only members with the",
 		slash(testOff, member("1"), "mod", subOpt("export")):                  OwnerAdminText,
-		slash(testMain, member("1"), "admin", subOpt("stats")):                "This moved to `/mod bot stats`.",
+		slash(testMain, member("1"), "admin", subOpt("stats")):                "This is in **Mod tools** now, under `/help`.",
 	} {
 		b.onInteraction(b.s, i)
 		var calls []discordCall

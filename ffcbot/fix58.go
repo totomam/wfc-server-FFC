@@ -614,13 +614,3 @@ func AnotherScoreRow(id int64, mod string) discordgo.MessageComponent {
 	return discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.Button{Label: "Another score",
 		Style: discordgo.SecondaryButton, CustomID: fmt.Sprintf("%so:%d:%s", b58Prefix, id, mod)}}}
 }
-
-// hasOpt: the command was given option name.
-func hasOpt(opts []*discordgo.ApplicationCommandInteractionDataOption, name string) bool {
-	for _, o := range opts {
-		if o.Name == name {
-			return true
-		}
-	}
-	return false
-}

@@ -39,7 +39,7 @@ func TestBatch43AdminCommand(t *testing.T) {
 	if len(a) != 2 || a["export"] == nil || a["mod-role"] == nil {
 		t.Fatal("/admin:", len(a))
 	}
-	for _, n := range []string{"match", "restore", "tournament", "rating", "tier-set", "tier-remove", "tier-image", "unlink-player", "bot", "setup"} {
+	for _, n := range []string{"match", "restore", "tournament", "rating", "tier-set", "tier-remove", "tier-image", "bot", "setup"} {
 		if m[n] == nil {
 			t.Errorf("/mod lacks %s", n)
 		}
@@ -47,7 +47,7 @@ func TestBatch43AdminCommand(t *testing.T) {
 	if s := m["setup"]; s == nil || s.Type != discordgo.ApplicationCommandOptionSubCommandGroup || len(s.Options) != 3 {
 		t.Fatal("setup group")
 	}
-	if s := m["bot"]; s == nil || s.Type != discordgo.ApplicationCommandOptionSubCommandGroup || len(s.Options) != 5 {
+	if s := m["bot"]; s == nil || s.Type != discordgo.ApplicationCommandOptionSubCommandGroup || len(s.Options) != 3 {
 		t.Fatal("bot group")
 	}
 	if len(admin.Options) > 25 || len(mod.Options) > 25 {
@@ -146,8 +146,8 @@ func TestBatch43AdminRoutes(t *testing.T) {
 		}
 	}
 	for in, want := range map[*discordgo.ApplicationCommandInteractionDataOption]string{
-		subOpt("stats"):                          "This moved to `/mod bot stats`.",
-		subOpt("transfer"):                       "This moved to `/mod bot transfer`.",
+		subOpt("stats"):                          "This is in **Mod tools** now, under `/help`.",
+		subOpt("transfer"):                       "This is in **Mod tools** now, under `/help`.",
 		subOpt("error-edit"):                     "This moved to `/mod bot error-edit`.",
 		groupOpt("setup", subOpt("consolidate")): "This moved to `/mod setup channels`. The mod role: `/admin mod-role`.",
 		groupOpt("setup", subOpt("channels")):    "This moved to `/mod setup channels`. The mod role: `/admin mod-role`.",

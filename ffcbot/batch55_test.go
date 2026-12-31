@@ -257,22 +257,10 @@ func TestBatch55ConfirmButtonsChecked(t *testing.T) {
 // U5, U26 (wording audit M65): /mod unlink-player names a game (picked from that player's list, or "All their
 // games"), asks first, and only the asker's Yes unlinks.
 func TestBatch55UnlinkPlayerConfirm(t *testing.T) {
-	for _, c := range modCommand.Options {
-		if c.Name != "unlink-player" {
-			continue
-		}
-		if fc := c.Options[1]; fc.Name != "friend_code" || !fc.Required || !fc.Autocomplete {
-			t.Fatalf("%+v", fc)
-		}
-	}
 	api := &b31API{profiles: `{"profiles":[` + b31Profile("1900000004", "Toto", "123456789012") + `,` +
 		b31Profile("1900000007", "Second", "210987654321") + `]}`}
 	b, fd := b31Bot(t, api)
-	b.onInteraction(b.s, b31Slash(t, testMod, b31Owner, ""))
-	if out := b55Calls(fd.take()); !strings.Contains(out, "Pick the game from the list") || len(api.got()) != 0 {
-		t.Fatal(out)
-	}
-	b.onInteraction(b.s, b31Slash(t, testMod, b31Owner, "all"))
+	b.onInteraction(b.s, b31Ask(testMod, b31Owner, "all"))
 	calls := fd.take()
 	yes := b55YesID(calls)
 	if out := b55Calls(calls); !strings.Contains(out, "**Unlink all 2 games of <@"+b31Owner+">?**") || yes != "x17:ul:"+b31Owner+":0:"+testMod ||
@@ -288,7 +276,7 @@ func TestBatch55UnlinkPlayerConfirm(t *testing.T) {
 		t.Fatal(out)
 	}
 	// One game by its friend code: its prompt names it; Yes unlinks that one only.
-	b.onInteraction(b.s, b31Slash(t, testMod, b31Owner, "2109 8765 4321"))
+	b.onInteraction(b.s, b31Ask(testMod, b31Owner, "2109 8765 4321"))
 	calls = fd.take()
 	if out := b55Calls(calls); !strings.Contains(out, "**Unlink Second (210987 654321) from <@"+b31Owner+">?**") {
 		t.Fatal(out)
@@ -297,19 +285,11 @@ func TestBatch55UnlinkPlayerConfirm(t *testing.T) {
 	if r, u := b31Reply(t, fd.take()), api.got(); r != "Unlinked 1 game from <@"+b31Owner+">." || len(u) != 1 || u[0]["profile_id"] != float64(1900000007) {
 		t.Fatal(r, u)
 	}
-	// The list: the player's games, then "All their games (2)".
-	games := []*discordgo.ApplicationCommandOptionChoice{choice("Toto · 123456 789012", "123456789012"), choice("Second · 210987 654321", "210987654321")}
-	if out := UnlinkPlayerChoices(games, ""); len(out) != 3 || out[2].Name != "All their games (2)" || out[2].Value != unlinkAll {
-		t.Fatal(out)
-	}
-	if out := UnlinkPlayerChoices(games[:1], ""); len(out) != 1 {
-		t.Fatal(out)
-	}
 }
 
 // U16 (wording audit M43): after "same person", a button opens the cancel-pair preview (only for that mod).
 func TestBatch55SamePersonNextStep(t *testing.T) {
-	if r := SamePersonReply("1", "2", true, true); strings.Contains(r, "/mod rating cancel-pair") || !strings.Contains(r, "**Take out their recent matches**") {
+	if r := SamePersonReply("1", "2", true); strings.Contains(r, "/mod rating cancel-pair") || !strings.Contains(r, "**Take out their recent matches**") {
 		t.Fatal(r)
 	}
 	bt := SamePersonButtons("1", "2", testMod)[0].(discordgo.ActionsRow).Components[0].(discordgo.Button)

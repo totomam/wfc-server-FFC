@@ -64,14 +64,14 @@ func (b *Bot) onModTools198(i *discordgo.InteractionCreate, g *GuildConfig, part
 			b.replyEphemeral(i, OwnPairText)
 		case parts[0] == "ps":
 			b.deferPrivate(i)
-			b.cmdSamePerson(i, g, ratingSameSub, pa, pb)
+			b.cmdSamePerson(i, g, pa, pb)
 		default:
 			b.deferPrivate(i)
 			if b.markedOne(pa, pb) {
 				b.showPairs(i, g, 0, pa, "They're marked as one person. Select **Remove** first.", 0)
 				return
 			}
-			b.setAllowedPair(i, g, true, pa, pb)
+			b.setAllowedPair(i, g, pa, pb)
 		}
 	case "mw":
 		at, err := strconv.ParseInt(pickedValue(i), 10, 64)

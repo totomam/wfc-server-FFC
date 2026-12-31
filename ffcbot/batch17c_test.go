@@ -156,7 +156,7 @@ func TestPickersRestoreAndUnlink(t *testing.T) {
 		{"throwaway_profile_id":900002,"has_played":true,"battle_sessions":2,"profile_created_at":"2026-12-02T10:00:00Z"}]},
 		{"ref":"R-13","id":13,"ingame_name":"Zed","friend_code":"111122223333","created_at":"2026-12-11T21:00:00Z","candidates":[]}]}`)
 	mod := member(testMod, testModRole)
-	b.onInteraction(b.s, autocomplete(testMain, mod, "restore", subOpt("resolve", focused(strOpt("request", "")))))
+	b.onInteraction(b.s, autocomplete(testMain, mod, "restore", subOpt("check", focused(strOpt("request", "")))))
 	cs := choicesOf(t, fd.take())
 	if len(cs) != 2 || cs[0][1] != "R-12" || !strings.Contains(cs[0][0], "R-12 · Nate · 2 new saves · asked") {
 		t.Fatal(cs)
@@ -166,12 +166,12 @@ func TestPickersRestoreAndUnlink(t *testing.T) {
 			t.Fatal("friend code in a picker:", c)
 		}
 	}
-	b.onInteraction(b.s, autocomplete(testMain, mod, "restore", subOpt("resolve", focused(strOpt("request", "zed")))))
+	b.onInteraction(b.s, autocomplete(testMain, mod, "restore", subOpt("check", focused(strOpt("request", "zed")))))
 	if cs := choicesOf(t, fd.take()); len(cs) != 1 || cs[0][1] != "R-13" {
 		t.Fatal(cs)
 	}
 	// Candidates of the R-code already typed; one game-server request for all of the above (cached 30 s).
-	b.onInteraction(b.s, autocomplete(testMain, mod, "restore", subOpt("resolve", strOpt("request", "R-12"), focused(typedInt("save", "")))))
+	b.onInteraction(b.s, autocomplete(testMain, mod, "restore", subOpt("check", strOpt("request", "R-12"), focused(typedInt("save", "")))))
 	cs = choicesOf(t, fd.take())
 	if len(cs) != 2 || cs[0][1] != "900001" || !strings.Contains(cs[0][0], "save 900001 · NATE · created Dec 1") ||
 		!strings.Contains(cs[1][0], "has played: can't be picked") || !strings.Contains(cs[1][0], "2 battles") {
@@ -182,8 +182,8 @@ func TestPickersRestoreAndUnlink(t *testing.T) {
 	}
 	// Not a mod: no suggestions, and the game server isn't asked (batch 21: an offshoot's mods are mods too).
 	for _, who := range []*discordgo.InteractionCreate{
-		autocomplete(testMain, member("1"), "restore", subOpt("dismiss", focused(strOpt("request", "")))),
-		autocomplete(testOff, member("1"), "restore", subOpt("dismiss", focused(strOpt("request", "")))),
+		autocomplete(testMain, member("1"), "restore", subOpt("check", focused(strOpt("request", "")))),
+		autocomplete(testOff, member("1"), "restore", subOpt("check", focused(strOpt("request", "")))),
 		autocomplete(testMain, member("1"), "match", subOpt("void", focused(typedInt("match", "")))),
 	} {
 		b.onInteraction(b.s, who)

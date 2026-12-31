@@ -47,20 +47,20 @@ const (
 	ActDecide       = "decide"          // a score disagreement decided (mod queue / dashboard)
 	ActCancelPair   = "cancel_pair"     // /mod rating cancel-pair
 	ActAllowPair    = "allow_pair"      // /mod rating allow-pair
-	ActRemovePair   = "remove_pair"     // /mod rating remove-pair
+	ActRemovePair   = "remove_pair"     // Remove on the list of pairs
 	ActSamePerson   = "same_person"     // /mod rating same-person
-	ActNotSame      = "not_same_person" // /mod rating not-same-person
+	ActNotSame      = "not_same_person" // Remove on the list of pairs
 	ActBoardRemove  = "board_remove"    // taken off the Looking for a battle board
 	ActTierSet      = "tier_set"        // /mod tier-set
 	ActTierRemove   = "tier_remove"     // /mod tier-remove
 	ActUndo         = "undo"            // an undo of another action
-	ActUnlink       = "unlink"          // /mod unlink-player
-	ActTransfer     = "transfer"        // /mod bot transfer
+	ActUnlink       = "unlink"          // Unlink a game… in the player lookup
+	ActTransfer     = "transfer"        // a move in the player lookup
 	ActEnter        = "enter"           // /mod match enter
 	ActTierImage    = "tier_image"      // /mod tier-image
 	ActErrorEdit    = "error_edit"      // /mod bot error-edit
 	ActSetup        = "setup"           // /mod setup …
-	ActRestore      = "restore"         // restore resolve / dismiss / undo / check
+	ActRestore      = "restore"         // a friend code given back, refused, taken back, a proof asked for
 	ActTournament   = "tournament"      // /mod tournament …
 	undoKeepText    = "Nothing changed."
 	undoExpiredText = "Undo is only possible for 24 hours."
@@ -794,7 +794,7 @@ func (b *Bot) onB57Component(i *discordgo.InteractionCreate, g *GuildConfig, id 
 		return n
 	}
 	// want: the number of parts; the last one is the mod who asked (except those any mod may use, below).
-	want := map[string]int{"u": 2, "uy": 3, "uk": 2, "mt": 1, "go": 2, "lu": 2, "lf": 2, "lm": 2, "lk": 3, "mv": 3, "ms": 3, "gu": 3,
+	want := map[string]int{"u": 2, "uy": 3, "uk": 2, "mt": 1, "go": 2, "lu": 2, "lf": 2, "lm": 2, "lk": 3, "mv": 3, "ms": 3, "mi": 3, "mn": 3, "gu": 3,
 		"pl": 4, "pr": 5, "br": 3, "mf": 2, "mc": 2, "hp": 2, "hu": 3, "hc": 4,
 		"mp": 3, "pk": 2, "pa": 4, "ps": 4, "ma": 2, "mw": 4, "mb": 3, "to": 2, "ru": 2, "rp": 2, "rq": 3, "rw": 4, "rc": 5} // modtools198.go
 	n, ok := want[parts[0]]

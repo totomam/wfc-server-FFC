@@ -195,36 +195,16 @@ func TestBatch58PastWords(t *testing.T) {
 	}
 }
 
-// U12: fix-score's and enter's numbers are optional (left out = the card); the rest of the command is unchanged.
+// The score and the tier are the card's: enter keeps who and when, fix-score the match.
 func TestBatch58CommandOptions(t *testing.T) {
 	for _, sub := range matchCommand.Options {
-		if sub.Name != "fix-score" && sub.Name != "enter" {
-			continue
-		}
+		var names []string
 		for _, o := range sub.Options {
-			switch o.Name {
-			case "a_wins", "b_wins":
-				if o.Required || !strings.Contains(o.Description, "leave out to pick who won with buttons") || len(o.Description) > 100 {
-					t.Fatal(sub.Name, o.Name, o.Description)
-				}
-			case "match", "a", "b":
-				if !o.Required {
-					t.Fatal(sub.Name, o.Name)
-				}
-			}
+			names = append(names, o.Name)
 		}
-		// Discord: required options first.
-		seenOptional := false
-		for _, o := range sub.Options {
-			if !o.Required {
-				seenOptional = true
-			} else if seenOptional {
-				t.Fatal(sub.Name, "required after optional")
-			}
+		if want := map[string]string{"enter": "a,b,time", "fix-score": "match", "cancel": "match"}[sub.Name]; strings.Join(names, ",") != want {
+			t.Fatal(sub.Name, names)
 		}
-	}
-	if d := modAnswer("fix"); !strings.Contains(d, "**Apps → "+FixMatchMenu+"**") {
-		t.Fatal(d)
 	}
 }
 

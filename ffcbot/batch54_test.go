@@ -59,7 +59,7 @@ func TestBatch54MovedToolsModCheck(t *testing.T) {
 			})
 		},
 		"transfer": func(m *discordgo.Member) {
-			b.onInteraction(b.s, slash(testOff, m, "mod", groupOpt("bot", subOpt("transfer", userOpt("old", "1"), userOpt("new", "2")))))
+			b.onInteraction(b.s, moveAsk(testOff, m, "1", "2"))
 		},
 		"xfer button": func(m *discordgo.Member) {
 			b54Run(func() { b.onTransferConfirm(button(testOff, m, ""), g, transferPrefix+"1:2:"+m.User.ID) })
@@ -145,14 +145,14 @@ func TestBatch54Texts(t *testing.T) {
 		t.Fatal(s)
 	}
 	title, ans, _, ok := modTopic("move", "")
-	if !ok || !strings.Contains(title, "new Discord account") || !strings.Contains(ans, "/mod bot transfer") || !strings.Contains(ans, "select **Move it**") {
+	if !ok || !strings.Contains(title, "new Discord account") || !strings.Contains(ans, "**Move games to another account**") || !strings.Contains(ans, "select **Move it**") {
 		t.Fatal(title, ans)
 	}
-	if ans := modAnswer("wrong"); !strings.Contains(ans, "/mod bot transfer") || strings.Contains(ans, "totomam") {
+	if ans := modAnswer("wrong"); !strings.Contains(ans, "**Move games to another account**") || strings.Contains(ans, "totomam") {
 		t.Fatal(ans)
 	}
 	help := modMenuAll("")
-	for _, want := range []string{"/mod bot transfer", "/mod setup channels", "@totomam"} {
+	for _, want := range []string{"/mod bot regulars", "/mod setup channels", "@totomam"} {
 		if !strings.Contains(help, want) {
 			t.Fatal(want, help)
 		}
@@ -237,7 +237,7 @@ func TestBatch54NoOwnTransfer(t *testing.T) {
 	g := b.guild(testOff)
 	mod := member("5454", testModRole)
 	for _, opts := range [][2]string{{"5454", "2"}, {"1", "5454"}} {
-		b.cmdTransfer(slash(testOff, mod, "mod"), g, []*discordgo.ApplicationCommandInteractionDataOption{userOpt("old", opts[0]), userOpt("new", opts[1])})
+		b.onInteraction(b.s, moveAsk(testOff, mod, opts[0], opts[1]))
 		if calls := fd.take(); !b54Refused(calls, OwnTransferText) {
 			t.Fatal(sentText(calls))
 		}

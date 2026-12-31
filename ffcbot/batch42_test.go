@@ -93,8 +93,7 @@ func TestBatch42SameOriginTexts(t *testing.T) {
 	if n != "**Won't be rated** for you two right now. A mod can tell you why and may allow it." { // batch 168: public, so no reason
 		t.Fatal(n)
 	}
-	for _, s := range []string{n, CapText(CapOrigin), RatingPairReply("1", "2", true, true), RatingPairReply("1", "2", false, true),
-		RatingPairReply("1", "2", true, false), RatingPairReply("1", "2", false, false)} {
+	for _, s := range []string{n, CapText(CapOrigin), RatingPairReply("1", "2", true), RatingPairReply("1", "2", false)} {
 		low := strings.ToLower(s)
 		for _, bad := range []string{" ip ", " ip.", "/24", "/64", "network", "address", "device"} {
 			if strings.Contains(" "+low+" ", bad) {

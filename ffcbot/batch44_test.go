@@ -533,21 +533,6 @@ func TestBatch44FixScoreTier(t *testing.T) {
 	if !r.SetScore(ClaimWithTier(sc(2, 1, 0), FixTier(&Match{Report: r}, "A")), "mod", t0) || ClaimTier(r.Outcome) != "A" {
 		t.Fatal(r.Outcome)
 	}
-	// The command has the option on fix-score and enter, with 9 choices.
-	for _, sub := range matchCommand.Options {
-		if sub.Name != "fix-score" && sub.Name != "enter" {
-			continue
-		}
-		found := false
-		for _, o := range sub.Options {
-			if o.Name == "tier" && len(o.Choices) == 9 && !o.Required {
-				found = true
-			}
-		}
-		if !found {
-			t.Fatalf("%s has no tier option", sub.Name)
-		}
-	}
 }
 
 func TestBatch44TextAndExport(t *testing.T) {

@@ -75,7 +75,7 @@ func TestBatch57ModDescriptions(t *testing.T) {
 		}
 	}
 	walk("", modCommand.Options)
-	if seen < 35 {
+	if seen < 15 {
 		t.Fatal("only", seen)
 	}
 	// The old standalone command lists keep their own descriptions (copies were changed, not the shared options).
@@ -91,7 +91,7 @@ func TestBatch57ModDescriptions(t *testing.T) {
 			player = o
 		}
 	}
-	if player == nil || len(player.Options) != 3 || len(player.Options[0].Options) != 2 || player.Options[0].Options[0].Required {
+	if player == nil || len(player.Options) != 1 || len(player.Options[0].Options) != 2 || player.Options[0].Options[0].Required {
 		t.Fatal("/mod player layout")
 	}
 }

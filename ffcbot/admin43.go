@@ -9,7 +9,7 @@ import (
 // /admin (batch 43; batch 54). Batch 54 (owner 2026-12-17: "Mods should be able to do just about anything related to
 // the discord bot"; "There are no owner and head mods, just mods"): the bot tools moved to /mod (zmod_groups.go):
 //
-//	/mod bot stats | regulars | error-edit | error-list | transfer
+//	/mod bot regulars | error-edit | error-list (stats and transfer: buttons since batch 198, removed198.go)
 //	/mod setup channels | create_channels
 //
 // Two things stay with the owner and the main server's Administrators under /admin:
@@ -74,6 +74,9 @@ func adminMovedText(d discordgo.ApplicationCommandInteractionData) string {
 	o := d.Options[0]
 	switch {
 	case o.Type == discordgo.ApplicationCommandOptionSubCommand && adminMovedSubs[o.Name]:
+		if removedModCommands["bot "+o.Name] != "" { // a button since batch 198
+			return "This is in **Mod tools** now, under `/help`."
+		}
 		return "This moved to `/mod bot " + o.Name + "`."
 	case o.Type == discordgo.ApplicationCommandOptionSubCommandGroup && o.Name == "setup":
 		sub := setupSubChannels

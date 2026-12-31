@@ -176,14 +176,6 @@ var setupCommand = &discordgo.ApplicationCommand{Name: "setup", Description: "Se
 // tools (/mod bot) and this server's setup (/mod setup), which batch 43 had moved to /admin (zmod_groups.go).
 var modCommand = &discordgo.ApplicationCommand{
 	Name: "mod", Description: "Mods: matches, restores, tournaments, tier list, bot and setup", DefaultMemberPermissions: &permModOnly,
-	Options: []*discordgo.ApplicationCommandOption{
-		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "unlink-player", Description: "Unlink a player's game (they can also do it themselves: /settings)",
-			Options: []*discordgo.ApplicationCommandOption{
-				{Type: discordgo.ApplicationCommandOptionUser, Name: "user", Description: "The player", Required: true},
-				// Batch 55 (U26, wording audit M65): pick one of their games from the list (or "All their games"); no silent "all".
-				{Type: discordgo.ApplicationCommandOptionString, Name: "friend_code", Description: "Which game: pick from the list", Required: true, Autocomplete: true},
-			}},
-	},
 }
 
 // cmdMod: /mod <sub>, /mod bot <sub> and /admin export (zmod_groups.go and admin43.go unwrap them into this shape).
@@ -191,14 +183,9 @@ var modCommand = &discordgo.ApplicationCommand{
 func (b *Bot) cmdMod(i *discordgo.InteractionCreate, g *GuildConfig, d discordgo.ApplicationCommandInteractionData) {
 	sub, opts := subOpts(d)
 	switch sub {
-	case "unlink-player":
-		b.cmdUnlinkPlayer(i, g, opts)
-	case "transfer": // batch 54: /mod bot transfer (batch 43: /admin)
-		b.cmdTransfer(i, g, opts)
 	case "export": // batch 43: /admin export (the owner's)
 		b.cmdExport(i, g)
-	case "stats": // batch 54: /mod bot stats (batch 43: /admin)
-		b.cmdStats(i, g)
+
 	case "regulars": // batch 38: batch38_regulars.go; batch 54: /mod bot regulars
 		b.cmdRegulars(i, g)
 	case "tier-set", "tier-remove": // batch 22: tierlist.go
@@ -359,7 +346,10 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 			b.answerAfterPanic(i) // Batch 52 (bot audit B14): was left unanswered
 		}
 	}()
-	b.countInteraction(i)  // batch 38: counts only (batch38_usage.go)
+	b.countInteraction(i)   // batch 38: counts only (batch38_usage.go)
+	if b.removedMod(i, g) { // removed198.go
+		return
+	}
 	if b.adminGate(i, g) { // batch 43: /admin only for the owner (admin43.go); batch 54: moved paths answered there
 		return
 	}
@@ -556,48 +546,8 @@ func pickProfile(ps []Profile, friendCode string) (*Profile, string) {
 	return nil, "None of your linked games has that friend code."
 }
 
-// unlinkAll: the friend_code value of "All their games" in the /mod unlink-player list (batch 55, U26).
+// unlinkAll: the value of "All their games" in the lookup card's Unlink menu (batch 55, U26).
 const unlinkAll = "all"
-
-// cmdUnlinkPlayer: /mod unlink-player user friend_code asks first (batch 55, U5): "Unlink Toto (123456 789012) from
-// @Nate?" with Yes, unlink and Don't unlink; unlinkPlayerDo runs it.
-func (b *Bot) cmdUnlinkPlayer(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {
-	if !CanModerate(g, i.Member) {
-		b.replyEphemeral(i, onlyModsText(g))
-		return
-	}
-	u := optUser(b.s, opts, "user")
-	if u == nil {
-		b.replyEphemeral(i, "Pick a player.")
-		return
-	}
-	fc := optString(opts, "friend_code")
-	if fc == "" {
-		b.replyEphemeral(i, "Pick the game from the list (or **All their games**).")
-		return
-	}
-	// Batch 52 (bot audit B17): deferred before the head-mod check (REST lookups in the other servers).
-	b.defer_(i, true)
-	if u.ID != i.Member.User.ID && !b.headModDeferred(i, g) { // batch 36 (red team): unlinking anyone else is a head mod's
-		return
-	}
-	ctx, cancel := b.ctx()
-	defer cancel()
-	ps, err := b.api.Profiles(ctx, u.ID)
-	if err != nil {
-		log.Printf("mod unlink-player %s: profiles: %v", u.ID, err)
-		b.editReply(i, "The game server didn't answer. Try again in a minute.")
-		return
-	}
-	if len(ps) == 0 {
-		// Nothing linked, nothing changed: no role change and no mod-log line.
-		log.Printf("mod %s unlink-player %s: no linked profile", i.Member.User.ID, u.ID)
-		b.editReply(i, fmt.Sprintf("%s has no linked game.", mention(u.ID)))
-		return
-	}
-	text, comps := UnlinkPrompt(ps, u.ID, fc, i.Member.User.ID) // batch 57: shared with the player lookup (tools57.go)
-	b.editReplyComps(i, text, comps)
-}
 
 // unlinkPlayerDo: the unlink after Yes on the prompt: player's game pid (0 = every game they have now).
 func (b *Bot) unlinkPlayerDo(i *discordgo.InteractionCreate, g *GuildConfig, player string, pid uint32) {
@@ -831,21 +781,6 @@ func (b *Bot) boardNames(ctx context.Context, guildID string, board []*PlayerRat
 		igns[id] = ign[id]
 	}
 	return names, igns
-}
-
-// cmdStats: /mod bot stats: mods of any approved server (the counts cover every server); each bot event in the last 7 days.
-func (b *Bot) cmdStats(i *discordgo.InteractionCreate, g *GuildConfig) {
-	if !b.requireBotMod(i, g) { // batch 54: every mod (was /admin, admin43.go)
-		return
-	}
-	ctx, cancel := b.ctx()
-	defer cancel()
-	counts, err := b.store.EventCounts(ctx, b.now().Add(-7*24*time.Hour))
-	if err != nil {
-		b.replyEphemeral(i, "Couldn't read the stats. Try again in a minute.")
-		return
-	}
-	b.replyEphemeral(i, StatsText(counts))
 }
 
 // ---------------------------------------------------------------- match posts

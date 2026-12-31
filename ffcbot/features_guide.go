@@ -44,9 +44,9 @@ var modMenuTopics = []struct {
 	{"lookup", LookupMenuName, "Games, rating, matches, marks",
 		"Also on the member: hold or right-click → **Apps → " + LookupMenuName + "**, or `/mod player lookup`.", true},
 	{"account", "Wrong or new Discord account, unlink a game", "Move or unlink a game",
-		"**Look up a player**, then **Move games to another account**, or `/mod bot transfer old:@old new:@new`. " +
+		"**Look up a player**, then **Move games to another account**. " +
 			"Check first that both are the same person. It shows what moves; then select **Move it**.\n" +
-			"Unlink: players do it themselves in `/settings`. Left the server or lost the account? **Unlink a game…** in the lookup, or `/mod unlink-player`.", false},
+			"Unlink: players do it themselves in `/settings`. Left the server or lost the account? **Unlink a game…** in the lookup.", false},
 	{"pairs", pairsLabel, "Siblings, or one person",
 		"Pick the two accounts below, then say if they're two people (siblings, housemates) or one person.\n" +
 			"Marked by mistake? Select **Remove**.", true},
@@ -72,7 +72,7 @@ var modMenuTopics = []struct {
 			"A deleted channel: select **Create the missing channels** (or `/mod setup create-channels`). Another channel: `/mod setup channels`.\n" +
 			"Who is a mod: an Administrator picks the role with `/admin mod-role`.", false},
 	{"bot", "Bot activity and error texts", "This week, regulars, /help error",
-		"What the bot did in the last 7 days: the button, or `/mod bot stats`. Regulars who went quiet: `/mod bot regulars`.\n" +
+		"What the bot did in the last 7 days: the button. Regulars who went quiet: `/mod bot regulars`.\n" +
 			"The answers to error codes: `/mod bot error-list`. Change one: `/mod bot error-edit`.\n" +
 			"Problems with the game server: ask @totomam.", false},
 }

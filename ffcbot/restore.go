@@ -30,13 +30,9 @@ import (
 
 // restoreCommand: /restore list|resolve|dismiss|undo|check (batch 16: was /restore-reviews and /restore-review).
 var restoreCommand = &discordgo.ApplicationCommand{
-	Name: "restore", Description: "Lost friend codes: list, give back, close, undo, check", DefaultMemberPermissions: &permModOnly,
+	Name: "restore", Description: "Lost friend codes: list (with Review), undo, check", DefaultMemberPermissions: &permModOnly,
 	Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "list", Description: "Restore requests waiting for a mod"},
-		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "resolve", Description: "Give the old friend code to the new save (asks first)",
-			Options: []*discordgo.ApplicationCommandOption{restoreRefOption, restoreProfileOption}},
-		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "dismiss", Description: "Not theirs: close a request without restoring",
-			Options: []*discordgo.ApplicationCommandOption{restoreRefOption}},
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "undo", Description: "Take back a restore (asks first)",
 			Options: []*discordgo.ApplicationCommandOption{restoreUndoRefOption}},
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "check", Description: "The player proves that a new save is theirs", // batch 14, ownercheck.go
@@ -175,16 +171,20 @@ func RestoreReviewsTextChecks(rs []RestoreReview, checks []OwnerCheck) string {
 	return b.String()
 }
 
-// RestoreListButtons: a Review button for each of the first five requests (the dashboard's).
+// RestoreListButtons: a Review button for each request (the dashboard's), five in a row.
 func RestoreListButtons(rs []RestoreReview) []discordgo.MessageComponent {
 	if len(rs) == 0 {
 		return nil
 	}
-	var row []discordgo.MessageComponent
-	for _, r := range rs[:min(5, len(rs))] {
-		row = append(row, discordgo.Button{Label: "Review " + refText(r.ID), Style: discordgo.SecondaryButton, CustomID: fmt.Sprintf("%sdr:%d", b17Prefix, r.ID)})
+	var out []discordgo.MessageComponent
+	for k := 0; k < min(25, len(rs)); k += 5 {
+		var row []discordgo.MessageComponent
+		for _, r := range rs[k:min(k+5, len(rs))] {
+			row = append(row, discordgo.Button{Label: "Review " + refText(r.ID), Style: discordgo.SecondaryButton, CustomID: fmt.Sprintf("%sdr:%d", b17Prefix, r.ID)})
+		}
+		out = append(out, discordgo.ActionsRow{Components: row})
 	}
-	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: row}}
+	return out
 }
 
 // runeLen: the length of s in runes (Discord counts characters). Batch 52.
@@ -300,38 +300,9 @@ func (b *Bot) cmdRestoreReview(i *discordgo.InteractionCreate, g *GuildConfig, a
 		b.replyEphemeral(i, "That isn't a request number. Use the one the player got, e.g. `R-12`.")
 		return
 	}
-	mod := i.Member.User.ID
 	switch action {
-	case "resolve":
-		pid := optInt(opts, "save")
-		if pid <= 0 || pid > 0xFFFFFFFF {
-			b.replyEphemeral(i, "Pick the save in `save:` (`/mod restore list` shows them).")
-			return
-		}
-		b.defer_(i, true) // the ownership checks come from the game server
-		// Batch 52 (bot audit M3): the mod check runs after the defer; batch 54: the mod check (no head mods).
-		if !b.headModDeferred(i, g) {
-			return
-		}
-		ctx, cancel := b.ctx()
-		cs, offered := b.reviewChecks(ctx, []int64{ref})
-		if msg := b.ownRestoreRefusal(ctx, g, i.Member, cs, ref, uint32(pid)); msg != "" {
-			cancel()
-			b.editReply(i, msg)
-			return
-		}
-		why := b.restoreReason(ctx, ref)
-		cancel()
-		b.confirmRestoreDeferred(i, fmt.Sprintf("**Give the old friend code of %s to save `%d`?**%s\n%s%s", refText(ref), pid, why, RestoreConfirmText,
-			restoreCheckSummary(cs, ref, uint32(pid), offered)),
-			"Yes, give it", restoreConfirmID("resolve", ref, uint32(pid), mod, b.now()))
 	case "undo":
 		b.askRestoreUndo(i, ref)
-	case "dismiss":
-		b.defer_(i, true)
-		ctx, cancel := b.ctx()
-		defer cancel()
-		b.editReply(i, b.dismissRestore(ctx, g, mod, ref))
 	case "check":
 		b.restoreCheck(i, g, ref, opts)
 	default:
@@ -339,7 +310,7 @@ func (b *Bot) cmdRestoreReview(i *discordgo.InteractionCreate, g *GuildConfig, a
 	}
 }
 
-// dismissRestore closes request ref without restoring (/mod restore dismiss and the dashboard's "Not theirs") and
+// dismissRestore closes request ref without restoring ("Not theirs" under Review) and
 // returns the answer for the mod.
 func (b *Bot) dismissRestore(ctx context.Context, g *GuildConfig, mod string, ref int64) string {
 	if msg := b.claimRestore(ctx, ref, RestoreKindClose, "dismiss", mod, g.GuildID); msg != "" {

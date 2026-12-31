@@ -174,7 +174,7 @@ func TestRestoreReviewsShowChecks(t *testing.T) {
 		}
 	}
 	// The resolve prompt names the latest check of that candidate.
-	b.onInteraction(b.s, slash(testMain, member(testMod, testModRole), "restore", subOpt("resolve", strOpt("request", "R-12"), intOpt("save", 1900000002))))
+	b.onInteraction(b.s, button(testMain, member(testMod, testModRole), "x17:rr:12:1900000002"))
 	if out := sentText(fd.take()); !strings.Contains(out, "Proof: check expired") { // batch 43: plain words
 		t.Fatal(out)
 	}

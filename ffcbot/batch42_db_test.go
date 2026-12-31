@@ -107,7 +107,7 @@ func TestBatch42SameOriginPostgres(t *testing.T) {
 	}
 
 	// Remove: back to unrated for the next one.
-	b.onInteraction(b.s, slash(testMain, member(testMod, testModRole), "mod", groupOpt("rating", subOpt("remove-pair", userOpt("a", "111"), userOpt("b", "222")))))
+	b.onInteraction(b.s, button(testMain, member(testMod, testModRole), "x57:pr:a:111:222:"+testMod))
 	if out := sentText(g.calls21()); !strings.Contains(out, "Removed") {
 		t.Fatal(out)
 	}

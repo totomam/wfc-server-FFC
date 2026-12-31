@@ -214,8 +214,8 @@ func TestRestoreReviewsPermissions(t *testing.T) {
 	} {
 		for _, i := range []*discordgo.InteractionCreate{
 			slash(tc.guild, tc.m, "restore", subOpt("list")),
-			slash(tc.guild, tc.m, "restore", subOpt("dismiss", strOpt("request", "R-12"))),
-			slash(tc.guild, tc.m, "restore", subOpt("resolve", strOpt("request", "R-12"), intOpt("save", 1900000001))),
+			button(tc.guild, tc.m, "x17:rd:12"),
+			button(tc.guild, tc.m, "x17:rr:12:1900000001"),
 			button(tc.guild, tc.m, rrvNow("rrv:resolve:12:1900000001:"+tc.m.User.ID)),
 			button(tc.guild, tc.m, rrvNow("rrv:undo:12:0:"+tc.m.User.ID)),
 		} {
@@ -268,7 +268,7 @@ func TestRestoreReviewResolveNeedsConfirm(t *testing.T) {
 	mod := member(testMod, testModRole)
 
 	// The command only asks: nothing reaches the game server until the button.
-	b.onInteraction(b.s, slash(testMain, mod, "restore", subOpt("resolve", strOpt("request", "r-12"), intOpt("save", 1900000001))))
+	b.onInteraction(b.s, button(testMain, mod, "x17:rr:12:1900000001"))
 	if reqs := withoutCheckReads(fs.take()); len(reqs) != 0 {
 		t.Fatal("resolved without a confirm:", reqs)
 	}
@@ -318,8 +318,8 @@ func TestRestoreReviewResolveNeedsConfirm(t *testing.T) {
 
 	// Bad input never reaches the server.
 	for _, i := range []*discordgo.InteractionCreate{
-		slash(testMain, mod, "restore", subOpt("resolve", strOpt("request", "R-12"))),
-		slash(testMain, mod, "restore", subOpt("dismiss", strOpt("request", "twelve"))),
+		button(testMain, mod, "x17:rr:12"),
+		button(testMain, mod, "x17:rd:twelve"),
 		button(testMain, mod, rrvNow("rrv:resolve:12:0:"+testMod)),
 		button(testMain, mod, rrvNow("rrv:steal:12:1:"+testMod)),
 	} {
@@ -338,7 +338,7 @@ func TestRestoreReviewDismissAndUndo(t *testing.T) {
 	mod := member(testMod, testModRole)
 
 	// Batch 21: a mod of the other approved server acts too; the decision goes to every server's mod log.
-	b.onInteraction(b.s, slash(testOff, mod, "restore", subOpt("dismiss", strOpt("request", "R-14"))))
+	b.onInteraction(b.s, button(testOff, mod, "x17:rd:14"))
 	if reqs := fs.take(); len(reqs) != 1 || !strings.Contains(reqs[0], `"dismiss":true`) || !strings.Contains(reqs[0], `"mod_id":"`+testMod+`"`) {
 		t.Fatal(reqs)
 	}

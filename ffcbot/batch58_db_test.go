@@ -38,8 +38,8 @@ func TestBatch58FixCardUndoPostgres(t *testing.T) {
 		!strings.Contains(out, "Now: player 111 3–1 player 222 · A tier.") || !strings.Contains(out, `"custom_id":"x58:w:5801:a:A:`+testMod+`"`) {
 		t.Fatal(out)
 	}
-	// The tier option picks the card's tier.
-	b.onInteraction(b.s, slash(testMain, mod, "match", subOpt("fix-score", intOpt("match", 5801), strOpt("tier", "none"))))
+	// No tier picked: the card without one.
+	b.onInteraction(b.s, selectMenu(testMain, mod, "x58:t:5801:"+testMod, false, "none"))
 	if out := sent17(fd.take()); !strings.Contains(out, `"custom_id":"x58:w:5801:a:none:`+testMod+`"`) {
 		t.Fatal(out)
 	}
@@ -91,13 +91,13 @@ func TestBatch58FixCardUndoPostgres(t *testing.T) {
 	if m, _ := s.Match(ctx, 5801); m.Report.Outcome != ClaimWithTier(sc(3, 1, 0), "A") {
 		t.Fatal(m.Report)
 	}
-	// The typed numbers still work (the preview at once).
-	b.onInteraction(b.s, slash(testMain, mod, "match", subOpt("fix-score", intOpt("match", 5801), intOpt("a_wins", 0), intOpt("b_wins", 2))))
-	if out := sent17(fd.take()); !strings.Contains(out, "to <@111> 0–2 <@222> (A tier)?**") {
+	// The exact score form: the preview at once.
+	b.onInteraction(b.s, fixScoreForm(testMain, mod, "5801", "0", "2"))
+	if out := sent17(fd.take()); !strings.Contains(out, "to <@111> 0–2 <@222>?**") {
 		t.Fatal(out)
 	}
-	b.onInteraction(b.s, slash(testMain, mod, "match", subOpt("fix-score", intOpt("match", 5801), intOpt("a_wins", 0), intOpt("b_wins", 0))))
-	if out := sent17(fd.take()); !strings.Contains(out, "Enter at least one battle") {
+	b.onInteraction(b.s, fixScoreForm(testMain, mod, "5801", "0", "0"))
+	if out := sent17(fd.take()); !strings.Contains(out, "at least one battle") {
 		t.Fatal(out)
 	}
 }
@@ -210,8 +210,10 @@ func TestBatch58EnterCardPostgres(t *testing.T) {
 	b, fd, _, s := b57Bot(t)
 	ctx := context.Background()
 	mod := member(testMod, testModRole)
-	b.onInteraction(b.s, slash(testMain, mod, "match", subOpt("enter", userOpt("a", "111"), userOpt("b", "222"), strOpt("time", "yesterday 9pm"), strOpt("tier", "A"))))
+	b.onInteraction(b.s, slash(testMain, mod, "match", subOpt("enter", userOpt("a", "111"), userOpt("b", "222"), strOpt("time", "yesterday 9pm"))))
 	calls := fd.take()
+	b.onInteraction(b.s, selectMenu(testMain, mod, "x58:nt:"+strings.Split(b58ID(calls, "x58:n:"), ":")[2]+":"+testMod, false, "A"))
+	calls = fd.take()
 	out := sent17(calls)
 	pick := b58ID(calls, "x58:n:")
 	if !strings.Contains(out, "**Add a match: player 111 vs player 222**") || !strings.Contains(out, "Tier: **A tier**") || !strings.Contains(out, `"flags":64`) ||

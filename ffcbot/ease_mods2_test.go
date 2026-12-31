@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/bwmarrin/discordgo"
 )
 
 // dashBot: a server with a dashboard in "dash" (its message is the last one there), nothing for the mods yet.
@@ -229,5 +231,82 @@ func TestDashboardShowsWhatIsLostPostgres(t *testing.T) {
 	}
 	if d := b.dashData(ctx, g); len(d.Lost) != 0 {
 		t.Fatal(d.Lost)
+	}
+}
+
+// The buttons and menus that took the place of the removed /mod commands.
+func moveAsk(guild string, m *discordgo.Member, old, now string) *discordgo.InteractionCreate {
+	return selectMenu(guild, m, "x57:ms:"+old+":"+m.User.ID, true, now)
+}
+
+func unlinkAsk(guild string, m *discordgo.Member, player, game string) *discordgo.InteractionCreate {
+	return selectMenu(guild, m, "x57:gu:"+player+":"+m.User.ID, true, game)
+}
+
+// fixExact: the exact score form of the fix card.
+func fixScoreForm(guild string, m *discordgo.Member, id, aw, bw string) *discordgo.InteractionCreate {
+	return modal(guild, m, "x58:f:"+id+":none:"+m.User.ID, map[string]string{"a": aw, "b": bw, "d": ""})
+}
+
+// A client that still shows a removed command gets its entry of Mod tools; a player is refused.
+func TestRemovedModCommandsPostgres(t *testing.T) {
+	b, fd, fs, _ := b57Bot(t)
+	mod := member(testMod, testModRole)
+	for _, p := range modCommand.Options {
+		if removedModCommands[p.Name] != "" {
+			t.Error("still there:", p.Name)
+		}
+		for _, s := range p.Options {
+			if removedModCommands[p.Name+" "+s.Name] != "" {
+				t.Error("still there:", p.Name, s.Name)
+			}
+		}
+	}
+	for path, want := range map[string]string{"player pairs": "**Pairs of accounts**", "player board": "**Looking for a battle**", "bot stats": "7 days", "bot transfer": "**Move games to another account**",
+		"rating remove-pair": "**Pairs of accounts**", "rating not-same-person": "**Pairs of accounts**", "restore resolve": "select **Review**", "unlink-player": "**Unlink a game…**"} {
+		opt := subOpt(path)
+		if g, s, ok := strings.Cut(path, " "); ok {
+			opt = groupOpt(g, subOpt(s))
+		}
+		b.onInteraction(b.s, slash(testMain, mod, "mod", opt))
+		if out := sent17(fd.take()); !strings.Contains(out, want) || !strings.Contains(out, ModToolsMenuID) || !strings.Contains(out, `"flags":64`) {
+			t.Error(path, out)
+		}
+		b.onInteraction(b.s, slash(testMain, member("1"), "mod", opt))
+		if out := sent17(fd.take()); !strings.Contains(out, "Only members with the") {
+			t.Error(path, out)
+		}
+	}
+	// Somebody who left the server, or has no game: found by Discord ID.
+	fs.answers["/api/ffc/bot/profiles"] = answer(200, `{"profiles":[]}`)
+	b.onInteraction(b.s, modal(testMain, mod, "x57:lm:"+testMod, map[string]string{"q": "731900000000000111"}))
+	if out := sent17(fd.take()); !strings.Contains(out, "x57:mv:731900000000000111:"+testMod) {
+		t.Fatal(out)
+	}
+	// ... and moved to an account that isn't in this server.
+	b.onInteraction(b.s, modal(testMain, mod, "x57:mn:111:"+testMod, map[string]string{"q": "731900000000000222"}))
+	if out := sent17(fd.take()); !strings.Contains(out, transferPrefix+"111:731900000000000222:"+testMod) {
+		t.Fatal(out)
+	}
+	b.onInteraction(b.s, modal(testMain, mod, "x57:mn:111:"+testMod, map[string]string{"q": "nate"}))
+	if out := sent17(fd.take()); !strings.Contains(out, "isn't a Discord ID") {
+		t.Fatal(out)
+	}
+	// More saves than a row of buttons, and more requests than a row: every one can be picked.
+	r := RestoreReview{Ref: "R-12", ID: 12}
+	for k := 0; k < 6; k++ {
+		r.Candidates = append(r.Candidates, RestoreCandidate{ThrowawayProfileID: uint32(k + 1), ProfileCreatedAt: &t0})
+	}
+	_, comps := RestoreDecide(r, nil)
+	if m := comps[0].(discordgo.ActionsRow).Components[0].(discordgo.SelectMenu); m.CustomID != "x17:rr:12" || len(m.Options) != 6 {
+		t.Fatal(m)
+	}
+	fs.answers["/api/ffc/bot/owner_checks"] = answer(200, `{"checks":[]}`)
+	b.onInteraction(b.s, selectMenu(testMain, mod, "x17:rr:12", true, "5"))
+	if out := sent17(fd.take()); !strings.Contains(out, "rrv:resolve:12:5:"+testMod) {
+		t.Fatal(out)
+	}
+	if rows := RestoreListButtons(make([]RestoreReview, 25)); len(rows) != 5 {
+		t.Fatal(len(rows))
 	}
 }

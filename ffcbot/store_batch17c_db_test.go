@@ -157,7 +157,7 @@ func TestCorrectionPreviewPostgres(t *testing.T) {
 		t.Fatal(before["1"], after["1"])
 	}
 	// set-score: the preview names the new score; an expired preview changes nothing.
-	b.onInteraction(b.s, slash(testMain, mod, "match", subOpt("set-score", intOpt("match", 21), intOpt("a_wins", 0), intOpt("b_wins", 2))))
+	b.onInteraction(b.s, fixScoreForm(testMain, mod, "21", "0", "2"))
 	calls = fd.take()
 	if out := sent17(calls); !strings.Contains(out, "Set match `#21`") || !strings.Contains(out, "<@3> 2–0") && !strings.Contains(out, "0–2") {
 		t.Fatal(out)

@@ -569,7 +569,7 @@ func (b *Bot) replyEphemeralComps(i *discordgo.InteractionCreate, text string, c
 }
 
 // onDashboardButton: dd:<match>, ds:<match>:<pick>, dt:<tournament>:<set>, dr:<ref>,
-// rr:<ref>:<profile>, rd:<ref> (batch 43: "Not theirs"), di, df.
+// rr:<ref>:<profile> (or rr:<ref>, a menu), rd:<ref> (batch 43: "Not theirs"), di, df.
 func (b *Bot) onDashboardButton(i *discordgo.InteractionCreate, g *GuildConfig, rest string) {
 	parts := strings.Split(rest, ":")
 	switch parts[0] {
@@ -605,6 +605,9 @@ func (b *Bot) onDashboardButton(i *discordgo.InteractionCreate, g *GuildConfig, 
 		b.dashReview(i, num(1))
 	case "rr":
 		ref, pid := num(1), num(2)
+		if len(parts) == 2 { // picked from more than a row of saves
+			pid, _ = strconv.ParseInt(pickedValue(i), 10, 64)
+		}
 		if ref <= 0 || pid <= 0 || pid > 0xFFFFFFFF {
 			return
 		}
@@ -742,9 +745,13 @@ func RestoreDecide(r RestoreReview, checks []OwnerCheck) (string, []discordgo.Me
 	}
 	b.WriteString("Giving it moves the old friend code onto that save; the player then just connects again.")
 	var row []discordgo.MessageComponent
+	var many []discordgo.SelectMenuOption
 	for _, p := range picks {
-		if len(row) == 4 {
-			break
+		if len(picks) > 4 { // more than a row of buttons
+			if len(many) < 25 {
+				many = append(many, discordgo.SelectMenuOption{Label: fmt.Sprintf("Save %d", p.n), Value: fmt.Sprint(p.pid)})
+			}
+			continue
 		}
 		lbl := fmt.Sprintf("Give code to save %d", p.n) // batch 53 (wording audit M22): short on phones
 		if len(picks) == 1 {
@@ -754,6 +761,10 @@ func RestoreDecide(r RestoreReview, checks []OwnerCheck) (string, []discordgo.Me
 	}
 	row = append(row, discordgo.Button{Label: "Not theirs: close", Style: discordgo.SecondaryButton, CustomID: fmt.Sprintf("%srd:%d", b17Prefix, r.ID)})
 	comps := []discordgo.MessageComponent{discordgo.ActionsRow{Components: row}}
+	if len(many) > 0 {
+		comps = append([]discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.SelectMenu{
+			MenuType: discordgo.StringSelectMenu, CustomID: fmt.Sprintf("%srr:%d", b17Prefix, r.ID), Placeholder: "Give code to…", Options: many}}}}, comps...)
+	}
 	if len(picks) > 0 {
 		comps = append(comps, discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.Button{Label: "Ask for proof",
 			Style: discordgo.SecondaryButton, CustomID: fmt.Sprintf("%srp:%d", b57Prefix, r.ID)}}})

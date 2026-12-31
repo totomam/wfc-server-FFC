@@ -19,7 +19,7 @@ import (
 //   - "Same person" list (ideas 6.1): /mod rating same-person a b marks two accounts as one player. Their matches
 //     never count for rating again (CapSamePerson; sessions already shown as rated keep that, as every rule does:
 //     use void-pair for those) and they never count as each other's opponent for "established". Overrides the
-//     allow-list. /mod rating not-same-person takes it back. Logged in the mod log. The weekly integrity summary
+//     allow-list. Remove on the list of pairs takes it back. Logged in the mod log. The weekly integrity summary
 //     leaves these pairs out (already handled).
 //   - Void a pair (ideas 6.2): /mod rating void-pair a b (head mods) voids every match of the pair that can still be
 //     voided (open, or final within VoidWindow) after a preview with Confirm, in one mod-log line.
@@ -132,28 +132,22 @@ func SamePersonNote() string {
 // ---------------------------------------------------------------- mod commands
 
 const (
-	ratingSameSub    = "same-person"
-	ratingNotSameSub = "not-same-person"
-	ratingVoidSub    = "cancel-pair" // batch 53 (wording audit M41): was void-pair
+	ratingSameSub = "same-person"
+	ratingVoidSub = "cancel-pair" // batch 53 (wording audit M41): was void-pair
 )
 
-// SamePersonReply: the mod's reply. mark: same-person; changed: the list changed.
-func SamePersonReply(a, b string, mark, changed bool) string {
-	switch {
-	case mark && changed:
+// SamePersonReply: the mod's reply. changed: the list changed.
+func SamePersonReply(a, b string, changed bool) string {
+	if changed {
 		// Batch 55 (U16, wording audit M43): a button instead of the typed cancel-pair (SamePersonButtons).
 		return fmt.Sprintf("%s and %s are marked as one person: their matches won't be rated.\nTheir past matches stay rated. To take the last 7 days of them out, select **Take out their recent matches**.", mention(a), mention(b))
-	case mark:
-		return fmt.Sprintf("%s and %s were already marked.", mention(a), mention(b))
-	case changed:
-		return fmt.Sprintf("%s and %s are no longer marked as one person.", mention(a), mention(b))
 	}
-	return fmt.Sprintf("%s and %s weren't marked.", mention(a), mention(b))
+	return fmt.Sprintf("%s and %s were already marked.", mention(a), mention(b))
 }
 
-// cmdSamePerson: /mod rating same-person|not-same-person a b (any mod; mod log). Deferred by cmdRatingPair (batch
-// 51, bot audit M2).
-func (b *Bot) cmdSamePerson(i *discordgo.InteractionCreate, g *GuildConfig, sub string, pa, pb string) {
+// cmdSamePerson: /mod rating same-person a b, and One person in Mod tools (any mod; mod log). Deferred by the caller (batch
+// 51, bot audit M2). Taken back with Remove on the list of pairs, or Undo.
+func (b *Bot) cmdSamePerson(i *discordgo.InteractionCreate, g *GuildConfig, pa, pb string) {
 	if b.store == nil {
 		b.editReplyComps(i, "Couldn't save that. Try again.", nil)
 		return
@@ -165,34 +159,21 @@ func (b *Bot) cmdSamePerson(i *discordgo.InteractionCreate, g *GuildConfig, sub 
 		b.editReplyComps(i, OwnMatchText, nil)
 		return
 	}
-	mark := sub == ratingSameSub
-	var changed bool
-	var err error
-	if mark {
-		changed, err = b.store.MarkSamePerson(ctx, pa, pb, mod, b.now())
-	} else {
-		changed, err = b.store.UnmarkSamePerson(ctx, pa, pb)
-	}
+	changed, err := b.store.MarkSamePerson(ctx, pa, pb, mod, b.now())
 	if err != nil {
 		log.Printf("same person: %v", err)
 		b.editReplyComps(i, "Couldn't save that. Try again.", nil)
 		return
 	}
 	var undo int64
-	if changed {
-		verb, kind := "marked %s and %s as one person (their matches won't be rated)", ActSamePerson
-		if !mark {
-			verb, kind = "took %s and %s off the one-person list", ActNotSame
-		}
-		undo = b.modAct(ctx, true, ModAction{Mod: mod, Guild: g.GuildID, Kind: kind, A: pa, B: pb, Before: onSnap(!mark), After: onSnap(mark)}, // batch 57
-			fmt.Sprintf("%s "+verb+" (in %s).", mention(mod), mention(pa), mention(pb), b.serverLabel(g.GuildID)))
-		b.rerenderPairAll(ctx, pa, pb)
-	}
 	var comps []discordgo.MessageComponent
-	if mark && changed {
+	if changed {
+		undo = b.modAct(ctx, true, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActSamePerson, A: pa, B: pb, Before: onSnap(false), After: onSnap(true)}, // batch 57
+			fmt.Sprintf("%s marked %s and %s as one person (their matches won't be rated) (in %s).", mention(mod), mention(pa), mention(pb), b.serverLabel(g.GuildID)))
+		b.rerenderPairAll(ctx, pa, pb)
 		comps = SamePersonButtons(pa, pb, mod)
 	}
-	b.editReplyComps(i, SamePersonReply(pa, pb, mark, changed), withModUndo(comps, undo))
+	b.editReplyComps(i, SamePersonReply(pa, pb, changed), withModUndo(comps, undo))
 }
 
 // SamePersonButtons: "Take out their recent matches" after a same-person mark (batch 55, U16): it opens the cancel-pair

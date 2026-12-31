@@ -10,7 +10,7 @@ import "github.com/bwmarrin/discordgo"
 //	/mod tournament create|manage|export          (was /tournament-admin)
 //	/mod setup channels|create-channels|turn-off (was /setup; batch 43: /admin setup; batch 54: /mod again, without
 //	                                          mod_role, admin43.go)
-//	/mod bot stats|regulars|error-edit|error-list|transfer (batch 54: were /admin <sub>; they run as "/mod <sub>")
+//	/mod bot regulars|error-edit|error-list (batch 54: were /admin <sub>; they run as "/mod <sub>")
 //
 // next to the existing /mod subcommands. Discord allows 25 subcommands and groups per command and 25 per group; the
 // default member permission stays Manage Messages, and the bot's own checks stay the real gate (CanModerate,
@@ -34,16 +34,9 @@ const modGroupBot = "bot"
 // botSubcommands (batch 54): /mod bot's subcommands, in order (errorSubcommands17b: error-edit and error-list).
 func botSubcommands() []*discordgo.ApplicationCommandOption {
 	out := []*discordgo.ApplicationCommandOption{
-		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "stats", Description: "What the bot did in the last 7 days"},
 		regularsSubcommand,
 	}
-	out = append(out, errorSubcommands17b...)
-	return append(out, &discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "transfer",
-		Description: "Move a player's games and history to a new Discord account",
-		Options: []*discordgo.ApplicationCommandOption{
-			{Type: discordgo.ApplicationCommandOptionUser, Name: "old", Description: "The old account", Required: true},
-			{Type: discordgo.ApplicationCommandOptionUser, Name: "new", Description: "The new account", Required: true},
-		}})
+	return append(out, errorSubcommands17b...)
 }
 
 // setupChannelOptions (batch 54): /mod setup channels' options: the old /setup options without mod_role (who is a mod
@@ -85,7 +78,7 @@ func init() {
 		group("tournament", "Run this server's tournament", tournamentAdminCommand.Options),
 		// Batch 54 (owner: "Mods should be able to do just about anything related to the discord bot"): were /admin's.
 		group("setup", "This server's bot channels and settings", setupSubs),
-		group(modGroupBot, "Bot stats, regulars, error texts, move a player's games", botSubcommands()),
+		group(modGroupBot, "Regulars and error texts", botSubcommands()),
 	)
 }
 

@@ -340,8 +340,8 @@ func TestModsCantDecideOwnMatchesPostgres(t *testing.T) {
 	m.Report.State, m.Report.DisputedAt = StateDisputed, t0.Add(2*time.Minute)
 	_ = s.SaveReport(ctx, m)
 	for _, i := range []*discordgo.InteractionCreate{
-		slash(testMain, mod, "match", subOpt("create", userOpt("a", testMod), userOpt("b", "222"), intOpt("a_wins", 2), intOpt("b_wins", 0))),
-		slash(testMain, mod, "match", subOpt("set-score", intOpt("match", 9), intOpt("a_wins", 2), intOpt("b_wins", 0))),
+		slash(testMain, mod, "match", subOpt("create", userOpt("a", testMod), userOpt("b", "222"))),
+		fixScoreForm(testMain, mod, "9", "2", "0"),
 		slash(testMain, mod, "match", subOpt("void", intOpt("match", 9))),
 		button(testMain, mod, "mod:9:a"),
 	} {
@@ -390,7 +390,7 @@ func TestTransferConfirmPostgres(t *testing.T) {
 	m := &Match{ID: 3, A: "111", B: "222", APID: 1, BPID: 2, StartedAt: t0, EndedAt: t0.Add(10 * time.Minute), DurationS: 600}
 	m.Report = Report{EndedAt: m.EndedAt, State: StatePending}
 	_, _ = s.InsertMatch(ctx, m)
-	b.onInteraction(b.s, slash(testMain, mod, "mod", groupOpt("bot", subOpt("transfer", userOpt("old", "111"), userOpt("new", "333")))))
+	b.onInteraction(b.s, moveAsk(testMain, mod, "111", "333"))
 	out := sentText(fd.take())
 	if !strings.Contains(out, transferPrefix+"111:333:"+testMod) || !strings.Contains(out, "You can move it back later") {
 		t.Fatal(out)
@@ -420,7 +420,7 @@ func TestTransferConfirmPostgres(t *testing.T) {
 		t.Fatal(got.A)
 	}
 	// Onto an account that already has matches: no simple undo.
-	b.onInteraction(b.s, slash(testMain, mod, "mod", groupOpt("bot", subOpt("transfer", userOpt("old", "222"), userOpt("new", "333")))))
+	b.onInteraction(b.s, moveAsk(testMain, mod, "222", "333"))
 	if out := sentText(fd.take()); !strings.Contains(out, "already has games or matches") {
 		t.Fatal(out)
 	}

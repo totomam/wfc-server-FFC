@@ -974,7 +974,7 @@ func (b *Bot) removeMemberRoles(ctx context.Context, user string) {
 
 // ---------------------------------------------------------------- /transfer
 
-// /mod bot transfer (batch 16, owner; batch 54: every mod, was /admin): a confirm button first (only the mod who
+// Moving a player's games to another account (batch 16, owner; since batch 198 only in the player lookup): a confirm button first (only the mod who
 // asked can press it), then the move, a mod-log line with Move it back (modtools198.go). That is the same move the other
 // way round, and it is only clean when the new account had nothing before (no linked profile, no match): then moving
 // everything back restores exactly the old state. Otherwise an undo would also take the new account's own earlier
@@ -987,23 +987,6 @@ const transferNo = "no"
 
 // OwnTransferText (batch 54): a mod moving their own account (to or from it); like their own match, another mod does it.
 const OwnTransferText = "That's your own account, so another mod has to move it."
-
-func (b *Bot) cmdTransfer(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {
-	if !b.requireBotMod(i, g) { // batch 54: every mod (was /admin, admin43.go)
-		return
-	}
-	oldU, newU := optUser(b.s, opts, "old"), optUser(b.s, opts, "new")
-	if oldU == nil || newU == nil || oldU.ID == newU.ID {
-		b.replyEphemeral(i, "Pick two different accounts.")
-		return
-	}
-	if PlayedIn(i.Member.User.ID, oldU.ID, newU.ID) { // batch 54: a mod never moves to or from their own account
-		b.replyEphemeral(i, OwnTransferText)
-		return
-	}
-	b.defer_(i, true)
-	b.transferPrompt(i, oldU.ID, newU.ID, i.Member.User.ID)
-}
 
 // transferPrompt answers the deferred interaction with the move preview and its Move it button (batch 57: also from
 // the player lookup's "Move games to another account", tools57.go).
@@ -1057,7 +1040,7 @@ func (b *Bot) transferClean(ctx context.Context, id string) (bool, error) {
 	return n == 0 && err == nil, err
 }
 
-// onTransferConfirm: the confirm button of /mod bot transfer, "xfer:<old>:<new>:<mod>".
+// onTransferConfirm: the confirm button of a move, "xfer:<old>:<new>:<mod>".
 // transferRunning: "old:new" of the transfers running now (batch 52, bot audit UX-4).
 var transferRunning sync.Map
 
@@ -1257,24 +1240,12 @@ var matchCommand = &discordgo.ApplicationCommand{
 			Options: []*discordgo.ApplicationCommandOption{
 				{Type: discordgo.ApplicationCommandOptionUser, Name: "a", Description: "Player A", Required: true},
 				{Type: discordgo.ApplicationCommandOptionUser, Name: "b", Description: "Player B", Required: true},
-				// Batch 58 (U12): optional; left out, a who-won card with buttons asks (fix58.go).
-				{Type: discordgo.ApplicationCommandOptionInteger, Name: "a_wins", Description: "Battles A won (leave out to pick who won with buttons)", MinValue: ptrF(0), MaxValue: MaxPerField},
-				{Type: discordgo.ApplicationCommandOptionInteger, Name: "b_wins", Description: "Battles B won (leave out to pick who won with buttons)", MinValue: ptrF(0), MaxValue: MaxPerField},
-				{Type: discordgo.ApplicationCommandOptionInteger, Name: "draws", Description: "Drawn battles", MinValue: ptrF(0), MaxValue: MaxPerField},
+				// The score and the tier: the who-won card asks (fix58.go).
 				{Type: discordgo.ApplicationCommandOptionString, Name: "time", Description: "When it was played, up to 7 days ago: pick one, or type e.g. yesterday 9pm (default: now)", Autocomplete: true}, // batch 55 (U26)
-				{Type: discordgo.ApplicationCommandOptionString, Name: "tier", Description: "The tier it was played in (default: no tier)",
-					Choices: tierChoices("No tier")}, // batch 44
 			}},
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "fix-score", Description: "Fix a match's score",
 			Options: []*discordgo.ApplicationCommandOption{
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "match", Description: "Pick the match (or type its #number)", Required: true, Autocomplete: true},
-				// Batch 58 (U12): optional; left out, the who-won card with the players' names asks (fix58.go).
-				{Type: discordgo.ApplicationCommandOptionInteger, Name: "a_wins", Description: "Battles the first-listed player won (leave out to pick who won with buttons)", MinValue: ptrF(0), MaxValue: MaxPerField},
-				{Type: discordgo.ApplicationCommandOptionInteger, Name: "b_wins", Description: "Battles the second-listed player won (leave out to pick who won with buttons)", MinValue: ptrF(0), MaxValue: MaxPerField},
-				{Type: discordgo.ApplicationCommandOptionInteger, Name: "draws", Description: "Drawn battles", MinValue: ptrF(0), MaxValue: MaxPerField},
-				{Type: discordgo.ApplicationCommandOptionBoolean, Name: "didnt_finish", Description: "The match didn't finish (no result)"},
-				{Type: discordgo.ApplicationCommandOptionString, Name: "tier", Description: "The tier it was played in (default: keep the match's tier)",
-					Choices: tierChoices("No tier")}, // batch 44
 			}},
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "cancel", Description: "A match doesn't count (any age)",
 			Options: []*discordgo.ApplicationCommandOption{
@@ -1293,7 +1264,7 @@ func (b *Bot) cmdMatch(i *discordgo.InteractionCreate, g *GuildConfig, d discord
 	case "enter", "create":
 		b.matchCreate(i, g, opts) // batch 52 (bot audit M3/B17): the head-mod check is in there, after the defer
 	case "fix-score", "set-score":
-		b.matchSetScore(i, g, opts)
+		b.showFixCard(i, optInt(opts, "match"), nil) // batch 58 (U12): the who-won card with the players' names (fix58.go)
 	case "cancel", "void":
 		b.cmdVoid(i, g, opts)
 	}
@@ -1301,7 +1272,6 @@ func (b *Bot) cmdMatch(i *discordgo.InteractionCreate, g *GuildConfig, d discord
 
 func (b *Bot) matchCreate(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {
 	ua, ub := optUser(b.s, opts, "a"), optUser(b.s, opts, "b")
-	aw, bw, dr := int(optInt(opts, "a_wins")), int(optInt(opts, "b_wins")), int(optInt(opts, "draws"))
 	if ua == nil || ub == nil || ua.ID == ub.ID {
 		b.replyEphemeral(i, "Pick two different players.")
 		return
@@ -1310,13 +1280,6 @@ func (b *Bot) matchCreate(i *discordgo.InteractionCreate, g *GuildConfig, opts [
 		b.replyEphemeral(i, OwnMatchText)
 		return
 	}
-	sc := Score{A: aw, B: bw, D: dr}
-	typed := hasOpt(opts, "a_wins") || hasOpt(opts, "b_wins") || hasOpt(opts, "draws") // batch 58: else the card
-	if typed && sc.Total() == 0 {
-		b.replyEphemeral(i, "Enter at least one battle.")
-		return
-	}
-	tier, _ := parseTierCode(optString(opts, "tier")) // batch 44: omitted or "none" = no tier
 	at := b.now()
 	if raw := optString(opts, "time"); raw != "" {
 		t, ok := ParseWhen(raw, b.now(), b.zone()) // batch 55 (U26): a picked preset, or typed (when.go)
@@ -1330,16 +1293,7 @@ func (b *Bot) matchCreate(i *discordgo.InteractionCreate, g *GuildConfig, opts [
 		}
 		at = t
 	}
-	if !typed { // batch 58 (U12): who won with buttons, then "Add match: …?" (fix58.go)
-		b.startEnterCard(i, g, ua.ID, ub.ID, at, tier)
-		return
-	}
-	b.defer_(i, true)
-	// Batch 52 (bot audit M3/B17): after the defer (the check makes REST lookups in the other servers).
-	if !b.headModDeferred(i, g) { // batch 36 (red team): an invented match is rated at once and can decide a set
-		return
-	}
-	b.editReply(i, b.enterMatch(i.Member.User.ID, g, ua.ID, ub.ID, sc, tier, at))
+	b.startEnterCard(i, g, ua.ID, ub.ID, at, "") // batch 58 (U12): who won with buttons, then "Add match: …?" (fix58.go)
 }
 
 // EnterMaxAge: how far back a mod can enter a match (batch 168): an older one would change every later rating.
@@ -1362,8 +1316,8 @@ func (b *Bot) enterTwice(ctx context.Context, a, bID string, at time.Time) strin
 	return ""
 }
 
-// enterMatch adds a match of a and bID with score sc in tier, played at, for mod acting in g (the typed
-// `/mod match enter`, and Yes on the batch 58 add card), and returns the answer for the mod.
+// enterMatch adds a match of a and bID with score sc in tier, played at, for mod acting in g (Yes on the batch 58 add
+// card), and returns the answer for the mod.
 func (b *Bot) enterMatch(mod string, g *GuildConfig, a, bID string, sc Score, tier string, at time.Time) string {
 	aw, bw, dr := sc.A, sc.B, sc.D
 	ctx, cancel := b.ctx()
@@ -1422,31 +1376,6 @@ func (b *Bot) enterMatch(mod string, g *GuildConfig, a, bID string, sc Score, ti
 	b.modAct(ctx, true, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActEnter, Target: strconv.FormatInt(m.ID, 10), A: a, B: bID}, fmt.Sprintf("%s entered match `#%d`: %s %d–%d %s%s%s in %s.", mention(mod), m.ID, mention(a), aw, bw, mention(bID),
 		drawText, tierText, b.serverLabel(g.GuildID)))
 	return fmt.Sprintf("Added the match: %s %d–%d %s%s. Ratings recalculated.", mention(a), aw, bw, mention(bID), tierText)
-}
-
-func (b *Bot) matchSetScore(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {
-	id := optInt(opts, "match")
-	aw, bw, dr := int(optInt(opts, "a_wins")), int(optInt(opts, "b_wins")), int(optInt(opts, "draws"))
-	claim := Score{A: aw, B: bw, D: dr}.Claim()
-	dnf, _ := optBool(opts, "didnt_finish")
-	if !dnf && !hasOpt(opts, "a_wins") && !hasOpt(opts, "b_wins") && !hasOpt(opts, "draws") {
-		// Batch 58 (U12): no numbers: the who-won card with the players' names (fix58.go); a tier option picks its tier.
-		var tier *string
-		if t, ok := parseTierCode(optString(opts, "tier")); ok && optString(opts, "tier") != "" {
-			tier = &t
-		}
-		b.showFixCard(i, id, tier)
-		return
-	}
-	if dnf {
-		claim = ClaimDNF
-	} else if aw+bw+dr == 0 {
-		b.replyEphemeral(i, "Enter at least one battle, or set didnt_finish.")
-		return
-	}
-	b.defer_(i, true)
-	// batch 17c: the effect first, Confirm applies it (correction.go); batch 44: with the tier option
-	b.previewCorrectionTier(i, g, CorrSetScore, id, claim, optString(opts, "tier"))
 }
 
 // SetScoreRefusedText: why /mod match fix-score can't change a match (batch 51, bot audit M6: + the expired ones

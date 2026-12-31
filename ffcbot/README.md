@@ -24,6 +24,13 @@ database. No privileged gateway intents; it cannot read chat.
   channel, only while nothing is set) or runs `/mod setup create-channels`; 5. set the mod role with `/admin mod-role`: it also gets into #mod.
 - **Mod tools with buttons** (batch 198, `modtools198.go`): two accounts on one console, a missed match, the proof for a lost friend code, **Move it
   back**, **Undo** under a given friend code and under a mod's own answer. `/help` has the menu too. A mod role that was deleted counts as none.
+- **Buttons only** since batch 198 (`removed198.go` answers a client that still shows the old command): pairs, board, bot stats, taking a pair off a
+  list, giving back or closing a restore request, unlinking a player, moving an account. `/mod match enter` has who and when, `fix-score` the
+  match. A player who left the server: **Look up a player** by name, friend code or Discord ID.
+- **No result**: mods have one choice, **It doesn't count** (`ClaimDNF`, final, "mod:<id>"), at any age, Undo 24 hours. `StateVoid` is only in old rows.
+- **Mod dashboard**: moves to the bottom of its channel when something new needs a mod (`dash_move.go`: once a minute at most, not when it is the last
+  message). A lost channel or permission is one thing on it (`lost198.go`).
+- **Turning posts off**: `/mod setup turn-off` (`turnoff198.go`; not match posts, notes for mods, mod log). "off" beats the config file.
 - **Menus** (batch 198): players have one (`help_card.go`: on the panel, `/help` and every help page), mods have one (`features_guide.go`,
   "Mod tools": on the Mod dashboard post and under its answers; situations with their tool, and every `/mod` command). "What else can I do?",
   "How to mod" and the topic buttons of old posts open the same pages (`helpAlias`, `modMenuAlias`).

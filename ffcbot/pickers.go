@@ -133,11 +133,11 @@ func (b *Bot) autocompletePickers(i *discordgo.InteractionCreate, g *GuildConfig
 		if CanModerate(g, i.Member) {
 			out = b.restoredRefChoices(ctx, g, typed)
 		}
-	case "restore resolve request", "restore dismiss request", "restore check request":
+	case "restore check request":
 		if CanModerate(g, i.Member) {
 			out = b.restoreRefChoices(ctx, typed)
 		}
-	case "restore resolve save", "restore check save":
+	case "restore check save":
 		if CanModerate(g, i.Member) {
 			out = b.restoreProfileChoices(ctx, optNamedRaw(opts, "request"), typed)
 		}
@@ -157,11 +157,6 @@ func (b *Bot) autocompletePickers(i *discordgo.InteractionCreate, g *GuildConfig
 		}
 	case "mod tier-set tier":
 		out = b.tierLabelChoices(typed)
-
-	case "mod unlink-player friend_code": // batch 55 (U26): that player's games, then "All their games"
-		if who := optNamedRaw(opts, "user"); CanModerate(g, i.Member) && who != "" {
-			out = UnlinkPlayerChoices(b.unlinkChoices(ctx, who, typed), typed)
-		}
 	case "match enter time": // batch 55 (U26): past times to pick
 		if CanModerate(g, i.Member) {
 			for _, c := range PastWhenChoices(typed, b.now(), b.zone()) {
@@ -466,21 +461,6 @@ func (b *Bot) unlinkChoices(ctx context.Context, user, typed string) []*discordg
 			continue
 		}
 		out = append(out, choice(name, p.FriendCode))
-	}
-	return out
-}
-
-// UnlinkPlayerChoices: a player's games (from unlinkChoices) for /mod unlink-player, then "All their games (N)" when
-// they have more than one (batch 55, U26). typed narrows the list; "all" is offered while it matches what is typed.
-func UnlinkPlayerChoices(games []*discordgo.ApplicationCommandOptionChoice, typed string) []*discordgo.ApplicationCommandOptionChoice {
-	out := games
-	if len(games) > 1 {
-		if len(out) > 24 {
-			out = out[:24]
-		}
-		out = append(out, choice(fmt.Sprintf("All their games (%d)", len(games)), unlinkAll))
-	} else if len(games) == 0 && typed != "" && strings.HasPrefix(unlinkAll, strings.ToLower(strings.TrimSpace(typed))) {
-		out = append(out, choice("All their games", unlinkAll))
 	}
 	return out
 }
