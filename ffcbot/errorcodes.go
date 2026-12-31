@@ -292,7 +292,7 @@ func (b *Bot) openErrorForm(i *discordgo.InteractionCreate) {
 	form := &discordgo.InteractionResponseData{CustomID: errorFormID, Title: "I have an error code",
 		Components: buttonRow(discordgo.TextInput{CustomID: errorCodeField, Label: "The code the game shows", Style: discordgo.TextInputShort,
 			Placeholder: "60000", Required: true, MinLength: 3, MaxLength: 20})}
-	if err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{Type: discordgo.InteractionResponseModal, Data: form}); err != nil {
+	if err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{Type: discordgo.InteractionResponseModal, Data: b.sayData(i, form)}); err != nil {
 		log.Printf("error form: %v", err)
 	}
 }
@@ -304,7 +304,7 @@ func (b *Bot) onErrorForm(i *discordgo.InteractionCreate, d discordgo.ModalSubmi
 	table := b.errorTable()
 	b.countUsage(UsageErrorCode, ErrorCodeUsageName(table, code))
 	text, none := ErrorTextFor(b.cfg(), table, code), []*discordgo.MessageEmbed{} // the help card is an embed
-	comps := append(buttonRow(HelpButton(HelpConnection), errorCodeButton()), HelpMenu(HelpConnection))
+	text, comps := b.say(i, text, append(buttonRow(HelpButton(HelpConnection), errorCodeButton()), HelpMenu(HelpConnection)))
 	if _, err := b.s.InteractionResponseEdit(i.Interaction, &discordgo.WebhookEdit{Content: &text, Embeds: &none, Components: &comps,
 		AllowedMentions: noMentions()}); err != nil {
 		log.Printf("error form answer: %v", err)

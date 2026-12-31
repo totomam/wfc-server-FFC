@@ -79,13 +79,25 @@ func PanelMessageSeason(statusLine string, s Season) *discordgo.MessageSend {
 	}
 }
 
-// panelMessage: the panel as it is now (status line and season).
+// panelMessage: the panel as it is now (status line and season), with the way to Japanese (lang.go).
 func (b *Bot) panelMessage(statusLine string) *discordgo.MessageSend {
+	if b.cfg().JapaneseOff {
+		return b.panelIn(statusLine)
+	}
+	m := b.panelIn(statusLine, langButton(true))
+	m.Embeds[0].Description += "\n" + panelJALine
+	return m
+}
+
+// panelIn: the panel with more buttons next to **Connection help**.
+func (b *Bot) panelIn(statusLine string, more ...discordgo.MessageComponent) *discordgo.MessageSend {
 	m := PanelMessageSeason(statusLine, b.cfg().SeasonRule().At(b.now()))
 	m.Embeds[0].Description = b.modesText(m.Embeds[0].Description)
+	row := []discordgo.MessageComponent{HelpButton(HelpConnection)}
 	if b.cfg().RatingModes { // batch 198: the choice in plain sight, above the help menu
-		m.Components[len(m.Components)-2] = discordgo.ActionsRow{Components: []discordgo.MessageComponent{HelpButton(HelpConnection), rankedOrCasualButton()}}
+		row = append(row, rankedOrCasualButton())
 	}
+	m.Components[len(m.Components)-2] = discordgo.ActionsRow{Components: append(row, more...)}
 	return m
 }
 

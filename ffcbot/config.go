@@ -37,6 +37,7 @@ type Config struct {
 	Batch22              // tier_labels, vivosaur_names (config_batch22.go)
 	Batch27              // owner_contact_name (config_batch27.go)
 	Batch125             // rating_modes (modes.go)
+	Batch202             // japanese_off (lang.go)
 	Batch177             // server_finals (serverfinal.go)
 	Batch178             // replay_videos (video.go)
 	Batch42              // pair_weekly_rated, established_* (rules42.go)

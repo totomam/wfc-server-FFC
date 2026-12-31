@@ -208,6 +208,7 @@ func (b *Bot) onHistoryButton(i *discordgo.InteractionCreate, g *GuildConfig, cu
 
 // followupComps: an ephemeral followup with buttons.
 func (b *Bot) followupComps(i *discordgo.InteractionCreate, text string, comps []discordgo.MessageComponent) {
+	text, comps = b.say(i, text, comps)
 	if _, err := b.s.FollowupMessageCreate(i.Interaction, false, &discordgo.WebhookParams{
 		Content: text, Components: comps, Flags: discordgo.MessageFlagsEphemeral, AllowedMentions: noMentions(),
 	}); err != nil {

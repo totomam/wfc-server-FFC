@@ -65,7 +65,7 @@ var modMenuTopics = []struct {
 			"No **Undo**? An added match: say that it doesn't count. An unlinked game: the player links it again.", true},
 	{"roles", "What do the bot's roles mean?", "Fighter, Ranked, levels",
 		fmt.Sprintf("**Fighter**: linked a game. **Ranked** or **Casual**: their choice. **FFC Level 1–%d**: XP this season; levels start again at 1 each season.\n", MaxRank) +
-			"**Battle pings**, **Tournament news**: they want those pings. **In tournament**: still in one.\n" +
+			"**Battle pings**, **Tournament news**: they want those pings. **In tournament**: still in one. **日本語**: reads the bot in Japanese.\n" +
 			"You may rename them all. Deleted ones come back. Keep them below the bot's own role.", false},
 	{"setup", "The bot's channels and posts", "Panel, boards, channels",
 		"You may rename or move the bot's channels and roles: it still finds them. A deleted post comes back by itself; to stop one, select **Turn something off** (or `/mod setup turn-off`).\n" +

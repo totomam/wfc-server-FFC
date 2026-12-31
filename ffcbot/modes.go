@@ -391,9 +391,14 @@ func modeRoleOf(ranked bool) (key, name string) {
 	return casualRoleKey, CasualRoleName
 }
 
-// modeRole: server gid's Ranked or Casual role ("" = none; made when create is set). A server may rename and colour them.
+// modeRole: server gid's Ranked or Casual role ("" = none; made when create is set).
 func (b *Bot) modeRole(ctx context.Context, gid string, ranked, create bool) (string, error) {
 	prefix, name := modeRoleOf(ranked)
+	return b.ownRole(ctx, gid, prefix, name, create)
+}
+
+// ownRole: a role of the bot in server gid, by its saved id ("" = none; made when create is set). A server may rename and colour it.
+func (b *Bot) ownRole(ctx context.Context, gid, prefix, name string, create bool) (string, error) {
 	b.b17.roleMu.Lock() // batch 148: two first presses at once made two roles
 	defer b.b17.roleMu.Unlock()
 	key := prefix + gid
@@ -424,7 +429,7 @@ func (b *Bot) modeRole(ctx context.Context, gid string, ranked, create bool) (st
 	if err := b.store.SetMeta(ctx, key, r.ID); err != nil {
 		// A role the bot doesn't remember would stay on its player for good, and the next press would make another one.
 		if derr := b.s.GuildRoleDelete(gid, r.ID); derr != nil {
-			log.Printf("ranked/casual role %s in %s: not saved and not deleted: %v", r.ID, gid, derr)
+			log.Printf("role %s in %s: not saved and not deleted: %v", r.ID, gid, derr)
 		}
 		return "", err
 	}

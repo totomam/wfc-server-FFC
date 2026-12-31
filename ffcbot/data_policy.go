@@ -24,7 +24,7 @@ func DataPolicyText() string {
 		"**What the bot keeps** (all of it: <" + policyURL(DefaultRestoreURL) + ">)",
 		"• **Links** (game, friend code, name): until you unlink or delete your data (banned: until the ban ends). Link codes: 15 minutes.",
 		"• **Matches, battles, tournaments**: kept; after **Delete my data…** they show \"(deleted player)\".",
-		"• **Rating, levels, seasons, badges, challenges, settings, home server**: until you delete your data.",
+		"• **Rating, levels, seasons, badges, challenges, settings, language**: until you delete your data.",
 		"• **Looking for a battle**: up to 2 hours. **Playtime**, mods' \"one person\" marks: kept.",
 		"• **Restore requests, ownership checks**: kept; IPs cleared after 1 year.",
 		"• **Usage stats** (commands, board/tournament steps, online/hour; never by whom), **mod log**: kept.",                                                                                                                                // batch 53 (wording audit W83)

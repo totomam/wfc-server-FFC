@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/bwmarrin/discordgo"
@@ -92,9 +94,9 @@ const linkNoAnswerText = "The game server didn't answer. Try again in a minute."
 
 // withoutLinkError: a link card without the error an earlier New code put above it.
 func withoutLinkError(text string) string {
-	text = strings.TrimPrefix(text, linkNoAnswerText+"\n\n")
-	for _, e := range linkErrors {
-		text = strings.TrimPrefix(text, e+"\n\n")
+	for _, e := range append(slices.Collect(maps.Values(linkErrors)), linkNoAnswerText) {
+		ja, _ := jaLines(e)
+		text = strings.TrimPrefix(strings.TrimPrefix(text, e+"\n\n"), ja+"\n\n")
 	}
 	return text
 }
@@ -139,7 +141,7 @@ func (b *Bot) onLinkModal(i *discordgo.InteractionCreate, g *GuildConfig, d disc
 // openLinkModal: the "Link my game" form (a modal must be the first answer).
 func (b *Bot) openLinkModal(i *discordgo.InteractionCreate, prev string) {
 	if err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{Type: discordgo.InteractionResponseModal,
-		Data: LinkModal(prev)}); err != nil {
+		Data: b.sayData(i, LinkModal(prev))}); err != nil {
 		log.Printf("link form: %v", err)
 	}
 }

@@ -71,6 +71,8 @@ type Bot struct {
 
 	linkCards linkCards // batch 198: the cards with a link code (linkcard.go)
 
+	langs langState // batch 202: who reads Japanese (lang.go)
+
 	cool   cooldowns   // batch 16: per-user cooldowns on public answers (cooldown.go)
 	ux     uxState     // batch 17a: player UX (ux.go)
 	b17    social17b   // batch 17b: social features (hooks17b.go)
@@ -213,7 +215,7 @@ func (b *Bot) onGuildCreate(s *discordgo.Session, g *discordgo.GuildCreate) {
 		b.leaveWithNote(g)
 		return
 	}
-	if _, err := s.ApplicationCommandBulkOverwrite(b.cfg().AppID, g.ID, commands); err != nil {
+	if _, err := s.ApplicationCommandBulkOverwrite(b.cfg().AppID, g.ID, b.commandList()); err != nil {
 		log.Printf("register commands in %s: %v", g.ID, err)
 	}
 	b.hello(g.ID, g.SystemChannelID)
@@ -259,6 +261,7 @@ func noMentions() *discordgo.MessageAllowedMentions {
 }
 
 func (b *Bot) replyEphemeral(i *discordgo.InteractionCreate, text string) {
+	text, _ = b.say(i, text, nil)
 	err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
 		Type: discordgo.InteractionResponseChannelMessageWithSource,
 		Data: &discordgo.InteractionResponseData{Content: text, Flags: discordgo.MessageFlagsEphemeral, AllowedMentions: noMentions()},
@@ -272,6 +275,7 @@ func (b *Bot) defer_(i *discordgo.InteractionCreate, ephemeral bool) {
 	if b.preDeferred17b(i) { // batch 17b: a context menu already deferred it privately (contextmenu.go)
 		return
 	}
+	b.markPublic(i, !ephemeral)
 	var flags discordgo.MessageFlags
 	if ephemeral {
 		flags = discordgo.MessageFlagsEphemeral
@@ -286,6 +290,7 @@ func (b *Bot) defer_(i *discordgo.InteractionCreate, ephemeral bool) {
 }
 
 func (b *Bot) editReply(i *discordgo.InteractionCreate, text string) {
+	text, _ = b.sayEdit(i, text, nil)
 	if _, err := b.s.InteractionResponseEdit(i.Interaction, &discordgo.WebhookEdit{Content: &text, AllowedMentions: noMentions()}); err != nil {
 		log.Printf("edit reply: %v", err)
 	}
@@ -297,6 +302,7 @@ func (b *Bot) editReplyComps(i *discordgo.InteractionCreate, text string, comps 
 	if comps == nil {
 		comps = []discordgo.MessageComponent{} // none: removed (never "components": null)
 	}
+	text, comps = b.sayEdit(i, text, comps)
 	edit := &discordgo.WebhookEdit{Content: &text, Components: &comps, AllowedMentions: noMentions()}
 	if i.Type == discordgo.InteractionMessageComponent && fromEphemeral(i) && strings.HasPrefix(i.MessageComponentData().CustomID, b57Prefix) {
 		edit.Embeds = &[]*discordgo.MessageEmbed{}
@@ -349,8 +355,10 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 			b.answerAfterPanic(i) // Batch 52 (bot audit B14): was left unanswered
 		}
 	}()
-	b.countInteraction(i)   // batch 38: counts only (batch38_usage.go)
-	if b.removedMod(i, g) { // removed198.go
+	defer b.noteLang(i)          // batch 202: lang.go
+	defer b.markPublic(i, false) // handled
+	b.countInteraction(i)        // batch 38: counts only (batch38_usage.go)
+	if b.removedMod(i, g) {      // removed198.go
 		return
 	}
 	if b.adminGate(i, g) { // batch 43: /admin only for the owner (admin43.go); batch 54: moved paths answered there
@@ -503,7 +511,7 @@ func (b *Bot) answerAfterPanic(i *discordgo.InteractionCreate) {
 	if i.Type == discordgo.InteractionApplicationCommandAutocomplete {
 		return
 	}
-	const text = "Something went wrong. Try again."
+	text, _ := b.say(i, "Something went wrong. Try again.", nil)
 	err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
 		Type: discordgo.InteractionResponseChannelMessageWithSource,
 		Data: &discordgo.InteractionResponseData{Content: text, Flags: discordgo.MessageFlagsEphemeral, AllowedMentions: noMentions()},
@@ -810,6 +818,7 @@ func (b *Bot) render(ctx context.Context, m *Match) {
 			nameA, nameB := b.displayName(p.GuildID, m.A), b.displayName(p.GuildID, m.B)
 			var card *discordgo.MessageEmbed
 			text, card = BattlePost(m, nameA, nameB) // batch 36: a final result is a card (result_card.go)
+			text += b.matchJALine(m)                 // batch 202: lang.go
 			comps = BattleButtons(m, nameA, nameB)
 			comps = b.withRematch(ctx, m, p.GuildID, comps) // batch 17b: rematch.go
 			if label != "" {
@@ -1020,6 +1029,7 @@ func (b *Bot) postMatch(ctx context.Context, m *Match) {
 		}
 		nameA, nameB := b.displayName(g.GuildID, m.A), b.displayName(g.GuildID, m.B)
 		text, card := BattlePost(m, nameA, nameB) // batch 36: a final result (modded ROM) is a card; the head line pings
+		text += b.matchJALine(m)                  // batch 202: lang.go
 		if label != "" {
 			text = fillNoteNames(label, nameA, nameB) + "\n" + text
 		}
@@ -1133,6 +1143,7 @@ func parseCustomID(id string) (kind string, matchID int64, arg string, ok bool) 
 }
 
 func (b *Bot) followup(i *discordgo.InteractionCreate, text string) {
+	text, _ = b.say(i, text, nil)
 	if _, err := b.s.FollowupMessageCreate(i.Interaction, false, &discordgo.WebhookParams{
 		Content: text, Flags: discordgo.MessageFlagsEphemeral, AllowedMentions: noMentions(),
 	}); err != nil {
@@ -1146,6 +1157,8 @@ func (b *Bot) updateComponentMessage(i *discordgo.InteractionCreate, text string
 	if comps == nil {
 		comps = []discordgo.MessageComponent{}
 	}
+	b.markPublic(i, !fromEphemeral(i))
+	text, comps = b.sayEdit(i, text, comps)
 	if err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{Type: discordgo.InteractionResponseUpdateMessage,
 		Data: &discordgo.InteractionResponseData{Content: text, Components: comps, AllowedMentions: noMentions()}}); err != nil {
 		log.Printf("update message: %v", err)
@@ -1158,6 +1171,7 @@ func (b *Bot) editComponentMessage(i *discordgo.InteractionCreate, text string, 
 	if comps == nil {
 		comps = []discordgo.MessageComponent{}
 	}
+	text, comps = b.sayEdit(i, text, comps)
 	if _, err := b.s.InteractionResponseEdit(i.Interaction, &discordgo.WebhookEdit{Content: &text, Components: &comps,
 		AllowedMentions: noMentions()}); err != nil {
 		log.Printf("edit message: %v", err)
@@ -1173,6 +1187,7 @@ func promptButtons(i *discordgo.InteractionCreate) []discordgo.MessageComponent 
 }
 
 func (b *Bot) ackUpdate(i *discordgo.InteractionCreate) {
+	b.markPublic(i, !fromEphemeral(i))
 	if err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{Type: discordgo.InteractionResponseDeferredMessageUpdate}); err != nil {
 		log.Printf("ack: %v", err)
 	}
@@ -1285,7 +1300,7 @@ func (b *Bot) onReportButton(i *discordgo.InteractionCreate, customID string) {
 			prev = b.moddedSuggestion(m)
 		}
 		if err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
-			Type: discordgo.InteractionResponseModal, Data: ScoreModal(m.ID, side, prev),
+			Type: discordgo.InteractionResponseModal, Data: b.sayData(i, ScoreModal(m.ID, side, prev)),
 		}); err != nil {
 			log.Printf("score form %d: %v", id, err)
 		}
@@ -2402,6 +2417,9 @@ func (b *Bot) cmdCode(i *discordgo.InteractionCreate, opts []*discordgo.Applicat
 		}
 		b.replyPrivateAfterPublicDefer(i, text)
 		return
+	}
+	if strings.Contains(text, "\nJapanese game: ") {
+		text += b.jaLine(jaPostLines.code, user)
 	}
 	b.editReply(i, text)
 	if w != "" {

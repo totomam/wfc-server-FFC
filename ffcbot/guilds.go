@@ -432,7 +432,7 @@ func (b *Bot) reloadConfig() {
 			if listed[g.ID] {
 				continue
 			}
-			if _, err := b.s.ApplicationCommandBulkOverwrite(merged.AppID, g.ID, commands); err != nil {
+			if _, err := b.s.ApplicationCommandBulkOverwrite(merged.AppID, g.ID, b.commandList()); err != nil {
 				log.Printf("register commands in %s: %v", g.ID, err)
 			}
 		}

@@ -293,7 +293,7 @@ func (b *Bot) onQuickPick(i *discordgo.InteractionCreate, rest string) {
 	if pick == pickCard && m.TID == 0 {
 		text, comps := ResultPickerFor(m, side, tier, escapeName(b.quickName(i.GuildID, OtherPlayer(m, side))))
 		if err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{Type: discordgo.InteractionResponseChannelMessageWithSource,
-			Data: &discordgo.InteractionResponseData{Content: text, Components: comps, Flags: discordgo.MessageFlagsEphemeral, AllowedMentions: noMentions()},
+			Data: b.sayData(i, &discordgo.InteractionResponseData{Content: text, Components: comps, Flags: discordgo.MessageFlagsEphemeral, AllowedMentions: noMentions()}),
 		}); err != nil {
 			log.Printf("who-won card %d: %v", m.ID, err)
 		}
@@ -309,7 +309,7 @@ func (b *Bot) onQuickPick(i *discordgo.InteractionCreate, rest string) {
 			form = ScoreModalTier(m.ID, side, prev, tier) // batch 44
 		}
 		if err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
-			Type: discordgo.InteractionResponseModal, Data: form,
+			Type: discordgo.InteractionResponseModal, Data: b.sayData(i, form),
 		}); err != nil {
 			log.Printf("score form %d: %v", id, err)
 		}
