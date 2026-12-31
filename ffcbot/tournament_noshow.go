@@ -59,7 +59,7 @@ func (b *Bot) noShow(ctx context.Context, t *Tournament, m *TMatch, now time.Tim
 		m.NoShowFlagged = true
 		b.eventData(ctx, EventTNoShow, 0, t.GuildID, map[string]any{"tournament": t.ID, "set": m.Key, "double": true}) // batch 38
 		b.modQueueNote(ctx, t.GuildID, iconPrefix("ui_timer")+fmt.Sprintf("**%s** set %d (%s): neither %s nor %s selected Ready within %d minutes (double no-show). The set stays open. Decide it, nudge them or remove a player with `/mod tournament manage`.",
-			escapeName(t.Name), m.Key+1, RoundLabel(m), mention(m.A), mention(m.B), t.NoShowMinutes))
+			escapeName(t.Name), m.Key+1, RoundLabel(m), mention(m.A), mention(m.B), t.NoShowMinutes), nil)
 		return true
 	}
 	return false

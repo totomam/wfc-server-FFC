@@ -1505,12 +1505,13 @@ func tieModNote(t *Tournament, m *TMatch) string {
 		escapeName(t.Name), m.Key+1, mention(m.A), mention(m.B), m.AWins, m.BWins)
 }
 
-// modQueueNote posts to a server's mod queue and the mod log (once when they are the same channel).
-func (b *Bot) modQueueNote(ctx context.Context, guildID, text string) {
+// modQueueNote posts to a server's mod queue and the mod log (once when they are the same channel), with buttons for what a mod
+// does next (nil = none; they check on the press who may use them).
+func (b *Bot) modQueueNote(ctx context.Context, guildID, text string, comps []discordgo.MessageComponent) {
 	if g := b.guild(guildID); g != nil && g.ModQueueChannel != "" && g.ModQueueChannel != g.LogChannel {
-		_, _ = b.sendTo(g.ModQueueChannel, text, nil, nil)
+		_, _ = b.sendTo(g.ModQueueChannel, text, comps, nil)
 	}
-	b.modLog(ctx, guildID, text)
+	b.modLogC(ctx, guildID, text, comps)
 }
 
 // openSets: set keys of tournament tid with a session still being reported (pending, waiting or disputed).
@@ -1548,7 +1549,7 @@ func (b *Bot) signupsClosed(ctx context.Context) {
 		if ps, err := b.store.Players(ctx, t.ID); err == nil {
 			n = len(ps)
 		}
-		b.modQueueNote(ctx, t.GuildID, iconPrefix("ui_timer")+fmt.Sprintf("Sign-ups for **%s** have closed with %s. Start it with `/mod tournament manage`.", escapeName(t.Name), plural(n, "player", "players")))
+		b.modQueueNote(ctx, t.GuildID, iconPrefix("ui_timer")+fmt.Sprintf("Sign-ups for **%s** have closed with %s. Start it with `/mod tournament manage`.", escapeName(t.Name), plural(n, "player", "players")), nil)
 		b.renderTournament(ctx, t)
 	}
 }
@@ -1599,7 +1600,7 @@ func (b *Bot) tournamentTick(ctx context.Context) {
 			case "flag":
 				m.Flagged, changed = true, true
 				b.modQueueNote(ctx, t.GuildID, iconPrefix("ui_timer")+fmt.Sprintf("**%s** set %d (%s): %s vs %s ran out of time. Decide it or give it more time with `/mod tournament manage`.",
-					escapeName(t.Name), m.Key+1, RoundLabel(m), mention(m.A), mention(m.B)))
+					escapeName(t.Name), m.Key+1, RoundLabel(m), mention(m.A), mention(m.B)), nil)
 			}
 		}
 		switch {

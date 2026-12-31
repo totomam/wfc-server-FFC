@@ -259,7 +259,7 @@ func (b *Bot) onTournamentSession(ctx context.Context, m *Match, byMod bool) {
 	if t.State == TStateFinished && !byMod {
 		if winner != cur {
 			b.modQueueNote(ctx, t.GuildID, iconPrefix("ui_warn")+fmt.Sprintf("**%s** set %d (%s vs %s): a result came in after the tournament ended. With it the set would be %d–%d. Nothing was changed; correct the set with `/mod tournament manage` if it should count.",
-				escapeName(t.Name), set.Key+1, mention(set.A), mention(set.B), aw, bw))
+				escapeName(t.Name), set.Key+1, mention(set.A), mention(set.B), aw, bw), nil)
 		}
 		return
 	}
@@ -306,7 +306,7 @@ func (b *Bot) onTournamentSession(ctx context.Context, m *Match, byMod bool) {
 		_, _ = b.sendTo(b.setChannel(ctx, t, set), n, nil, []string{set.A, set.B}) // batch 17c: the set's thread while open
 	}
 	if modNote != "" {
-		b.modQueueNote(ctx, t.GuildID, modNote)
+		b.modQueueNote(ctx, t.GuildID, modNote, nil)
 	}
 	b.advance(ctx, t)
 }
@@ -333,7 +333,7 @@ func (b *Bot) correctPlayedSet(ctx context.Context, st TState, set *TMatch, matc
 		_, _ = b.sendTo(b.setChannel(ctx, &st.T, now), iconPrefix("ui_restore")+fmt.Sprintf("**%s** set %d: one of its matches was corrected, so the set is open again at %d–%d. %s",
 			escapeName(st.T.Name), set.Key+1, aw, bw, SetGoal(st.T.BestOf, aw, bw)), nil, []string{set.A, set.B})
 		if tie { // Batch 52 (bot audit T6)
-			b.modQueueNote(ctx, st.T.GuildID, tieModNote(&st.T, now))
+			b.modQueueNote(ctx, st.T.GuildID, tieModNote(&st.T, now), nil)
 		}
 	}
 	if !same {

@@ -169,7 +169,7 @@ func TestTournamentRoleNamePostgres(t *testing.T) {
 	b.cfgp.Store(&cfg)
 	b.reloadGuilds(ctx)
 	rd.take()
-	b.modQueueNote(ctx, testOff, "one note")
+	b.modQueueNote(ctx, testOff, "one note", nil)
 	if n := strings.Count(sent17(rd.take()), "one note"); n != 1 {
 		t.Error(n)
 	}
