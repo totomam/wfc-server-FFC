@@ -76,7 +76,7 @@ func RoundRobinRounds(ms []*TMatch) int {
 func AdvanceRoundRobin(ms []*TMatch, round int, dropped map[string]bool, active int) (int, bool) {
 	for {
 		ForfeitDropped(ms, dropped)
-		if !roundDone(ms, round) {
+		if !roundDone(ms, round) || roundsOpen(ms, round) { // also a set of an earlier round that is played again
 			return round, false
 		}
 		if round >= RoundRobinRounds(ms) || active < 2 {

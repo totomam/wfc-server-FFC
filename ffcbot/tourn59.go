@@ -540,6 +540,9 @@ func (b *Bot) draftPick(i *discordgo.InteractionCreate, kind string, key int64, 
 	case "df":
 		if v := pickedValue(i); v == FormatDoubleElim || v == FormatSwiss || v == FormatRoundRobin {
 			d.Conf.Format = v
+			if v != FormatSwiss && d.Conf.Rules.Ties == TiesOpponents {
+				d.Conf.Rules.Ties = ""
+			}
 		}
 	case "db":
 		if n, err := strconv.Atoi(pickedValue(i)); err == nil && ValidBestOf(n) {
@@ -771,6 +774,7 @@ func (b *Bot) saveStartedEdit(ctx context.Context, g *GuildConfig, mod string, t
 		d.Agreed = h
 		return "This also changes: " + strings.Join(lines, " ") + " Select **Save changes** again to do it.", 0, false
 	}
+	after.T.why = "its settings were changed"
 	if msg := b.applyChange(ctx, st, after); msg != "" {
 		return msg, 0, false
 	}
@@ -1640,7 +1644,7 @@ func (b *Bot) extendSet(i *discordgo.InteractionCreate, g *GuildConfig, tid int6
 		}
 		m.Flagged, m.NoShowFlagged, m.TieFlagged, m.RemindHalf, m.RemindHour = false, false, false, false, false
 		more := hoursText(int(t.Rules.extra() / time.Hour))
-		m.MoreTime += int(t.Rules.extra() / time.Hour)
+		m.MoreTime = max(m.MoreTime, 0) + int(t.Rules.extra()/time.Hour)
 		if err := b.store.SaveTMatches(ctx, t.ID, ms); err != nil {
 			log.Printf("tournament %d set %d more time: %v", t.ID, key+1, err)
 			return "Couldn't save that. Try again."
@@ -2408,11 +2412,17 @@ func (b *Bot) tcardPrompt(i *discordgo.InteractionCreate, g *GuildConfig, kind s
 			b.fillTCardT(i, g, tid, 0, "-# "+msg)
 			return
 		}
-		name := b.quickName(g.GuildID, player)
-		b.editReplyComps(i, fmt.Sprintf("**Remove %s from %s?** Their open sets are lost and they're out of the tournament.",
-			mention(player), escapeName(t.Name)),
-			confirmRow(label("Remove "+name), discordgo.DangerButton, fmt.Sprintf("%stf:%d:%s:%s", b17Prefix, t.ID, player, mod),
-				label("Keep "+name), keepT(t.ID, mod)))
+		st, msg := b.startedT(ctx, g, tid)
+		var after TState
+		if msg == "" {
+			after, msg = PlanChange(st, b.now(), opDrop(player))
+		}
+		if msg != "" {
+			b.fillTCardT(i, g, tid, 0, "-# "+msg)
+			return
+		}
+		text, _, comps := removePrompt(st, after, player, mod, b.tName(g.GuildID))
+		b.editReplyComps(i, text, comps)
 	case "nr":
 		ms, err := b.store.TMatches(ctx, t.ID)
 		if err != nil {
@@ -2452,7 +2462,7 @@ func (b *Bot) setPrompt(i *discordgo.InteractionCreate, g *GuildConfig, kind str
 	nameA, nameB := escapeName(b.quickName(g.GuildID, m.A)), escapeName(b.quickName(g.GuildID, m.B))
 	switch kind {
 	case "sn":
-		b.editReplyComps(i, fmt.Sprintf("**Send a reminder for set %d?** The bot posts it in the set's thread and pings only %s and %s.", key+1, nameA, nameB),
+		b.editReplyComps(i, fmt.Sprintf("**Send a reminder for set %d?** The bot posts it where the set was posted and pings only %s and %s.", key+1, nameA, nameB),
 			confirmRow("Send it", discordgo.PrimaryButton, setID("sny", tid, key, mod), "Not now", keepT(tid, mod)))
 	case "sf":
 		ps, err := b.store.Players(ctx, t.ID)

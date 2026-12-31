@@ -238,6 +238,9 @@ var tOptions = func() []*tOption {
 		choices: []tChoice{{"", "The sets between them", "Then battles, then rating"}, {TiesBattles, "Battles", "Then the sets between them, then rating"},
 			{TiesOpponents, "Their opponents' points", "Swiss only. Then as usual"}, {TiesRating, "Rating", ""}},
 		say: func(c *TConfSnap) string {
+			if c.Rules.Ties == TiesOpponents && c.Format != FormatSwiss {
+				return "" // it doesn't count there
+			}
 			return "equal points: " + map[string]string{TiesBattles: "battles", TiesOpponents: "the opponents' points", TiesRating: "rating"}[c.Rules.Ties] + " first"
 		}}, func(c *TConfSnap) *string { return &c.Rules.Ties })
 	return out
@@ -346,7 +349,9 @@ func rulesText(c TConfSnap, players bool) string {
 		if o.show != nil && !o.show(&c, false) {
 			continue
 		}
-		out = append(out, o.say(&c))
+		if s := o.say(&c); s != "" {
+			out = append(out, s)
+		}
 	}
 	return strings.Join(out, " · ")
 }

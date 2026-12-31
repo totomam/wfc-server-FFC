@@ -968,8 +968,19 @@ func forfeitRefusal(ps []TPlayer, player string) string {
 	return mention(player) + " isn't in this tournament."
 }
 
-// tForfeitDo: the forfeit after the mod selected Remove on the prompt (also in a finished tournament).
-func (b *Bot) tForfeitDo(i *discordgo.InteractionCreate, g *GuildConfig, tid int64, player string) {
+// removePrompt: player is removed from started tournament before: what else changes, and Remove with its hash.
+func removePrompt(before, after TState, player, mod string, name func(string) string) (string, string, []discordgo.MessageComponent) {
+	lines := PlanLines(before, after, -1, name)
+	h, yes := planHash(lines), fmt.Sprintf("%stf:%d:%s:%s", b17Prefix, before.T.ID, player, mod)
+	if len(lines) > 0 {
+		yes = fmt.Sprintf("%stf:%d:%s:%s:%s", b17Prefix, before.T.ID, player, h, mod)
+	}
+	return withLines(fmt.Sprintf("**Remove %s from %s?** Their open sets are lost and they're out of the tournament.", mention(player), escapeName(before.T.Name)), lines), h,
+		confirmRow(label("Remove "+name(player)), discordgo.DangerButton, yes, label("Keep "+name(player)), keepT(before.T.ID, mod))
+}
+
+// tForfeitDo: the forfeit after the mod selected Remove on the prompt (also in a finished tournament). hash as in setResult.
+func (b *Bot) tForfeitDo(i *discordgo.InteractionCreate, g *GuildConfig, tid int64, player, hash string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	ctx, cancel := b.ctx() // Batch 51 (bot audit T1): after b.mu, so the wait for the lock doesn't use it up
@@ -986,6 +997,11 @@ func (b *Bot) tForfeitDo(i *discordgo.InteractionCreate, g *GuildConfig, tid int
 	was := *st.player(player)
 	after, msg := PlanChange(st, b.now(), opDrop(player))
 	if msg == "" {
+		if text, h, comps := removePrompt(st, after, player, mod, b.tName(g.GuildID)); h != hash {
+			b.editReplyComps(i, text, comps)
+			return
+		}
+		after.T.why = mention(player) + " was removed"
 		msg = b.applyChange(ctx, st, after)
 	}
 	if msg != "" {
@@ -995,7 +1011,7 @@ func (b *Bot) tForfeitDo(i *discordgo.InteractionCreate, g *GuildConfig, tid int
 	log.Printf("tournament %d: mod %s forfeited %s", tid, mod, player)
 	id := b.modAct(ctx, false, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActTRemove, Target: strconv.FormatInt(tid, 10), A: player,
 		Before: &ActSnap{TP: &TPlayerSnap{TID: tid, Player: was, In: true}}, After: &ActSnap{TP: &TPlayerSnap{TID: tid, Player: *after.player(player), In: true}}},
-		fmt.Sprintf("%s removed %s from **%s** (they lose their remaining sets).", mention(mod), mention(player), escapeName(st.T.Name)))
+		withLines(fmt.Sprintf("%s removed %s from **%s** (they lose their remaining sets).", mention(mod), mention(player), escapeName(st.T.Name)), PlanLines(st, after, -1, mention)))
 	b.editReplyComps(i, mention(player)+" is out of **"+escapeName(st.T.Name)+"** and loses their remaining sets.", withUndo(tcardRowT(tid, mod), id))
 }
 
@@ -1167,13 +1183,17 @@ func (b *Bot) giveChampionIfNewest(ctx context.Context, t *Tournament) {
 	}
 }
 
-// correctChampion: a corrected match gave t another champion: the role moves and the channel is told.
+// correctChampion: a change (t.why) gave t another champion: the role moves and the channel is told.
 func (b *Bot) correctChampion(ctx context.Context, t *Tournament, before string) {
 	log.Printf("tournament %d corrected: champion %s, was %s", t.ID, t.Champion, before)
 	b.giveChampionIfNewest(ctx, t)
 	b.dropChampionBadge(ctx, before)
-	_, _ = b.sendTo(b.tChannel(t), iconPrefix("ui_trophy")+fmt.Sprintf("Correction: a match of **%s** was fixed, so %s is the champion.", escapeName(t.Name), mention(t.Champion)), nil, []string{t.Champion})
-	b.modLog(ctx, t.GuildID, fmt.Sprintf("**%s**: the champion changed from %s to %s after a match was corrected.", escapeName(t.Name), mention(before), mention(t.Champion)))
+	text, why := "is the champion now.", ""
+	if t.why != "" {
+		text, why = "is the champion.", t.why+", so "
+	}
+	_, _ = b.sendTo(b.tChannel(t), iconPrefix("ui_trophy")+fmt.Sprintf("Correction for **%s**: %s%s %s", escapeName(t.Name), why, mention(t.Champion), text), nil, []string{t.Champion})
+	b.modLog(ctx, t.GuildID, fmt.Sprintf("**%s**: the champion changed from %s to %s.", escapeName(t.Name), mention(before), mention(t.Champion)))
 }
 
 // giveChampionRole creates the "FFC Champion" role if needed (below the bot's role), takes it from the previous

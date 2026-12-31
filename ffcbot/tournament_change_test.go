@@ -575,7 +575,7 @@ func TestPlanLines198(t *testing.T) {
 	if w.T.Round != 2 {
 		t.Fatal(dump198(w))
 	}
-	if l := PlanLines(w, plan198(t, w, opResult(0, 0, 2, "mod:9")), 0, name); len(l) != 1 || !strings.HasPrefix(l[0], "Other players: set 3") {
+	if l := PlanLines(w, plan198(t, w, opResult(0, 0, 2, "mod:9")), 0, name); len(l) != 1 || !strings.HasPrefix(l[0], "Round 2 is paired again: other players in set 3") {
 		t.Fatal(l)
 	}
 	open := plan198(t, w, opReplay(0))

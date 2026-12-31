@@ -795,8 +795,13 @@ func opConf(c TConfSnap, sessions map[int][]*Match) TOp {
 					m.Deadline = now.Add(time.Duration(s.T.RoundHours) * time.Hour)
 				}
 			}
-			if s.T.NoShowMinutes != was.NoShowMinutes && m.MoreTime == 0 {
-				m.MoreTime = 1
+			if n := s.T.NoShowMinutes; n != was.NoShowMinutes {
+				switch {
+				case m.MoreTime == 0:
+					m.MoreTime = -was.NoShowMinutes - 1 // off, and which one it had
+				case m.MoreTime == -n-1 && (n == 0 || now.Before(NoShowAt(m, n))): // the same again
+					m.MoreTime = 0
+				}
 			}
 			if was.ruleBo(m) != s.T.ruleBo(m) {
 				m.Bo = 0
@@ -909,7 +914,11 @@ func PlanLines(before, after TState, key int, name func(string) string) []string
 	if after.T.Round < before.T.Round {
 		out = append(out, fmt.Sprintf("Round %d is taken back until round %d is done.", before.T.Round, after.T.Round))
 	} else if len(moved) > 0 {
-		out = append(out, "Other players: "+list(moved)+".")
+		if after.T.Format == FormatSwiss {
+			out = append(out, fmt.Sprintf("Round %d is paired again: other players in %s.", after.T.Round, list(moved)))
+		} else {
+			out = append(out, "Other players: "+list(moved)+".")
+		}
 	}
 	was := before.T.Champion
 	switch {

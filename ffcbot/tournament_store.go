@@ -90,6 +90,7 @@ type Tournament struct {
 	// reopened (batch 100): set while a finished tournament is worked out again after a correction; the champion and end
 	// it had. Not stored.
 	reopened       *finishedAs
+	why            string // what may change its champion now, for the post about it ("a match was fixed"). Not stored.
 	ID             int64
 	GuildID, Name  string
 	Format         string

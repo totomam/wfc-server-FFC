@@ -386,3 +386,43 @@ func TestStartsByItselfAsShownPostgres(t *testing.T) {
 		t.Fatal(c.tr.State)
 	}
 }
+
+// Removing a player says what else changes before anything happens; the new champion is told why, and only a new one is.
+func TestRemoveSaysWhatChangesPostgres(t *testing.T) {
+	c := cup198(t, FormatRoundRobin)
+	played8(c)
+	champ, last := c.tr.Champion, ""
+	for _, s := range StandingsOf(c.tr, c.state().Ps, c.state().Ms) {
+		last = s.ID
+	}
+	if out := sent17(c.press(fmt.Sprintf("x17:tf:%d:%s:9", c.tr.ID, last))); !strings.Contains(out, "is out of **Winter Cup**") || strings.Contains(out, "Correction") || c.reload().Champion != champ {
+		t.Fatal(out)
+	}
+	calls := c.pick(fmt.Sprintf("x59:fp:%d:9", c.tr.ID), champ)
+	yes := b55YesID(calls)
+	if out := sent17(calls); !strings.Contains(out, "Champion: ") || strings.Count(yes, ":") != 5 {
+		t.Fatal(yes, out)
+	}
+	// A button without what changes (an older one) asks.
+	if out := sent17(c.press(fmt.Sprintf("x17:tf:%d:%s:9", c.tr.ID, champ))); !strings.Contains(out, "Champion: ") || !strings.Contains(out, yes) || c.state().player8(champ).Dropped {
+		t.Fatal(out)
+	}
+	out := sent17(c.press(yes))
+	if c.reload().Champion == champ || !strings.Contains(out, "<@"+champ+"> was removed, so <@"+c.tr.Champion+"> is the champion.") || strings.Contains(out, "was fixed") ||
+		!strings.Contains(out, `"users":["`+c.tr.Champion+`"]`) {
+		t.Fatal(out)
+	}
+	// Swiss: a round that nobody has played yet is paired again.
+	c = cup198(t, FormatSwiss)
+	for k := 0; k < 2; k++ {
+		c.changed(c.report(c.state().Ms[k], StateFinal, sc(2, 0, 0), time.Minute), false)
+	}
+	if st := c.state(); st.T.Round != 2 {
+		t.Fatal(dump198(st))
+	}
+	if out := sent17(c.pick(fmt.Sprintf("x59:fp:%d:9", c.tr.ID), c.state().Ms[2].A)); !strings.Contains(out, "Round 2 is paired again: other players in set") {
+		t.Fatal(out)
+	}
+}
+
+func (s TState) player8(id string) TPlayer { return *s.player(id) }

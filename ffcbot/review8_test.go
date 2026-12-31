@@ -42,3 +42,67 @@ func TestScheduleIsTrue(t *testing.T) {
 		t.Error("a time that had passed: ", l1, l2)
 	}
 }
+
+// Round robin: the next round waits for a set of an earlier one that is played again.
+func TestRoundRobinWaitsForEarlierRounds(t *testing.T) {
+	s := start198(FormatRoundRobin, 6)
+	play := func(round int) {
+		for _, m := range s.Ms {
+			if m.Round == round && m.State == TMPlayable {
+				SetResult(m, 2, 0, "play")
+			}
+		}
+		s = s.forward()
+	}
+	play(1)
+	s = plan198(t, s, opReplay(0))
+	if s.T.Round == 1 { // nobody had played round 2: it was taken back
+		s = start198(FormatRoundRobin, 6)
+		play(1)
+		for _, m := range s.Ms {
+			if m.Round == 2 {
+				m.SessionID = 1
+				SetResult(m, 2, 0, "play")
+				break
+			}
+		}
+		s = plan198(t, s, opReplay(0))
+	}
+	play(2)
+	if s.T.Round != 2 {
+		t.Fatal(dump198(s))
+	}
+	play(1)
+	if s.T.Round != 3 {
+		t.Fatal(dump198(s))
+	}
+}
+
+// Another Ready time is for the sets that open from now on; put back, the open sets have theirs again while it isn't up.
+func TestReadyTimeEditAndBack(t *testing.T) {
+	s := start198(FormatDoubleElim, 4)
+	s.T.NoShowMinutes = 30
+	s.Ms[0].PlayableAt, s.Ms[1].PlayableAt = t0.Add(-10*time.Minute), t0.Add(-40*time.Minute)
+	c := confOf(&s.T, time.Time{})
+	was := c
+	c.NoShow = 60
+	x := plan198(t, s, opConf(c, nil))
+	if readyCounts(&x.T, x.Ms[0]) || NoShowAction(x.Ms[0], t0.Add(2*time.Hour), 60, false) != "" {
+		t.Fatal(x.Ms[0].MoreTime)
+	}
+	x = plan198(t, x, opConf(was, nil))
+	if !readyCounts(&x.T, x.Ms[0]) || x.Ms[0].MoreTime != 0 || readyCounts(&x.T, x.Ms[1]) {
+		t.Fatal(x.Ms[0].MoreTime, x.Ms[1].MoreTime)
+	}
+}
+
+func TestOpponentsPointsOnlyInSwiss(t *testing.T) {
+	c := DefaultConf("Cup")
+	c.Rules.Ties = TiesOpponents
+	for f, want := range map[string]bool{FormatSwiss: true, FormatRoundRobin: false, FormatDoubleElim: false} {
+		c.Format = f
+		if s := rulesText(c, true); strings.Contains(s, "opponents") != want {
+			t.Error(f, s)
+		}
+	}
+}

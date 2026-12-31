@@ -129,7 +129,7 @@ type TMatch struct {
 	MsgHash                string // what the pairing post shows now (edit only when it changes)
 	TieFlagged             bool   // an exact tie was flagged to the mods
 	NoShowFlagged          bool   // nobody pressed Ready in the no-show time: flagged to the mods once
-	MoreTime               int    // batch 59 (M43): hours a mod added; the no-show rule is off for the set then
+	MoreTime               int    // batch 59 (M43): hours a mod added; the no-show rule is off for the set then. Below 0: the set had the Ready time -MoreTime-1 before that was edited
 
 	History    []PastResult // batch 198: results it had with other players (tournament_settle.go)
 	Bo         int          // the best of it was decided with, when the tournament's was changed since (0 = the tournament's: Tournament.bo)

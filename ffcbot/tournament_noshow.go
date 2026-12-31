@@ -20,7 +20,7 @@ const DecidedNoShow = "noshow"
 // both ready, already flagged, the players already played: a session is attached or being reported, or a mod gave
 // the set more time: batch 59, M43).
 func NoShowAction(m *TMatch, now time.Time, minutes int, busy bool) string {
-	if minutes <= 0 || m.MoreTime > 0 || m.State != TMPlayable || m.PlayableAt.IsZero() || busy || m.NoShowFlagged ||
+	if minutes <= 0 || m.MoreTime != 0 || m.State != TMPlayable || m.PlayableAt.IsZero() || busy || m.NoShowFlagged ||
 		m.SessionID != 0 || m.AWins+m.BWins > 0 || now.Before(NoShowAt(m, minutes)) {
 		return ""
 	}

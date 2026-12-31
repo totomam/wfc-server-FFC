@@ -165,6 +165,7 @@ func (b *Bot) setResult(ctx context.Context, g *GuildConfig, mod string, tid int
 	if planHash(lines) != hash {
 		return SetScorePrompt(&st.T, m, name(m.A), name(m.B), aw, bw, mod, lines)
 	}
+	after.T.why = "a match was fixed"
 	if msg := b.applyChange(ctx, st, after); msg != "" {
 		return msg, row
 	}
@@ -192,6 +193,7 @@ func (b *Bot) replaySet(ctx context.Context, g *GuildConfig, mod string, tid int
 		return withLines(fmt.Sprintf("**Play set %d again?** %s: this result goes, and only battles from now on count.", key+1, setResultText(m, name)), lines),
 			confirmRow("Yes, play it again", discordgo.DangerButton, fmt.Sprintf("%ssg:%d:%d:%s:%s", b59Prefix, tid, key, h, mod), "Don't change it", keepT(tid, mod))
 	}
+	after.T.why = "a match was fixed"
 	if msg := b.applyChange(ctx, st, after); msg != "" {
 		return msg, row
 	}
@@ -324,6 +326,7 @@ func (b *Bot) correctPlayedSet(ctx context.Context, st TState, set *TMatch, matc
 		return
 	}
 	lines := PlanLines(st, after, set.Key, mention)
+	after.T.why = "a match was fixed"
 	if b.applyChange(ctx, st, after) != "" {
 		return
 	}
@@ -406,6 +409,7 @@ func (b *Bot) addStarted(ctx context.Context, g *GuildConfig, mod string, tid in
 	if h != hash {
 		return text, comps
 	}
+	after.T.why = mention(player) + " is in it"
 	if msg := b.applyChange(ctx, st, after); msg != "" {
 		return msg, row
 	}
@@ -439,6 +443,7 @@ func (b *Bot) swapSeeds(ctx context.Context, g *GuildConfig, mod string, tid int
 		return withLines(fmt.Sprintf("**Swap the places of %s and %s in the bracket?**", name(x), name(y)), lines),
 			confirmRow("Yes, swap them", discordgo.PrimaryButton, fmt.Sprintf("%ssw:%d:%s:%s:%s:%s", b59Prefix, tid, x, y, h, mod), "Don't change it", keepT(tid, mod))
 	}
+	after.T.why = "two players swapped places"
 	if msg := b.applyChange(ctx, st, after); msg != "" {
 		return msg, row
 	}
@@ -968,6 +973,8 @@ func (b *Bot) undoTournament(ctx context.Context, g *GuildConfig, a ModAction, m
 		if msg != "" {
 			return msg, nil
 		}
+		after.T.why = map[string]string{ActTResult: "a match was fixed", ActTRemove: mention(a.A) + " is in it again", ActTAdd: mention(a.A) + " was taken off",
+			ActTEdit: "its settings were changed", ActTSeeds: "two players swapped places"}[a.Kind]
 		if msg := b.applyChange(ctx, st, after); msg != "" {
 			return msg, nil
 		}

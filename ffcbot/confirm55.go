@@ -106,6 +106,9 @@ func (b *Bot) onConfirm55(i *discordgo.InteractionCreate, g *GuildConfig, rest s
 		return
 	}
 	want := map[string]int{"mq": 4, "mx": 2, "ts": 4, "tc": 3, "tf": 4, "tk": 2, "ul": 4, "uk": 2, "cp": 4}[parts[0]]
+	if parts[0] == "tf" && len(parts) == 5 { // with what else changes (planHash)
+		want = 5
+	}
 	if len(parts) != want || last == "" {
 		b.replyEphemeral(i, StaleButtonText)
 		return
@@ -145,7 +148,11 @@ func (b *Bot) onConfirm55(i *discordgo.InteractionCreate, g *GuildConfig, rest s
 			return
 		}
 		b.updateComponentMessage(i, "Removing…", nil)
-		b.tForfeitDo(i, g, num(1), parts[2])
+		hash := "0"
+		if len(parts) == 5 {
+			hash = parts[3]
+		}
+		b.tForfeitDo(i, g, num(1), parts[2], hash)
 	case "ul":
 		if parts[1] == "" || num(2) < 0 || num(2) > 0xFFFFFFFF {
 			b.replyEphemeral(i, StaleButtonText)
