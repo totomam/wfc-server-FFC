@@ -14,7 +14,7 @@ import (
 
 // b57Texts: every fixed text a mod sees from this batch (for the wording checks).
 func b57Texts() []string {
-	out := []string{LookupStartText, UndoHint, UndoChangedText, UndoOwnText, UndoNotFound, undoExpiredText, ModMenuIntro}
+	out := []string{LookupStartText, UndoChangedText, UndoOwnText, UndoNotFound, undoExpiredText, ModMenuIntro}
 	for _, t := range helpPostTopics {
 		out = append(out, t)
 	}
@@ -134,8 +134,8 @@ func TestBatch57UndoPreviewHead(t *testing.T) {
 	if h := UndoPreviewHead(ModAction{Kind: ActCancelPair, Summary: "x"}, []*Match{m, m}); !strings.Contains(h, "2 matches go back to how they were") {
 		t.Fatal(h)
 	}
-	for kind, want := range map[string]string{ActAllowPair: "no longer allowed", ActRemovePair: "allowed again", ActSamePerson: "no longer marked as one player",
-		ActNotSame: "marked as one player again"} {
+	for kind, want := range map[string]string{ActAllowPair: "are no longer rated", ActRemovePair: "are rated again", ActSamePerson: "no longer marked as one person",
+		ActNotSame: "marked as one person again"} {
 		if h := UndoPreviewHead(ModAction{Kind: kind, A: "1", B: "2", Summary: "x"}, nil); !strings.Contains(h, want) {
 			t.Fatal(kind, h)
 		}
@@ -162,7 +162,7 @@ func TestBatch57LookupCard(t *testing.T) {
 	text := LookupText(d)
 	for _, want := range []string{"**Nate** · <@111> · home server **FFC Main**", "Games: **Toto** `123456 789012`, **Alt** `210987 654321` · game ban: yes",
 		"Rating 1032 · 12 rated matches (8–4–0) · open: 1 match waiting for a score, 1 score for a mod to decide",
-		"Last matches: `#12` vs Tyra · final 3–1 · ", "Marks: one player with Bo · allowed pair with Cy · on the Looking for a battle board"} {
+		"Last matches: `#12` vs Tyra · final 3–1 · ", "Marks: one person with Bo · allowed pair with Cy · on the Looking for a battle board"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("%q missing in\n%s", want, text)
 		}
@@ -233,8 +233,8 @@ func TestBatch57PairsList(t *testing.T) {
 	}
 	names := map[string]string{"1": "Nate", "2": "Tyra"}
 	text, page := PairsText(ps, 0, names, "")
-	if page != 0 || !strings.HasPrefix(text, "**Allowed and same-person pairs** · 7 (page 1 of 2)") || !strings.Contains(text, "1. Allowed: Nate + Tyra · by <@9> ") ||
-		!strings.Contains(text, "2. One player: ") || strings.Count(text, "\n") != 4 {
+	if page != 0 || !strings.HasPrefix(text, "**Pairs of accounts** · 7 (page 1 of 2)") || !strings.Contains(text, "1. Allowed: Nate + Tyra · by <@9> ") ||
+		!strings.Contains(text, "2. One person: ") || strings.Count(text, "\n") != 4 {
 		t.Fatal(text)
 	}
 	rows := PairsButtons(ps, 0, "", "9", names)
@@ -272,7 +272,7 @@ func TestBatch57BoardList(t *testing.T) {
 	}
 	text := BoardListText(es, names, "")
 	if !strings.HasPrefix(text, "**Looking for a battle** · 6 players") || !strings.Contains(text, "• **P1** · `123456 789012` · wants: A tier") ||
-		!strings.Contains(text, "…and 3 more") || strings.Count(text, "\n") != 4 {
+		!strings.Contains(text, "…and 3 more: use **Look up a player**") || strings.Count(text, "\n") != 4 {
 		t.Fatal(text)
 	}
 	rows := BoardButtons(es, names, "2") // the mod's own entry gets no button
@@ -401,7 +401,7 @@ func TestBatch57HelpPost(t *testing.T) {
 	}
 }
 
-// Permissions: a player gets "Only mods can do that." for every batch 57 tool (menu, buttons, forms, /mod player);
+// Permissions: a player gets "Only members with the" for every batch 57 tool (menu, buttons, forms, /mod player);
 // a button carrying another mod's id is refused.
 func TestBatch57Permissions(t *testing.T) {
 	b, fd, _ := restoreTestBot(t)
@@ -409,20 +409,20 @@ func TestBatch57Permissions(t *testing.T) {
 	for _, id := range []string{"x57:u:5", "x57:uy:5:1", "x57:mt", "x57:go:lookup", "x57:lu:1", "x57:br:2:1", "x57:pr:a:2:3:1", "x57:pl:0:-:1", "x57:hp:connect",
 		"x57:mv:2:1", "x57:gu:2:1"} {
 		b.onInteraction(b.s, button(testMain, player, id))
-		if out := sentText(fd.take()); !strings.Contains(out, "Only mods can do that.") {
+		if out := sentText(fd.take()); !strings.Contains(out, "Only members with the") {
 			t.Fatal(id, out)
 		}
 	}
 	b.onInteraction(b.s, modal(testMain, player, "x57:lm:1", map[string]string{"q": "toto"}))
-	if out := sentText(fd.take()); !strings.Contains(out, "Only mods can do that.") {
+	if out := sentText(fd.take()); !strings.Contains(out, "Only members with the") {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, menu(testMain, player, LookupMenuName, discordgo.UserApplicationCommand, "2", nil))
-	if out := sentText(fd.take()); !strings.Contains(out, "Only mods can do that.") {
+	if out := sentText(fd.take()); !strings.Contains(out, "Only members with the") {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, slash(testMain, player, "mod", groupOpt(playerGroup, subOpt("pairs"))))
-	if out := sentText(fd.take()); !strings.Contains(out, "Only mods can do that.") {
+	if out := sentText(fd.take()); !strings.Contains(out, "Only members with the") {
 		t.Fatal(out)
 	}
 	// Another mod's buttons.

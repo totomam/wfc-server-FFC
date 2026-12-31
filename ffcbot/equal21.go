@@ -164,17 +164,13 @@ func (b *Bot) isHeadMod(g *GuildConfig, member *discordgo.Member) bool {
 	return IsHeadMod(nil, g, member, nil)
 }
 
-// HeadModActionText: the refusal for the actions that asked for a head mod (red team 2026-12-14, batch 36/38);
-// batch 54: those checks are the mod check (IsHeadMod), so only a non-mod sees it.
-const HeadModActionText = "Only mods can do that." // batch 53 (owner: there are no head mods, just mods)
-
 // headModDeferred is requireHeadMod after a private defer (batch 52, bot audit B17/M3): the refusal is an edit of the
 // deferred answer (batch 54: the check no longer reads Discord, but the callers defer first anyway).
 func (b *Bot) headModDeferred(i *discordgo.InteractionCreate, g *GuildConfig) bool {
 	if b.isHeadMod(g, i.Member) {
 		return true
 	}
-	b.editReply(i, HeadModActionText)
+	b.editReply(i, onlyModsText(g))
 	return false
 }
 

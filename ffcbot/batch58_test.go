@@ -234,7 +234,7 @@ func TestBatch58ReminderText(t *testing.T) {
 	if s := DisputeReminderText(m, false); !strings.HasSuffix(s, "the score has waited over 48 hours for a mod.") {
 		t.Fatal(s)
 	}
-	if s := DisputeReminderText(m, true); !strings.HasSuffix(s, "48 hours for a mod. Decide it on the Mod dashboard post in #mod.") {
+	if s := DisputeReminderText(m, true); !strings.HasSuffix(s, "48 hours for a mod. Select **Decide score** on the **Mod dashboard**.") {
 		t.Fatal(s)
 	}
 	_, ids := b58Rows([]discordgo.MessageComponent{AnotherScoreRow(12, "9")})
@@ -250,7 +250,7 @@ func TestBatch58Permissions(t *testing.T) {
 	mod, other, player := member(testMod, testModRole), member("777", testModRole), member("111")
 	for _, id := range []string{"x58:w:12:a:none:" + testMod, "x58:o:12:" + testMod, "x58:n:1:a:none:" + testMod, "x58:ny:1:" + testMod} {
 		b.onInteraction(b.s, button(testMain, player, id))
-		if out := sentText(fd.take()); !strings.Contains(out, "Only mods can do that.") {
+		if out := sentText(fd.take()); !strings.Contains(out, "Only members with the") {
 			t.Fatal(id, out)
 		}
 		b.onInteraction(b.s, button(testMain, other, id))
@@ -270,7 +270,7 @@ func TestBatch58Permissions(t *testing.T) {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, menu(testMain, player, FixMatchMenu, discordgo.MessageApplicationCommand, "m1", nil))
-	if out := sentText(fd.take()); !strings.Contains(out, "Only mods can do that.") {
+	if out := sentText(fd.take()); !strings.Contains(out, "Only members with the") {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, menu(testMain, mod, FixMatchMenu, discordgo.MessageApplicationCommand, "m1", nil))

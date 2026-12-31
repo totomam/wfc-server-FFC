@@ -87,7 +87,7 @@ func view197() *serverView {
 	}
 	return &serverView{guildID: "g", botID: "bot", botRoles: []string{"r"},
 		roles: map[string]*discordgo.Role{"g": {ID: "g", Permissions: discordgo.PermissionViewChannel | post},
-			"r": {ID: "r", Position: 5, Permissions: discordgo.PermissionManageRoles}, "mods": {ID: "mods", Position: 2}, "level": {ID: "level", Position: 3}, "high": {ID: "high", Position: 6}},
+			"r": {ID: "r", Position: 5, Permissions: discordgo.PermissionManageRoles}, "mods": {ID: "mods", Position: 2, Permissions: discordgo.PermissionManageMessages}, "level": {ID: "level", Position: 3}, "high": {ID: "high", Position: 6}},
 		channels: []*discordgo.Channel{{ID: "open"}, {ID: "modsee", PermissionOverwrites: hide("mods")}, {ID: "modblind", PermissionOverwrites: hide()},
 			{ID: "mute", PermissionOverwrites: []*discordgo.PermissionOverwrite{{ID: "g", Type: discordgo.PermissionOverwriteTypeRole, Deny: discordgo.PermissionSendMessages}}}}}
 }
@@ -96,11 +96,11 @@ func view197() *serverView {
 // can't give.
 func TestSetupNotes(t *testing.T) {
 	v := view197()
-	if n := v.channelNotes(map[string]string{"battle_channel": "open", "modqueue_channel": "modsee", "log_channel": "modsee"}, "mods"); len(n) != 0 {
+	if n := v.channelNotes(map[string]string{"battle_channel": "open", "modqueue_channel": "modsee", "log_channel": "modsee"}, "mods", false); len(n) != 0 {
 		t.Fatal(n)
 	}
-	n := strings.Join(v.channelNotes(map[string]string{"battle_channel": "gone", "links_channel": "mute", "panel": "open", "modqueue_channel": "modblind", "mod_dashboard": "open"}, "mods"), "\n")
-	for _, want := range []string{"deleted channel: battle reports.", "I can't post in <#mute>: give me **Send Messages** there.", "<@&mods> can't see <#modblind>", "<#open> looks readable for everyone"} {
+	n := strings.Join(v.channelNotes(map[string]string{"battle_channel": "gone", "links_channel": "mute", "panel": "open", "modqueue_channel": "modblind", "mod_dashboard": "open"}, "mods", false), "\n")
+	for _, want := range []string{"deleted channel: match posts.", "I can't post in <#mute>: give me **Send Messages** there.", "<@&mods> can't see <#modblind>", "<#open> looks readable for everyone"} {
 		if !strings.Contains(n, want) {
 			t.Fatalf("%q missing:\n%s", want, n)
 		}
@@ -108,9 +108,28 @@ func TestSetupNotes(t *testing.T) {
 	if left, gone := v.withoutDeleted(map[string]string{"battle_channel": "gone", "panel": "open"}); left["battle_channel"] != "" || left["panel"] != "open" || len(gone) != 1 {
 		t.Fatal(left, gone)
 	}
+	// The mod role: deleted, or one that Discord doesn't show /mod to.
+	if n := v.channelNotes(nil, "nobody", false); len(n) != 1 || !strings.Contains(n[0], "mod role was deleted") {
+		t.Fatal(n)
+	}
+	v.roles["mods"].Permissions = 0
+	if n := v.channelNotes(nil, "mods", false); len(n) != 1 || !strings.Contains(n[0], "<@&mods> may not see `/mod`") {
+		t.Fatal(n)
+	}
+	// What only one setting needs: threads, the ping, the name of the online count's channel. An extra is only set again.
+	n = strings.Join(v.channelNotes(map[string]string{"tournament_channel": "open", "lfb_channel": "open", nameKey: "open", "status_channel": "gone"}, "", true), "\n")
+	for _, want := range []string{"I can't open set threads in <#open>: give me **Create Private Threads**, **Send Messages in Threads** there.", "battle pings don't work yet",
+		"online count in <#open>'s name", "**Manage Events**", "deleted channel: server status message. Set it again with `/mod setup channels`."} {
+		if !strings.Contains(n, want) {
+			t.Fatalf("%q missing:\n%s", want, n)
+		}
+	}
+	if strings.Contains(n, "create_channels") {
+		t.Fatal(n)
+	}
 	// A server where @everyone sees no channel at all needs no overwrite on #mod.
 	v.roles["g"].Permissions = 0
-	if n := strings.Join(v.channelNotes(map[string]string{"modqueue_channel": "open"}, ""), "\n"); strings.Contains(n, "readable for everyone") {
+	if n := strings.Join(v.channelNotes(map[string]string{"modqueue_channel": "open"}, "", false), "\n"); strings.Contains(n, "readable for everyone") {
 		t.Fatal(n)
 	}
 	if s := v.roleNote([]string{"level"}); s != "" {
@@ -130,7 +149,7 @@ func TestSetupDeletedChannelPostgres(t *testing.T) {
 	b, fg, _, s := bot18(t)
 	fg.channels = `[{"id":"modlog","name":"log","type":0}]` // the config's battles channel is gone
 	out, _ := preview18(t, b, fg, testMain, admin("9"))
-	if !strings.Contains(out, "• #battles: battle reports") || strings.Contains(out, "#battles\\u003e") {
+	if !strings.Contains(out, "• #battles: matches, leaderboard") || strings.Contains(out, "#battles\\u003e") {
 		t.Fatal(out)
 	}
 	before, err := s.AllGuildSettings(context.Background())
@@ -140,7 +159,7 @@ func TestSetupDeletedChannelPostgres(t *testing.T) {
 	fg.take()
 	b.onInteraction(b.s, slash(testMain, admin("9"), "mod", groupOpt("setup", subOpt("channels"))))
 	calls := fg.take()
-	if out := sentText(calls); !strings.Contains(out, "FFC BOT settings for this server") || !strings.Contains(out, "deleted channel: battle reports") {
+	if out := sentText(calls); !strings.Contains(out, "FFC BOT settings for this server") || !strings.Contains(out, "deleted channel: match posts") {
 		t.Fatal(out)
 	}
 	if n := countCalls(calls, "POST", "/channels/modlog/messages"); n != 0 {

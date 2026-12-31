@@ -40,7 +40,7 @@ func TestBatch59CreateCardPostgres(t *testing.T) {
 	id := func(kind string) string { return "x59:" + kind + ":" + key + ":9" }
 	// A player, and another mod, can't use it.
 	b.onInteraction(b.s, button(testOff, member("1001"), id("dc")))
-	if out := sent17(rd.take()); !strings.Contains(out, "Only this server's mods can do that.") {
+	if out := sent17(rd.take()); !strings.Contains(out, "Only members with the") {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, button(testOff, member("10", testModRole), id("dc")))
@@ -308,7 +308,7 @@ func TestBatch59PlayersPostgres(t *testing.T) {
 	}
 	// A player is refused.
 	b.onInteraction(b.s, selectMenu(testOff, member("1003"), fmt.Sprintf("x59:pd:%d:1003", tr.ID), true, "1002"))
-	if out := sent17(rd.take()); !strings.Contains(out, "Only this server's mods can do that.") {
+	if out := sent17(rd.take()); !strings.Contains(out, "Only members with the") {
 		t.Fatal(out)
 	}
 	if ps := b59Players(t, s, tr.ID); len(ps) != 3 {

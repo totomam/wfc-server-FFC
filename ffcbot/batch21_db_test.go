@@ -347,7 +347,7 @@ func TestBatch21RestoreFirstWinsPostgres(t *testing.T) {
 	if len(callsTo(calls, "POST", "/channels/"+testModLog+"/messages")) != 1 || len(callsTo(calls, "POST", "/channels/offlog/messages")) != 1 {
 		t.Fatal("every mod log:", sentText(calls))
 	}
-	b.onInteraction(b.s, slash(testMain, member("777", testModRole), "restore", subOpt("dismiss", strOpt("ref", "R-12"))))
+	b.onInteraction(b.s, slash(testMain, member("777", testModRole), "restore", subOpt("dismiss", strOpt("request", "R-12"))))
 	if reqs := fs.take(); len(reqs) != 0 {
 		t.Fatal("the second decision reached the game server:", reqs)
 	}
@@ -394,7 +394,7 @@ func TestBatch21HeadModCorrectionsPostgres(t *testing.T) {
 	}
 	// A player can't.
 	b.onInteraction(b.s, slash(testOff, member("500"), "match", subOpt("void", intOpt("match", 921))))
-	if out := g.out21(); !strings.Contains(out, "Only mods") || strings.Contains(out, "x17:cf:") {
+	if out := g.out21(); !strings.Contains(out, "Only members with the") || strings.Contains(out, "x17:cf:") {
 		t.Fatal(out)
 	}
 	offMod := member("501", testModRole)
@@ -440,7 +440,7 @@ func TestBatch21HeadModCorrectionsPostgres(t *testing.T) {
 	// A stale Confirm by someone who isn't a mod (any more) is refused at Confirm.
 	stale := fmt.Sprintf("x17:cf:v:504:%d:923:-", time.Now().Unix())
 	b.onInteraction(b.s, button(testOff, member("504"), stale))
-	if out := g.out21(); !strings.Contains(out, "Only mods") {
+	if out := g.out21(); !strings.Contains(out, "Only members with the") {
 		t.Fatal(out)
 	}
 	if got, _ := s.Match(ctx, 923); got.Report.State != StateFinal {

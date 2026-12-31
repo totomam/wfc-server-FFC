@@ -250,8 +250,9 @@ func Integrity(ms []*Match, th IntegrityThresholds) IntegrityReport {
 // integrityMaxRows: per section, the rest is "…and N more".
 const integrityMaxRows = 5
 
-// IntegrityText: the mod-log post (mentions render as names and never ping there).
-func IntegrityText(r IntegrityReport, th IntegrityThresholds, from, to time.Time) string {
+// IntegrityText: the week's unusual matches, for the dashboard's answer and the mod-log post (mentions render as names and
+// never ping there).
+func IntegrityText(r IntegrityReport, from, to time.Time) string {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "**Unusual matches this week** · matches started %s – %s (%d) · for you to look at, nothing was changed\n",
 		ts(from, "d"), ts(to, "d"), r.Sessions)
@@ -268,30 +269,30 @@ func IntegrityText(r IntegrityReport, th IntegrityThresholds, from, to time.Time
 			sb.WriteString("• " + line(row) + "\n")
 		}
 	}
-	section(fmt.Sprintf("**Played each other unusually often** (%d+ matches):", th.PairSessions), r.Pairs, func(x IntegrityRow) string {
-		return fmt.Sprintf("%s & %s: %d matches", mention(x.A), mention(x.B), x.N)
-	})
-	section(fmt.Sprintf("**One player wins nearly every match** (%d+ decided matches, one side %d%%+):", th.OneSidedMin, th.OneSidedPct), r.OneSided, func(x IntegrityRow) string {
-		return fmt.Sprintf("%s won %d of %d vs %s", mention(x.A), x.N, x.Of, mention(x.B))
-	})
-	section(fmt.Sprintf("**Plays almost only one opponent** (%d+ matches, %d%%+ vs one player):", th.FocusMin, th.FocusPct), r.Focus, func(x IntegrityRow) string {
-		return fmt.Sprintf("%s: %d of %d vs %s", mention(x.A), x.N, x.Of, mention(x.B))
-	})
-	section(fmt.Sprintf("**Gave many scores within minutes** (%d+ within %d min):", th.BurstCount, int(th.Burst/time.Minute)), r.Bursts, func(x IntegrityRow) string {
-		return fmt.Sprintf("%s: %d matches (of %d this week)", mention(x.A), x.N, x.Of)
-	})
-	section(fmt.Sprintf("**Several of their scores went to the mods** (%d+):", th.DisputeMin), r.Disputes, func(x IntegrityRow) string {
-		return fmt.Sprintf("%s: %d of %d matches", mention(x.A), x.N, x.Of)
-	})
-	section(fmt.Sprintf("**Gave a score the mods didn't use** (%d+ times):", th.DisputeMin), r.LostDisputes, func(x IntegrityRow) string {
-		return fmt.Sprintf("%s: %d of %d decided scores", mention(x.A), x.N, x.Of)
-	})
 	section("**Same console or home Wi-Fi** (not rated until you allow the pair):", r.SameOrigin, func(x IntegrityRow) string {
 		return fmt.Sprintf("%s & %s: %s", mention(x.A), mention(x.B), plural(x.N, "match", "matches"))
 	})
 	if len(r.SameOrigin) > 0 {
-		sb.WriteString("Siblings or friends: `/mod rating allow-pair`. One person with two accounts: `/mod rating same-person`.\n")
+		sb.WriteString("Siblings or friends: allow them. One person with two accounts: mark them as one person.\n")
 	}
+	section("**Played each other unusually often**:", r.Pairs, func(x IntegrityRow) string {
+		return fmt.Sprintf("%s & %s: %d matches", mention(x.A), mention(x.B), x.N)
+	})
+	section("**One player wins nearly every match**:", r.OneSided, func(x IntegrityRow) string {
+		return fmt.Sprintf("%s won %d of %d vs %s", mention(x.A), x.N, x.Of, mention(x.B))
+	})
+	section("**Plays almost only one opponent**:", r.Focus, func(x IntegrityRow) string {
+		return fmt.Sprintf("%s: %d of %d vs %s", mention(x.A), x.N, x.Of, mention(x.B))
+	})
+	section("**Gave many scores within minutes**:", r.Bursts, func(x IntegrityRow) string {
+		return fmt.Sprintf("%s: %d matches (of %d this week)", mention(x.A), x.N, x.Of)
+	})
+	section("**Several of their scores went to the mods**:", r.Disputes, func(x IntegrityRow) string {
+		return fmt.Sprintf("%s: %d of %d matches", mention(x.A), x.N, x.Of)
+	})
+	section("**Gave a score the mods didn't use**:", r.LostDisputes, func(x IntegrityRow) string {
+		return fmt.Sprintf("%s: %d of %d decided scores", mention(x.A), x.N, x.Of)
+	})
 	if !r.Flagged() {
 		sb.WriteString("Nothing unusual this week.")
 	}
@@ -303,7 +304,7 @@ func (r IntegrityReport) Flagged() bool {
 	return len(r.Pairs)+len(r.OneSided)+len(r.Focus)+len(r.Bursts)+len(r.Disputes)+len(r.LostDisputes)+len(r.SameOrigin) > 0
 }
 
-// unhandledMatches: the matches since then without what the mods have settled: a pair marked as one player is left out
+// unhandledMatches: the matches since then without what the mods have settled: a pair marked as one person is left out
 // (batch 48), and an allowed pair may share a console.
 func (b *Bot) unhandledMatches(ctx context.Context, since time.Time) ([]*Match, error) {
 	ms, err := b.store.MatchesStartedSince(ctx, since)
@@ -393,7 +394,11 @@ func (b *Bot) integrityWeekly() {
 	}
 	th := cfg.Integrity.Thresholds()
 	report := Integrity(ms, th)
-	parts := SplitLines(IntegrityText(report, th, from, to), 1900) // batch 16: six sections can need two posts
+	text := IntegrityText(report, from, to)
+	if len(report.SameOrigin) > 0 {
+		text += "Both: `/help` → **Mod tools** → **" + pairsLabel + "**."
+	}
+	parts := SplitLines(text, 1900) // batch 16: six sections can need two posts
 	mctx, mcancel := b.ctx()
 	err = b.store.SetMeta(mctx, "integrity_last", today)
 	mcancel()
@@ -406,7 +411,12 @@ func (b *Bot) integrityWeekly() {
 	}
 	pctx, pcancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer pcancel()
-	for _, part := range parts {
-		b.modLogAll(pctx, part)
+	for _, g := range b.guildList() {
+		if b.hasDashboard(pctx, g.GuildID) { // the Mod dashboard shows the same week all the time
+			continue
+		}
+		for _, part := range parts {
+			b.modLog(pctx, g.GuildID, part)
+		}
 	}
 }

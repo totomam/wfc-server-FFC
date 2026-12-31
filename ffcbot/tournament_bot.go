@@ -101,7 +101,7 @@ func (b *Bot) cmdTournament(i *discordgo.InteractionCreate, g *GuildConfig, d di
 		return // not a subcommand of that command
 	}
 	if admin && !CanRunTournament(g, i.Member) {
-		b.replyEphemeral(i, "Only this server's mods can do that.")
+		b.replyEphemeral(i, onlyModsText(g))
 		return
 	}
 	switch sub {
@@ -193,7 +193,7 @@ func (b *Bot) tCreate(i *discordgo.InteractionCreate, g *GuildConfig, opts []*di
 // the create card (batch 59, U11).
 func (b *Bot) createTournament(ctx context.Context, g *GuildConfig, mod string, t *Tournament, startsAt time.Time) (string, []discordgo.MessageComponent) {
 	if g.TournamentChannel == "" && g.BattleChannel == "" {
-		return "No tournament channel is set yet. Set one with `/mod setup channels tournament_channel:`.", nil
+		return NoTournamentChannelText, setupRow(CreateChannelsLabel)
 	}
 	if err := b.store.CreateTournament(ctx, t); err != nil {
 		if errors.Is(err, ErrActiveTournament) {

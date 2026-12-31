@@ -58,18 +58,18 @@ func TestBatch29ModGroupRouting(t *testing.T) {
 		slash(testMain, member("1"), "mod", groupOpt("restore", subOpt("list"))),
 	} {
 		b.onInteraction(b.s, i)
-		if c := fd.take(); len(c) != 1 || !strings.Contains(c[0].Body, `"flags":64`) || !strings.Contains(c[0].Body, "Only mods") {
+		if c := fd.take(); len(c) != 1 || !strings.Contains(c[0].Body, `"flags":64`) || !strings.Contains(c[0].Body, "Only members with the") {
 			t.Fatal(sentText(c))
 		}
 	}
 	b.onInteraction(b.s, slash(testOff, member("1"), "mod", groupOpt("tournament", subOpt("cancel"))))
-	if c := fd.take(); len(c) != 1 || !strings.Contains(c[0].Body, "Only this server's mods") {
+	if c := fd.take(); len(c) != 1 || !strings.Contains(c[0].Body, "Only members with the") {
 		t.Fatal(sentText(c))
 	}
 	// Batch 54: setup is /mod's again (every mod; a player is refused); the old /admin setup says where it moved.
 	for _, sub := range []string{"channels", "create_channels"} {
 		b.onInteraction(b.s, slash(testMain, member("1"), "mod", groupOpt("setup", subOpt(sub))))
-		if c := fd.take(); len(c) != 1 || !strings.Contains(c[0].Body, "Only mods") || !strings.Contains(c[0].Body, `"flags":64`) {
+		if c := fd.take(); len(c) != 1 || !strings.Contains(c[0].Body, "Only members with the") || !strings.Contains(c[0].Body, `"flags":64`) {
 			t.Fatal(sub, sentText(c))
 		}
 		b.onInteraction(b.s, slash(testMain, member(testMod, testModRole), "admin", groupOpt("setup", subOpt(sub))))
@@ -78,7 +78,7 @@ func TestBatch29ModGroupRouting(t *testing.T) {
 		}
 	}
 	// The pickers see the old shape: /mod restore resolve ref autocomplete is the restore picker (mods only).
-	ac := slash(testMain, member("1"), "mod", groupOpt("restore", subOpt("resolve", focused(strOpt("ref", "R-")))))
+	ac := slash(testMain, member("1"), "mod", groupOpt("restore", subOpt("resolve", focused(strOpt("request", "R-")))))
 	ac.Type = discordgo.InteractionApplicationCommandAutocomplete
 	b.onInteraction(b.s, ac)
 	if cs := choicesOf(t, fd.take()); len(cs) != 0 {

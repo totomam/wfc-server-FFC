@@ -211,7 +211,7 @@ func selectMenu(guild string, m *discordgo.Member, customID string, ephemeral bo
 // Item 11: /help is one card with three numbered steps and a topic select; topics answer privately (the same card
 // turns); the old mods topic opens the mods' menu, for mods only.
 func TestHelpCard(t *testing.T) {
-	idx := HelpIndex(false)
+	idx := HelpIndex()
 	for _, step := range []string{"1. Connect the game", "2. Select **Link my game**", "3. Battle", "4. The bot posts the score by itself"} {
 		if !strings.Contains(idx, step) {
 			t.Fatal(idx)
@@ -225,7 +225,7 @@ func TestHelpCard(t *testing.T) {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, slash(testMain, member("2", testModRole), "help"))
-	if out := sentText(fd.take()); !strings.Contains(out, "Mods: your menu is on the") {
+	if out := sentText(fd.take()); !strings.Contains(out, ModToolsMenuID) {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, selectMenu(testMain, member("1"), helpSelectID, true, HelpConnection))

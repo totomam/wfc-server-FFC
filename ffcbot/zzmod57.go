@@ -2,7 +2,7 @@ package main
 
 import "github.com/bwmarrin/discordgo"
 
-// Batch 57 command layout: /mod player (lookup, pairs, board), the members' Apps menu item "FFC mod actions" (mods
+// Batch 57 command layout: /mod player (lookup, pairs, board), the members' Apps menu item "Look up a player" (mods
 // only by default; the bot checks again), and U25: every /mod description starts with the situation, so Discord's
 // command list reads like the Mod tools menu. This init runs after zmod_groups.go's (Go runs init functions in file
 // name order), so the groups exist when the descriptions are set.
@@ -42,13 +42,13 @@ var modDescriptions57 = map[string]string{
 	"bot error-edit":         "An error text is wrong: edit the /help error text of a code",
 	"bot error-list":         "Error texts: the /help error table and who edited it",
 	"bot transfer":           "New Discord account: move a player's games and history to it",
-	"rating":                 "Two accounts, one console or Wi-Fi: allow, mark as one player, cancel matches",
-	"rating allow-pair":      "Siblings on one console or Wi-Fi: let them play rated",
+	"rating":                 "Two accounts, one console or Wi-Fi: allow, mark as one person, cancel matches",
+	"rating allow-pair":      "Siblings on one console or Wi-Fi: their matches are rated",
 	"rating remove-pair":     "A pair was allowed by mistake: stop allowing it",
 	"rating same-person":     "One person, two accounts: their matches are never rated",
-	"rating not-same-person": "Marked as one player by mistake: take it back",
+	"rating not-same-person": "Marked as one person by mistake: take it back",
 	"rating cancel-pair":     "One person's two accounts: cancel their matches of the last 7 days",
-	playerGroup:              "Who is this player? Look up, pairs, the Looking for a battle board",
+	playerGroup:              "Look up a player: their card, pairs, the Looking for a battle board",
 }
 
 func init() {

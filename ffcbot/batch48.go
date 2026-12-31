@@ -141,11 +141,11 @@ func SamePersonReply(a, b string, mark, changed bool) string {
 	switch {
 	case mark && changed:
 		// Batch 55 (U16, wording audit M43): a button instead of the typed cancel-pair (SamePersonButtons).
-		return fmt.Sprintf("%s and %s are marked as one player: their matches won't be rated.\nTheir past matches stay rated. To cancel the last 7 days of them, select **Cancel their recent matches**. "+UndoHint, mention(a), mention(b))
+		return fmt.Sprintf("%s and %s are marked as one person: their matches won't be rated.\nTheir past matches stay rated. To cancel the last 7 days of them, select **Cancel their recent matches**.", mention(a), mention(b))
 	case mark:
 		return fmt.Sprintf("%s and %s were already marked.", mention(a), mention(b))
 	case changed:
-		return fmt.Sprintf("%s and %s are no longer marked as one player.\n"+UndoHint, mention(a), mention(b))
+		return fmt.Sprintf("%s and %s are no longer marked as one person.", mention(a), mention(b))
 	}
 	return fmt.Sprintf("%s and %s weren't marked.", mention(a), mention(b))
 }
@@ -154,14 +154,14 @@ func SamePersonReply(a, b string, mark, changed bool) string {
 // 51, bot audit M2).
 func (b *Bot) cmdSamePerson(i *discordgo.InteractionCreate, g *GuildConfig, sub string, pa, pb string) {
 	if b.store == nil {
-		b.editReply(i, "Couldn't save that. Try again.")
+		b.editReplyComps(i, "Couldn't save that. Try again.", nil)
 		return
 	}
 	ctx, cancel := b.ctx()
 	defer cancel()
 	mod := i.Member.User.ID
 	if PlayedIn(mod, pa, pb) {
-		b.editReply(i, OwnMatchText)
+		b.editReplyComps(i, OwnMatchText, nil)
 		return
 	}
 	mark := sub == ratingSameSub
@@ -174,15 +174,16 @@ func (b *Bot) cmdSamePerson(i *discordgo.InteractionCreate, g *GuildConfig, sub 
 	}
 	if err != nil {
 		log.Printf("same person: %v", err)
-		b.editReply(i, "Couldn't save that. Try again.")
+		b.editReplyComps(i, "Couldn't save that. Try again.", nil)
 		return
 	}
+	var undo int64
 	if changed {
-		verb, kind := "marked %s and %s as one player (their matches won't be rated)", ActSamePerson
+		verb, kind := "marked %s and %s as one person (their matches won't be rated)", ActSamePerson
 		if !mark {
-			verb, kind = "took %s and %s off the one-player list", ActNotSame
+			verb, kind = "took %s and %s off the one-person list", ActNotSame
 		}
-		b.modAct(ctx, true, ModAction{Mod: mod, Guild: g.GuildID, Kind: kind, A: pa, B: pb, Before: onSnap(!mark), After: onSnap(mark)}, // batch 57
+		undo = b.modAct(ctx, true, ModAction{Mod: mod, Guild: g.GuildID, Kind: kind, A: pa, B: pb, Before: onSnap(!mark), After: onSnap(mark)}, // batch 57
 			fmt.Sprintf("%s "+verb+" (in %s).", mention(mod), mention(pa), mention(pb), b.serverLabel(g.GuildID)))
 		b.rerenderPairAll(ctx, pa, pb)
 	}
@@ -190,7 +191,7 @@ func (b *Bot) cmdSamePerson(i *discordgo.InteractionCreate, g *GuildConfig, sub 
 	if mark && changed {
 		comps = SamePersonButtons(pa, pb, mod)
 	}
-	b.editReplyComps(i, SamePersonReply(pa, pb, mark, changed), comps)
+	b.editReplyComps(i, SamePersonReply(pa, pb, mark, changed), withModUndo(comps, undo))
 }
 
 // SamePersonButtons: "Cancel their recent matches" after a same-person mark (batch 55, U16): it opens the cancel-pair
@@ -301,12 +302,12 @@ func (b *Bot) cmdVoidPair(i *discordgo.InteractionCreate, g *GuildConfig, pa, pb
 }
 
 // applyVoidPair voids the pair's voidable matches (after Confirm) and returns the answer for the mod.
-func (b *Bot) applyVoidPair(mod, guildID string, head bool, pa, pb string) string {
+func (b *Bot) applyVoidPair(mod, guildID string, head bool, pa, pb string) (string, int64) {
 	if !head {
-		return HeadModOnlyText
+		return HeadModOnlyText, 0
 	}
 	if PlayedIn(mod, pa, pb) {
-		return OwnMatchText
+		return OwnMatchText, 0
 	}
 	// Batch 51 (bot audit M5): every void is saved first, then ONE replay, all under b.mu; the voided sessions and
 	// those whose numbers changed are re-rendered afterwards in the background (rerenderLater: b.mu per session,
@@ -317,7 +318,7 @@ func (b *Bot) applyVoidPair(mod, guildID string, head bool, pa, pb string) strin
 	ms, err := b.pairVoidable(ctx, pa, pb)
 	if err != nil {
 		b.mu.Unlock()
-		return "Couldn't read the matches. Try again."
+		return "Couldn't read the matches. Try again.", 0
 	}
 	var done, skipped []string
 	var ids []int64
@@ -353,18 +354,18 @@ func (b *Bot) applyVoidPair(mod, guildID string, head bool, pa, pb string) strin
 	}
 	b.mu.Unlock()
 	if len(done) == 0 {
-		return "Someone changed those matches just now, so nothing happened. Try again."
+		return "Someone changed those matches just now, so nothing happened. Try again.", 0
 	}
 	b.rerenderLater("void-pair", ids)
 	var target []string
 	for _, s := range after.Matches {
 		target = append(target, strconv.FormatInt(s.ID, 10))
 	}
-	b.modAct(ctx, true, ModAction{Mod: mod, Guild: guildID, Kind: ActCancelPair, Target: strings.Join(target, ","), A: pa, B: pb,
+	undo := b.modAct(ctx, true, ModAction{Mod: mod, Guild: guildID, Kind: ActCancelPair, Target: strings.Join(target, ","), A: pa, B: pb,
 		Before: before, After: after}, // batch 57 (M29, M25)
 		iconPrefix("ui_cross")+fmt.Sprintf("%s cancelled %s of %s and %s in %s: %s.", mention(mod), plural(len(done), "match", "matches"),
 			mention(pa), mention(pb), b.serverLabel(guildID), strings.Join(done, " ")))
-	return fmt.Sprintf("Cancelled %s; ratings recalculated.", plural(len(done), "match", "matches")) + skippedLine(skipped) + "\n" + UndoHint
+	return fmt.Sprintf("Cancelled %s; ratings recalculated.", plural(len(done), "match", "matches")) + skippedLine(skipped), undo
 }
 
 // skippedLine (batch 52, batch 51's open item): the matches void-pair left alone (changed meanwhile, or the save

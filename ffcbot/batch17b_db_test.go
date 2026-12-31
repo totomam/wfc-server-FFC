@@ -656,7 +656,7 @@ func TestErrorCodesEditablePostgres(t *testing.T) {
 	}
 	// A regular member can't edit.
 	b.onInteraction(b.s, slash(testMain, member("1"), "mod", groupOpt("bot", subOpt("error-edit", intOpt("code", 86420)))))
-	if out := sentText(rd.take()); !strings.Contains(out, "Only mods") || strings.Contains(out, "errmod:") {
+	if out := sentText(rd.take()); !strings.Contains(out, "Only members with the") || strings.Contains(out, "errmod:") {
 		t.Fatal(out)
 	}
 	// A mod gets the form of the row /error shows (86420 has its own row; 86421 is in 86000-86999).

@@ -68,7 +68,7 @@ func TestBatch58FixCardUndoPostgres(t *testing.T) {
 	}
 	b.onInteraction(b.s, button(testMain, mod, yes))
 	calls = fd.take()
-	if out := sent17(calls); !strings.Contains(out, "Match `#5801` set to <@111> 3–1 <@222> (B tier).") || !strings.Contains(out, UndoHint) {
+	if out := sent17(calls); !strings.Contains(out, "Match `#5801` set to <@111> 3–1 <@222> (B tier).") || !strings.Contains(out, "x57:u:") {
 		t.Fatal(out)
 	}
 	if m, _ := s.Match(ctx, 5801); m.Report.Outcome != ClaimWithTier(sc(3, 1, 0), "B") || m.Report.FinalBy != "mod:"+testMod {
@@ -143,14 +143,14 @@ func TestBatch58FixCardPicksPostgres(t *testing.T) {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, button(testMain, member("333"), "x58:w:5802:a:none:333"))
-	if out := sent17(fd.take()); !strings.Contains(out, "Only mods can do that.") {
+	if out := sent17(fd.take()); !strings.Contains(out, "Only members with the") {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, button(testMain, member("777", testModRole), "x58:w:5802:a:none:"+testMod))
 	if out := sent17(fd.take()); !strings.Contains(out, NotYourButtonText) {
 		t.Fatal(out)
 	}
-	_ = b.applyVoid(testMod, testMain, true, 5802)
+	_, _ = b.applyVoid(testMod, testMain, true, 5802)
 	fd.take()
 	b.onInteraction(b.s, button(testMain, mod, "x58:o:5802:"+testMod))
 	if out := sent17(fd.take()); !strings.Contains(out, SetScoreRefusedText) {
@@ -185,7 +185,7 @@ func TestBatch58FixFromPostPostgres(t *testing.T) {
 		!strings.Contains(out, `"custom_id":"x58:w:5803:b:none:`+testMod+`"`) {
 		t.Fatal(out)
 	}
-	if out := fix(member("333"), "m5803"); !strings.Contains(out, "Only mods can do that.") || strings.Contains(out, "x58:") {
+	if out := fix(member("333"), "m5803"); !strings.Contains(out, "Only members with the") || strings.Contains(out, "x58:") {
 		t.Fatal(out)
 	}
 	if out := fix(member("111", testModRole), "m5803"); !strings.Contains(out, OwnMatchText) || strings.Contains(out, "x58:") {
@@ -308,7 +308,7 @@ func TestBatch58DashboardOnlyPostgres(t *testing.T) {
 	b.tickDisputes(time.Now())
 	calls = g.take()
 	mq, oq := sent17(callsTo(calls, "POST", "/channels/mq/messages")), sent17(callsTo(calls, "POST", "/channels/oq/messages"))
-	if !strings.Contains(mq, "waited over 48 hours for a mod. Decide it on the Mod dashboard post in #mod.") ||
+	if !strings.Contains(mq, "waited over 48 hours for a mod. Select **Decide score** on the **Mod dashboard**.") ||
 		!strings.Contains(oq, "waited over 48 hours for a mod.") || strings.Contains(oq, "Mod dashboard") {
 		t.Fatal(mq, oq)
 	}

@@ -388,8 +388,8 @@ func (b *Bot) lfbSetup(g *GuildConfig, ch string) string {
 	b.b17.refreshMu.Unlock()
 	line := "Looking for a battle board: <#" + ch + ">"
 	if b.cfg().LFBPings(g) {
-		if role := b.lfbRole(ctx, g.GuildID, true); role != "" {
-			line += " · pings <@&" + role + "> at most every 15 minutes (players turn it on with **Battle pings**). No ping arrives? Give me **Mention @everyone, @here, and All Roles** there"
+		if role := b.lfbRole(ctx, g.GuildID, true); role != "" { // the permission it needs: setup_check.go
+			line += " · pings <@&" + role + "> at most every 15 minutes (players turn it on with **Battle pings**)"
 		} else {
 			line += " · pings: couldn't create the \"" + escapeName(b.cfg().LFBPingRole()) + "\" role (I need Manage Roles)"
 		}
@@ -508,9 +508,13 @@ func (b *Bot) lfbPing(ctx context.Context, user, tier string) (broken bool) {
 		}
 		role := b.lfbRole(ctx, g.GuildID, false)
 		if role == "" {
-			// the role doesn't exist (any more): no ping
+			// the role doesn't exist (any more): a new one, but nobody has it yet, so no ping
 			broken = true
-			b.pingWarn(ctx, g.GuildID, "Battle pings: the battle-ping role is gone, so nobody was pinged. Run `/mod setup channels lfb_channel` again (the bot needs **Manage Roles**).")
+			text := "Battle pings: the battle-ping role is gone, and the bot couldn't make a new one (it needs **Manage Roles**)."
+			if b.lfbRole(ctx, g.GuildID, true) != "" {
+				text = "The **" + escapeName(b.cfg().LFBPingRole()) + "** role was deleted. I made a new one; players have to turn on battle pings again."
+			}
+			b.pingWarn(ctx, g.GuildID, text)
 			continue
 		}
 		link, name := "", b.displayName(g.GuildID, user)

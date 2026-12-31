@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -130,17 +131,17 @@ func (b *Bot) autocompletePickers(i *discordgo.InteractionCreate, g *GuildConfig
 		if CanModerate(g, i.Member) {
 			out = b.matchChoices(ctx, g, typed, sub == "cancel" || sub == "void")
 		}
-	case "restore undo ref": // only what was given back can be undone, and that isn't among the waiting requests
+	case "restore undo request": // only what was given back can be undone, and that isn't among the waiting requests
 		if CanModerate(g, i.Member) {
 			out = b.restoredRefChoices(ctx, g, typed)
 		}
-	case "restore resolve ref", "restore dismiss ref", "restore check ref":
+	case "restore resolve request", "restore dismiss request", "restore check request":
 		if CanModerate(g, i.Member) {
 			out = b.restoreRefChoices(ctx, typed)
 		}
-	case "restore resolve profile", "restore check profile":
+	case "restore resolve save", "restore check save":
 		if CanModerate(g, i.Member) {
-			out = b.restoreProfileChoices(ctx, optNamedRaw(opts, "ref"), typed)
+			out = b.restoreProfileChoices(ctx, optNamedRaw(opts, "request"), typed)
 		}
 	case "tournament-admin set-result set", "tournament-admin set-result match":
 		if CanRunTournament(g, i.Member) {
@@ -279,7 +280,20 @@ func canSetNow(m *Match, now time.Time) bool {
 }
 
 func (b *Bot) matchChoices(ctx context.Context, g *GuildConfig, typed string, voidOnly bool) []*discordgo.ApplicationCommandOptionChoice {
-	ms, err := b.store.RecentMatches(ctx, b.now().Add(-pickerMatchDays*24*time.Hour), 200)
+	return b.playerMatchChoices(ctx, g, typed, "", voidOnly)
+}
+
+// playerMatchChoices is matchChoices with only player's matches (player != "").
+func (b *Bot) playerMatchChoices(ctx context.Context, g *GuildConfig, typed, player string, voidOnly bool) []*discordgo.ApplicationCommandOptionChoice {
+	since := b.now().Add(-pickerMatchDays * 24 * time.Hour)
+	var ms []*Match
+	var err error
+	if player == "" {
+		ms, err = b.store.RecentMatches(ctx, since, 200)
+	} else if ms, err = b.store.MatchesOf(ctx, player); err == nil {
+		ms = slices.DeleteFunc(ms, func(m *Match) bool { return m.Report.State == StateSkipped || m.StartedAt.Before(since) })
+		slices.SortStableFunc(ms, func(x, y *Match) int { return y.StartedAt.Compare(x.StartedAt) })
+	}
 	if err != nil {
 		return nil
 	}

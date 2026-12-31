@@ -48,7 +48,7 @@ type social17b struct {
 
 // setupOptions17b: the /setup options this batch adds.
 var setupOptions17b = []*discordgo.ApplicationCommandOption{
-	{Type: discordgo.ApplicationCommandOptionChannel, Name: "lfb_channel", Description: "The \"Looking for a battle\" board (one message with buttons, kept at the bottom)",
+	{Type: discordgo.ApplicationCommandOptionChannel, Name: "lfb_channel", Description: "Looking for a battle board (one post with buttons, kept at the bottom)",
 		ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
 	statusNameOption, // status17b.go
 }

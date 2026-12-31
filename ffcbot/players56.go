@@ -550,7 +550,7 @@ func ForgetPrompt(user string) *discordgo.InteractionResponseData {
 		Content: "**Delete your FFC BOT data?** This can't be undone.\n" +
 			"• Unlinks every game; deletes your rating, levels, settings and season results.\n" +
 			"• Past matches show \"(deleted player)\"; your opponents keep their results.\n" +
-			"• Kept: a banned game's link until its ban ends, and a mod's mark that two accounts are one player.",
+			"• Kept: a banned game's link until its ban ends, and a mod's mark that two accounts are one person.",
 		Components: []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
 			discordgo.Button{Label: "Delete my data", Style: discordgo.DangerButton, CustomID: "forget:" + user + ":yes"},
 			discordgo.Button{Label: "Keep my data", Style: discordgo.SecondaryButton, CustomID: "forget:" + user + ":no"}, // batch 55 (WR-W82)

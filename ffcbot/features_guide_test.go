@@ -50,7 +50,8 @@ func TestModMenuHasEveryCommand(t *testing.T) {
 	}
 	tools := map[string]string{"match fix-score": "fix", "match cancel": "cancel", "player pairs": "pairs", "player board": "board",
 		"rating remove-pair": "pairs", "rating not-same-person": "pairs", // Remove on the pairs list
-		"restore resolve": "restore", "restore dismiss": "restore", // named without the group
+		"rating allow-pair": "pairs", "rating same-person": "pairs", "rating cancel-pair": "pairs", // the pick of two accounts
+		"restore resolve": "restore", "restore dismiss": "restore", "restore check": "restore", // Review
 		"tournament create": "tournament", "tournament start": "tournament", "tournament manage": "tournament", "tournament forfeit": "tournament",
 		"tournament next-round": "tournament", "tournament cancel": "tournament"}
 	for p := range paths {
@@ -60,7 +61,7 @@ func TestModMenuHasEveryCommand(t *testing.T) {
 			}
 		}
 	}
-	for _, want := range []string{"ask @totomam", "**Mod dashboard** post in #mod", "select **Decide score**", "select **Review**", "**Contest**", "DNS (066.042.113.101)",
+	for _, want := range []string{"ask @totomam", "on the **Mod dashboard**", "select **Decide score**", "select **Review**", "Apps → Fix this match → Cancel the match", "**Contest**", "DNS (066.042.113.101)",
 		"`/help error:<code>`", "Apps → " + ExplainErrorMenu, "Apps → " + FixMatchMenu, "Apps → " + LookupMenuName, "15 minutes", "select **Move it**", "`/settings unlink`"} {
 		if !strings.Contains(all, want) {
 			t.Errorf("missing %q", want)
@@ -108,8 +109,10 @@ func TestModMenuPages(t *testing.T) {
 		}
 	}
 	for v, x := range modTopicButtons {
-		if !seen[v] || x.Label == "" {
-			t.Error(v)
+		for _, bt := range x {
+			if !seen[v] || bt.Label == "" {
+				t.Error(v)
+			}
 		}
 	}
 	if p := ModMenuPage("nope", ""); p.Content != ModMenuIntro || len(p.Components) != 1 {
@@ -126,7 +129,7 @@ func TestOldModMenusStillAnswer(t *testing.T) {
 		!strings.Contains(out, `"flags":64`) {
 		t.Fatal(out)
 	}
-	guide := []string{"connect", "link", "missing", "restore", "scores", "wrong", "move", "unlink", "cheat", "ban", "tiers", "roles"}
+	guide := []string{"connect", "link", "restore", "scores", "wrong", "move", "unlink", "cheat", "ban", "tiers", "roles"}
 	for _, v := range guide {
 		b.onInteraction(b.s, selectMenu(testMain, mod, "x17:dh", true, v))
 		title, _, _, _ := modTopic(v, "")
@@ -141,14 +144,14 @@ func TestOldModMenusStillAnswer(t *testing.T) {
 			t.Error(v, out)
 		}
 	}
-	for _, v := range []string{"fix", "cancel", "lookup", "pair", "pairs", "board", "undo", "tournament", "tset"} { // these open their tool
+	for _, v := range []string{"fix", "cancel", "missing", "lookup", "pair", "pairs", "board", "undo", "tournament", "tset"} { // these open their tool
 		if _, _, tool, ok := modTopic(v, ""); !ok || !tool {
 			t.Error(v)
 		}
 	}
 	for _, id := range []string{"x17:df", "x17:dh", "x57:mt", "x57:go:activity"} {
 		b.onInteraction(b.s, selectMenu(testMain, member("5"), id, false, "connect"))
-		if out := sentText(fd.take()); !strings.Contains(out, "Only mods") {
+		if out := sentText(fd.take()); !strings.Contains(out, "Only members with the") {
 			t.Error(id, out)
 		}
 	}
@@ -163,7 +166,7 @@ func TestModToolsKeepTheMenuPostgres(t *testing.T) {
 	b, fd, _, _ := b57Bot(t)
 	mod := member(testMod, testModRole)
 	fd.take()
-	for v, want := range map[string]string{"fix": "Wrong tier: pick the tier", "cancel": "**Cancel a match**", "lookup": "/mod player lookup", "pairs": "/mod rating allow-pair",
+	for v, want := range map[string]string{"fix": "Wrong tier: pick the tier", "cancel": "Only this player", "lookup": "/mod player lookup", "pairs": "Pick the two accounts", "missing": "**Add a match**",
 		"board": "**Looking for a battle**", "log": "works for 24 hours"} {
 		b.onInteraction(b.s, selectMenu(testMain, mod, ModToolsMenuID, true, v))
 		if out := sent17(fd.take()); !strings.Contains(out, want) || !strings.Contains(out, `"custom_id":"x57:mt"`) {
@@ -246,7 +249,7 @@ func TestOldHelpMenusStillAnswer(t *testing.T) {
 
 // No text tells players to report or confirm a score the old way.
 func TestHelpHasTheNewScores(t *testing.T) {
-	texts := []string{HelpIndex(true), FeatureList(true), FeatureList(false), PanelMessage("").Embeds[0].Description, modMenuAll(""), LinkedText("Nate")}
+	texts := []string{HelpIndex(), FeatureList(true), FeatureList(false), PanelMessage("").Embeds[0].Description, modMenuAll(""), LinkedText("Nate")}
 	for _, tp := range helpTopics {
 		texts = append(texts, HelpTopic(nil, tp.Value))
 	}

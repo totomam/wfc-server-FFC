@@ -34,8 +34,8 @@ func TestBatch20ShortHelp(t *testing.T) {
 		}
 	}
 	check("policy", HelpTopic(nil, HelpPolicy), 10, 1000) // batch 171: with the address of the whole policy
-	check("index", HelpIndex(false), 8, 600)
-	check("index (mods)", HelpIndex(true), 8, 600)
+	check("index", HelpIndex(), 8, 600)
+	check("index (mods)", HelpIndex(), 8, 600)
 	check("dns", DNSText("66.42.113.101"), 8, 600)
 	check("panel", PanelMessage("12 online · 3 battling").Embeds[0].Description, 5, 300)
 	rb, _, _ := ReadBack("123456789012")
@@ -141,7 +141,7 @@ func TestBatch20Expiry(t *testing.T) {
 
 // Owner: "Maybe do tap or press? Or maybe a different neutral word": buttons and menus say "Select".
 func TestBatch20Select(t *testing.T) {
-	texts := []string{HelpIndex(true), PanelMessage("12 online · 3 battling").Embeds[0].Description}
+	texts := []string{HelpIndex(), PanelMessage("12 online · 3 battling").Embeds[0].Description}
 	for _, tp := range helpTopics {
 		texts = append(texts, HelpTopic(&GuildConfig{Main: true}, tp.Value))
 	}

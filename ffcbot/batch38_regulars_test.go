@@ -66,7 +66,7 @@ func TestBatch38RegularsModsOnly(t *testing.T) {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, slash(testMain, member("777"), "mod", groupOpt("bot", subOpt("regulars"))))
-	if out := sentText(fd.take()); strings.Contains(out, "Regulars not seen") || !strings.Contains(out, "Only mods") {
+	if out := sentText(fd.take()); strings.Contains(out, "Regulars not seen") || !strings.Contains(out, "Only members with the") {
 		t.Fatal("a player got the list", out)
 	}
 	if r := fs.take(); len(r) != 0 {

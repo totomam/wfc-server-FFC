@@ -16,6 +16,13 @@ database. No privileged gateway intents; it cannot read chat.
   "owner": transfers, unlinking, entering and correcting matches, restores, error texts, this server's channels. A mod never decides
   their own match, pair or tournament set, and can't unlink their own banned game.
 - **Owner and Administrators of the main server only**: `/admin export` and `/admin mod-role`.
+- **Add a server**: 1. add `{"guild_id": "<id>", "linked_role": "Fighter"}` to `guilds` in /etc/ffcbot/ffcbot.json; 2. `sudo systemctl kill -s HUP
+  ffcbot`; 3. only then send the invite link (before step 2 the bot leaves again and names the id):
+  `https://discord.com/oauth2/authorize?client_id=<app_id>&scope=bot+applications.commands&permissions=<bits>` with the permissions in `permNames`
+  (setup_channels.go) and Manage Events; 4. their admin selects **Set up channels** on the bot's hello (`setup198.go`: once per server, in its system
+  channel, only while nothing is set) or runs `/mod setup create_channels`; 5. set the mod role with `/admin mod-role`: it also gets into #mod.
+- **Mod tools with buttons** (batch 198, `modtools198.go`): two accounts on one console, a missed match, the proof for a lost friend code, **Move it
+  back**, **Undo** under a given friend code and under a mod's own answer. `/help` has the menu too. A mod role that was deleted counts as none.
 - **Menus** (batch 198): players have one (`help_card.go`: on the panel, `/help` and every help page), mods have one (`features_guide.go`,
   "Mod tools": on the Mod dashboard post and under its answers; situations with their tool, and every `/mod` command). "What else can I do?",
   "How to mod" and the topic buttons of old posts open the same pages (`helpAlias`, `modMenuAlias`).
@@ -100,7 +107,7 @@ database. No privileged gateway intents; it cannot read chat.
 - `/code [ign]`: posts your linked friend code(s) (6+6 digits, no pings), with autocomplete of your in-game names.
 - It leaves any server that is not in `guilds`, after a short note in that server's system channel.
 
-## Main server and offshoots (owner, 2026-12-09; REPLACED by batch 21, below: all approved servers are equal)
+## Main server and offshoots (owner, 2026-12-09; REPLACED by batch 21, below: all approved servers are equal; adding a server: "Now")
 - `guilds` in the config is the ALLOWLIST. Exactly one entry has `"main": true`: the main FFC server; the others are
   its offshoots. (Older configs: with no `main`, the first `trusted` guild is the main server, or the only guild
   when there is one; a warning is logged.) Channel ids and the mod role may be left out of the file: a server admin
@@ -682,7 +689,7 @@ The three parts were built side by side and applied in the order 17a, 17b, 17c. 
   `b17cBot`) because 17a had the same names. `TestForgetMeRerendersPostsPostgres` uses a snowflake-sized id for the
   forgotten player (a tournament id 111 made `trn:111:0` and failed it now and then).
 
-## Batch 18: `/setup create_channels` (owner, 2026-12-12)
+## Batch 18: `/setup create_channels` (owner, 2026-12-12; REPLACED: three channels, `/mod setup create_channels`, see "Now")
 Owner: "So I need to make each channel manually?" Now one command sets up a server (setup_channels.go).
 - `/setup create_channels:True` (Manage Server, the /setup gate; on its own, not mixed with other options) answers
   privately with a **preview**: every setting this server uses that is NOT set yet, the channel it would get, what

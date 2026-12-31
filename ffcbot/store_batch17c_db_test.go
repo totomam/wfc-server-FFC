@@ -153,7 +153,7 @@ func TestCorrectionPreviewPostgres(t *testing.T) {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, button(testMain, member(testMod), ids[0]))
-	if out := sent17(fd.take()); !strings.Contains(out, "Only mods") {
+	if out := sent17(fd.take()); !strings.Contains(out, "Only members with the") {
 		t.Fatal(out)
 	}
 	if m, _ := s.Match(ctx, 20); m.Report.State != StateFinal {
@@ -399,7 +399,7 @@ func TestTournamentThreadsAndRolePostgres(t *testing.T) {
 	}
 	// Export: the mod gets both files privately; a regular member is refused.
 	b.onInteraction(b.s, slash(testOff, member("1001"), "tournament-admin", subOpt("export")))
-	if out := sent17(rd.take()); !strings.Contains(out, "Only this server's mods") {
+	if out := sent17(rd.take()); !strings.Contains(out, "Only members with the") {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("export", strOpt("tournament", "Winter Cup"))))
@@ -621,7 +621,7 @@ func TestModDashboardPostgres(t *testing.T) {
 	b.dash.run.Unlock()
 	calls := rd.take()
 	out := sent17(calls)
-	if countCalls(calls, "POST", "/channels/dash/messages") != 1 || !strings.Contains(out, "Mod dashboard: <#dash>") ||
+	if countCalls(calls, "POST", "/channels/dash/messages") != 1 || !strings.Contains(out, "<#dash>: Mod dashboard") ||
 		!strings.Contains(out, "**Scores to decide**") || !strings.Contains(out, "<@1001> and <@1002> gave different scores") || // batch 43
 		!strings.Contains(out, "**Neither player showed up**") || !strings.Contains(out, "**Friend-code restore requests**") ||
 		!strings.Contains(out, "A player lost their friend code (new save)") || !strings.Contains(out, `"allowed_mentions":{"parse":[]`) ||
@@ -632,7 +632,7 @@ func TestModDashboardPostgres(t *testing.T) {
 		t.Fatal("friend code or typed name on the dashboard", out)
 	}
 	ids := customIDs(calls)
-	want := []string{"x17:dd:31", fmt.Sprintf("x17:dt:%d:1", tr.ID), "x17:dr:12", "x57:mt"}
+	want := []string{"x57:go:create", "x17:dd:31", fmt.Sprintf("x17:dt:%d:1", tr.ID), "x17:dr:12", "x57:mt"}
 	if strings.Join(ids, ",") != strings.Join(want, ",") {
 		t.Fatal(ids)
 	}
@@ -643,7 +643,7 @@ func TestModDashboardPostgres(t *testing.T) {
 	}
 	// Non-mods are refused; a mod gets the mod-queue choices privately.
 	b.onInteraction(b.s, button(testMain, member("1003"), "x17:dd:31"))
-	if out := sent17(rd.take()); !strings.Contains(out, "Only mods") {
+	if out := sent17(rd.take()); !strings.Contains(out, "Only members with the") {
 		t.Fatal(out)
 	}
 	mod := member(testMod, testModRole)
@@ -704,7 +704,7 @@ func TestModDashboardPostgres(t *testing.T) {
 	// The R-code: its candidates that can be picked, then the usual confirm prompt.
 	b.onInteraction(b.s, button(testMain, mod, "x17:dr:12"))
 	calls = rd.take()
-	if ids := customIDs(calls); len(ids) != 2 || ids[0] != "x17:rr:12:900001" || ids[1] != "x17:rd:12" { // batch 43: + "Not theirs"
+	if ids := customIDs(calls); len(ids) != 3 || ids[0] != "x17:rr:12:900001" || ids[1] != "x17:rd:12" || ids[2] != "x57:rp:12" { // + "Not theirs", "Ask for proof"
 		t.Fatal(sent17(calls))
 	}
 	b.onInteraction(b.s, button(testMain, mod, "x17:rr:12:900001"))

@@ -116,8 +116,8 @@ func (b *Bot) ctx() (context.Context, context.CancelFunc) {
 // Batch 31: /mod (with the setup group since batch 29) stays at Manage Messages. Discord's default_member_permissions
 // needs ALL of its bits and is per command, not per subcommand, so "Manage Messages or Manage Server" can't be said:
 // Manage Server would hide /mod from mods who only have Manage Messages (the many), no default would show it to every
-// player. Administrators and the owner always see it; an admin with Manage Server but not Manage Messages (the few)
-// is told how to get it in /help mods (allow /mod under Server Settings > Integrations, or Manage Messages).
+// player. Administrators and the owner always see it; a mod role without Manage Messages gets a note in the setup answer
+// (setup_check.go; a server can also allow /mod under Server Settings > Integrations).
 var (
 	permModOnly   int64 = discordgo.PermissionManageMessages
 	permSetupOnly int64 = discordgo.PermissionManageGuild
@@ -161,11 +161,11 @@ var commands = []*discordgo.ApplicationCommand{
 // /admin mod-role; zmod_groups.go builds the group). Kept as a command value so the batches that add options (hooks17b.go) still append here.
 var setupCommand = &discordgo.ApplicationCommand{Name: "setup", Description: "Server admins: set this server's FFC BOT channels and mod role", DefaultMemberPermissions: &permSetupOnly,
 	Options: []*discordgo.ApplicationCommandOption{
-		{Type: discordgo.ApplicationCommandOptionChannel, Name: "links_channel", Description: "Link announcements", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
-		{Type: discordgo.ApplicationCommandOptionChannel, Name: "battle_channel", Description: "Battle reports", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
-		{Type: discordgo.ApplicationCommandOptionChannel, Name: "leaderboard_channel", Description: "Weekly leaderboard", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
+		{Type: discordgo.ApplicationCommandOptionChannel, Name: "links_channel", Description: "Link posts: who linked a game", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
+		{Type: discordgo.ApplicationCommandOptionChannel, Name: "battle_channel", Description: "Match posts: every match with its score", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
+		{Type: discordgo.ApplicationCommandOptionChannel, Name: "leaderboard_channel", Description: "Monday leaderboard and highlights", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
 		{Type: discordgo.ApplicationCommandOptionChannel, Name: "modqueue_channel", Description: "Notes for mods: tournaments, and matches that wait for a mod", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
-		{Type: discordgo.ApplicationCommandOptionChannel, Name: "tournament_channel", Description: "Tournament brackets and sets", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
+		{Type: discordgo.ApplicationCommandOptionChannel, Name: "tournament_channel", Description: "Tournaments: sign-ups, brackets and sets", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
 		{Type: discordgo.ApplicationCommandOptionRole, Name: "mod_role", Description: "The mod role"},
 		{Type: discordgo.ApplicationCommandOptionString, Name: "weekly_scope", Description: "Weekly leaderboard: everyone, or only this server's members",
 			Choices: []*discordgo.ApplicationCommandOptionChoice{{Name: "Everyone", Value: ScopeGlobal}, {Name: "This server only", Value: ScopeServer}}},
@@ -231,6 +231,7 @@ func (b *Bot) onGuildCreate(s *discordgo.Session, g *discordgo.GuildCreate) {
 	if _, err := s.ApplicationCommandBulkOverwrite(b.cfg().AppID, g.ID, commandList(b.cfg())); err != nil {
 		log.Printf("register commands in %s: %v", g.ID, err)
 	}
+	b.hello(g.ID, g.SystemChannelID)
 }
 
 func optString(opts []*discordgo.ApplicationCommandInteractionDataOption, name string) string {
@@ -305,13 +306,17 @@ func (b *Bot) editReply(i *discordgo.InteractionCreate, text string) {
 	}
 }
 
-// editReplyComps is editReply with buttons (a deferred confirm prompt).
+// editReplyComps is editReply with buttons (a deferred confirm prompt). A Mod tools pick on the help card takes the help's
+// embed away.
 func (b *Bot) editReplyComps(i *discordgo.InteractionCreate, text string, comps []discordgo.MessageComponent) {
 	if comps == nil {
 		comps = []discordgo.MessageComponent{} // none: removed (never "components": null)
 	}
-	if _, err := b.s.InteractionResponseEdit(i.Interaction, &discordgo.WebhookEdit{Content: &text, Components: &comps,
-		AllowedMentions: noMentions()}); err != nil {
+	edit := &discordgo.WebhookEdit{Content: &text, Components: &comps, AllowedMentions: noMentions()}
+	if i.Type == discordgo.InteractionMessageComponent && fromEphemeral(i) && strings.HasPrefix(i.MessageComponentData().CustomID, b57Prefix) {
+		edit.Embeds = &[]*discordgo.MessageEmbed{}
+	}
+	if _, err := b.s.InteractionResponseEdit(i.Interaction, edit); err != nil {
 		log.Printf("edit reply: %v", err)
 	}
 }
@@ -350,6 +355,9 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 		}
 		return
 	}
+	own := *g // before the settings are loaded, g is the config's own
+	g = &own
+	b.dropDeletedModRole(g)
 	defer func() {
 		if r := recover(); r != nil {
 			log.Printf("panic in interaction: %v", r)
@@ -632,7 +640,7 @@ func (b *Bot) cmdUnlinkPlayer(i *discordgo.InteractionCreate, g *GuildConfig, op
 	ps, err := b.api.Profiles(ctx, u.ID)
 	if err != nil {
 		log.Printf("mod unlink-player %s: profiles: %v", u.ID, err)
-		b.editReply(i, "The game server didn't answer.")
+		b.editReply(i, "The game server didn't answer. Try again in a minute.")
 		return
 	}
 	if len(ps) == 0 {
@@ -888,7 +896,7 @@ func (b *Bot) cmdStats(i *discordgo.InteractionCreate, g *GuildConfig) {
 	defer cancel()
 	counts, err := b.store.EventCounts(ctx, b.now().Add(-7*24*time.Hour))
 	if err != nil {
-		b.replyEphemeral(i, "Couldn't read the stats.")
+		b.replyEphemeral(i, "Couldn't read the stats. Try again in a minute.")
 		return
 	}
 	b.replyEphemeral(i, StatsText(counts))
@@ -1808,46 +1816,46 @@ func (b *Bot) cmdVoid(i *discordgo.InteractionCreate, g *GuildConfig, opts []*di
 // applyVoid voids match id for mod, acting in guildID (after the preview's Confirm), and returns the answer for the
 // mod. head: the mod is a head mod (batch 21: needed for a match that is already final). The write only lands while
 // the match is still in the state read here (first decision wins).
-func (b *Bot) applyVoid(mod, guildID string, head bool, id int64) string {
+func (b *Bot) applyVoid(mod, guildID string, head bool, id int64) (string, int64) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	ctx, cancel := b.ctx()
 	defer cancel()
 	m, err := b.store.Match(ctx, id)
 	if err != nil {
-		return "No match with that number."
+		return "No match with that number.", 0
 	}
 	if PlayedIn(mod, m.A, m.B) {
-		return OwnMatchText
+		return OwnMatchText, 0
 	}
 	prev := m.Report.State
 	if prev == StateFinal && !head {
-		return HeadModOnlyText
+		return HeadModOnlyText, 0
 	}
 	if !head && b.otherServersSet(ctx, m, guildID) { // batch 36 (red team)
-		return HeadModActionText
+		return onlyModsText(b.guild(guildID)), 0
 	}
 	before := snapOf(m) // batch 57 (M29): what Undo puts back
 	if !m.Report.Void(mod, b.now()) {
-		return VoidRefusedText
+		return VoidRefusedText, 0
 	}
 	m.DecidedIn = guildID
 	won, err := b.store.SaveReportIf(ctx, m, prev)
 	if err != nil {
-		return "Couldn't save that. Try again."
+		return "Couldn't save that. Try again.", 0
 	}
 	if !won {
 		if cur, err := b.store.Match(ctx, id); err == nil && deciderOf(cur) != "" {
-			return AlreadyDecidedText(cur, b.serverLabel(cur.DecidedIn))
+			return AlreadyDecidedText(cur, b.serverLabel(cur.DecidedIn)), 0
 		}
-		return "Someone changed that match just now, so nothing happened. Look at it again." // batch 53 (wording audit M37)
+		return "Someone changed that match just now, so nothing happened. Look at it again.", 0 // batch 53 (wording audit M37)
 	}
 	log.Printf("mod %s voided match %d in %s", mod, id, guildID)
 	b.afterChangeLater(ctx, m, prev, false, fmt.Sprintf("void of #%d", id)) // Batch 52 (bot audit UX-2/M5 follow-up): other posts in the background
-	b.modAct(ctx, true, ModAction{Mod: mod, Guild: guildID, Kind: ActCancel, Target: strconv.FormatInt(id, 10), A: m.A, B: m.B,
+	undo := b.modAct(ctx, true, ModAction{Mod: mod, Guild: guildID, Kind: ActCancel, Target: strconv.FormatInt(id, 10), A: m.A, B: m.B,
 		Before: before, After: snapOf(m)}, // batch 57 (M29, M25: Undo un-cancels)
 		iconPrefix("ui_cross")+fmt.Sprintf("%s cancelled match `#%d` (%s vs %s) in %s.", mention(mod), id, mention(m.A), mention(m.B), b.serverLabel(guildID)))
-	return fmt.Sprintf("Match `#%d` cancelled; ratings recalculated. "+UndoHint, id)
+	return fmt.Sprintf("Match `#%d` cancelled; ratings recalculated.", id), undo
 }
 
 // VoidRefusedText: why /match void can't void a match.
@@ -2556,9 +2564,27 @@ func (b *Bot) autocompleteCode(i *discordgo.InteractionCreate, typed string) {
 	b.respondChoices(i, choices) // batch 52 (bot audit B16): always sends a choices field
 }
 
-// onlyModsText: why a mod action was refused (batch 21: mods of every approved server can act).
-func onlyModsText(_ *GuildConfig) string {
-	return "Only mods can do that."
+// onlyModsText: why a mod action was refused, and who can help (batch 21: mods of every approved server can act). A mod role
+// that was deleted counts as none (dropDeletedModRole).
+func onlyModsText(g *GuildConfig) string {
+	if g == nil || g.ModRole == "" {
+		return "This server has no mod role yet, so only its Administrators can do that. " + DefaultOwnerContactName + " can set one."
+	}
+	return "Only members with the <@&" + g.ModRole + "> role can do that. Ask an admin of this server for it."
+}
+
+// dropDeletedModRole: g (a copy) without a mod role that isn't in the server any more, as far as the gateway knows.
+func (b *Bot) dropDeletedModRole(g *GuildConfig) {
+	if g == nil || g.ModRole == "" || b.s == nil || b.s.State == nil {
+		return
+	}
+	if sg, err := b.s.State.Guild(g.GuildID); err == nil {
+		b.s.State.RLock()
+		defer b.s.State.RUnlock()
+		if len(sg.Roles) > 0 && roleByID(sg.Roles, g.ModRole) == nil {
+			g.ModRole = ""
+		}
+	}
 }
 
 // metaSeasonPosts: the season-end posts still to make ("<season>:<unix time of the rollover>"; "" = none).

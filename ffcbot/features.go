@@ -94,7 +94,7 @@ func (b *Bot) refreshCaches(ctx context.Context) {
 		for id := range banned {
 			if !prev[id] {
 				b.lfbUnlinked(ctx, id, nil, true) // batch 168: off the looking-for-battle board
-				b.modLogAll(ctx, fmt.Sprintf("%s has a banned game: hidden from leaderboards, no battle posts, no tournaments, no level roles.", mention(id)))
+				b.modLogAll(ctx, fmt.Sprintf("%s has a banned game: hidden from leaderboards, no match posts, no tournaments, no level roles.", mention(id)))
 			}
 		}
 	}
@@ -364,20 +364,16 @@ func HelpRef(topic string) string {
 	return "`/help`"
 }
 
-// HelpIndex: the first help page (batch 20, four numbered steps). mods = say where the mods' menu is.
-func HelpIndex(mods bool) string {
-	lines := []string{
+// HelpIndex: the first help page (batch 20, four numbered steps).
+func HelpIndex() string {
+	return strings.Join([]string{
 		"**How it works**",
 		"1. Connect the game to our server once: **Connection help** in the menu below",
 		"2. Select **Link my game**",
 		"3. Battle a linked player online",
 		"4. The bot posts the score by itself",
 		"-# One **match** = every battle until one of you disconnects.", // batch 53 (wording audit W103)
-	}
-	if mods {
-		lines = append(lines, "Mods: your menu is on the **Mod dashboard** post in #mod.")
-	}
-	return strings.Join(lines, "\n")
+	}, "\n")
 }
 
 // connectionHelp: the Connection help topic with the DNS (dns.go; "" = the default one).
@@ -1015,7 +1011,7 @@ func (b *Bot) removeMemberRoles(ctx context.Context, user string) {
 // ---------------------------------------------------------------- /transfer
 
 // /mod bot transfer (batch 16, owner; batch 54: every mod, was /admin): a confirm button first (only the mod who
-// asked can press it), then the move, a mod-log line with how to undo it. The undo is the same command the other
+// asked can press it), then the move, a mod-log line with Move it back (modtools198.go). That is the same move the other
 // way round, and it is only clean when the new account had nothing before (no linked profile, no match): then moving
 // everything back restores exactly the old state. Otherwise an undo would also take the new account's own earlier
 // profiles and matches, so the log says to ask @totomam instead.
@@ -1053,10 +1049,10 @@ func (b *Bot) transferPrompt(i *discordgo.InteractionCreate, oldID, newID, mod s
 	clean, err := b.transferClean(ctx, newID)
 	if err != nil {
 		log.Printf("transfer check %s: %v", newID, err)
-		b.editReplyComps(i, "The game server didn't answer, nothing was moved.", nil)
+		b.editReplyComps(i, "The game server didn't answer, nothing was moved. Try again in a minute.", nil)
 		return
 	}
-	undo := "It can be undone with `/mod bot transfer` the other way round (" + mention(newID) + " has no game or match yet)."
+	undo := "You can move it back later (" + mention(newID) + " has no game or match yet)."
 	if !clean {
 		undo = iconPrefix("ui_warn") + "Note: " + mention(newID) + " already has games or matches: after this they are mixed, and an undo would move those too " +
 			"(ask @totomam to sort it out by hand)."
@@ -1145,13 +1141,13 @@ func (b *Bot) onTransferConfirm(i *discordgo.InteractionCreate, g *GuildConfig, 
 	clean, err := b.transferClean(ctx, newID)
 	if err != nil {
 		log.Printf("transfer check %s: %v", newID, err)
-		b.replaceComponentMessage(i, "The game server didn't answer, nothing was moved.")
+		b.replaceComponentMessage(i, "The game server didn't answer, nothing was moved. Try again in a minute.")
 		return
 	}
 	moved, err := b.api.Transfer(ctx, oldID, newID)
 	if err != nil {
 		log.Printf("transfer %s -> %s: %v", oldID, newID, err)
-		b.replaceComponentMessage(i, "The game server didn't answer in time, so the move may be half done. Run the same transfer again: it finishes what is left.")
+		b.replaceComponentMessage(i, "The game server didn't answer in time, so the move may be half done. Do the same move again: it finishes the rest.")
 		return
 	}
 	// Batch 51 (bot audit UX-2): only the rewrite and the replay under b.mu; the changed posts are re-rendered in
@@ -1184,17 +1180,17 @@ func (b *Bot) onTransferConfirm(i *discordgo.InteractionCreate, g *GuildConfig, 
 	for guild, role := range pings { // batch 198
 		_ = b.s.GuildMemberRoleAdd(guild, newID, role)
 	}
-	b.giveModeRoles(ctx, newID)       // batch 126: the choice moved, so its role follows
-	b.memberGone17(ctx, newID, moved) // batch 17: integration17.go
-	undo := fmt.Sprintf("Undo: `/mod bot transfer old:%s new:%s` (%s had nothing before, so that restores it exactly).", newID, oldID, mention(newID))
+	b.giveModeRoles(ctx, newID)                 // batch 126: the choice moved, so its role follows
+	b.memberGone17(ctx, newID, moved)           // batch 17: integration17.go
+	undo, back := "", MoveBackRow(newID, oldID) // the new account had nothing before, so moving it back restores it exactly
 	if !clean {
-		undo = fmt.Sprintf("No simple undo: %s already had games or matches, which an undo would move too. Ask @totomam.", mention(newID))
+		undo, back = fmt.Sprintf(" No simple undo: %s already had games or matches, which an undo would move too. Ask @totomam.", mention(newID)), nil
 	}
 	// Batch 54: a mod action, so the mod log (was the journal).
-	b.modAct(ctx, true, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActTransfer, A: oldID, B: newID}, fmt.Sprintf("%s moved %s's games (%d) and history to %s (in %s). %s", mention(mod), mention(oldID), moved,
-		mention(newID), b.serverLabel(g.GuildID), undo))
-	b.replaceComponentMessage(i, fmt.Sprintf("Moved %d linked game(s) and the history of %s to %s. Ratings recalculated. %s",
-		moved, mention(oldID), mention(newID), undo))
+	b.modActComps(ctx, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActTransfer, A: oldID, B: newID}, fmt.Sprintf("%s moved %s's games (%d) and history to %s (in %s).%s", mention(mod), mention(oldID), moved,
+		mention(newID), b.serverLabel(g.GuildID), undo), back)
+	b.editComponentMessage(i, fmt.Sprintf("Moved %d linked game(s) and the history of %s to %s. Ratings recalculated.%s",
+		moved, mention(oldID), mention(newID), undo), back)
 }
 
 // ---------------------------------------------------------------- /export
@@ -1273,7 +1269,7 @@ func (b *Bot) cmdExport(i *discordgo.InteractionCreate, g *GuildConfig) {
 	ratings, err1 := b.store.Ratings(ctx)
 	ms, err2 := b.store.AllMatches(ctx)
 	if err1 != nil || err2 != nil {
-		b.editReply(i, "Couldn't read the data.")
+		b.editReply(i, "Couldn't read the data. Try again in a minute.")
 		return
 	}
 	rc, sc := ExportCSV(ratings, ms)
@@ -1455,8 +1451,12 @@ func (b *Bot) enterMatch(mod string, g *GuildConfig, a, bID string, sc Score, ti
 	if tier != "" {
 		tierText = ", " + TierName(tier)
 	}
-	b.modAct(ctx, true, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActEnter, Target: strconv.FormatInt(m.ID, 10), A: a, B: bID}, fmt.Sprintf("%s entered match `#%d`: %s %d–%d %s (%s%s) in %s.", mention(mod), m.ID, mention(a), aw, bw, mention(bID),
-		plural(dr, "draw", "draws"), tierText, b.serverLabel(g.GuildID)))
+	drawText := ""
+	if dr > 0 {
+		drawText = ", " + plural(dr, "draw", "draws")
+	}
+	b.modAct(ctx, true, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActEnter, Target: strconv.FormatInt(m.ID, 10), A: a, B: bID}, fmt.Sprintf("%s entered match `#%d`: %s %d–%d %s%s%s in %s.", mention(mod), m.ID, mention(a), aw, bw, mention(bID),
+		drawText, tierText, b.serverLabel(g.GuildID)))
 	return fmt.Sprintf("Added the match: %s %d–%d %s%s. Ratings recalculated.", mention(a), aw, bw, mention(bID), tierText)
 }
 
@@ -1492,53 +1492,53 @@ const SetScoreRefusedText = "That match can't be changed: it was cancelled or ne
 // applySetScore sets match id's score for mod, acting in guildID (after the preview's Confirm), and returns the
 // answer for the mod. head: a head mod (batch 21: needed when the match is already final). The write only lands
 // while the match is still in the state read here (first decision wins).
-func (b *Bot) applySetScore(mod, guildID string, head bool, id int64, claim string) string {
+func (b *Bot) applySetScore(mod, guildID string, head bool, id int64, claim string) (string, int64) {
 	b.mu.Lock()
 	ctx, cancel := b.ctx() // Batch 51 (bot audit B2): after b.mu, so the wait for the lock doesn't use it up
 	defer cancel()
 	m, err := b.store.Match(ctx, id)
 	if err != nil {
 		b.mu.Unlock()
-		return "No match with that number."
+		return "No match with that number.", 0
 	}
 	if PlayedIn(mod, m.A, m.B) {
 		b.mu.Unlock()
-		return OwnMatchText
+		return OwnMatchText, 0
 	}
 	prev := m.Report.State
 	if prev == StateFinal && !head {
 		b.mu.Unlock()
-		return HeadModOnlyText
+		return HeadModOnlyText, 0
 	}
 	if !head && b.otherServersSet(ctx, m, guildID) {
 		b.mu.Unlock()
-		return HeadModActionText
+		return onlyModsText(b.guild(guildID)), 0
 	}
 	before := snapOf(m) // batch 57 (M29): what Undo puts back
 	if !m.Report.SetScore(claim, mod, b.now()) {
 		b.mu.Unlock()
-		return SetScoreRefusedText
+		return SetScoreRefusedText, 0
 	}
 	m.DecidedIn = guildID
 	won, err := b.store.SaveReportIf(ctx, m, prev)
 	if err != nil {
 		b.mu.Unlock()
-		return "Couldn't save that. Try again."
+		return "Couldn't save that. Try again.", 0
 	}
 	if !won {
 		b.mu.Unlock()
 		if cur, err := b.store.Match(ctx, id); err == nil && deciderOf(cur) != "" {
-			return AlreadyDecidedText(cur, b.serverLabel(cur.DecidedIn))
+			return AlreadyDecidedText(cur, b.serverLabel(cur.DecidedIn)), 0
 		}
-		return "Someone changed that match just now, so nothing happened. Try again."
+		return "Someone changed that match just now, so nothing happened. Try again.", 0
 	}
 	b.event(ctx, EventModScore, m.ID, guildID)
 	after := snapOf(m)
 	b.afterChangeLater(ctx, m, prev, true, fmt.Sprintf("set-score of #%d", m.ID)) // Batch 52 (bot audit UX-2/M5 follow-up): other posts in the background
 	b.mu.Unlock()
 	what := claimText(m, claim)
-	b.modAct(ctx, true, ModAction{Mod: mod, Guild: guildID, Kind: ActScore, Target: strconv.FormatInt(m.ID, 10), A: m.A, B: m.B,
+	undo := b.modAct(ctx, true, ModAction{Mod: mod, Guild: guildID, Kind: ActScore, Target: strconv.FormatInt(m.ID, 10), A: m.A, B: m.B,
 		Before: before, After: after}, // batch 57 (M29, M25)
 		fmt.Sprintf("%s set match `#%d` (%s vs %s) to %s in %s.", mention(mod), m.ID, mention(m.A), mention(m.B), what, b.serverLabel(guildID)))
-	return fmt.Sprintf("Match `#%d` set to %s. Ratings recalculated. "+UndoHint, m.ID, what)
+	return fmt.Sprintf("Match `#%d` set to %s. Ratings recalculated.", m.ID, what), undo
 }

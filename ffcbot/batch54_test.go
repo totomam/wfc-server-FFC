@@ -39,7 +39,7 @@ func TestBatch54MovedToolsModCheck(t *testing.T) {
 	b, fd, _ := restoreTestBot(t)
 	g := b.guild(testOff)
 	plain := member("5454", testModRole) // a mod of the offshoot only
-	refusals := []string{"Only mods", OwnerAdminText, ModRoleOwnerText, HeadModActionText}
+	refusals := []string{"Only members with the", OwnerAdminText, ModRoleOwnerText, "Only members with the"}
 	for name, run := range map[string]func(m *discordgo.Member){
 		"stats": func(m *discordgo.Member) {
 			b.onInteraction(b.s, slash(testOff, m, "mod", groupOpt("bot", subOpt("stats"))))
@@ -75,7 +75,7 @@ func TestBatch54MovedToolsModCheck(t *testing.T) {
 		},
 	} {
 		run(member("5455"))
-		if calls := fd.take(); !b54Refused(calls, "Only mods") {
+		if calls := fd.take(); !b54Refused(calls, "Only members with the") {
 			t.Fatalf("%s by a player: %s", name, sentText(calls))
 		}
 		run(plain)
@@ -178,7 +178,7 @@ func TestBatch54ModSetupPostgres(t *testing.T) {
 	plain := member("5454", testModRole)
 	b.onInteraction(b.s, slash(testOff, plain, "mod", groupOpt("setup", subOpt("channels", chanOpt("links_channel", "111222333444555666")))))
 	out := sentText(fd.take())
-	if !strings.Contains(out, "Link announcements: \\u003c#111222333444555666") || strings.Contains(out, "Only") {
+	if !strings.Contains(out, "\\u003c#111222333444555666\\u003e: link posts") || strings.Contains(out, "Only") {
 		t.Fatal(out)
 	}
 	if !strings.Contains(out, "POST /api/v9/channels/offlog/messages") || !strings.Contains(out, "changed the setup: `links_channel` → \\u003c#111222333444555666\\u003e.") {
@@ -200,7 +200,7 @@ func TestBatch54ModSetupPostgres(t *testing.T) {
 	}
 	for _, sub := range []string{"stats", "error-list"} {
 		b.onInteraction(b.s, slash(testOff, plain, "mod", groupOpt("bot", subOpt(sub))))
-		if out := sentText(fd.take()); strings.Contains(out, "Only mods") || strings.Contains(out, "Couldn't read") || strings.Contains(out, "went wrong") {
+		if out := sentText(fd.take()); strings.Contains(out, "Only members with the") || strings.Contains(out, "Couldn't read") || strings.Contains(out, "went wrong") {
 			t.Fatal(sub, out)
 		}
 	}

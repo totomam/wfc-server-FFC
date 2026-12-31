@@ -515,8 +515,8 @@ func TestBatch59Permissions(t *testing.T) {
 		id   string
 		want string
 	}{
-		{member("5"), "x59:c:5", "Only this server's mods can do that."},
-		{member("5"), "x59:sr:7:0:2:0:5", "Only this server's mods can do that."},
+		{member("5"), "x59:c:5", "Only members with the"},
+		{member("5"), "x59:sr:7:0:2:0:5", "Only members with the"},
 		{mod, "x59:c:777", NotYourButtonText},
 		{mod, "x59:sy:7:0:2:0:777", NotYourButtonText},
 		{mod, "x59:zz:" + testMod, StaleButtonText},

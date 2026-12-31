@@ -204,7 +204,8 @@ func TestBatch55SamePersonButtonPostgres(t *testing.T) {
 		}
 		ids = append(ids, id)
 	}
-	if undo != 2 || len(ids) != 1 || ids[0] != "x17:cp:111:222:"+testMod {
+	if undo != 3 || // both mod logs and the answer
+		len(ids) != 1 || ids[0] != "x17:cp:111:222:"+testMod {
 		t.Fatal(sent17(calls))
 	}
 	b.onInteraction(b.s, button(testMain, mod, ids[0]))

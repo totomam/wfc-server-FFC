@@ -87,7 +87,7 @@ func TestBatch44FlowPostgres(t *testing.T) {
 
 	// A head mod fixes the tier (same score): B, the A rating is gone, the B one is there.
 	cur, _ := s.Match(ctx, 4401)
-	if msg := b.applySetScore(testMod, testMain, true, 4401, ClaimWithTier(sc(1, 0, 0), FixTier(cur, "B"))); !strings.Contains(msg, "(B tier)") {
+	if msg, _ := b.applySetScore(testMod, testMain, true, 4401, ClaimWithTier(sc(1, 0, 0), FixTier(cur, "B"))); !strings.Contains(msg, "(B tier)") {
 		t.Fatal(msg)
 	}
 	if err := s.pool.QueryRow(ctx, `SELECT tier FROM matches WHERE id = 4401`).Scan(&tier); err != nil || tier != "B" {

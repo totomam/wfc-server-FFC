@@ -392,7 +392,7 @@ func TestTransferConfirmPostgres(t *testing.T) {
 	_, _ = s.InsertMatch(ctx, m)
 	b.onInteraction(b.s, slash(testMain, mod, "mod", groupOpt("bot", subOpt("transfer", userOpt("old", "111"), userOpt("new", "333")))))
 	out := sentText(fd.take())
-	if !strings.Contains(out, transferPrefix+"111:333:"+testMod) || !strings.Contains(out, "can be undone") {
+	if !strings.Contains(out, transferPrefix+"111:333:"+testMod) || !strings.Contains(out, "You can move it back later") {
 		t.Fatal(out)
 	}
 	for _, r := range fs.take() {
@@ -406,14 +406,14 @@ func TestTransferConfirmPostgres(t *testing.T) {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, button(testMain, member("778"), transferPrefix+"111:333:"+testMod)) // batch 54: a player
-	if out := sentText(fd.take()); !strings.Contains(out, "Only mods") {
+	if out := sentText(fd.take()); !strings.Contains(out, "Only members with the") {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, button(testMain, mod, transferPrefix+"111:333:"+testMod))
 	calls := fd.take()
-	// Batch 54: a mod action: the transfer and its undo line go to the mod log (batch 43: the journal).
-	if logs := modLogPosts(calls); len(logs) != 1 || !strings.Contains(logs[0], "/mod bot transfer old:333 new:111") ||
-		!strings.Contains(sentText(calls), "/mod bot transfer old:333 new:111") {
+	// Batch 54: a mod action: the transfer goes, with Move it back, to the mod log (batch 43: the journal).
+	if logs := modLogPosts(calls); len(logs) != 1 || !strings.Contains(logs[0], "x57:mb:333:111") || strings.Contains(logs[0], "/mod bot transfer") ||
+		strings.Count(sentText(calls), "x57:mb:333:111") != 3 {
 		t.Fatal(sentText(calls))
 	}
 	if got, _ := s.Match(ctx, 3); got.A != "333" {
@@ -425,7 +425,7 @@ func TestTransferConfirmPostgres(t *testing.T) {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, button(testMain, mod, transferPrefix+"222:333:"+testMod))
-	if logs := modLogPosts(fd.take()); len(logs) != 1 || !strings.Contains(logs[0], "No simple undo") {
+	if logs := modLogPosts(fd.take()); len(logs) != 1 || !strings.Contains(logs[0], "No simple undo") || strings.Contains(logs[0], "x57:mb:") {
 		t.Fatal(logs)
 	}
 }

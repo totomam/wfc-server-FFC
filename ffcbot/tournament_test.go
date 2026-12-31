@@ -461,8 +461,11 @@ func TestEqualModerationAndTournaments(t *testing.T) {
 	if !CanSetup(manager) || !CanSetup(admin) || CanSetup(mod) {
 		t.Fatal("setup permission")
 	}
-	if onlyModsText(off) != onlyModsText(main) || strings.Contains(onlyModsText(off), "main") {
-		t.Fatal("the same refusal everywhere")
+	if s := onlyModsText(&GuildConfig{ModRole: "7"}); !strings.Contains(s, "<@&7>") || !strings.Contains(s, "Ask an admin") {
+		t.Fatal(s)
+	}
+	if s := onlyModsText(&GuildConfig{}); !strings.Contains(s, "no mod role yet") || !strings.Contains(s, DefaultOwnerContactName) {
+		t.Fatal(s)
 	}
 }
 
@@ -478,10 +481,10 @@ func TestMergeAndBoardScope(t *testing.T) {
 		t.Fatal(here)
 	}
 	// Batch 21: the same status line in every server; no main/offshoot wording.
-	if SetupText(g) != SetupText(GuildConfig{GuildID: "g", BattleChannel: "db", TournamentChannel: "tc", ModRole: "r1"}) ||
-		!strings.Contains(SetupText(g), "Mod role: <@&r1>") || strings.Contains(SetupText(GuildConfig{}), "offshoot") ||
-		strings.Contains(strings.ToLower(SetupText(GuildConfig{HeadModRole: "hm"})), "head") { // batch 53: no head mods
-		t.Fatal("setup text")
+	setup := SetupText(g, map[string]string{"battle_channel": "db", "lfb_channel": "db", "tournament_channel": "tc"})
+	if !strings.Contains(setup, "\n<#db>: match posts, Looking for a battle board\n<#tc>: tournaments\nMod role: <@&r1>\nNot set: Get started panel, link posts, ") ||
+		strings.Contains(setup, "live leaderboard") || strings.Contains(setup, "shows:") {
+		t.Fatal(setup)
 	}
 	// Weekly post scope: global by default everywhere (batch 21), /setup overrides.
 	if g.EffectiveWeeklyScope() != ScopeGlobal || (GuildConfig{}).EffectiveWeeklyScope() != ScopeGlobal {
@@ -491,7 +494,7 @@ func TestMergeAndBoardScope(t *testing.T) {
 		Merge(GuildConfig{}, GuildSettings{WeeklyScope: ScopeGlobal}).EffectiveWeeklyScope() != ScopeGlobal {
 		t.Fatal("weekly scope override")
 	}
-	if !strings.Contains(SetupText(GuildConfig{WeeklyScope: ScopeServer}), "only this server's members") || !strings.Contains(SetupText(GuildConfig{}), "everyone") {
+	if !strings.Contains(SetupText(GuildConfig{WeeklyScope: ScopeServer}, nil), "only this server's members") {
 		t.Fatal("setup weekly line")
 	}
 }

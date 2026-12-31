@@ -99,8 +99,9 @@ func (b *Bot) helpText(g *GuildConfig, topic string) string {
 	return b.modesText(HelpTopic(g, topic))
 }
 
-// helpCard: the private help card for member: the page topic stands for (an unknown one: How it works) and the menu. The mods'
-// page of older posts is the mods' menu now.
+// helpCard: the private help card for member: the page topic stands for (an unknown one: How it works) and the menu; for mods
+// also the Mod tools menu, and Set up channels while the server has no dashboard. The mods' page of older posts is the mods'
+// menu now.
 func (b *Bot) helpCard(g *GuildConfig, member *discordgo.Member, topic string) *discordgo.InteractionResponseData {
 	mods := CanModerate(g, member)
 	if topic == HelpMods && mods {
@@ -113,7 +114,7 @@ func (b *Bot) helpCard(g *GuildConfig, member *discordgo.Member, topic string) *
 	}
 	current := topic
 	if text == "" {
-		text, current = b.modesText(HelpIndex(mods)), helpStart
+		text, current = b.modesText(HelpIndex()), helpStart
 	}
 	var comps []discordgo.MessageComponent
 	switch current {
@@ -127,7 +128,18 @@ func (b *Bot) helpCard(g *GuildConfig, member *discordgo.Member, topic string) *
 		current = HelpData
 		comps = append(comps, discordgo.ActionsRow{Components: []discordgo.MessageComponent{HelpButton(HelpData)}}) // picking the marked entry again does nothing
 	}
-	return &discordgo.InteractionResponseData{Embeds: []*discordgo.MessageEmbed{topicEmbed(text)}, Content: "", Components: append(comps, HelpMenu(current))}
+	comps = append(comps, HelpMenu(current))
+	if mods {
+		if current == helpStart && b.store != nil {
+			ctx, cancel := b.ctx()
+			defer cancel()
+			if !b.hasDashboard(ctx, g.GuildID) {
+				comps = append(comps, discordgo.ActionsRow{Components: []discordgo.MessageComponent{setupButton("Set up channels")}})
+			}
+		}
+		comps = withModMenu(comps, "")
+	}
+	return &discordgo.InteractionResponseData{Embeds: []*discordgo.MessageEmbed{topicEmbed(text)}, Content: "", Components: comps}
 }
 
 // openHelp answers a component with the help card.

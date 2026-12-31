@@ -75,7 +75,7 @@ func TestBatch42SameOriginPostgres(t *testing.T) {
 	}
 	b.onInteraction(b.s, slash(testMain, member(testMod, testModRole), "mod", allow))
 	calls := g.calls21()
-	if out := sentText(calls); !strings.Contains(out, "can now play rated from one console or home Wi-Fi") ||
+	if out := sentText(calls); !strings.Contains(out, "from one console or home Wi-Fi are rated now") ||
 		len(callsTo(calls, "POST", "/channels/"+testModLog+"/messages")) != 1 {
 		t.Fatal(out)
 	}

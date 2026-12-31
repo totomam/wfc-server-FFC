@@ -82,11 +82,11 @@ func TestLinkStepsText(t *testing.T) {
 // Batch 16: /setup warns when a server has no mod log or mod queue channel (batch 21: every server, not just main).
 func TestSetupWarnings(t *testing.T) {
 	for _, g := range []GuildConfig{{Main: true}, {}} {
-		if s := SetupWarnings(g); !strings.Contains(s, "Note: no channel for notes to the mods") || !strings.Contains(s, "Note: no mod log channel") {
+		if s := SetupWarnings(g); !strings.Contains(s, "Note: no mod role, so only Administrators are mods here") || !strings.Contains(s, "Note: no channel for notes to the mods") || !strings.Contains(s, "Note: no mod log channel") {
 			t.Fatal(s)
 		}
 	}
-	if s := SetupWarnings(GuildConfig{LogChannel: "1", ModQueueChannel: "2"}); s != "" {
+	if s := SetupWarnings(GuildConfig{LogChannel: "1", ModQueueChannel: "2", ModRole: "3"}); s != "" {
 		t.Fatal(s)
 	}
 }
@@ -140,7 +140,7 @@ func TestIntegrityDisputes(t *testing.T) {
 	if lost["x"] != 2 || lost["y"] != 0 || lost["z"] != 2 || len(lost) != 2 {
 		t.Fatal(rep.LostDisputes)
 	}
-	text := IntegrityText(rep, th, t0, t0)
+	text := IntegrityText(rep, t0, t0)
 	if !strings.Contains(text, "Several of their scores went to the mods") || !strings.Contains(text, "<@x>: 2 of 3 decided scores") {
 		t.Fatal(text)
 	}
@@ -300,15 +300,15 @@ func TestCommandList(t *testing.T) {
 	} {
 		b.onInteraction(b.s, i)
 		calls := fd.take()
-		if len(calls) != 1 || !strings.Contains(calls[0].Body, `"flags":64`) || !strings.Contains(calls[0].Body, "Only mods") {
+		if len(calls) != 1 || !strings.Contains(calls[0].Body, `"flags":64`) || !strings.Contains(calls[0].Body, "Only members with the") {
 			t.Fatal(sentText(calls))
 		}
 	}
 	// Batch 54: the bot tools refuse players (as /mod bot or an old /mod registration); export stays the owner's; an
 	// old /admin path of a moved tool says where it is now.
 	for i, want := range map[*discordgo.InteractionCreate]string{
-		slash(testMain, member("1"), "mod", subOpt("stats")):                  "Only mods",
-		slash(testMain, member("1"), "mod", groupOpt("bot", subOpt("stats"))): "Only mods",
+		slash(testMain, member("1"), "mod", subOpt("stats")):                  "Only members with the",
+		slash(testMain, member("1"), "mod", groupOpt("bot", subOpt("stats"))): "Only members with the",
 		slash(testOff, member("1"), "mod", subOpt("export")):                  OwnerAdminText,
 		slash(testMain, member("1"), "admin", subOpt("stats")):                "This moved to `/mod bot stats`.",
 	} {
@@ -324,7 +324,7 @@ func TestCommandList(t *testing.T) {
 		}
 	}
 	b.onInteraction(b.s, slash(testOff, member("1"), "tournament-admin", subOpt("cancel")))
-	if c := fd.take(); len(c) != 1 || !strings.Contains(c[0].Body, "Only this server's mods") {
+	if c := fd.take(); len(c) != 1 || !strings.Contains(c[0].Body, "Only members with the") {
 		t.Fatal(sentText(c))
 	}
 	// A mod subcommand sent under the player command does nothing.
@@ -453,11 +453,11 @@ func TestWaitingReports(t *testing.T) {
 
 // Batch 16: /help is a short index; topics answer one section; the mods topic only for mods.
 func TestHelpTopics(t *testing.T) {
-	idx := HelpIndex(false)
+	idx := HelpIndex()
 	if lines := strings.Count(idx, "\n") + 1; lines > 10 || len([]rune(idx)) > 600 || strings.Contains(idx, "Mod dashboard") {
 		t.Fatalf("index too long for a phone screen (%d lines): %s", lines, idx)
 	}
-	if !strings.Contains(HelpIndex(true), "**Mod dashboard** post in #mod") {
+	if strings.Contains(HelpIndex(), "Mod") {
 		t.Fatal("mods line")
 	}
 	for _, c := range helpCommand.Options[0].Choices {

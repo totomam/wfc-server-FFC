@@ -192,9 +192,12 @@ func TestBatch52RestoreListCut(t *testing.T) {
 			Candidates: []RestoreCandidate{{ThrowawayProfileID: 1}, {ThrowawayProfileID: 2}, {ThrowawayProfileID: 3}}})
 	}
 	s := RestoreReviewsText(many)
-	if utf8.RuneCountInString(s) > 1900 || !strings.Contains(s, "• Give the code back:") || !strings.Contains(s, "more (decide the newest first)") ||
+	if utf8.RuneCountInString(s) > 1900 || strings.Contains(s, "/mod restore") || !strings.Contains(s, "more (decide the newest first)") ||
 		!strings.Contains(s, "**R-1**") || strings.Contains(s, "**R-25**") {
 		t.Fatal(utf8.RuneCountInString(s), s)
+	}
+	if n := len(RestoreListButtons(many)[0].(discordgo.ActionsRow).Components); n != 5 || RestoreListButtons(nil) != nil {
+		t.Fatal(n)
 	}
 	if s := RestoreReviewsText(many[:1]); strings.Contains(s, "more (") || !strings.Contains(s, "**R-1**") {
 		t.Fatal(s)

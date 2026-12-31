@@ -101,10 +101,10 @@ func TestBatch51VoidPairRendersAfterPostgres(t *testing.T) {
 		}
 	}
 	done := make(chan string, 1)
-	go func() { done <- b.applyVoidPair(testMod, testMain, true, "111", "222") }()
+	go func() { text, _ := b.applyVoidPair(testMod, testMain, true, "111", "222"); done <- text }()
 	select {
 	case got := <-done:
-		if got != "Cancelled 2 matches; ratings recalculated.\n"+UndoHint {
+		if got != "Cancelled 2 matches; ratings recalculated." {
 			t.Fatal(got)
 		}
 	case <-time.After(5 * time.Second):
@@ -257,7 +257,7 @@ func TestBatch51FixScoreOldExpiredPostgres(t *testing.T) {
 		if err := s.SaveReport(ctx, m); err != nil {
 			t.Fatal(err)
 		}
-		got := b.applySetScore(testMod, testMain, true, c.id, sc(2, 1, 0))
+		got, _ := b.applySetScore(testMod, testMain, true, c.id, sc(2, 1, 0))
 		cur, _ := s.Match(ctx, c.id)
 		if c.ok != (cur.Report.State == StateFinal) || (!c.ok && got != SetScoreRefusedText) {
 			t.Fatalf("%d: %q %s", c.id, got, cur.Report.State)

@@ -39,6 +39,7 @@ import (
 //	x58:t:<match>:<mod>                  the fix card's tier select
 //	x58:f:<match>:<tier>:<mod>           the exact score form
 //	x58:o:<match>:<mod>                  open the fix card (the dashboard's Decide score answer)
+//	x58:c:<match>:<mod>                  Cancel the match: the cancel preview
 //	x58:n:<key>:<pick>:<tier>:<mod>      a pick on the add card (a, b, d, e); key = the waiting add (in memory)
 //	x58:nt:<key>:<mod>                   the add card's tier select
 //	x58:nf:<key>:<tier>:<mod>            the add card's exact score form
@@ -58,7 +59,7 @@ const (
 )
 
 // NotMatchPostText: "Fix this match" used on a message that isn't a match post.
-const NotMatchPostText = "That isn't a match post. Use **Fix this match** on a battle post or its result."
+const NotMatchPostText = "That isn't a match post. Use **Fix this match** on a match post or its result."
 
 // enterTTL: how long an add card can be used (its players and time are kept in memory only).
 const enterTTL = 15 * time.Minute
@@ -284,6 +285,11 @@ func (b *Bot) showFixCard(i *discordgo.InteractionCreate, id int64, tier *string
 		t = *tier
 	}
 	text, comps := ModFixCard(m, escapeName(b.quickName(i.GuildID, m.A)), escapeName(b.quickName(i.GuildID, m.B)), t, mod)
+	if canVoidNow(m, b.now()) { // under Didn't finish and Add exact score
+		row := comps[1].(discordgo.ActionsRow)
+		row.Components = append(row.Components, discordgo.Button{Label: "Cancel the match", Style: discordgo.SecondaryButton, CustomID: fmt.Sprintf("%sc:%d:%s", b58Prefix, m.ID, mod)})
+		comps[1] = row
+	}
 	b.respondComps(i, text, comps)
 }
 
@@ -492,7 +498,7 @@ func (b *Bot) onB58Component(i *discordgo.InteractionCreate, g *GuildConfig, id 
 		b.replyEphemeral(i, onlyModsText(g))
 		return
 	}
-	want := map[string]int{"w": 5, "t": 3, "f": 4, "o": 3, "n": 5, "nt": 3, "nf": 4, "ny": 3, "nk": 2}
+	want := map[string]int{"w": 5, "t": 3, "f": 4, "o": 3, "c": 3, "n": 5, "nt": 3, "nf": 4, "ny": 3, "nk": 2}
 	n, ok := want[parts[0]]
 	if !ok || len(parts) != n {
 		b.replyEphemeral(i, StaleButtonText)
@@ -540,6 +546,9 @@ func (b *Bot) onB58Component(i *discordgo.InteractionCreate, g *GuildConfig, id 
 		b.previewCorrectionTier(i, g, CorrSetScore, num, sc.Claim(), tierCode(tier))
 	case "o":
 		b.showFixCard(i, num, nil)
+	case "c":
+		b.deferPrivate(i)
+		b.previewCorrection(i, g, CorrVoid, num, "")
 	case "n":
 		tier, ok := tierAt(3)
 		if !ok {
@@ -596,7 +605,7 @@ func DisputeReminderText(m *Match, dashboard bool) string {
 	t := iconPrefix("ui_timer") + fmt.Sprintf("Match `#%d` (%s vs %s): the score has waited over 48 hours for a mod.",
 		m.ID, mention(m.A), mention(m.B))
 	if dashboard {
-		t += " Decide it on the Mod dashboard post in #mod."
+		t += " Select **Decide score** on the **Mod dashboard**."
 	}
 	return t
 }

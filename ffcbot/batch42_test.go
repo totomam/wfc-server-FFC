@@ -113,7 +113,7 @@ func TestBatch42SameOriginTexts(t *testing.T) {
 		{ID: 3, A: "x", B: "y", SameOrigin: true, Report: Report{State: StateSkipped}}}
 	r := Integrity(ms, IntegritySummary{}.Thresholds())
 	if len(r.SameOrigin) != 1 || r.SameOrigin[0] != (IntegrityRow{A: "x", B: "y", N: 1, Of: 1}) ||
-		!strings.Contains(IntegrityText(r, IntegritySummary{}.Thresholds(), t0, t0), "<@x> & <@y>: 1 match") {
+		!strings.Contains(IntegrityText(r, t0, t0), "<@x> & <@y>: 1 match") {
 		t.Fatalf("%+v", r)
 	}
 }

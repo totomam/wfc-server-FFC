@@ -43,7 +43,7 @@ func TestRTTournCrossServerMatchCreateDecidesSetPostgres(t *testing.T) {
 	}
 	// The bypass: /match create in X with Y's two players.
 	b.onInteraction(b.s, slash(testMain, xmod, "match", subOpt("create", userOpt("a", m0.A), userOpt("b", m0.B), intOpt("a_wins", 0), intOpt("b_wins", 2))))
-	if out := sent17(rd.take()); strings.Contains(out, HeadModActionText) {
+	if out := sent17(rd.take()); strings.Contains(out, "Only members with the") {
 		t.Error(out)
 	}
 	if ms, _ = s.TMatches(ctx, tr.ID); ms[0].State != TMDone {
@@ -75,18 +75,18 @@ func TestRTTournCrossServerSetScorePostgres(t *testing.T) {
 		subOpt("void", intOpt("match", 961)),
 	} {
 		b.onInteraction(b.s, slash(testMain, member("557"), "match", sub))
-		if out := sent17(rd.take()); !strings.Contains(out, "Only mods") || strings.Contains(out, b17Prefix+"cf:") {
+		if out := sent17(rd.take()); !strings.Contains(out, "Only members with the") || strings.Contains(out, b17Prefix+"cf:") {
 			t.Errorf("FINDING: %s by a player: %s", sub.Name, out)
 		}
 		b.onInteraction(b.s, slash(testMain, xmod, "match", sub))
-		if out := sent17(rd.take()); strings.Contains(out, HeadModActionText) || !strings.Contains(out, b17Prefix+"cf:") {
+		if out := sent17(rd.take()); strings.Contains(out, "Only members with the") || !strings.Contains(out, b17Prefix+"cf:") {
 			t.Errorf("batch 54: %s from another server's mod: %s", sub.Name, out)
 		}
 	}
 	// A Confirm made up by hand by a player: refused.
 	id := CorrectionButtons(CorrSetScore, "557", 961, sc(2, 0, 0), time.Now())[0].(discordgo.ActionsRow).Components[0].(discordgo.Button).CustomID
 	b.onInteraction(b.s, button(testMain, member("557"), id))
-	if out := sent17(rd.take()); !strings.Contains(out, "Only mods") {
+	if out := sent17(rd.take()); !strings.Contains(out, "Only members with the") {
 		t.Error("the Confirm:", out)
 	}
 	if m, _ := s.Match(ctx, 961); m.Report.State == StateFinal {
@@ -94,7 +94,7 @@ func TestRTTournCrossServerSetScorePostgres(t *testing.T) {
 	}
 	// The tournament's own server: the preview.
 	b.onInteraction(b.s, slash(testOff, ymod, "match", subOpt("set-score", intOpt("match", 961), intOpt("a_wins", 2), intOpt("b_wins", 0))))
-	if out := sent17(rd.take()); strings.Contains(out, HeadModActionText) || !strings.Contains(out, b17Prefix+"cf:") {
+	if out := sent17(rd.take()); strings.Contains(out, "Only members with the") || !strings.Contains(out, b17Prefix+"cf:") {
 		t.Error("the tournament's own mod:", out)
 	}
 	// A head mod of X: the preview.

@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -86,10 +87,15 @@ func abs(n int) int {
 }
 
 // correctionShown: how many players the preview names (the rest are counted).
-const correctionShown = 12
+const correctionShown = 2
 
-// CorrectionPreviewText: the private preview for the mod.
-func CorrectionPreviewText(head string, changes []RatingChange, tournament bool) string {
+// CorrectionPreviewText: the private preview for the mod. players: the match's two, named first (none of them changes: the
+// biggest changes).
+func CorrectionPreviewText(head string, changes []RatingChange, tournament bool, players ...string) string {
+	named := slices.DeleteFunc(slices.Clone(changes), func(c RatingChange) bool { return !slices.Contains(players, c.ID) })
+	if len(named) == 0 {
+		named = changes[:min(correctionShown, len(changes))]
+	}
 	var b strings.Builder
 	b.WriteString(head + "\n")
 	switch len(changes) {
@@ -97,15 +103,12 @@ func CorrectionPreviewText(head string, changes []RatingChange, tournament bool)
 		b.WriteString("No player's rating changes.")
 	default:
 		parts := make([]string, 0, correctionShown)
-		for k, c := range changes {
-			if k == correctionShown {
-				break
-			}
+		for _, c := range named {
 			parts = append(parts, fmt.Sprintf("%s %d→%d", mention(c.ID), c.Before, c.After))
 		}
 		fmt.Fprintf(&b, "This changes %s: %s", plural(len(changes), "player's rating", "players' ratings"), strings.Join(parts, ", "))
-		if len(changes) > correctionShown {
-			fmt.Fprintf(&b, " … and %d more", len(changes)-correctionShown)
+		if n := len(changes) - len(named); n > 0 {
+			b.WriteString(" and " + plural(n, "other", "others"))
 		}
 		b.WriteString(".")
 	}
@@ -187,7 +190,7 @@ func (b *Bot) previewCorrectionTier(i *discordgo.InteractionCreate, g *GuildConf
 		return
 	}
 	if b.otherServersSet(ctx, m, g.GuildID) && !b.isHeadMod(g, i.Member) {
-		b.editReply(i, HeadModActionText)
+		b.editReply(i, onlyModsText(g))
 		return
 	}
 	if kind == CorrSetScore {
@@ -218,7 +221,7 @@ func (b *Bot) previewCorrectionTier(i *discordgo.InteractionCreate, g *GuildConf
 		b.editReply(i, "Couldn't read the matches. Try again.")
 		return
 	}
-	text := CorrectionPreviewText(head, CorrectionEffectRules(finals, &cp, rules), m.TID != 0)
+	text := CorrectionPreviewText(head, CorrectionEffectRules(finals, &cp, rules), m.TID != 0, m.A, m.B)
 	b.editReplyComps(i, text, CorrectionButtons(kind, mod, id, claim, b.now()))
 }
 
@@ -253,6 +256,7 @@ func (b *Bot) onCorrectionButton(i *discordgo.InteractionCreate, g *GuildConfig,
 		return
 	}
 	var text string
+	var undo int64
 	head := b.isHeadMod(g, i.Member)
 	switch kind {
 	case CorrVoidPair: // batch 48
@@ -261,15 +265,15 @@ func (b *Bot) onCorrectionButton(i *discordgo.InteractionCreate, g *GuildConfig,
 			text = StaleButtonText // Batch 52 (bot audit M14): the Confirm buttons stayed after the ack
 			break
 		}
-		text = b.applyVoidPair(mod, g.GuildID, head, pa, pb)
+		text, undo = b.applyVoidPair(mod, g.GuildID, head, pa, pb)
 	case CorrVoid:
-		text = b.applyVoid(mod, g.GuildID, head, id)
+		text, undo = b.applyVoid(mod, g.GuildID, head, id)
 	default:
 		if text = b.decidedSince(id, mod, at); text == "" {
-			text = b.applySetScore(mod, g.GuildID, head, id, claim)
+			text, undo = b.applySetScore(mod, g.GuildID, head, id, claim)
 		}
 	}
-	b.replaceComponentMessage(i, text)
+	b.editComponentMessage(i, text, withModUndo(nil, undo))
 }
 
 // decidedSince: the refusal when another mod decided match id after mod's preview was made ("" = nobody did). Without it an old

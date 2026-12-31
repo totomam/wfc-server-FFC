@@ -229,7 +229,7 @@ func TestContestServerScorePostgres(t *testing.T) {
 	}
 	// A mod keeps it: the same numbers, and no button any more.
 	g := b.guild(testMain)
-	if _, msg := b.settleDispute(g, "9", 9003, ClaimA); msg != "" {
+	if _, _, msg := b.settleDispute(g, "9", 9003, ClaimA); msg != "" {
 		t.Fatal(msg)
 	}
 	if m := get(); m.Report.State != StateFinal || m.Report.FinalBy != "mod:9" || m.Report.Outcome != "s2-0-0" || m.DeltaA != first.DeltaA || len(BattleButtons(m, "a", "b")) != 0 {

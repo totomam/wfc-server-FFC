@@ -226,9 +226,9 @@ func TestBatch55ConfirmButtonsChecked(t *testing.T) {
 		id   string
 		want string
 	}{
-		{player, "x17:mq:31:a:1001", "Only mods"},
-		{player, "x17:tc:5:1001", "Only this server's mods"},
-		{player, "x17:ul:1001:0:1001", "Only mods"},
+		{player, "x17:mq:31:a:1001", "Only members with the"},
+		{player, "x17:tc:5:1001", "Only members with the"},
+		{player, "x17:ul:1001:0:1001", "Only members with the"},
 		{other, "x17:mq:31:a:" + testMod, "That button isn't yours."},
 		{other, "x17:tc:5:" + testMod, "That button isn't yours."},
 		{other, "x17:ts:5:signup:" + testMod, "That button isn't yours."},

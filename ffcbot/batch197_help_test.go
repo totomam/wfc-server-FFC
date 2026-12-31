@@ -13,7 +13,7 @@ import (
 func TestFirstStepsConnectFirst(t *testing.T) {
 	b := &Bot{}
 	b.cfgp.Store(&Config{Batch125: Batch125{RatingModes: true}})
-	for name, s := range map[string]string{"panel": b.modesText(PanelMessage("").Embeds[0].Description), "index": b.modesText(HelpIndex(false))} {
+	for name, s := range map[string]string{"panel": b.modesText(PanelMessage("").Embeds[0].Description), "index": b.modesText(HelpIndex())} {
 		at := -1
 		for _, w := range []string{"1. Connect", "2. ", "Battle a linked player", "**Casual**", "**Ranked**"} {
 			k := strings.Index(s, w)

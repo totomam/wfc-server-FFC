@@ -51,7 +51,7 @@ func TestUndoOnTheAnswerPostgres(t *testing.T) {
 		t.Fatal(out)
 	}
 	c.b.onInteraction(c.b.s, button(testOff, member("1001"), undo))
-	if out := sent17(c.rd.take()); !strings.Contains(out, "Only mods can do that.") {
+	if out := sent17(c.rd.take()); !strings.Contains(out, "Only members with the ") {
 		t.Fatal(out)
 	}
 	// Who may run tournaments without the mod role can undo there, and only that.
@@ -68,7 +68,7 @@ func TestUndoOnTheAnswerPostgres(t *testing.T) {
 	}
 	for _, press := range []string{fmt.Sprintf("x57:u:%d", id), fmt.Sprintf("x57:uy:%d:1003", id)} {
 		c.b.onInteraction(c.b.s, button(testOff, setup, press))
-		if out := sent17(c.rd.take()); !strings.Contains(out, "Only mods can do that.") {
+		if out := sent17(c.rd.take()); !strings.Contains(out, "Only members with the ") {
 			t.Fatal(press, out)
 		}
 	}

@@ -164,7 +164,7 @@ func TestPickersRestoreAndUnlink(t *testing.T) {
 		{"throwaway_profile_id":900002,"has_played":true,"battle_sessions":2,"profile_created_at":"2026-12-02T10:00:00Z"}]},
 		{"ref":"R-13","id":13,"ingame_name":"Zed","friend_code":"111122223333","created_at":"2026-12-11T21:00:00Z","candidates":[]}]}`)
 	mod := member(testMod, testModRole)
-	b.onInteraction(b.s, autocomplete(testMain, mod, "restore", subOpt("resolve", focused(strOpt("ref", "")))))
+	b.onInteraction(b.s, autocomplete(testMain, mod, "restore", subOpt("resolve", focused(strOpt("request", "")))))
 	cs := choicesOf(t, fd.take())
 	if len(cs) != 2 || cs[0][1] != "R-12" || !strings.Contains(cs[0][0], "R-12 · Nate · 2 new saves · asked") {
 		t.Fatal(cs)
@@ -174,12 +174,12 @@ func TestPickersRestoreAndUnlink(t *testing.T) {
 			t.Fatal("friend code in a picker:", c)
 		}
 	}
-	b.onInteraction(b.s, autocomplete(testMain, mod, "restore", subOpt("resolve", focused(strOpt("ref", "zed")))))
+	b.onInteraction(b.s, autocomplete(testMain, mod, "restore", subOpt("resolve", focused(strOpt("request", "zed")))))
 	if cs := choicesOf(t, fd.take()); len(cs) != 1 || cs[0][1] != "R-13" {
 		t.Fatal(cs)
 	}
 	// Candidates of the R-code already typed; one game-server request for all of the above (cached 30 s).
-	b.onInteraction(b.s, autocomplete(testMain, mod, "restore", subOpt("resolve", strOpt("ref", "R-12"), focused(typedInt("profile", "")))))
+	b.onInteraction(b.s, autocomplete(testMain, mod, "restore", subOpt("resolve", strOpt("request", "R-12"), focused(typedInt("save", "")))))
 	cs = choicesOf(t, fd.take())
 	if len(cs) != 2 || cs[0][1] != "900001" || !strings.Contains(cs[0][0], "save 900001 · NATE · created Dec 1") ||
 		!strings.Contains(cs[1][0], "has played: can't be picked") || !strings.Contains(cs[1][0], "2 battles") {
@@ -190,8 +190,8 @@ func TestPickersRestoreAndUnlink(t *testing.T) {
 	}
 	// Not a mod: no suggestions, and the game server isn't asked (batch 21: an offshoot's mods are mods too).
 	for _, who := range []*discordgo.InteractionCreate{
-		autocomplete(testMain, member("1"), "restore", subOpt("dismiss", focused(strOpt("ref", "")))),
-		autocomplete(testOff, member("1"), "restore", subOpt("dismiss", focused(strOpt("ref", "")))),
+		autocomplete(testMain, member("1"), "restore", subOpt("dismiss", focused(strOpt("request", "")))),
+		autocomplete(testOff, member("1"), "restore", subOpt("dismiss", focused(strOpt("request", "")))),
 		autocomplete(testMain, member("1"), "match", subOpt("void", focused(typedInt("match", "")))),
 		autocomplete(testMain, member("1"), "tournament-admin", subOpt("create", focused(strOpt("signup_deadline", "")))),
 	} {
@@ -306,7 +306,7 @@ func TestCorrectionEffect(t *testing.T) {
 	for k := 0; k < 15; k++ {
 		many = append(many, RatingChange{strconv.Itoa(k), 1000, 1001})
 	}
-	if text := CorrectionPreviewText("h", many, false); !strings.Contains(text, "… and 3 more.") || strings.Contains(text, "tournament") {
+	if text := CorrectionPreviewText("h", many, false); !strings.Contains(text, "<@0> 1000→1001, <@1> 1000→1001 and 13 others.") || strings.Contains(text, "tournament") {
 		t.Fatal(text)
 	}
 	if text := CorrectionPreviewText("h", nil, false); !strings.Contains(text, "No player's rating changes.") {
@@ -506,9 +506,9 @@ func TestDashboardTexts(t *testing.T) {
 	}
 	d.Integrity = &IntegrityReport{Sessions: 40, Pairs: []IntegrityRow{{}, {}}, Bursts: []IntegrityRow{{}}}
 	text := DashboardText(d)
-	for _, want := range []string{"**Mod dashboard · 34 things need you**", "**Scores to decide**", "… and 20 more", "· waiting over 2 days",
+	for _, want := range []string{"**Mod dashboard · 33 things need you**", "**Scores to decide**", "… and 20 more", "· waiting over 2 days",
 		"**Tournament sets to decide**", "Cup: Nate vs Tyra · tied 2–2", "**Neither player showed up**",
-		"**Suspicious matches**", "2 pairs played each other unusually often", "1 player gave many scores within minutes",
+		"**Unusual matches this week** (only to look at)", "2 pairs played each other unusually often", "1 player gave many scores within minutes",
 		"Nate says the game score vs Tyra is wrong · <t:1797084000:R>", "Nate and Tyra gave different scores · <t:1797105600:R>"} {
 		if !strings.Contains(text, want) {
 			t.Fatal(want, "\n", text)
@@ -530,6 +530,10 @@ func TestDashboardTexts(t *testing.T) {
 	}
 	if bt := rows[0].(discordgo.ActionsRow).Components[0].(discordgo.Button); bt.Label != "Decide score: Nate vs Tyra" || bt.CustomID != b17Prefix+"dd:100" {
 		t.Fatal(bt)
+	}
+	// Unusual matches alone need nobody: nothing can clear them.
+	if s := DashboardText(DashData{Now: now, Integrity: d.Integrity}); !strings.HasPrefix(s, DashEmptyText+"\n\n**Unusual matches this week**") {
+		t.Fatal(s)
 	}
 	d = DashData{Now: now, Integrity: &IntegrityReport{Sessions: 1}} // nothing flagged: the empty state
 	if DashboardText(d) != DashEmptyText {

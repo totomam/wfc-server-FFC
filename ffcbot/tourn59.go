@@ -538,7 +538,7 @@ func (b *Bot) createCardFromCommand(i *discordgo.InteractionCreate, g *GuildConf
 // openDraft: a new draft shown as its card (deferred answer); refused when the server can't have one now.
 func (b *Bot) openDraft(i *discordgo.InteractionCreate, g *GuildConfig, d tDraft, note string) {
 	if d.TID == 0 && g.TournamentChannel == "" && g.BattleChannel == "" {
-		b.editReplyComps(i, "No tournament channel is set yet. Set one with `/mod setup channels tournament_channel:`.", nil)
+		b.editReplyComps(i, NoTournamentChannelText, setupRow(CreateChannelsLabel))
 		return
 	}
 	if d.TID == 0 && b.store != nil {
@@ -2180,7 +2180,7 @@ func (b *Bot) onB59Component(i *discordgo.InteractionCreate, g *GuildConfig, id 
 		return
 	}
 	if !CanRunTournament(g, i.Member) {
-		b.replyEphemeral(i, "Only this server's mods can do that.")
+		b.replyEphemeral(i, onlyModsText(g))
 		return
 	}
 	want := map[string]int{"c": 2, "new": 2, "nm": 2, "k": 2, "kt": 3,

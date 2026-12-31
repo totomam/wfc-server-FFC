@@ -23,7 +23,7 @@ const (
 )
 
 var panelOption = &discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionChannel, Name: "panel",
-	Description: "Post the \"Get started\" panel here", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}}
+	Description: "Get started panel: how to join, with buttons", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}}
 
 // PanelMessage: the panel post (an embed, buttons, no pings). Batch 29 (owner: "I like all your suggestions"): the
 // panel lives in #start-here and carries the live status line ("N online · M battling", the separate status embed is
@@ -234,18 +234,4 @@ func (b *Bot) checkPanel(ctx context.Context) {
 		}
 		b.postPanel(ctx, g.GuildID, ch)
 	}
-}
-
-// panelSetupLine: the /setup reply line for the panel.
-func (b *Bot) panelSetupLine(g *GuildConfig) string {
-	store := b.uxKV()
-	if store == nil {
-		return ""
-	}
-	ctx, cancel := b.ctx()
-	defer cancel()
-	if ch, _ := store.Meta(ctx, metaPanelChannel+g.GuildID); ch != "" {
-		return "\nGet started panel: <#" + ch + ">"
-	}
-	return "\nGet started panel: not set"
 }

@@ -17,7 +17,7 @@ import (
 // server hands out a one-time "friend bot" code; the player adds it in the game and connects, and the server sees the
 // DS's friend sync (addbuddy) from that profile. The bot only asks and shows the steps; every check is the server's.
 //
-//   - /restore check ref:R-n profile:<candidate> player:@user (mods of any approved server, batch 21): the steps are posted in the
+//   - Ask for proof (modtools198.go) or /restore check request:R-n save:<candidate> player:@user (mods of any approved server, batch 21): the steps are posted in the
 //     channel the mod uses, pinging only that player, with the R-code and the code (never the candidate profile or
 //     the typed friend code); the post is edited as the check moves. /restore list and the resolve prompt show
 //     each candidate's checks. A console stuck in error 60000 can only show "connected" (weaker; see the server).
@@ -182,51 +182,16 @@ func RestoreCheckStatusText(ref int64, player string, st OwnerCheckStart, o Owne
 }
 
 // restoreCheck: /restore check (the mod gate is the caller's).
-func (b *Bot) restoreCheck(i *discordgo.InteractionCreate, ref int64, opts []*discordgo.ApplicationCommandInteractionDataOption) {
-	pid := optInt(opts, "profile")
+func (b *Bot) restoreCheck(i *discordgo.InteractionCreate, g *GuildConfig, ref int64, opts []*discordgo.ApplicationCommandInteractionDataOption) {
+	pid := optInt(opts, "save")
 	playerID := optUserID(opts, "player")
 	if pid <= 0 || pid > 0xFFFFFFFF || playerID == "" {
-		b.replyEphemeral(i, "Pick the save in `profile:` (`/mod restore list` shows them) and who asked in `player:`. "+
+		b.replyEphemeral(i, "Pick the save in `save:` (`/mod restore list` shows them) and who asked in `player:`. "+
 			"Run it in a channel the player can see: the steps are posted there.")
 		return
 	}
-	mod := i.Member.User.ID
 	b.defer_(i, true)
-	ctx, cancel := b.ctx()
-	defer cancel()
-	st, err := b.api.StartRestoreCheck(ctx, ref, uint32(pid), playerID, mod)
-	if err != nil {
-		var ae *APIError
-		switch {
-		case notOffered(err):
-			b.editReply(i, "The game server can't do this yet. Nothing changed. Tell @totomam.")
-		case errors.As(err, &ae) && ae.Code == "too_many_checks":
-			b.editReply(i, refText(ref)+" has 5 checks open. Wait for one to finish (10 minutes).")
-		default:
-			b.editReply(i, restoreErrorText(err, ref, uint32(pid)))
-		}
-		return
-	}
-	msg, err := b.postMessage(i.ChannelID, &discordgo.MessageSend{
-		Content: RestoreCheckPublicText(ref, playerID, st), AllowedMentions: &discordgo.MessageAllowedMentions{Users: []string{playerID}}})
-	if err != nil {
-		log.Printf("restore check post: %v", err)
-		b.editReply(i, fmt.Sprintf("The check is open, but the bot couldn't post here. Give %s this code to add in the game, then connect, "+
-			"before %s: `%s`.", mention(playerID), ts(st.ExpiresAt, "t"), fmtFC(st.ChallengeCode)))
-		return
-	}
-	log.Printf("mod %s started ownership check %d for restore review %s", mod, st.CheckID, refText(ref))
-	b.modAct(ctx, true, ModAction{Mod: mod, Kind: ActRestore, Target: refText(ref), A: playerID}, fmt.Sprintf("%s asked %s to prove that a save is theirs (restore request `%s`).", mention(mod), mention(playerID), refText(ref)))
-	b.editReply(i, fmt.Sprintf("Posted the steps for %s here (10 minutes). The post updates itself; `/mod restore list` shows the result.\n"+
-		"-# A check shows which console the player controls, not who owns the old friend code.", mention(playerID)))
-	channel, msgID := i.ChannelID, msg.ID
-	go b.watchCheck(st, func(o OwnerCheck) {
-		text := RestoreCheckStatusText(ref, playerID, st, o)
-		if _, err := b.s.ChannelMessageEditComplex(&discordgo.MessageEdit{Channel: channel, ID: msgID, Content: &text,
-			AllowedMentions: noMentions()}); err != nil {
-			log.Printf("restore check edit: %v", err)
-		}
-	})
+	b.startProof(i, g, ref, uint32(pid), playerID, i.ChannelID)
 }
 
 // optUserID: a user option's id as Discord sent it (no user lookup).
@@ -261,7 +226,7 @@ func restoreCheckSummary(cs []OwnerCheck, ref int64, pid uint32, offered bool) s
 	}
 	mine := checksFor(cs, refText(ref), pid)
 	if len(mine) == 0 {
-		return "\nNot proved yet: `/mod restore check` lets the player prove that this save is theirs."
+		return "\nNot proved yet: **Ask for proof** under **Review** lets the player prove that this save is theirs."
 	}
 	return "\nProof: " + PlainCheckLine(mine[0])
 }

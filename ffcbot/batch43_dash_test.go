@@ -34,10 +34,10 @@ func TestBatch43DashboardBusy(t *testing.T) {
 			Candidates: []RestoreCandidate{{ThrowawayProfileID: 1900000044}}}},
 		Integrity: &IntegrityReport{Sessions: 40, SameOrigin: []IntegrityRow{{A: "111", B: "222", N: 3, Of: 5}}}}
 	text := DashboardText(d)
-	want := "**Mod dashboard · 3 things need you**\n\n" +
+	want := "**Mod dashboard · 2 things need you**\n\n" +
 		"**Scores to decide**\n• Nate and Tyra gave different scores · " + ts(now.Add(-2*time.Hour), "R") + "\n\n" +
 		"**Friend-code restore requests**\n• A player lost their friend code (new save) · " + ts(now.Add(-time.Hour), "R") + "\n\n" +
-		"**Suspicious matches**\n• Nate and Tyra: 3 matches from one console or home Wi-Fi"
+		"**Unusual matches this week** (only to look at)\n• Nate and Tyra: 3 matches from one console or home Wi-Fi"
 	if text != want {
 		t.Fatalf("got\n%s\nwant\n%s", text, want)
 	}
@@ -55,7 +55,7 @@ func TestBatch43DashboardBusy(t *testing.T) {
 			labels = append(labels, c.(discordgo.Button).Label)
 		}
 	}
-	if strings.Join(labels, "|") != "Decide score: Nate vs Tyra|Review|Suspicious matches: details" {
+	if strings.Join(labels, "|") != "Decide score: Nate vs Tyra|Review|Unusual matches: details" {
 		t.Fatal(labels)
 	}
 	// Owner (batch 43 tweak): the same two players in a disagreement and a tournament match: two different labels;
@@ -146,7 +146,7 @@ func TestBatch43ReviewButtons(t *testing.T) {
 	}
 	fs.take()
 	b.onInteraction(b.s, button(testMain, member("1"), b17Prefix+"rd:12"))
-	if out := sentText(fd.take()); !strings.Contains(out, "Only mods") {
+	if out := sentText(fd.take()); !strings.Contains(out, "Only members with the") {
 		t.Fatal(out)
 	}
 	if r := fs.take(); len(r) != 0 {

@@ -335,7 +335,7 @@ func TestIntegrity(t *testing.T) {
 	if len(r.Focus) != 2 || len(r.Bursts) != 1 || r.Bursts[0].A != "c" || r.Bursts[0].N != 6 {
 		t.Fatalf("focus %+v bursts %+v", r.Focus, r.Bursts)
 	}
-	text := IntegrityText(r, th, t0, t0.Add(7*24*time.Hour))
+	text := IntegrityText(r, t0, t0.Add(7*24*time.Hour))
 	for _, want := range []string{"<@b> won 11 of 12 vs <@a>", "<@a> & <@b>: 12 matches", "<@c>: 6 matches", "for you to look at"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing %q:\n%s", want, text)
@@ -344,7 +344,7 @@ func TestIntegrity(t *testing.T) {
 	if len([]rune(text)) > 1900 {
 		t.Fatal("too long")
 	}
-	if s := IntegrityText(Integrity(nil, th), th, t0, t0); !strings.Contains(s, "Nothing unusual this week") {
+	if s := IntegrityText(Integrity(nil, th), t0, t0); !strings.Contains(s, "Nothing unusual this week") {
 		t.Fatal(s)
 	}
 	// Worst case still fits one mod-log message.
@@ -355,7 +355,7 @@ func TestIntegrity(t *testing.T) {
 		big.Disputes, big.LostDisputes = append(big.Disputes, row), append(big.LostDisputes, row) // batch 16
 	}
 	// Batch 16: six sections can be longer than one message: the post is split at line ends.
-	s := IntegrityText(big, th, t0, t0)
+	s := IntegrityText(big, t0, t0)
 	parts := SplitLines(s, 1900)
 	if len(parts) < 2 || strings.Join(parts, "\n") != s || !strings.Contains(s, "and 35 more") {
 		t.Fatal(len(parts), s)

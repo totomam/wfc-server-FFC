@@ -112,7 +112,7 @@ func TestBatch22TierListCommandsPostgres(t *testing.T) {
 	}
 	// The mod gate: a member is refused in either server, nothing stored.
 	b.onInteraction(b.s, slash(testOff, member("1"), "mod", subOpt("tier-set", strOpt("vivosaur", "Aeros"), strOpt("tier", "S"))))
-	if out := g.out21(); !strings.Contains(out, "Only mods") {
+	if out := g.out21(); !strings.Contains(out, "Only members with the") {
 		t.Fatal(out)
 	}
 	if rows, _ := s.VivoTiers(ctx); len(rows) != 0 {

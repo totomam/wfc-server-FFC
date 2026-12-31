@@ -174,7 +174,7 @@ func TestScoreYesAfterAnotherModPostgres(t *testing.T) {
 	yes := func() string { return fmt.Sprintf("x17:cf:s:9:%d:9003:s2-1-0", now.Unix()) }
 	old := yes()
 	*now = now.Add(time.Minute)
-	if _, msg := b.settleDispute(b.cfg().Guild(testMain), "8", 9003, ClaimB); msg != "" {
+	if _, _, msg := b.settleDispute(b.cfg().Guild(testMain), "8", 9003, ClaimB); msg != "" {
 		t.Fatal(msg)
 	}
 	fd.take()

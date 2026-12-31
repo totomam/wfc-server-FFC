@@ -311,7 +311,7 @@ func TestB198ContestEndsPostgres(t *testing.T) {
 	if n := b.contestNote(ctx, m); n != "\n• <@222> contested 3 of their 4 results in the last 30 days" {
 		t.Error(n)
 	}
-	if _, msg := b.settleDispute(b.guild(testMain), "9", 9003, ClaimB); msg != "" {
+	if _, _, msg := b.settleDispute(b.guild(testMain), "9", 9003, ClaimB); msg != "" {
 		t.Fatal(msg)
 	}
 	if m = get(9003); m.Report.Outcome != "s0-1-0" || m.DeltaA >= 0 || !exactScore(m) {

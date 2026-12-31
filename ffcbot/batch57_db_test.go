@@ -70,7 +70,7 @@ func TestBatch57UncancelPostgres(t *testing.T) {
 	b57Final(t, b, s, 5701, "111", "222", sc(3, 1, 0))
 	before, _ := s.Ratings(ctx)
 	fd.take()
-	if out := b.applyVoid(testMod, testMain, true, 5701); !strings.Contains(out, "Match `#5701` cancelled") || !strings.Contains(out, UndoHint) {
+	if out, undo := b.applyVoid(testMod, testMain, true, 5701); !strings.Contains(out, "Match `#5701` cancelled") || undo == 0 {
 		t.Fatal(out)
 	}
 	calls := fd.take()
@@ -88,7 +88,7 @@ func TestBatch57UncancelPostgres(t *testing.T) {
 	mod, other := member(testMod, testModRole), member("777", testModRole)
 	// A player can't; the mod who played in it can't.
 	b.onInteraction(b.s, button(testMain, member("111"), want))
-	if out := sent17(fd.take()); !strings.Contains(out, "Only mods can do that.") {
+	if out := sent17(fd.take()); !strings.Contains(out, "Only members with the") {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, button(testMain, member("111", testModRole), want))
@@ -166,14 +166,14 @@ func TestBatch57UndoScoreExpiryChangedPostgres(t *testing.T) {
 	mod := member(testMod, testModRole)
 	b57Final(t, b, s, 5702, "111", "222", sc(2, 0, 0))
 	fd.take()
-	if out := b.applySetScore(testMod, testMain, true, 5702, sc(0, 2, 0)); !strings.Contains(out, UndoHint) {
+	if out, undo := b.applySetScore(testMod, testMain, true, 5702, sc(0, 2, 0)); undo == 0 {
 		t.Fatal(out)
 	}
 	first := lastAction(t, s)
 	if first.Kind != ActScore || first.Before.Matches[0].Report.Outcome != sc(2, 0, 0) || first.After.Matches[0].Report.Outcome != sc(0, 2, 0) {
 		t.Fatalf("%+v", first)
 	}
-	_ = b.applySetScore(testMod, testMain, true, 5702, sc(1, 2, 0))
+	_, _ = b.applySetScore(testMod, testMain, true, 5702, sc(1, 2, 0))
 	second := lastAction(t, s)
 	fd.take()
 	// The first fix: the match changed since.
@@ -217,7 +217,7 @@ func TestBatch57UndoScoreExpiryChangedPostgres(t *testing.T) {
 	// Cancel-pair: two open matches; Undo puts both back.
 	b51Match(t, s, 5703, "333", "444", 1, 2)
 	b51Match(t, s, 5704, "444", "333", 2, 1)
-	if out := b.applyVoidPair(testMod, testMain, true, "333", "444"); !strings.Contains(out, "Cancelled 2 matches") {
+	if out, _ := b.applyVoidPair(testMod, testMain, true, "333", "444"); !strings.Contains(out, "Cancelled 2 matches") {
 		t.Fatal(out)
 	}
 	cp := lastAction(t, s)
@@ -246,7 +246,7 @@ func TestBatch57PairsPostgres(t *testing.T) {
 	mod := member(testMod, testModRole)
 	b.onInteraction(b.s, slash(testMain, mod, "mod", groupOpt("rating", subOpt("allow-pair", userOpt("a", "111"), userOpt("b", "222")))))
 	allow := lastAction(t, s)
-	if allow.Kind != ActAllowPair || allow.A != "111" || allow.B != "222" || *allow.After.On != true || len(undoIDs(fd.take())) != 2 {
+	if allow.Kind != ActAllowPair || allow.A != "111" || allow.B != "222" || *allow.After.On != true || len(undoIDs(fd.take())) != 3 {
 		t.Fatalf("%+v", allow)
 	}
 	if _, err := s.MarkSamePerson(ctx, "111", "333", "777", time.Now()); err != nil {
@@ -255,7 +255,7 @@ func TestBatch57PairsPostgres(t *testing.T) {
 	b.onInteraction(b.s, slash(testMain, mod, "mod", groupOpt(playerGroup, subOpt("pairs"))))
 	calls := fd.take()
 	out := sent17(calls)
-	if !strings.Contains(out, "**Allowed and same-person pairs** · 2") || !strings.Contains(out, "One player: ") || !strings.Contains(out, "Allowed: ") ||
+	if !strings.Contains(out, "**Pairs of accounts** · 2") || !strings.Contains(out, "One person: ") || !strings.Contains(out, "Allowed: ") ||
 		!strings.Contains(out, `"x57:pr:s:111:333:`+testMod+`"`) || !strings.Contains(out, `"x57:pr:a:111:222:`+testMod+`"`) {
 		t.Fatal(out)
 	}
@@ -266,8 +266,8 @@ func TestBatch57PairsPostgres(t *testing.T) {
 	}
 	b.onInteraction(b.s, button(testMain, mod, "x57:pr:s:111:333:"+testMod))
 	calls = fd.take()
-	if out := sent17(calls); !strings.Contains(out, "Removed <@111> + <@333>. "+UndoHint) || !strings.Contains(out, "took <@111> and <@333> off the one-player list") ||
-		len(undoIDs(calls)) != 2 {
+	if out := sent17(calls); !strings.Contains(out, "Removed <@111> + <@333>.") || !strings.Contains(out, "x57:u:") || !strings.Contains(out, "took <@111> and <@333> off the one-person list") ||
+		len(undoIDs(calls)) != 3 {
 		t.Fatal(out)
 	}
 	if sp, _ := s.SamePersonPairs(ctx); sp[pairKey("111", "333")] {
@@ -283,7 +283,7 @@ func TestBatch57PairsPostgres(t *testing.T) {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, button(testMain, mod, fmt.Sprintf("x57:u:%d", unmark.ID)))
-	if out := sent17(fd.take()); !strings.Contains(out, "are marked as one player again") {
+	if out := sent17(fd.take()); !strings.Contains(out, "are marked as one person again") {
 		t.Fatal(out)
 	}
 	if msg := b.undoDo(b.guild(testMain), testMod, unmark.ID); msg != "Undone. The mod log says so." {
@@ -324,7 +324,7 @@ func TestBatch57BoardPostgres(t *testing.T) {
 	b.onInteraction(b.s, button(testMain, mod, "x57:br:111:"+testMod))
 	calls := fd.take()
 	if out := sent17(calls); !strings.Contains(out, "Took <@111> off the board.") || !strings.Contains(out, "took <@111> off the Looking for a battle board") ||
-		len(undoIDs(calls)) != 2 {
+		len(undoIDs(calls)) != 3 {
 		t.Fatal(out)
 	}
 	if _, on, _ := s.OnBoard(ctx, "111", time.Now()); on {
@@ -365,7 +365,7 @@ func TestBatch57TierUndoPostgres(t *testing.T) {
 	added := lastAction(t, s)
 	b.onInteraction(b.s, slash(testMain, mod, "mod", subOpt("tier-set", strOpt("vivosaur", "Aeros"), strOpt("tier", "A"))))
 	moved := lastAction(t, s)
-	if len(undoIDs(fd.take())) != 4 || added.Kind != ActTierSet || added.Before.Tier != nil || moved.Before.Tier == nil || moved.Before.Tier.Tier != "S" {
+	if len(undoIDs(fd.take())) != 6 || added.Kind != ActTierSet || added.Before.Tier != nil || moved.Before.Tier == nil || moved.Before.Tier.Tier != "S" {
 		t.Fatalf("%+v %+v", added, moved)
 	}
 	// The first set can't be undone while the second is in place.
@@ -428,9 +428,9 @@ func TestBatch57LookupPostgres(t *testing.T) {
 	if strings.Contains(out, "Take off the board") {
 		t.Fatal(out)
 	}
-	// A mod's own card: no buttons.
+	// A mod's own card: only the Mod tools menu.
 	b.onInteraction(b.s, menu(testMain, member("111", testModRole), LookupMenuName, discordgo.UserApplicationCommand, "111", nil))
-	if out := sent17(fd.take()); !strings.Contains(out, "you: another mod acts on your account") || strings.Contains(out, "x57:") {
+	if out := sent17(fd.take()); !strings.Contains(out, "you: another mod acts on your account") || strings.Count(out, "x57:") != 1 {
 		t.Fatal(out)
 	}
 	// By friend code, by a name part (two players: a pick), and the Find form.
@@ -483,7 +483,7 @@ func TestBatch57LookupPostgres(t *testing.T) {
 	}
 	// Pairs (1) from the card: only that player's pairs.
 	b.onInteraction(b.s, button(testMain, mod, "x57:pl:0:111:"+testMod))
-	if out := sent17(fd.take()); !strings.Contains(out, "**Allowed and same-person pairs** · 1") {
+	if out := sent17(fd.take()); !strings.Contains(out, "**Pairs of accounts** · 1") {
 		t.Fatal(out)
 	}
 }
@@ -518,7 +518,7 @@ func TestBatch57ModToolsPostgres(t *testing.T) {
 		t.Fatal(out)
 	}
 	// The mod log, with Undo for what can still be undone.
-	_ = b.applyVoid(testMod, testMain, true, 5707)
+	_, _ = b.applyVoid(testMod, testMain, true, 5707)
 	fd.take()
 	b.onInteraction(b.s, selectMenu(testMain, mod, ModToolsMenuID, false, "log"))
 	if out := sent17(fd.take()); !strings.Contains(out, "**Mod log** · newest first") || !strings.Contains(out, "cancelled match `#5707`") ||
@@ -526,7 +526,7 @@ func TestBatch57ModToolsPostgres(t *testing.T) {
 		t.Fatal(out)
 	}
 	for v, want := range map[string]string{"tournament": "New tournament", "tiers": "`/mod tier-set`", "help": "`/mod bot error-edit`",
-		"posts": "`/mod setup channels`", "lookup": "**Look up a player**", "pairs": "**Allowed and same-person pairs**"} {
+		"posts": "`/mod setup channels`", "lookup": "**Look up a player**", "pairs": "**Pairs of accounts**"} {
 		b.onInteraction(b.s, selectMenu(testMain, mod, ModToolsMenuID, false, v))
 		if out := sent17(fd.take()); !strings.Contains(out, want) || !strings.Contains(out, `"flags":64`) {
 			t.Fatal(v, out)

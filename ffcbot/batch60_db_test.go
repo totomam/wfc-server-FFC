@@ -432,7 +432,7 @@ func TestBatch60PingsBrokenPostgres(t *testing.T) {
 	if out := sentText(calls); !strings.Contains(out, PingsBrokenText) || !strings.Contains(out, "You're on the board") {
 		t.Fatal(out)
 	}
-	if l := callsTo(calls, "POST", "/channels/"+testModLog+"/messages"); len(l) != 1 || !strings.Contains(l[0].Body, "battle-ping role is gone") {
+	if l := callsTo(calls, "POST", "/channels/"+testModLog+"/messages"); len(l) != 1 || !strings.Contains(l[0].Body, "I made a new one") {
 		t.Fatal(sentText(calls))
 	}
 	*now = now.Add(20 * time.Minute)
