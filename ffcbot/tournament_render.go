@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/bwmarrin/discordgo"
 )
@@ -78,6 +79,73 @@ func codeName(names map[string]string, id string, width int) string {
 	return fmt.Sprintf("%-*s", width, string(rs))
 }
 
+// hiddenSet: a set the bracket leaves out: not needed, a round robin round that isn't open yet, a losers-bracket set with a
+// bye, or the second grand final until it is known to be played.
+func hiddenSet(t *Tournament, m *TMatch) bool {
+	switch m.Bracket {
+	case BracketRoundRobin:
+		return m.NotNeeded || m.Round > t.Round
+	case BracketLosers:
+		return m.NotNeeded || m.A == ByeID || m.B == ByeID
+	case BracketReset:
+		return m.NotNeeded || m.A == "" || m.B == ""
+	}
+	return m.NotNeeded
+}
+
+// ScheduleLine: when sign-ups close, when tournament t starts and how long a set may take (before the start). startsAt: the
+// start a mod gave (zero = none).
+func ScheduleLine(t *Tournament, startsAt time.Time) string {
+	var parts []string
+	switch {
+	case t.State == TStateCheckIn:
+		parts = append(parts, "Check-in until "+ts(t.CheckInEnds, "f")+", then it starts")
+	case t.SignupDeadline.IsZero():
+		parts = append(parts, "Sign-ups are open until a mod starts it")
+	case t.SignupsOver:
+		parts = append(parts, "Sign-ups closed "+ts(t.SignupDeadline, "f"))
+	default:
+		parts = append(parts, "Sign-ups close "+ts(t.SignupDeadline, "f"))
+	}
+	if t.State != TStateCheckIn {
+		if !startsAt.IsZero() {
+			parts = append(parts, "starts "+ts(startsAt, "f"))
+		} else if !t.SignupDeadline.IsZero() {
+			parts = append(parts, "then a mod starts it")
+		}
+		if t.CheckInMinutes > 0 {
+			parts = append(parts, plural(t.CheckInMinutes, "minute", "minutes")+" to check in before the start")
+		}
+	}
+	if t.RoundHours > 0 {
+		parts = append(parts, plural(t.RoundHours, "hour", "hours")+" per set")
+	} else {
+		parts = append(parts, "no time limit per set")
+	}
+	if t.NoShowMinutes > 0 {
+		parts = append(parts, plural(t.NoShowMinutes, "minute", "minutes")+" to select **Ready**")
+	}
+	return strings.Join(parts, " · ") + "."
+}
+
+// SetGoal: what decides a best-of-bo set that stands at aw–bw.
+func SetGoal(bo, aw, bw int) string {
+	if SetTie(bo, aw, bw) || Need(bo) == 1 {
+		return "The next win takes the set."
+	}
+	return fmt.Sprintf("First to %d battle wins takes the set.", Need(bo))
+}
+
+func lowerFirst(s string) string { return strings.ToLower(s[:1]) + s[1:] }
+
+// readyCounts: whether selecting Ready decides anything in set m.
+func readyCounts(t *Tournament, m *TMatch) bool {
+	return !m.Deadline.IsZero() || t.NoShowMinutes > 0 && m.MoreTime == 0
+}
+
+// setScoreHow: where a set's score comes from, for its players.
+const setScoreHow = "The score comes up on the match post: confirm it if the bot asks."
+
 // TournamentText: the bracket post (batch 59, U21): plain lines that read well on a phone, no fixed-width block.
 // One line per set ("`#3` **Nate** 2–1 Tyra", the winner in bold), grouped by round under a bold round title; Swiss
 // and round robin add the standings. Names are plain text. Kept under Discord's 2000 characters: rounds with no set
@@ -92,8 +160,8 @@ func TournamentText(t *Tournament, ms []*TMatch, standings []Standing, names map
 		}
 	}
 	for _, m := range ms {
-		if m.NotNeeded || (m.Bracket == BracketRoundRobin && m.Round > t.Round) {
-			continue // round robin: rounds not open yet aren't shown
+		if hiddenSet(t, m) {
+			continue
 		}
 		if l := roundLabelLong(m); l != label {
 			flush()
@@ -109,9 +177,9 @@ func TournamentText(t *Tournament, ms []*TMatch, standings []Standing, names map
 	}
 	flush()
 	if (t.Format == FormatSwiss || t.Format == FormatRoundRobin) && len(standings) > 0 {
-		lines := []string{"**Standings** (points · tiebreak)"}
+		lines := []string{"**Standings** (points · opponents' points)"}
 		if t.Format == FormatRoundRobin {
-			lines[0] = fmt.Sprintf("**Standings** · round %d of %d (points · battles won minus lost)", t.Round, RoundRobinRounds(ms))
+			lines[0] = fmt.Sprintf("**Standings** · round %d of %d (points · battles won minus lost; tied players: their own set first)", t.Round, RoundRobinRounds(ms))
 		}
 		for k, s := range standings {
 			if k >= 16 {
@@ -133,30 +201,18 @@ func TournamentText(t *Tournament, ms []*TMatch, standings []Standing, names map
 	return head + "\n" + body
 }
 
-// TournamentGridText: the bracket (double elimination) or rounds + standings (Swiss, round robin) as a fixed-width
-// code block, kept under Discord's 2000 characters (older rounds are cut first). Batch 59 (U21): the bracket post
-// shows TournamentText (plain lines, for phones); this grid stays for `/mod tournament export`.
-func TournamentGridText(t *Tournament, ms []*TMatch, standings []Standing, names map[string]string) string {
-	head := tournamentHead(t)
-	return TournamentGrid(t, ms, standings, names, 1900-len(head)-10)
-}
-
-// tournamentHead: the first line(s) of the bracket post and the grid: name, format, best of, not rated, state,
+// tournamentHead: the first line(s) of the bracket post: name, format, best of, not rated, state,
 // and the champion.
 func tournamentHead(t *Tournament) string {
-	rated := "rated"
-	if !t.Rated {
-		rated = "not rated" // batch 59: the batch 53 wording ("not rated", was "no rating change")
-	}
 	// Batch 52 (bot audit T5): check-in had no entry (the header showed an empty state).
 	state := map[string]string{TStateSignup: "sign-ups open", TStateCheckIn: "check-in", TStateRunning: "running", TStateFinished: "finished",
 		TStateCancelled: "cancelled"}[t.State]
 	if t.SignupsOver {
 		state = "sign-ups closed"
 	}
-	head := fmt.Sprintf("**%s** · %s · best of %d · %s · %s", escapeName(t.Name), FormatLabel(t.Format), t.BestOf, rated, state)
+	head := fmt.Sprintf("**%s** · %s · best of %d · not rated · %s", escapeName(t.Name), FormatLabel(t.Format), t.BestOf, state)
 	if t.TierLimit != "" { // batch 177
-		head += "\nT" + tierLimitText(t.TierLimit)[1:] + " (`/tierlist`)"
+		head += "\nT" + tierLimitText(t.TierLimit)[1:] + " (a vivosaur's tier: `/vivo`)"
 	}
 	if t.Champion != "" {
 		head += "\n" + iconPrefix("ui_trophy") + "Champion: " + mention(t.Champion)
@@ -164,8 +220,8 @@ func tournamentHead(t *Tournament) string {
 	return head
 }
 
-// TournamentGrid: TournamentGridText's code block within budget bytes for the sets (budget <= 0: no limit, the
-// export's whole grid).
+// TournamentGrid: the bracket (double elimination) or rounds and standings (Swiss, round robin) as a fixed-width code block,
+// within budget bytes for the sets (budget <= 0: no limit, the export's whole grid).
 func TournamentGrid(t *Tournament, ms []*TMatch, standings []Standing, names map[string]string, budget int) string {
 	head := tournamentHead(t)
 	// Batch 51 (bot audit T2): each block (a round, or the standings) knows whether it has a set being played, so
@@ -179,8 +235,8 @@ func TournamentGrid(t *Tournament, ms []*TMatch, standings []Standing, names map
 		}
 	}
 	for _, m := range ms {
-		if m.NotNeeded || (m.Bracket == BracketRoundRobin && m.Round > t.Round) {
-			continue // round robin: rounds not open yet aren't shown
+		if hiddenSet(t, m) {
+			continue
 		}
 		if l := RoundLabel(m); l != label {
 			flush()
@@ -207,7 +263,7 @@ func TournamentGrid(t *Tournament, ms []*TMatch, standings []Standing, names map
 	}
 	flush()
 	if t.Format == FormatSwiss && len(standings) > 0 {
-		lines := []string{"Standings (points · tiebreak)"}
+		lines := []string{"Standings (points · opponents' points)"}
 		for k, s := range standings {
 			if k >= 16 {
 				lines = append(lines, fmt.Sprintf("… %d more", len(standings)-k))
@@ -340,13 +396,19 @@ func fitBlocks(blocks []textBlock, budget int) string {
 // PairingText: the post that tells two players to play their set.
 func PairingText(t *Tournament, m *TMatch, codes map[string]string) string {
 	head := fmt.Sprintf("**%s** · %s · set %d", escapeName(t.Name), roundLabelLong(m), m.Key+1) // batch 53 (wording audit W85)
+	if t.State == TStateCancelled && m.State != TMDone {
+		return head + "\nThe tournament was cancelled. This set won't be played."
+	}
 	if m.State == TMDone {
 		if m.Forfeit && m.DecidedBy == DecidedNoShow {
-			return fmt.Sprintf("%s\n%s%s advances: %s didn't select **Ready** within %d minutes (no-show). A mod can change it (`/mod tournament set-result`).",
+			return fmt.Sprintf("%s\n%s%s wins the set: %s didn't select **Ready** within %d minutes (no-show). Wrong? Tell a mod.",
 				head, iconPrefix("ui_check"), mention(m.Winner), mention(m.Loser), t.NoShowMinutes)
 		}
+		if m.Forfeit && m.DecidedBy == "deadline" {
+			return fmt.Sprintf("%s\n%s%s wins the set: time ran out and only they were ready. Wrong? Tell a mod.", head, iconPrefix("ui_check"), mention(m.Winner))
+		}
 		if m.Forfeit {
-			return fmt.Sprintf("%s\n%s%s advances: %s forfeited", head, iconPrefix("ui_check"), mention(m.Winner), mention(m.Loser))
+			return fmt.Sprintf("%s\n%s%s wins the set: %s left the tournament.", head, iconPrefix("ui_check"), mention(m.Winner), mention(m.Loser))
 		}
 		w, l, ww, lw := m.A, m.B, m.AWins, m.BWins
 		if m.Winner == m.B {
@@ -389,14 +451,21 @@ func PairingText(t *Tournament, m *TMatch, codes map[string]string) string {
 	case t.NoShowMinutes > 0 && m.MoreTime == 0 && !m.PlayableAt.IsZero() && !(m.ReadyA && m.ReadyB) && m.SessionID == 0 && m.AWins+m.BWins == 0:
 		ready += "\n" + iconPrefix("ui_timer") + fmt.Sprintf("Select **Ready** by %s, or a ready opponent wins the set (no-show).",
 			ts(NoShowAt(m, t.NoShowMinutes), "f")) // batch 52 (bot audit T12): with the date (up to 1440 min away)
+	case !m.Deadline.IsZero() && !m.Flagged && !(m.ReadyA && m.ReadyB) && m.SessionID == 0 && m.AWins+m.BWins == 0:
+		ready += "\n" + iconPrefix("ui_timer") + "Select **Ready** before the time is up, or a ready opponent wins the set."
 	}
 	progress := ""
 	if m.AWins+m.BWins > 0 {
-		progress = fmt.Sprintf("\nSo far: %d–%d (first to %d).", m.AWins, m.BWins, Need(t.BestOf))
+		progress = fmt.Sprintf("\nSo far: %d–%d.", m.AWins, m.BWins)
+	} else if !m.PlayableAt.IsZero() {
+		progress = "\n-# Only battles started after " + ts(m.PlayableAt, "f") + " count."
 	}
-	// Batch 20: the action first, one short line.
-	return head + "\n" + line + fmt.Sprintf("\nSelect **Ready**, then battle and report as usual. First to %d battle wins takes the set.", Need(t.BestOf)) +
-		progress + ready
+	// Batch 20: the action first.
+	do := "\nSelect **Ready**, then battle. "
+	if !readyCounts(t, m) {
+		do = "\nBattle any time (**Ready** only tells your opponent that you can play). "
+	}
+	return head + "\n" + line + do + SetGoal(t.BestOf, m.AWins, m.BWins) + " " + setScoreHow + progress + ready
 }
 
 // PairingButtons: Ready (only while the set is open).

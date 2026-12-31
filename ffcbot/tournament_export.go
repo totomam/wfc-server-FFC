@@ -303,6 +303,7 @@ func (b *Bot) tExport(i *discordgo.InteractionCreate, g *GuildConfig, opts []*di
 // buildExport reads tournament t for the export (names as shown in its server), with the whole fixed-width grid
 // (batch 59, U21: TournamentGrid without a length limit, no code fence: it is a text file).
 func (b *Bot) buildExport(ctx context.Context, t *Tournament) (TExport, string, error) {
+	t.noteSignups(b.now())
 	ps, err := b.store.Players(ctx, t.ID)
 	if err != nil {
 		return TExport{}, "", err
@@ -326,6 +327,18 @@ func (b *Bot) buildExport(ctx context.Context, t *Tournament) (TExport, string, 
 	case FormatRoundRobin:
 		st = RoundRobinStandings(ids, rating, ms)
 	}
-	grid := strings.ReplaceAll(TournamentGrid(t, ms, st, names, 0), "```", "")
-	return BuildExport(t, ps, ms, st, names), strings.ReplaceAll(grid, "**", "") + "\n", nil
+	return BuildExport(t, ps, ms, st, names), exportGrid(t, ms, st, names), nil
+}
+
+// exportGrid: the text file of the export: a plain first line (no markdown, names instead of mentions), then the grid.
+func exportGrid(t *Tournament, ms []*TMatch, st []Standing, names map[string]string) string {
+	head := fmt.Sprintf("%s · %s · best of %d · %s", t.Name, FormatLabel(t.Format), t.BestOf, strings.ReplaceAll(ProgressLine(t, ms), "**", ""))
+	if t.TierLimit != "" {
+		head += "\nT" + tierLimitText(t.TierLimit)[1:]
+	}
+	if t.Champion != "" {
+		head += "\nChampion: " + strings.TrimSpace(codeName(names, t.Champion, 40))
+	}
+	grid := strings.TrimPrefix(TournamentGrid(t, ms, st, names, 0), tournamentHead(t))
+	return head + strings.ReplaceAll(grid, "```", "") + "\n"
 }

@@ -23,8 +23,8 @@ const (
 // helpTopics: the select's entries, in order (the mods one last, for mods only). /help's choices are the same list.
 var helpTopics = []struct{ Value, Label, Desc string }{
 	{HelpLinking, "Linking your game", "/link, /code, /crosscode"},
-	{HelpBattles, "Battles and reports", "Which battles count, Report score"},
-	{HelpDeadlines, "Report deadlines", "24 h, wrong scores"},
+	{HelpBattles, "Battles: Ranked or Casual", "Which battles count, the score"},
+	{HelpDeadlines, "Report deadlines", "No answer in 24 h, wrong scores"},
 	{HelpRating, "Rating", "Your rating, daily limits, leaderboard"},
 	{HelpLevels, "Levels and seasons", "XP, levels, seasons, badges"},
 	{HelpFinding, "Finding a battle", "The board, battle pings, rematch"},
@@ -33,7 +33,7 @@ var helpTopics = []struct{ Value, Label, Desc string }{
 	{HelpConnection, "Connection help", "DNS, steps for each system, error codes"}, // batch 29: with the DNS topic
 	{HelpData, "Your data", "Profile, settings, delete"},
 	{HelpPolicy, "What the bot keeps", "And for how long"},
-	{HelpMods, "For mods", "Mod tools"},
+	{HelpMods, "For mods", "Only mods can open it"},
 }
 
 // helpRelated: the buttons under a topic ("" = the index).
@@ -106,6 +106,9 @@ func (b *Bot) helpText(g *GuildConfig, topic string) string {
 		return "**Connection help**\n" + DNSText(b.cfg().DNSIP) + "\n" +
 			"Error code? `/help error:<code>` (or hold / right-click the message > Apps > **Explain FFC error**)."
 	}
+	if topic == HelpRating {
+		return b.modesText(ratingHelp(b.cfg()))
+	}
 	return b.modesText(HelpTopic(g, topic))
 }
 
@@ -117,6 +120,9 @@ func (b *Bot) helpCard(g *GuildConfig, member *discordgo.Member, topic string) *
 		if t := b.helpText(g, topic); t != "" && (topic != HelpMods || mods) {
 			text = t
 		} else {
+			if topic == HelpMods {
+				text += "\n-# Only mods can open that page."
+			}
 			topic = ""
 		}
 	}

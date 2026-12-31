@@ -148,9 +148,21 @@ func fixNowLine(m *Match, nameA, nameB string) string {
 	case StateExpired:
 		return "Now: dropped (nobody reported a score)."
 	case StateDisputed:
-		return "Now: the players disagree."
+		if r.DisputedBy != "" {
+			return "Now: a player says this score is wrong: " + namesScoreOf(r.ClaimA, nameA, nameB) + "."
+		}
+		return "Now: the players' scores differ."
 	}
 	return "Now: not final yet."
+}
+
+// namesScoreOf: a claim as namesScore shows it.
+func namesScoreOf(claim, nameA, nameB string) string {
+	sc, ok := ParseClaim(claim)
+	if !ok {
+		return "didn't finish"
+	}
+	return namesScore(nameA, nameB, sc)
 }
 
 func tierLine(tier string) string {
@@ -392,11 +404,18 @@ func EnterPrompt(key int64, nameA, nameB string, at time.Time, claim, mod string
 	return text, confirmRow("Yes, add it", discordgo.SuccessButton, fmt.Sprintf("%sny:%d:%s", b58Prefix, key, mod), "Don't add it", b58Prefix+"nk:"+mod)
 }
 
-// startEnterCard: /mod match enter without numbers: the add card (players, time and own match checked already).
+// startEnterCard: /mod match enter without numbers: the add card (players and own match checked already).
 func (b *Bot) startEnterCard(i *discordgo.InteractionCreate, g *GuildConfig, a, bID string, at time.Time, tier string) {
 	mod := i.Member.User.ID
+	if b.now().Sub(at) > EnterMaxAge { // as enterMatch, before the mod has picked anything
+		b.replyEphemeral(i, EnterTooOldText)
+		return
+	}
 	ctx, cancel := b.ctx()
 	no := b.enterCasual(ctx, a, bID, at)
+	if no == "" {
+		no = b.enterTwice(ctx, a, bID, at)
+	}
 	cancel()
 	if no != "" {
 		b.replyEphemeral(i, no)
@@ -492,21 +511,21 @@ func (b *Bot) onB58Component(i *discordgo.InteractionCreate, g *GuildConfig, id 
 	case "w":
 		tier, ok := tierAt(3)
 		if !ok {
-			b.replyEphemeral(i, StaleCardText)
+			b.replyEphemeral(i, StaleButtonText)
 			return
 		}
 		b.fixPick(i, g, num, parts[2], tier)
 	case "t":
 		tier, ok := parseTierCode(pickedValue(i))
 		if !ok {
-			b.replyEphemeral(i, StaleCardText)
+			b.replyEphemeral(i, StaleButtonText)
 			return
 		}
 		b.showFixCard(i, num, &tier)
 	case "f":
 		tier, ok := tierAt(2)
 		if !ok {
-			b.replyEphemeral(i, StaleCardText)
+			b.replyEphemeral(i, StaleButtonText)
 			return
 		}
 		sc, msg := exactFromForm(i)
@@ -521,14 +540,14 @@ func (b *Bot) onB58Component(i *discordgo.InteractionCreate, g *GuildConfig, id 
 	case "n":
 		tier, ok := tierAt(3)
 		if !ok {
-			b.replyEphemeral(i, StaleCardText)
+			b.replyEphemeral(i, StaleButtonText)
 			return
 		}
 		b.enterPick(i, num, parts[2], tier, nil)
 	case "nt":
 		tier, ok := parseTierCode(pickedValue(i))
 		if !ok {
-			b.replyEphemeral(i, StaleCardText)
+			b.replyEphemeral(i, StaleButtonText)
 			return
 		}
 		r, ok := b.b58.get(num, user, b.now())
@@ -541,7 +560,7 @@ func (b *Bot) onB58Component(i *discordgo.InteractionCreate, g *GuildConfig, id 
 	case "nf":
 		tier, ok := tierAt(2)
 		if !ok {
-			b.replyEphemeral(i, StaleCardText)
+			b.replyEphemeral(i, StaleButtonText)
 			return
 		}
 		sc, msg := exactFromForm(i)
@@ -571,7 +590,7 @@ func (b *Bot) hasDashboard(ctx context.Context, gid string) bool {
 
 // DisputeReminderText: the 48-hour reminder in a mod queue; with a dashboard it points there (U7).
 func DisputeReminderText(m *Match, dashboard bool) string {
-	t := iconPrefix("ui_timer") + fmt.Sprintf("Match `#%d` (%s vs %s): the score disagreement has waited over 48 hours for a mod.",
+	t := iconPrefix("ui_timer") + fmt.Sprintf("Match `#%d` (%s vs %s): the score has waited over 48 hours for a mod.",
 		m.ID, mention(m.A), mention(m.B))
 	if dashboard {
 		t += " Decide it on the Mod dashboard post in #mod."

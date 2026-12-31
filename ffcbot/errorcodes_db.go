@@ -13,7 +13,8 @@ import (
 
 // Error codes editable by mods (batch 17b, owner). The /error table lives in the bot database (table error_codes),
 // seeded from the Go table (errorcodes.go ErrorTable) with INSERT ... ON CONFLICT DO NOTHING at every start: rows
-// already there (a mod's edit) are never overwritten, rows added to the Go table later are added. /error and the
+// already there are left alone, rows added to the Go table later are added. Then UpdateErrorTexts brings the rows no mod
+// edited to the Go table's text, so a changed text needs no code of its own. /error and the
 // "Explain FFC error" menu read the database copy (cached for errorCacheFor); while the database doesn't answer, or
 // holds no rows, they use the Go table.
 //   - /mod bot error-edit code:<n> (mods of any approved server, batch 21): a form with the title and the steps of the row /error shows for
@@ -90,26 +91,35 @@ func (b *Bot) loadErrorRows() ([]ErrorRow, error) {
 		if err := b.store.SeedErrorCodes(ctx, ErrorTable); err != nil {
 			return nil, err
 		}
-		if n, err := b.store.UpdateErrorDefaults27(ctx); err != nil { // batch 27: the owner's texts, unedited rows only
+		if n, err := b.store.UpdateErrorTexts(ctx, ErrorTable); err != nil {
 			return nil, err
 		} else if n > 0 {
-			log.Printf("error table: %d unedited row(s) moved to the batch 27 text", n)
-		}
-		if n, err := b.store.UpdateWiFiTexts(ctx); err != nil {
-			return nil, err
-		} else if n > 0 {
-			log.Printf("error table: %d unedited Wi-Fi row(s) moved to the current text", n)
-		}
-		if n, err := b.store.UpdatePlazaTexts(ctx); err != nil {
-			return nil, err
-		} else if n > 0 {
-			log.Printf("error table: %d unedited Team Plaza row(s) moved to the current text", n)
+			log.Printf("error table: %d unedited row(s) moved to the current text", n)
 		}
 		st.mu.Lock()
 		st.errSeeded = true
 		st.mu.Unlock()
 	}
 	return b.store.ErrorRows(ctx)
+}
+
+// UpdateErrorTexts gives every row that no mod edited the title, text, DNS flag and source of table. n = rows changed.
+func (s *Store) UpdateErrorTexts(ctx context.Context, table []ErrorEntry) (n int, err error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	for _, e := range table {
+		tag, err := tx.Exec(ctx, `UPDATE error_codes SET title = $3, fix = $4, dns = $5, src = $6
+			WHERE from_code = $1 AND to_code = $2 AND edited_by = '' AND (title, fix, dns, src) IS DISTINCT FROM ($3, $4, $5::boolean, $6)`,
+			e.From, e.To, e.Title, e.Fix, e.DNS, e.Src)
+		if err != nil {
+			return 0, err
+		}
+		n += int(tag.RowsAffected())
+	}
+	return n, tx.Commit(ctx)
 }
 
 // errorCodesTick: the seed at start (tick runs at once), so the table is in the database before anyone edits it.
@@ -195,7 +205,7 @@ func ErrorModal(r ErrorRow) *discordgo.InteractionResponseData {
 			discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.TextInput{CustomID: errFieldTitle, Label: "Title",
 				Style: discordgo.TextInputShort, Value: r.Title, Required: true, MaxLength: errTitleMax}}},
 			discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.TextInput{CustomID: errFieldSteps,
-				Label: "Steps ({restore_url} = the restore page)", Style: discordgo.TextInputParagraph, Value: truncRunes(r.Fix, errStepsMax),
+				Label: "Steps (keep {restore_url}, {owner_contact})", Style: discordgo.TextInputParagraph, Value: truncRunes(r.Fix, errStepsMax),
 				Required: true, MaxLength: errStepsMax}}},
 		}}
 }

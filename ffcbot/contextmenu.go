@@ -10,8 +10,8 @@ import (
 // Context menus (batch 17b, owner). Neither reads chat on its own: Discord sends the clicked member or message with
 // the interaction, and only when someone picks the menu item.
 //   - User menu "View FFC profile": that member's /profile (the same render, cmdProfile), answered privately.
-//   - Message menu "Explain FFC error": the error codes (5-6 digit numbers that are in the /error table) in the
-//     clicked message, each with its /error explanation, privately; "No error code found in that message." when
+//   - Message menu "Explain FFC error": the error codes (5-6 digit numbers in the error table, and 003-xxxx) in the
+//     clicked message, each with its /help explanation, privately; "No error code found in that message." when
 //     none. Discord puts the target message in the interaction (data.resolved.messages[target_id]) and includes its
 //     content without the message-content intent: "Content of the message a message context menu command is used
 //     on" is one of the listed exceptions (developer docs, Gateway > Message Content Intent). The bot keeps nothing.
@@ -27,15 +27,16 @@ var contextMenus17b = []*discordgo.ApplicationCommand{
 	{Type: discordgo.MessageApplicationCommand, Name: ExplainErrorMenu},
 }
 
-// numberRE: a run of digits (a code is a run of 5 or 6, so "123456789012" is not one).
-var numberRE = regexp.MustCompile(`[0-9]+`)
+// numberRE: a friend code typed in two halves (so neither half counts), a 3DS code (003-2002), else a run of digits (a code
+// is a run of 5 or 6, so "123456789012" is not one).
+var numberRE = regexp.MustCompile(`\b[0-9]{6}[ -][0-9]{6}\b|\b003-[0-9]{4}\b|[0-9]+`)
 
-// FindErrorCodes: the distinct 5-6 digit numbers in text that known accepts, in message order, at most max.
+// FindErrorCodes: the distinct 5-6 digit numbers and 3DS codes in text that known accepts, in message order, at most max.
 func FindErrorCodes(text string, known func(code string) bool, max int) []string {
 	var out []string
 	seen := map[string]bool{}
 	for _, c := range numberRE.FindAllString(text, -1) {
-		if len(c) < 5 || len(c) > 6 || seen[c] || !known(c) {
+		if len(c) < 5 || len(c) > 6 && !(len(c) == 8 && c[3] == '-') || seen[c] || !known(c) {
 			continue
 		}
 		seen[c] = true

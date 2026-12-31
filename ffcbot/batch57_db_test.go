@@ -499,8 +499,7 @@ func TestBatch57ModToolsPostgres(t *testing.T) {
 	if !strings.Contains(out, "**Fix a score**") || !strings.Contains(out, `"custom_id":"x57:mf:`+testMod+`"`) || !strings.Contains(out, `"value":"5707"`) {
 		t.Fatal(out)
 	}
-	// Batch 58 (U12): the pick opens the mods' who-won card in place (was the score form; the form is its Add exact
-	// score, and a form opened before still works below).
+	// Batch 58 (U12): the pick opens the mods' who-won card in place.
 	b.onInteraction(b.s, selectMenu(testMain, mod, "x57:mf:"+testMod, true, "5707"))
 	if out := sent17(fd.take()); !strings.Contains(out, `"type":7`) || !strings.Contains(out, "**Fix match #5707:") ||
 		!strings.Contains(out, `"custom_id":"x58:w:5707:a:none:`+testMod+`"`) || !strings.Contains(out, `"custom_id":"x58:w:5707:e:none:`+testMod+`"`) {
@@ -508,14 +507,6 @@ func TestBatch57ModToolsPostgres(t *testing.T) {
 	}
 	b.onInteraction(b.s, selectMenu(testMain, member("111", testModRole), "x57:mf:111", true, "5707"))
 	if out := sent17(fd.take()); !strings.Contains(out, OwnMatchText) {
-		t.Fatal(out)
-	}
-	b.onInteraction(b.s, modal(testMain, mod, "x57:mfm:5707:"+testMod, map[string]string{"a": "x", "b": "1"}))
-	if out := sent17(fd.take()); !strings.Contains(out, "Type numbers from 0 to 20") {
-		t.Fatal(out)
-	}
-	b.onInteraction(b.s, modal(testMain, mod, "x57:mfm:5707:"+testMod, map[string]string{"a": "1", "b": "2", "d": ""}))
-	if out := sent17(fd.take()); !strings.Contains(out, "**Set match `#5707`") || !strings.Contains(out, `"custom_id":"x17:cf:s:`+testMod) {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, selectMenu(testMain, mod, ModToolsMenuID, false, "cancel"))

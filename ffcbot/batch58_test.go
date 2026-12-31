@@ -66,7 +66,7 @@ func TestBatch58FixCard(t *testing.T) {
 		t.Fatal(sel.Options)
 	}
 	// No tier; the other states' Now line.
-	for st, now := range map[string]string{StatePending: "Now: not final yet.", StateDisputed: "Now: the players disagree.",
+	for st, now := range map[string]string{StatePending: "Now: not final yet.", StateDisputed: "Now: the players' scores differ.",
 		StateExpired: "Now: dropped (nobody reported a score)."} {
 		m := &Match{ID: 13, Report: Report{State: st}}
 		text, comps := ModFixCard(m, "Nate", "Tyra", "", "9")
@@ -234,7 +234,7 @@ func TestBatch58CommandOptions(t *testing.T) {
 // U7: the 48-hour reminder points to the dashboard where there is one.
 func TestBatch58ReminderText(t *testing.T) {
 	m := &Match{ID: 12, A: "1", B: "2"}
-	if s := DisputeReminderText(m, false); !strings.HasSuffix(s, "the score disagreement has waited over 48 hours for a mod.") {
+	if s := DisputeReminderText(m, false); !strings.HasSuffix(s, "the score has waited over 48 hours for a mod.") {
 		t.Fatal(s)
 	}
 	if s := DisputeReminderText(m, true); !strings.HasSuffix(s, "48 hours for a mod. Decide it on the Mod dashboard post in #mod.") {

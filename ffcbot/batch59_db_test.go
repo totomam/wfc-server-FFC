@@ -347,14 +347,24 @@ func TestBatch59SetCardPostgres(t *testing.T) {
 		!strings.Contains(out, fmt.Sprintf(`"custom_id":"x59:sr:%d:0:2:1:9"`, tr.ID)) {
 		t.Fatal(out)
 	}
+	// Without a deadline there is nothing to extend: no first deadline that could make a player lose.
+	b.onInteraction(b.s, button(testOff, omod, fmt.Sprintf("x59:sx:%d:0:9", tr.ID)))
+	ms, _ := s.TMatches(ctx, tr.ID)
+	if out := sent17(rd.take()); !strings.Contains(out, "it needs no more time") || !ms[0].Deadline.IsZero() || ms[0].MoreTime != 0 {
+		t.Fatal(out, ms[0])
+	}
 	// +24 hours, then Undo.
+	ms[0].Deadline = b.now().Add(time.Hour)
+	if err := s.SaveTMatches(ctx, tr.ID, ms); err != nil {
+		t.Fatal(err)
+	}
 	b.onInteraction(b.s, button(testOff, omod, fmt.Sprintf("x59:sx:%d:0:9", tr.ID)))
 	calls = rd.take()
 	if out := sent17(calls); !strings.Contains(out, "Done: 24 more hours.") || !strings.Contains(out, "A mod gave set 1 24 more hours") || len(undoIDs(calls)) != 1 {
 		t.Fatal(out)
 	}
-	ms, _ := s.TMatches(ctx, tr.ID)
-	if ms[0].MoreTime != 24 || ms[0].Deadline.Sub(b.now()) < 23*time.Hour || ms[0].Deadline.Sub(b.now()) > 25*time.Hour {
+	ms, _ = s.TMatches(ctx, tr.ID)
+	if ms[0].MoreTime != 24 || ms[0].Deadline.Sub(b.now()) < 24*time.Hour || ms[0].Deadline.Sub(b.now()) > 26*time.Hour {
 		t.Fatalf("%+v", ms[0])
 	}
 	ext := lastAction(t, s)
@@ -366,7 +376,7 @@ func TestBatch59SetCardPostgres(t *testing.T) {
 	if out := sent17(rd.take()); !strings.Contains(out, UndoOwnText) {
 		t.Fatal(out)
 	}
-	b.onInteraction(b.s, button(testOff, member(ms[0].A, testModRole), fmt.Sprintf("x59:s:%d:0:%s", tr.ID, ms[0].A)))
+	b.onInteraction(b.s, selectMenu(testOff, member(ms[0].A, testModRole), fmt.Sprintf("x59:sp:%d:%s", tr.ID, ms[0].A), true, "0"))
 	if out := sent17(rd.take()); !strings.Contains(out, OwnMatchText) {
 		t.Fatal(out)
 	}
@@ -374,7 +384,7 @@ func TestBatch59SetCardPostgres(t *testing.T) {
 	if out := sent17(rd.take()); !strings.Contains(out, "Undone.") {
 		t.Fatal(out)
 	}
-	if ms, _ := s.TMatches(ctx, tr.ID); ms[0].MoreTime != 0 || !ms[0].Deadline.IsZero() {
+	if ms, _ := s.TMatches(ctx, tr.ID); ms[0].MoreTime != 0 || ms[0].Deadline.Sub(b.now()) > 2*time.Hour {
 		t.Fatalf("%+v", ms[0])
 	}
 	// Nudge: asks; Yes posts once, pinging only the two players.
@@ -435,9 +445,9 @@ func TestBatch59SetCardPostgres(t *testing.T) {
 		!strings.Contains(out, fmt.Sprintf(`"custom_id":"x17:tf:%d:%s:9"`, tr.ID, ms[1].A)) || !strings.Contains(out, `"custom_id":"x17:tk:9"`) {
 		t.Fatal(out)
 	}
-	// The old dashboard ids (ta:) still decide.
+	// A dashboard button of an old kind says so.
 	b.onInteraction(b.s, button(testOff, omod, fmt.Sprintf("x17:ta:%d:1:b:9", tr.ID)))
-	if out := sent17(rd.take()); !strings.Contains(out, "Set #2 is now") {
+	if out := sent17(rd.take()); !strings.Contains(out, StaleButtonText) {
 		t.Fatal(out)
 	}
 }

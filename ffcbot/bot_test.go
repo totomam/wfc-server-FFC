@@ -607,7 +607,7 @@ func TestRender(t *testing.T) {
 		t.Fatal(s)
 	}
 	mt.Report = Report{State: StateSkipped}
-	if s := BattleText(mt); !strings.Contains(s, "under 2 minutes") || len(BattleButtons(mt, "Nate", "Tyra")) != 0 {
+	if s := BattleText(mt); !strings.Contains(s, "not posted") || len(BattleButtons(mt, "Nate", "Tyra")) != 0 {
 		t.Fatal(s)
 	}
 	mt.Report = Report{State: StateDisputed, ClaimA: sc(3, 1, 0), ClaimB: ClaimDNF}

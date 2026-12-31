@@ -4,11 +4,14 @@ Separate Go module (own `go.mod`, so the game server never links discordgo). It 
 through the loopback bot API (`/api/ffc/bot/*`, FFC.md "Discord bot data") and keeps its state in its own Postgres
 database. No privileged gateway intents; it cannot read chat.
 
-## Now (batch 177); everything below is the history, oldest first
+## Now (batch 197); everything below is the history, oldest first
 - **Players**: `/link`, `/settings` (unlink, Ranked or Casual, delete my data), `/profile`, `/code`, `/leaderboard`, `/tournament`,
   `/help` and the buttons on the bot's posts. There is no `/unlink` or `/forget-me` command any more.
 - **Replay videos** (batch 178, `video.go`; only with `"replay_videos": true` in ffcbot.json, after a restart): `/video` lists the player's
   last battles and gives a link where the video of one appears. The game server has its own switch, the queue and the limits (FFC.md).
+- **Levels**: 6 (`MaxRank`, `rank_xp`), roles "FFC Level 1" to "FFC Level 6" that servers may rename.
+- Everybody starts as **Casual**. With `rating_modes` on, only matches of two **Ranked** players (and tournament sets) are posted.
+- **Connection help** is under `/help`: there is no `/dns` or `/error` command (batch 29), whatever the history below says.
 - **Mods** (the server's mod role, or Administrator): everything under `/mod`, also in the parts below that say "head mods" or
   "owner": transfers, unlinking, entering and correcting matches, restores, error texts, this server's channels. A mod never decides
   their own match, pair or tournament set, and can't unlink their own banned game.
@@ -1456,3 +1459,13 @@ The game is DSi-enhanced, so a DSi or 3DS can use WPA/WPA2 Wi-Fi; only a DS or D
 DSi = Advanced Setup, Connection 4, 5 or 6 (1-3 only do open or WEP); 3DS = Connection Settings (the big button), not Nintendo DS
 Connections. 003-xxxx = the 3DS's own connection test: recheck the DNS there. 52xxx and 53xxx point to the DNS. Error rows nobody
 edited move to the new text at the first use after an update (`UpdateWiFiTexts`). The server's `/ffc/errors` and `/ffc/crossplay` say the same.
+
+## Batch 197: texts checked against the code
+- Panel and `/help`: connect once, link, battle; what Casual and Ranked mean; the score the game server saw instead of "report who won".
+- `/help` Rating shows the configured limits. How to mod: the common situations first, what the roles mean.
+- **Error texts**: `UpdateErrorTexts` gives every row of `error_codes` without an editor the built-in title, text, DNS flag and source at
+  the first use after a start. A changed text in `errorcodes.go` needs nothing else. Rows a mod edited stay.
+- `/vivo`: what a tier and the team groups mean, the ranks of later skills. The name list also finds "trex".
+- `/vivo` buttons and menus: the person who used the command turns the public card itself; anybody else gets a private copy that turns in place.
+- Deleting your data takes the Battle pings role too. The transfer prompt has **Don't move it**.
+- `/admin export`: `ffc-matches.csv` (was `ffc-sessions.csv`), columns `match` and `rated_matches`.

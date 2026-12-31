@@ -46,7 +46,7 @@ const (
 
 // panelHelpTopics: the panel's Help menu, in order.
 var panelHelpTopics = []struct{ Value, Label, Desc string }{
-	{panelHelpHow, "How it works", "Link, battle, report"},
+	{panelHelpHow, "How it works", "Connect, link, battle"},
 	{HelpConnection, "Connection help", "DNS, steps for each system, error codes"},
 	{HelpLevels, "Levels and seasons", "XP, levels, seasons, badges"},
 	{HelpTournaments, "Tournaments", "Join, play your sets"},
@@ -103,21 +103,22 @@ const WhatElseIntro = "**What else can I do?**\nPick one below."
 
 // whatElseTopics: the menu, in order; each answer 1–3 lines naming the command or button.
 var whatElseTopics = []struct{ Value, Label, Answer string }{
-	{"report", "Report a battle",
-		"Battles between linked players post by themselves. Select ✓ **Agree** if the score is right, or **Report score**.\n" +
+	{"report", "Confirm a score",
+		"Battles between linked players post by themselves. Select **That's right** if the score the game server saw is right, or **Report score**.\n" +
 			"Waiting for your score? Select **My matches** on the Get started panel."},
 	{"rating", "See my rating and level",
 		"`/profile`: your rating, level and record. Select **More stats** for the rest."},
 	{"board", "Leaderboards",
 		"`/leaderboard`: everyone, or this server. Each tier has its own: `/leaderboard tier:A`."},
 	{"find", "Find a battle",
-		"Select **Find a battle** on the Get started panel, then **I want to battle**: your friend code goes on the board.\n" +
-			"**Battle pings** pings you when someone starts looking."},
+		"**Find a battle** on the Get started panel, then **I want to battle**: your code goes on the board.\n" +
+			"**Challenge someone looking…** there gives you both the codes. **Battle pings** pings you when someone looks.\n" +
+			"Nobody around? Add the computer: " + battleBotCodes + "."},
 	{"tournament", "Tournaments",
 		"`/tournament join` while sign-ups are open. `/tournament bracket` shows the bracket.\n" +
 			"Your next set: `/tournament next-set`. Leaving: `/tournament leave`."}, // batch 59 (P34)
 	{"vivo", "Vivosaur stats", "`/vivo`: stats, skills and tier of any vivosaur."},
-	{"tiers", "Tier list", "`/tierlist`: the mods' tier list. Pick a tier when you report a match."},
+	{"tiers", "Tier list", "`/tierlist`: the mods' tier list. A match's tier comes from the teams you used."},
 	{"code", "Share my friend code",
 		"`/code` posts your friend code so others can add you. **My friend code** on the panel shows it only to you."},
 	{"player", "Look at a player",
@@ -126,7 +127,7 @@ var whatElseTopics = []struct{ Value, Label, Answer string }{
 	{"error", "An error code in the game",
 		"`/help error:<code>`, or hold (phone) or right-click the message: **Apps → " + ExplainErrorMenu + "**."},
 	{"settings", "Settings and my data",
-		"Select **My settings** on the panel (or `/settings`): leaderboards, home server, rank role, unlink a game, delete your data."},
+		"Select **My settings** on the panel (or `/settings`): leaderboards, home server, unlink a game, delete your data."},
 }
 
 // WhatElseAnswer: the answer for a menu value (ok=false for an unknown one).
@@ -286,9 +287,14 @@ func (b *Bot) showBoardPrivately(i *discordgo.InteractionCreate, g *GuildConfig)
 // ---------------------------------------------------------------- battle pings on/off (U28)
 
 // BattlePingsReply: the private answer after a battle pings change (or a look): the state and the opposite action.
-func BattlePingsReply(on bool, user string) (string, []discordgo.MessageComponent) {
+// channel: the board's, where the pings go ("" = the server has no board yet).
+func BattlePingsReply(on bool, user, channel string) (string, []discordgo.MessageComponent) {
 	if on {
-		return "Battle pings are **on**: you get pinged here when someone starts looking.",
+		where := ""
+		if channel != "" {
+			where = " in <#" + channel + ">"
+		}
+		return fmt.Sprintf("Battle pings are **on**: you get a ping%s when someone starts looking, at most every %d minutes.", where, int(LFBPingEvery/time.Minute)),
 			[]discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
 				discordgo.Button{Label: "Turn off", Style: discordgo.SecondaryButton, CustomID: lfbPrefix + "ps:off:" + user}}}}
 	}
@@ -335,7 +341,8 @@ func (b *Bot) setBattlePings(i *discordgo.InteractionCreate, g *GuildConfig, wan
 			return
 		}
 	}
-	text, comps := BattlePingsReply(on, user)
+	ch, _ := b.store.Meta(ctx, "lfb_channel:"+g.GuildID)
+	text, comps := BattlePingsReply(on, user, ch)
 	b.editReplyComps(i, text, comps)
 }
 
@@ -389,7 +396,7 @@ func LinkedNextButtons(modes bool) []discordgo.MessageComponent {
 
 // LinkedText: the private "linked" answer (name = the game's in-game name).
 func LinkedText(name string) string {
-	return iconPrefix("ui_check") + "**" + escapeName(name) + "** is linked to you.\nNext: find a battle or challenge someone, then report who won."
+	return iconPrefix("ui_check") + "**" + escapeName(name) + "** is linked to you.\nNext: find a battle or challenge someone, then confirm the score."
 }
 
 // LinkWaitingText: a pending link code, with the time left.
@@ -426,12 +433,14 @@ func (b *Bot) onLinkStatus(i *discordgo.InteractionCreate, g *GuildConfig, rest 
 		return
 	}
 	if parts[0] == "n" { // a fresh code: the same start as Confirm on the read-back card
+		card := ""
 		if fromEphemeral(i) {
+			card = withoutLinkError(i.Message.Content)
 			b.updateComponentMessage(i, "Getting a new code…", nil)
 		} else {
 			b.defer_(i, true)
 		}
-		b.startLink(i, g, fc)
+		b.startLink(i, g, fc, card, promptButtons(i))
 		return
 	}
 	req, err1 := strconv.ParseInt(parts[2], 10, 64)
@@ -485,7 +494,7 @@ type settingsView struct {
 	Head       string // first line ("" = "**Your settings**")
 	Hidden     bool
 	RankOn     bool
-	RankUsed   bool   // a server uses rank roles
+	RankUsed   bool   // a server uses rating roles (Bronze, Silver, Gold…)
 	HomeName   string // "" = none
 	HomeID     string
 	HomeAway   bool // not a member of the home server
@@ -505,7 +514,7 @@ func settingsID(act, user string, extra ...string) string {
 }
 
 // SettingsCard: the private settings card (U1): the values in 5 lines or fewer, then [Hide me / Show me on
-// leaderboards] [Turn rank role on/off], the home server menu, the "Unlink a game…" menu and a red [Delete my data…].
+// leaderboards] [Turn rating role on/off], the home server menu, the "Unlink a game…" menu and a red [Delete my data…].
 func SettingsCard(v settingsView) (string, []discordgo.MessageComponent) {
 	head := v.Head
 	if head == "" {
@@ -517,13 +526,13 @@ func SettingsCard(v settingsView) (string, []discordgo.MessageComponent) {
 	}
 	board := "Leaderboards: shown"
 	if v.Hidden {
-		board = "Leaderboards: hidden (your rating stays; others can't see your playtime or XP)"
+		board = "Leaderboards: hidden (your rating stays; others can't see your playtime or XP, or challenge you)"
 	}
 	if v.RankUsed || v.RankOn {
 		if v.RankOn {
-			board += " · Rank role: on"
+			board += " · Rating role: on"
 		} else {
-			board += " · Rank role: off"
+			board += " · Rating role: off"
 		}
 	}
 	if v.NewsHere {
@@ -548,9 +557,9 @@ func SettingsCard(v settingsView) (string, []discordgo.MessageComponent) {
 		row1 = append(row1, discordgo.Button{Label: "Hide me from leaderboards", Style: discordgo.SecondaryButton, CustomID: settingsID("hide", v.User)})
 	}
 	if v.RankOn {
-		row1 = append(row1, discordgo.Button{Label: "Turn rank role off", Style: discordgo.SecondaryButton, CustomID: settingsID("rroff", v.User)})
+		row1 = append(row1, discordgo.Button{Label: "Turn rating role off", Style: discordgo.SecondaryButton, CustomID: settingsID("rroff", v.User)})
 	} else if v.RankUsed {
-		row1 = append(row1, discordgo.Button{Label: "Turn rank role on", Style: discordgo.SecondaryButton, CustomID: settingsID("rron", v.User)})
+		row1 = append(row1, discordgo.Button{Label: "Turn rating role on", Style: discordgo.SecondaryButton, CustomID: settingsID("rron", v.User)})
 	}
 	switch { // batch 59 (P2): the opt-in ping when a tournament opens sign-ups (3 buttons at most in this row)
 	case v.NewsHere && v.NewsOn:
@@ -562,7 +571,12 @@ func SettingsCard(v settingsView) (string, []discordgo.MessageComponent) {
 	if v.Modes {
 		comps = append([]discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{modeButton(v.Ranked, v.User)}}}, comps...)
 	}
-	if len(v.Servers) > 0 {
+	pick := len(v.Servers) > 1 // one server that is already their home: nothing to pick
+	for _, c := range v.Servers {
+		id, _ := c.Value.(string)
+		pick = pick || id != v.HomeID
+	}
+	if pick {
 		var opts []discordgo.SelectMenuOption
 		for k, c := range v.Servers {
 			if k == 25 {
@@ -707,8 +721,12 @@ func (b *Bot) onSettingsComponent(i *discordgo.InteractionCreate, g *GuildConfig
 		}
 		for _, p := range ps {
 			if strconv.FormatUint(uint64(p.ProfileID), 10) == value {
-				b.editReplyComps(i, fmt.Sprintf("**Unlink %s (%s)?** Your rating and matches stay. You can link it again with **Link my game**.",
-					escapeName(p.Name), fmtFC(p.FriendCode)),
+				last := ""
+				if len(ps) == 1 {
+					last = " " + lastUnlinkText
+				}
+				b.editReplyComps(i, fmt.Sprintf("**Unlink %s (%s)?** Your rating and matches stay.%s You can link it again with **Link my game**.",
+					escapeName(p.Name), fmtFC(p.FriendCode), last),
 					confirmRow("Unlink "+truncRunes(p.Name, 40), discordgo.DangerButton, settingsID("uy", user, value), "Keep it", settingsID("un", user)))
 				return
 			}
@@ -757,9 +775,12 @@ func (b *Bot) onSettingsComponent(i *discordgo.InteractionCreate, g *GuildConfig
 	b.fillSettingsCard(i, head)
 }
 
-// unlinkOwn: the player's own unlink of one game (profile id as text): the answer line.
+// lastUnlinkText: what unlinking the only game means.
+const lastUnlinkText = "New matches won't be recorded until you link a game again."
+
 const BannedUnlinkText = "That game is banned on the server, so it can't be unlinked. Ask a mod."
 
+// unlinkOwn: the player's own unlink of one game (profile id as text): the answer line.
 func (b *Bot) unlinkOwn(ctx context.Context, user, profile string) string {
 	ps, err := b.api.Profiles(ctx, user)
 	if err != nil {
@@ -787,9 +808,11 @@ func (b *Bot) unlinkProfile(ctx context.Context, user string, p *Profile, n int)
 		log.Printf("unlink %s: profile %d: ok=%v err=%v", user, p.ProfileID, ok, err)
 		return "Couldn't unlink that game. Try again in a minute."
 	}
+	last := ""
 	if n == 1 {
 		b.dropLinkedRole(ctx, user) // batch 17a: the last profile went
+		last = " " + lastUnlinkText
 	}
 	b.lfbUnlinked(ctx, user, []uint32{p.ProfileID}, n == 1) // batch 17: integration17.go
-	return fmt.Sprintf("Unlinked **%s** (%s). Your rating and matches stay.", escapeName(p.Name), fmtFC(p.FriendCode))
+	return fmt.Sprintf("Unlinked **%s** (%s). Your rating and matches stay.%s", escapeName(p.Name), fmtFC(p.FriendCode), last)
 }

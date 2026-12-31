@@ -171,7 +171,7 @@ func ModeLine(ranked bool) string {
 	if ranked {
 		return "Matches: **Ranked** (rated when your opponent is Ranked too)"
 	}
-	return "Matches: **Casual** (not rated, not posted, no score to report)"
+	return "Matches: **Casual** (not rated and not posted, except tournament sets)"
 }
 
 func modeButton(ranked bool, user string) discordgo.MessageComponent {
@@ -342,19 +342,22 @@ func (s *Store) RankedPlayers(ctx context.Context) ([]string, error) {
 // checked by a test, so a reworded help text can't lose its other half.
 var modeTexts = []string{
 	"• Only **2+ minute** battles between **linked** players count.",
-	"• Only **2+ minute** battles between **linked** players count, and both must be **Ranked** (`/settings`) when the match starts. Any other match is casual (never a tournament set): no post, no score to report.",
+	"• Everybody starts as **Casual**: no post, no score, no rating (tournament sets are always posted).\n" +
+		"• Rated matches: both of you **linked** and **Ranked** (`/settings`) when the match starts, **2+ minutes**.",
 	"• One rating per Discord account, from **1000**.",
 	"• Only matches where both players are **Ranked** (`/settings`) are rated. One rating per Discord account, from **1000**.",
 	"Battles between linked players post by themselves. Select ",
 	"When both players are **Ranked** (`/settings`), the match posts by itself. Select ",
 	"(or `/settings`): leaderboards, home server,",
 	"(or `/settings`): Ranked or Casual, leaderboards, home server,",
-	"Next: find a battle or challenge someone, then report who won.",
+	"Next: find a battle or challenge someone, then confirm the score.",
 	casualNowText + " Then find a battle or challenge someone.",
-	"2. Battle a linked player online\n3. Select **Report score**: who won?",
-	"2. Want rated matches? Both players switch to **Ranked** in `/settings`\n3. Battle, then select **Report score**: who won?",
-	"3. Battle a linked player and report who won",
-	"3. Want rated matches? Select **My settings** and switch to **Ranked**\n4. Battle a linked player and report who won",
+	"3. Battle a linked player online\n4. Both of you confirm the score on the bot's post",
+	"3. Battle a linked player online. You start as **Casual**: no post, no rating\n" +
+		"4. Want rated matches? Both of you switch to **Ranked** in `/settings`. Then the bot posts the match and you confirm the score",
+	"3. Battle a linked player and confirm the score",
+	"3. Battle a linked player. You start as **Casual**: no scores to confirm, no rating\n" +
+		"4. Want rated matches? Both of you select **My settings** and switch to **Ranked**. Then the bot posts the match and you confirm the score",
 }
 
 // casualNowText, rankedNowText: a player's choice after linking a game. A player can link more than one, so this says what
@@ -384,17 +387,6 @@ func (b *Bot) linkedText(ctx context.Context, user, name string) string {
 	return b.modesText(LinkedText(name))
 }
 
-// linkedModeLine: the same for the public post about a linked game ("" while the modes are off).
-func (b *Bot) linkedModeLine(ctx context.Context, user string) string {
-	switch {
-	case !b.cfg().RatingModes:
-		return ""
-	case b.isRanked(ctx, user):
-		return " " + rankedNowText
-	}
-	return " " + casualNowText
-}
-
 // giveMissingRankedRole: a Ranked player opened their settings in a server where they don't have the role, usually one they
 // joined after choosing (the bot isn't told about joins: that needs a privileged intent).
 func (b *Bot) giveMissingRankedRole(ctx context.Context, gid string, member *discordgo.Member) {
@@ -421,8 +413,8 @@ func FeatureList(modes bool) string {
 		return FeatureListText
 	}
 	return strings.Replace(FeatureListText, featureListPlaying,
-		"• **Ranked or Casual**: pick one in `/settings`. When both players are Ranked, the match is posted and rated. Any other match is casual: no post, no score to report.\n"+
-			"• After a ranked match, just select **Agree**, or **Report score** if it's off.\n", 1)
+		"• **Ranked or Casual**: everybody starts as Casual, with no posts and no rating. Pick Ranked in `/settings`: when both players are Ranked, the match is posted and rated.\n"+
+			"• After some minutes the post shows the score the game server saw. Select **That's right**, or **Report score** if it's wrong.\n", 1)
 }
 
-const featureListPlaying = "• Battles between linked players post by themselves. Just select **Agree**, or **Report score** if it's off.\n"
+const featureListPlaying = "• Battles between linked players post by themselves. After some minutes the post shows the score the game server saw: select **That's right**, or **Report score** if it's wrong.\n"

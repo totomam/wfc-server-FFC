@@ -212,7 +212,7 @@ func selectMenu(guild string, m *discordgo.Member, customID string, ephemeral bo
 // turns); the mods topic is offered to and answered for mods only.
 func TestHelpCard(t *testing.T) {
 	idx := HelpIndex(false)
-	for _, step := range []string{"1. `/link`", "2. Battle", "3. Select **Report score**", "4. The other player selects ✓ **Agree**"} {
+	for _, step := range []string{"1. Connect the game", "2. Link your game: `/link`", "3. Battle", "4. Both of you confirm the score"} {
 		if !strings.Contains(idx, step) {
 			t.Fatal(idx)
 		}
@@ -233,7 +233,7 @@ func TestHelpCard(t *testing.T) {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, selectMenu(testMain, member("1"), helpSelectID, true, HelpMods))
-	if out := sentText(fd.take()); strings.Contains(out, "/mod unlink-player") || !strings.Contains(out, "1. `/link` your game") {
+	if out := sentText(fd.take()); strings.Contains(out, "/mod unlink-player") || !strings.Contains(out, "Link your game: `/link`") || !strings.Contains(out, "Only mods can open that page.") {
 		t.Fatal("mods topic for a member:", out)
 	}
 	b.onInteraction(b.s, selectMenu(testMain, member("2", testModRole), helpSelectID, true, HelpMods))
@@ -390,7 +390,7 @@ func TestProfileCard(t *testing.T) {
 		MatchesWon: 12, BattlesWon: 31, MinN: 5, Days: 30, Opponents: 7}
 	h := c.Headline()
 	for _, want := range []string{"**Level 3**", "▰▰▰▰▰▰▱▱▱▱ 62% · 750 XP to Level 4", "**Rating 1032** · #4 on the leaderboard",
-		"12 matches won · 31 battles won"} {
+		"12 rated matches won · 31 battles won"} {
 		if !strings.Contains(h, want) {
 			t.Fatal(want, "\n", h)
 		}
@@ -400,7 +400,7 @@ func TestProfileCard(t *testing.T) {
 	}
 	c.Rated, c.Place, c.MatchesWon, c.BattlesWon, c.Opponents = 3, 0, 1, 1, 3 // batch 42: the established line
 	if h := c.Headline(); !strings.Contains(h, "New player: on the leaderboard after rated matches vs 5 different players (3 of 5 so far)") || !strings.Contains(h, "not on the leaderboard yet") ||
-		!strings.Contains(h, "1 match won · 1 battle won") {
+		!strings.Contains(h, "1 rated match won · 1 battle won") {
 		t.Fatal(h)
 	}
 	c.Rated, c.PlaytimeOK, c.Opponents = 0, false, 0
@@ -442,7 +442,7 @@ func TestCapWarnings(t *testing.T) {
 		t.Fatal(c)
 	}
 	name := func(id string) string { return map[string]string{"y": "Tyra", "z": "Max"}[id] }
-	if s := CapsLeftText(c, name); s != "Rated matches left today: 16\n-# Limit reached vs Tyra for today." {
+	if s := CapsLeftText(c, name); s != "Rated matches left today: 16\n-# Rating limit reached vs Tyra for today ("+HelpRef(HelpRating)+")." {
 		t.Fatal(s)
 	}
 	if s := CapsLeftText(DayCount{Total: 25}, name); !strings.Contains(s, "left today: 0") {
@@ -491,10 +491,10 @@ func TestBoardV2(t *testing.T) {
 		t.Fatal(s)
 	}
 	d.Levels, d.Active = levels, active
-	if s := BoardText(d, BoardQuery{Sort: SortLevel, Page: 1}, ""); !strings.Contains(s, "by level") || !strings.Contains(s, "1. Np00 · Lv 1 · 1500") {
+	if s := BoardText(d, BoardQuery{Sort: SortLevel, Page: 1}, ""); !strings.Contains(s, "by level") || !strings.Contains(s, "1. Np00 · Lv 1 · rating 1500") {
 		t.Fatal(s)
 	}
-	if s := BoardText(d, BoardQuery{Sort: SortActive, Page: 9}, ""); !strings.Contains(s, "page 3/3") || !strings.Contains(s, "41. Np40 · 0 matches · 1460") {
+	if s := BoardText(d, BoardQuery{Sort: SortActive, Page: 9}, ""); !strings.Contains(s, "page 3/3") || !strings.Contains(s, "41. Np40 · 0 matches · rating 1460") {
 		t.Fatal(s)
 	}
 	if s := BoardText(BoardData{Days: 30}, BoardQuery{Sort: SortRating}, ""); !strings.Contains(s, "No one on the board yet") {

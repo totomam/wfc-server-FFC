@@ -47,6 +47,8 @@ const (
 	// serverResultsSettle: the server stores a match's battles one by one, so a score is compared only when the newest is
 	// this old.
 	serverResultsSettle = 5 * time.Minute
+	// serverScoreWithin: when the score is normally on the post, after the match: the replay job, the wait above and the poll.
+	serverScoreWithin = 30 * time.Minute
 
 	EventServerAgree  = "server_agree"
 	EventServerDiffer = "server_differ"
@@ -272,12 +274,6 @@ func (b *Bot) serverResultsPage() (more, clean bool) {
 		log.Printf("server results: %v", err)
 		return false, false
 	}
-	show := map[int64]bool{} // open score disagreements with a new sum: one edit each, after the page
-	defer func() {
-		for id := range show {
-			b.showServerSaw(id)
-		}
-	}()
 	for _, g := range gs {
 		// The match must be stored first. A result is made after its session ended, so every battle poll that started later
 		// and read all there was has seen that session (ids say nothing: sessions overlap, and Battle with Anyone is never
@@ -286,13 +282,9 @@ func (b *Bot) serverResultsPage() (more, clean bool) {
 			return false, false // the same result is asked for again
 		}
 		if g.SessionID != nil {
-			changed, err := b.serverResult(g)
-			if err != nil {
+			if err := b.serverResult(g); err != nil {
 				log.Printf("server result %d: %v (retried next poll)", g.Seq, err)
 				return false, false
-			}
-			if changed {
-				show[*g.SessionID] = true
 			}
 		}
 		sctx, scancel := b.ctx()
@@ -314,32 +306,21 @@ func (b *Bot) battlesReadAt() time.Time {
 	return time.Time{}
 }
 
-// serverResult stores one result if its match is the bot's; changed = an open score disagreement has a new sum.
-func (b *Bot) serverResult(g ServerGame) (changed bool, err error) {
+// serverResult stores one result if its match is the bot's. The posts follow once the results have settled (settleSaw).
+func (b *Bot) serverResult(g ServerGame) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	ctx, cancel := b.ctx()
 	defer cancel()
 	m, err := b.store.Match(ctx, *g.SessionID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return false, nil // not both linked: the bot keeps nothing of it
+		return nil // not both linked: the bot keeps nothing of it
 	}
 	if err != nil {
-		return false, err
+		return err
 	}
-	changed, err = b.store.SaveServerGame(ctx, m, g)
-	return changed && m.Report.State == StateDisputed, err
-}
-
-// showServerSaw edits the posts of a score disagreement that is still open.
-func (b *Bot) showServerSaw(id int64) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	ctx, cancel := b.ctx()
-	defer cancel()
-	if m, err := b.store.Match(ctx, id); err == nil && m.Report.State == StateDisputed {
-		b.render(ctx, m)
-	}
+	_, err = b.store.SaveServerGame(ctx, m, g)
+	return err
 }
 
 // checkServerResults counts, for /stats, whether each final score is what the server saw (once per score).

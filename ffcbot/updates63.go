@@ -16,23 +16,25 @@ import (
 // updates_channel (config, per server). It is posted silently once and then edited in place whenever FeatureListText
 // changes (ops updates the text with each release), and posted again if someone deletes it.
 
+// battleBotText: the game server's computer opponent, by friend code of each version of the game.
+const battleBotText = "Battle the computer: add " + battleBotCodes + " as a friend and host a friend battle. It never counts for your rating."
+
 // FeatureListText: the feature list (owner 2026-12-17: "more human"; ops keeps it current; no emoji). Shown as the
 // card's text, so up to 4096 characters.
 const FeatureListText = `Here is everything the FFC BOT can do. This post stays up to date as new things are added.
 
 **Getting started**
-• Link your game with ` + "`" + `/link` + "`" + ` (or **Link my game** on the panel). Add the code it gives you in-game, go online, and you're set.
-• Lost your friend code on a new save? The restore page gets your old one back.
+• Connect the game to our server once: ` + "`" + `/help` + "`" + ` → **Connection help**.
+• Then link your game with ` + "`" + `/link` + "`" + ` (or **Link my game** on the panel). Add the code it gives you in-game, go online, and you're set.
+• Lost your friend code on a new save? The restore page (` + "`" + `/help error:60000` + "`" + `) gets your old one back.
 
 **Playing**
-• Battles between linked players post by themselves. Just select **Agree**, or **Report score** if it's off.
-• The game server watches the battle, so the bot knows the score and the tier. Just select **That's right**.
-• Playing on the modded ROM? Your scores fill in on their own.
+• Battles between linked players post by themselves. After some minutes the post shows the score the game server saw: select **That's right**, or **Report score** if it's wrong.
 • Looking for someone to play? Hop on the **Looking for a battle** board for 30 minutes to 2 hours, or turn on battle pings.
-• Want a specific opponent? Hold their name, then **Apps → Challenge to a battle**.
-• Nobody around? Battle the server. Add the battle bot as a friend (336006 449089, or 477740 369857 in the Japanese game) and host a friend battle, or search in **Battle with Anyone**.
+• Want a specific opponent? Hold their name, then **Apps → Challenge to a battle** (they must be on the board or have battle pings on).
+• Nobody around? ` + battleBotText + ` Or search in **Battle with Anyone**.
 • Friend has the Japanese game? ` + "`" + `/crosscode` + "`" + ` gives you the code they need.
-• Forgot to report? **My matches** shows anything still waiting on you, and the bot sends one reminder.
+• Forgot to report? **My matches** shows anything still waiting on you, and the bot pings you once if your opponent already answered.
 
 **Your stats**
 • ` + "`" + `/profile` + "`" + ` shows your rating, record, level and badges. Add a player to see your head-to-head.
@@ -58,8 +60,8 @@ const FeatureListText = `Here is everything the FFC BOT can do. This post stays 
 
 **For mods**
 • Everything that needs you shows up on the **Mod dashboard** post in #mod, with a **How to mod** guide.
-• Fix or cancel matches with buttons, and undo any mistake for 24 hours.
-• Look up a player: hold their name → **Apps → FFC mod actions**.
+• Fix or cancel matches with buttons, and undo most actions for 24 hours.
+• Look up a player: hold their name → **Apps → ` + LookupMenuName + `**.
 • Run tournaments, handle friend-code restores, edit the tier list, and manage the bot with ` + "`" + `/mod bot` + "`" + ` and ` + "`" + `/mod setup` + "`" + `.`
 
 // FeatureListTitle: the card's title.

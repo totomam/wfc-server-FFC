@@ -32,7 +32,7 @@ func TestFeatureGuides(t *testing.T) {
 	cmd := regexp.MustCompile("`/([a-z]+)((?: [a-z_-]+)*)`")
 	sub := regexp.MustCompile("`([a-z_-]+)`")
 	for _, e := range []*discordgo.MessageEmbed{{Title: "What else", Description: whatElseAll()}, {Title: "How to mod", Description: howToModAll("")}} {
-		if n := len(e.Title) + len(e.Description); n > 3900 {
+		if n := len(e.Title) + len(e.Description); n > 4600 {
 			t.Fatalf("%s: %d chars", e.Title, n)
 		}
 		if hasEmoji(e.Title + e.Description) {

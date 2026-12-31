@@ -187,10 +187,10 @@ func TestBatch54ModSetupPostgres(t *testing.T) {
 	plain := member("5454", testModRole)
 	b.onInteraction(b.s, slash(testOff, plain, "mod", groupOpt("setup", subOpt("channels", chanOpt("links_channel", "111222333444555666")))))
 	out := sentText(fd.take())
-	if !strings.Contains(out, "Link channel: \\u003c#111222333444555666") || strings.Contains(out, "Only") {
+	if !strings.Contains(out, "Link announcements: \\u003c#111222333444555666") || strings.Contains(out, "Only") {
 		t.Fatal(out)
 	}
-	if !strings.Contains(out, "POST /api/v9/channels/offlog/messages") || !strings.Contains(out, "changed this server's FFC BOT settings") {
+	if !strings.Contains(out, "POST /api/v9/channels/offlog/messages") || !strings.Contains(out, "changed the setup: `links_channel` → \\u003c#111222333444555666\\u003e.") {
 		t.Fatal("no mod-log line:", out)
 	}
 	set, err := s.AllGuildSettings(ctx)

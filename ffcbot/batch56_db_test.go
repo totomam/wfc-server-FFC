@@ -37,7 +37,7 @@ func TestBatch56SettingsCardPostgres(t *testing.T) {
 	// The panel's My settings: a new private card.
 	b.onInteraction(b.s, button(testMain, member("111"), "ux:p:set"))
 	out := b55Calls(fd.take())
-	for _, want := range []string{`"flags":64`, "**Your settings**", "Leaderboards: shown · Rank role: off", `"custom_id":"ux:st:hide:111"`,
+	for _, want := range []string{`"flags":64`, "**Your settings**", "Leaderboards: shown · Rating role: off", `"custom_id":"ux:st:hide:111"`,
 		`"custom_id":"ux:st:rron:111"`, `"custom_id":"ux:st:home:111"`, `"custom_id":"ux:st:ul:111"`, `"custom_id":"ux:st:del:111"`, "123456 789012"} {
 		if !strings.Contains(out, want) {
 			t.Fatal(want, out)
@@ -68,7 +68,7 @@ func TestBatch56SettingsCardPostgres(t *testing.T) {
 	}
 	// Rank role on.
 	b.onInteraction(b.s, b56Private(testMain, member("111"), "ux:st:rron:111"))
-	if out := b55Calls(fd.take()); !strings.Contains(out, "Rank role: on") || !strings.Contains(out, "ux:st:rroff:111") {
+	if out := b55Calls(fd.take()); !strings.Contains(out, "Rating role: on") || !strings.Contains(out, "ux:st:rroff:111") {
 		t.Fatal(out)
 	}
 	if on, _ := s.TierOptIn(ctx, "111"); !on {
@@ -116,7 +116,7 @@ func TestBatch56SettingsCardPostgres(t *testing.T) {
 	b.onInteraction(b.s, slash(testMain, member("111"), "settings", &discordgo.ApplicationCommandInteractionDataOption{
 		Name: "hide_from_leaderboard", Type: discordgo.ApplicationCommandOptionBoolean, Value: true}, strOpt("rank_role", "off")))
 	out = b55Calls(fd.take())
-	if !strings.Contains(out, "**Saved.** Your settings") || !strings.Contains(out, "Leaderboards: hidden") || !strings.Contains(out, "Rank role: off") ||
+	if !strings.Contains(out, "**Saved.** Your settings") || !strings.Contains(out, "Leaderboards: hidden") || !strings.Contains(out, "Rating role: off") ||
 		!strings.Contains(out, `"flags":64`) || !strings.Contains(out, "ux:st:show:111") {
 		t.Fatal(out)
 	}

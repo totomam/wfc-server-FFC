@@ -30,7 +30,7 @@ import (
 var permAdminOnly int64 = discordgo.PermissionAdministrator
 
 var adminCommand = &discordgo.ApplicationCommand{
-	Name: "admin", Description: "Owner: who is a mod, and the full data export", DefaultMemberPermissions: &permAdminOnly,
+	Name: "admin", Description: "Who is a mod, and the full data export", DefaultMemberPermissions: &permAdminOnly,
 	Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "export", Description: "Download all ratings and matches as CSV files"},
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: adminSubModRole, Description: "Set this server's mod role (who is a mod)",
@@ -50,10 +50,10 @@ var adminSubs = map[string]bool{"export": true}
 var adminMovedSubs = map[string]bool{"stats": true, "transfer": true, "regulars": true, "error-edit": true, "error-list": true}
 
 // OwnerAdminText: the refusal for /admin and its buttons.
-const OwnerAdminText = "Only the FFC owner (or an admin of the main server) can use /admin."
+const OwnerAdminText = "Only " + DefaultOwnerContactName + " can use `/admin`."
 
 // ModRoleOwnerText (batch 54): the refusal of a mod_role (or old head_mod_role) change by anyone but the owner.
-const ModRoleOwnerText = "Only @totomam can change who is a mod."
+const ModRoleOwnerText = "Only " + DefaultOwnerContactName + " can change who is a mod."
 
 // adminMovedText (batch 54): the answer to an old /admin path of a tool that moved to /mod ("" = not moved).
 func adminMovedText(d discordgo.ApplicationCommandInteractionData) string {

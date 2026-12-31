@@ -51,7 +51,7 @@ func TestBatch31PromptsUpdatedInPlacePostgres(t *testing.T) {
 	}
 	// Pressed again (an old copy of the prompt): told it is decided.
 	b.onInteraction(b.s, b31Prompt(testMain, member("222"), "rep:31:mods"))
-	if out := sentText(fd.take()); !strings.Contains(out, "already final") {
+	if out := sentText(fd.take()); !strings.Contains(out, "The mods have this match now.") {
 		t.Fatal(out)
 	}
 

@@ -19,9 +19,6 @@ import (
 // deleted players are left out (boardShown, like the leaderboard); a server whose weekly post shows only its own
 // members gets only its members' highlights.
 
-// HighlightsWindow: what "this week" covers (outside the DST weeks; WeekBefore is used for the post).
-const HighlightsWindow = 7 * 24 * time.Hour
-
 // WeekBefore: the same local clock time 7 days before now in loc (DST audit 2026-12-15). now-168 h is an hour off in
 // the week of a DST change: the weekly post's window then overlapped the previous one by an hour (spring) or left an
 // hour out (fall). nil loc = 168 h.
@@ -56,7 +53,8 @@ const highlightsMaxNames = 15
 type WeekStats struct {
 	Active        string // most matches (ties: lower id)
 	ActiveN       int
-	UpsetW        string // the biggest upset's winner and loser, and the rating gap
+	ActiveTied    []string // everybody with ActiveN matches, when that is more than one player
+	UpsetW        string   // the biggest upset's winner and loser, and the rating gap
 	UpsetL        string
 	UpsetGap      int
 	Streak        string // longest win streak in the week (2+)
@@ -116,6 +114,15 @@ func WeeklyStats(ms []*Match, newPlayers []string, badges []Achievement, keep fu
 			w.Active, w.ActiveN = id, n
 		}
 	}
+	for id, n := range count {
+		if n == w.ActiveN {
+			w.ActiveTied = append(w.ActiveTied, id)
+		}
+	}
+	sort.Strings(w.ActiveTied)
+	if len(w.ActiveTied) < 2 {
+		w.ActiveTied = nil
+	}
 	if w.StreakN < 2 {
 		w.Streak, w.StreakN = "", 0
 	}
@@ -128,7 +135,7 @@ func WeeklyStats(ms []*Match, newPlayers []string, badges []Achievement, keep fu
 	}
 	w.NewBadges = map[string][]string{}
 	for _, a := range badges {
-		if !keep(a.DiscordID) {
+		if !keep(a.DiscordID) || a.Badge == BadgeFirstLink { // the New players line says it already
 			continue
 		}
 		if _, ok := w.NewBadges[a.DiscordID]; !ok {
@@ -148,7 +155,9 @@ func HighlightsEmbedNames(w WeekStats, who func(id string) string) *discordgo.Me
 	mention := who
 	mentionList := func(ids []string) string { return nameList(ids, who) }
 	var lines []string
-	if w.ActiveN > 0 {
+	if len(w.ActiveTied) > 1 {
+		lines = append(lines, fmt.Sprintf("**Most active:** %s · %s each", mentionList(w.ActiveTied), plural(w.ActiveN, "match", "matches")))
+	} else if w.ActiveN > 0 {
 		lines = append(lines, fmt.Sprintf("**Most active:** %s · %s", mention(w.Active), plural(w.ActiveN, "match", "matches")))
 	}
 	if w.UpsetGap > 0 {

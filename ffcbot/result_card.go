@@ -64,6 +64,11 @@ func ResultCard(m *Match, nameA, nameB string) *discordgo.MessageEmbed {
 	} else {
 		line, banner = fmt.Sprintf("%s won **%d–%d** vs %s%s", nw, ww, lw, nl, draws), "card_win"
 	}
+	if !exactScore(m) { // "won 1–0" would be a score nobody gave
+		if line = nw + " won vs " + nl; ww == lw {
+			line = nA + " drew vs " + nB
+		}
+	}
 	// Batch 53 (wording audit W29): the match number is in the head line above the card, not twice.
 	title := "Result"
 	tierTitle := ""
@@ -101,6 +106,16 @@ func ResultCard(m *Match, nameA, nameB string) *discordgo.MessageEmbed {
 		e.Thumbnail = &discordgo.MessageEmbedThumbnail{URL: u}
 	}
 	return e
+}
+
+// exactScore: the final score of m is more than who won. The players' and mods' "won" is saved as 1–0.
+func exactScore(m *Match) bool {
+	r := m.Report
+	if !onlyWinner(m, r.Outcome) || r.FinalBy == FinalByModded || r.FinalBy == FinalByServer {
+		return true
+	}
+	claim, guess, ok := ServerClaim(m, "")
+	return ok && !guess && SameScore(claim, r.Outcome)
 }
 
 // ratingMove: "↑12" / "↓12" (the game's up/down icons when uploaded) / "±0".

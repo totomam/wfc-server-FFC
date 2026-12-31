@@ -42,17 +42,12 @@ func friendCodeFor(pid uint32, gameID string) string {
 // otherVersionCode: for a profile whose own friend code is code, the code a player of the other version adds,
 // and that version's name ("", "" when the code matches neither version, e.g. an unexpected game).
 func otherVersionCode(pid uint32, code string) (other, version string) {
-	own := strings.Map(func(r rune) rune {
-		if r >= '0' && r <= '9' {
-			return r
-		}
-		return -1
-	}, code)
+	own := fcDigits(code)
 	switch own {
 	case friendCodeFor(pid, gameEnglish):
 		return friendCodeFor(pid, gameJapanese), "Japanese"
 	case friendCodeFor(pid, gameJapanese):
-		return friendCodeFor(pid, gameEnglish), "English"
+		return friendCodeFor(pid, gameEnglish), "US"
 	}
 	return "", ""
 }
@@ -120,7 +115,7 @@ func profilesFor(viewer, ps []Profile) []Profile {
 
 // CrossCodeText renders /crosscode: each linked game's friend code in the OTHER version's format, labelled by
 // which version's friends it is for. Works both ways (a US player sees a Japanese-version code; a JP player
-// sees an English-version code).
+// sees a US one).
 func CrossCodeText(ps []Profile) (string, bool) {
 	if len(ps) == 0 {
 		return "No game linked yet. Use `/link` with your friend code first.", false
@@ -128,15 +123,18 @@ func CrossCodeText(ps []Profile) (string, bool) {
 	var lines []string
 	for _, p := range ps {
 		other, version := otherVersionCode(p.ProfileID, p.FriendCode)
+		if p.Game == gameJapanese && other != "" { // the code can be the same in both versions
+			version = "US"
+		}
 		if other == "" {
 			continue
 		}
-		lines = append(lines, fmt.Sprintf("**%s** — give this to %s-version friends: `%s`", escapeName(p.Name), version, fmtFC(other)))
+		lines = append(lines, fmt.Sprintf("**%s**: friends with the %s game add `%s`", escapeName(p.Name), version, fmtFC(other)))
 	}
 	if len(lines) == 0 {
-		return "No cross-region code is available for your game(s).", false
+		return "The bot has no code for the other version of your game. Ask a mod.", false
 	}
-	return strings.Join(lines, "\n") + "\n-# Your friend adds this; they give you theirs the same way. You battle through the server.", true
+	return strings.Join(lines, "\n") + "\n-# You must add each other: they run `/crosscode` too and give you their code.", true
 }
 
 // cmdCrossCode answers /crosscode. It refuses while the server relay is off, so cross-region friends are never
@@ -152,7 +150,7 @@ func (b *Bot) cmdCrossCode(i *discordgo.InteractionCreate) {
 		return
 	}
 	if !on {
-		b.replyPrivateAfterPublicDefer(i, "Cross-region play isn't switched on yet. Once it is, this will show the friend code to give players on the other game version.")
+		b.replyPrivateAfterPublicDefer(i, "Battles between the US and the Japanese game are switched off right now.")
 		return
 	}
 	ps, err := b.api.Profiles(ctx, user)
@@ -161,6 +159,9 @@ func (b *Bot) cmdCrossCode(i *discordgo.InteractionCreate) {
 		return
 	}
 	text, ok := CrossCodeText(ps)
+	if len(ps) == 0 {
+		text += "\nNot linked? This page makes the code too: <" + strings.TrimSuffix(b.cfg().Restore(), "/restore_fc") + "/crossplay>"
+	}
 	if !ok {
 		b.replyPrivateAfterPublicDefer(i, text)
 		return

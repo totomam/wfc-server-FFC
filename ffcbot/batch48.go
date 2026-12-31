@@ -141,11 +141,11 @@ func SamePersonReply(a, b string, mark, changed bool) string {
 	switch {
 	case mark && changed:
 		// Batch 55 (U16, wording audit M43): a button instead of the typed cancel-pair (SamePersonButtons).
-		return fmt.Sprintf("%s and %s are marked as one player: their matches won't be rated.\nTheir past matches stay rated. To cancel the last 7 days of them, select **Cancel their recent matches**.", mention(a), mention(b))
+		return fmt.Sprintf("%s and %s are marked as one player: their matches won't be rated.\nTheir past matches stay rated. To cancel the last 7 days of them, select **Cancel their recent matches**. "+UndoHint, mention(a), mention(b))
 	case mark:
 		return fmt.Sprintf("%s and %s were already marked.", mention(a), mention(b))
 	case changed:
-		return fmt.Sprintf("%s and %s are no longer marked as one player.", mention(a), mention(b))
+		return fmt.Sprintf("%s and %s are no longer marked as one player.\n"+UndoHint, mention(a), mention(b))
 	}
 	return fmt.Sprintf("%s and %s weren't marked.", mention(a), mention(b))
 }
@@ -353,7 +353,7 @@ func (b *Bot) applyVoidPair(mod, guildID string, head bool, pa, pb string) strin
 	}
 	b.mu.Unlock()
 	if len(done) == 0 {
-		return "Someone changed those matches just now, so nothing happened. Run the command again."
+		return "Someone changed those matches just now, so nothing happened. Try again."
 	}
 	b.rerenderLater("void-pair", ids)
 	var target []string
@@ -364,7 +364,7 @@ func (b *Bot) applyVoidPair(mod, guildID string, head bool, pa, pb string) strin
 		Before: before, After: after}, // batch 57 (M29, M25)
 		iconPrefix("ui_cross")+fmt.Sprintf("%s cancelled %s of %s and %s in %s: %s.", mention(mod), plural(len(done), "match", "matches"),
 			mention(pa), mention(pb), b.serverLabel(guildID), strings.Join(done, " ")))
-	return fmt.Sprintf("Cancelled %s; ratings recalculated.", plural(len(done), "match", "matches")) + skippedLine(skipped)
+	return fmt.Sprintf("Cancelled %s; ratings recalculated.", plural(len(done), "match", "matches")) + skippedLine(skipped) + "\n" + UndoHint
 }
 
 // skippedLine (batch 52, batch 51's open item): the matches void-pair left alone (changed meanwhile, or the save

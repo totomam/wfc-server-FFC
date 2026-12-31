@@ -40,7 +40,6 @@ const (
 	ProvisionalN     = 10
 	PairDailyRated   = 3  // pair counter cap per server day (serverday.go; batch 47: comebacks lower it, paircap47.go)
 	PlayerDailyRated = 20 // rated sessions per player per server day (all opponents)
-	LeaderboardMinN  = 5  // legacy (batch 42: the board needs an established player, rules42.go)
 	ActiveWindow     = 30 * 24 * time.Hour
 )
 

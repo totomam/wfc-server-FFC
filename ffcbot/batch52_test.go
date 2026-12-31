@@ -192,7 +192,7 @@ func TestBatch52RestoreListCut(t *testing.T) {
 			Candidates: []RestoreCandidate{{ThrowawayProfileID: 1}, {ThrowawayProfileID: 2}, {ThrowawayProfileID: 3}}})
 	}
 	s := RestoreReviewsText(many)
-	if utf8.RuneCountInString(s) > 1900 || !strings.Contains(s, "• Resolve:") || !strings.Contains(s, "more (resolve the newest first)") ||
+	if utf8.RuneCountInString(s) > 1900 || !strings.Contains(s, "• Give the code back:") || !strings.Contains(s, "more (decide the newest first)") ||
 		!strings.Contains(s, "**R-1**") || strings.Contains(s, "**R-25**") {
 		t.Fatal(utf8.RuneCountInString(s), s)
 	}

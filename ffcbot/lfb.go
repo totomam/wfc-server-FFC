@@ -70,7 +70,7 @@ func LFBBoardTextBusy(es []LFBEntry, names map[string]string, online int, busy s
 		sb.WriteString("Online count unavailable right now\n")
 	}
 	if len(es) == 0 {
-		sb.WriteString("Nobody is looking. Select **I want to battle** to be the first!\n")
+		sb.WriteString("Nobody is looking. Select **I want to battle** to be the first!\n" + battleBotLine + "\n")
 		if l := LFBBusyLine(busy); l != "" {
 			sb.WriteString(l + "\n")
 		}
@@ -90,13 +90,19 @@ func LFBBoardTextBusy(es []LFBEntry, names map[string]string, online int, busy s
 	return truncRunes(sb.String(), lfbBoardMax)
 }
 
-// lfbFooter: the board's last line (batch 20).
+// battleBotCodes: the computer opponent on the game server: its friend code for each version of the game.
+const battleBotCodes = "`336006 449089` (Japanese game: `477740 369857`)"
+
+const battleBotLine = "Nobody around? " + battleBotText
+
+// lfbFooter: the board's last line (batch 20). Adding only one way does nothing in the game, and the other player isn't told.
 func lfbFooter() string {
-	return "-# Add a friend code in the game, then battle online. More: " + HelpRef(HelpFinding)
+	return "-# You must both add each other's friend code. Easiest: **Challenge someone looking…** gives you both the codes. More: " + HelpRef(HelpFinding)
 }
 
 // LFBLine: one board line: "• **Nate** · `999100 000123` · wants: A tier · since <t:…:R>" (name = the display
-// name in that server; "wants" only when they picked a tier).
+// name in that server; "wants" only when they picked a tier). Each version of the game refuses the other's codes, so the line
+// has both, the player's own first.
 func LFBLine(e LFBEntry, display string) string {
 	name := escapeName(display)
 	if ign := strings.TrimSpace(e.Name); ign != "" && !strings.EqualFold(ign, strings.TrimSpace(display)) {
@@ -107,8 +113,14 @@ func LFBLine(e LFBEntry, display string) string {
 		wants = " · wants: " + escapeName(e.Tier)
 	}
 	code := "`" + fmtFC(e.FriendCode) + "`"
-	if pid, g := codeVersion(e.FriendCode); g == gameJapanese { // batch 152: the US game refuses that code
+	switch pid, g := codeVersion(e.FriendCode); g {
+	case gameJapanese:
 		code += " (Japanese game; US game: `" + fmtFC(friendCodeFor(pid, gameEnglish)) + "`)"
+	case gameEnglish:
+		code += " (US game; Japanese game: `" + fmtFC(friendCodeFor(pid, gameJapanese)) + "`)"
+	}
+	if e.Ranked {
+		code += " · Ranked"
 	}
 	return fmt.Sprintf("• **%s** · %s%s · since %s\n", name, code, wants, ts(e.Since, "R"))
 }
@@ -374,7 +386,7 @@ func (b *Bot) lfbSetup(g *GuildConfig, ch string) string {
 	line := "Looking-for-battle board: <#" + ch + ">"
 	if b.cfg().LFBPings(g) {
 		if role := b.lfbRole(ctx, g.GuildID, true); role != "" {
-			line += " · pings <@&" + role + "> (opt-in with **Battle pings**, at most every 15 minutes; I need **Mention All Roles** there)"
+			line += " · pings <@&" + role + "> at most every 15 minutes (players turn it on with **Battle pings**). No ping arrives? Give me **Mention @everyone, @here, and All Roles** there"
 		} else {
 			line += " · pings: couldn't create the \"" + escapeName(b.cfg().LFBPingRole()) + "\" role (I need Manage Roles)"
 		}
@@ -397,24 +409,40 @@ func (b *Bot) lfbRole(ctx context.Context, guildID string, create bool) string {
 		log.Printf("lfb roles in %s: %v", guildID, err)
 		return ""
 	}
-	stored, _ := b.store.Meta(ctx, "lfb_role:"+guildID)
-	name := b.cfg().LFBPingRole()
-	byName := ""
-	for _, r := range roles {
-		if r.ID == stored && stored != "" {
-			return stored
-		}
-		if r.Name == name && byName == "" && !r.Managed && r.Permissions == 0 { // batch 168: only a plain role, everybody can get it
-			byName = r.ID
+	everyone := int64(0) // the @everyone role has the server's id
+	if r := roleByID(roles, guildID); r != nil {
+		everyone = r.Permissions
+	}
+	// The bot made this role without naming permissions until batch 197, so Discord gave it a copy of those of @everyone.
+	plain := func(r *discordgo.Role) {
+		if none := int64(0); create && r.Permissions != 0 && r.Permissions&^everyone == 0 {
+			if _, err := b.s.GuildRoleEdit(guildID, r.ID, &discordgo.RoleParams{Permissions: &none}); err != nil {
+				log.Printf("lfb ping role permissions in %s: %v", guildID, err)
+			}
 		}
 	}
-	id := byName
-	if id == "" {
+	stored, _ := b.store.Meta(ctx, "lfb_role:"+guildID)
+	name := b.cfg().LFBPingRole()
+	var byName *discordgo.Role
+	for _, r := range roles {
+		if r.ID == stored && stored != "" {
+			plain(r)
+			return stored
+		}
+		if r.Name == name && byName == nil && !r.Managed && r.Permissions&^everyone == 0 { // batch 168: only a plain role, everybody can get it
+			byName = r
+		}
+	}
+	id := ""
+	if byName != nil {
+		id = byName.ID
+		plain(byName)
+	} else {
 		if !create {
 			return ""
 		}
-		hoist, mentionable := false, false
-		r, err := b.s.GuildRoleCreate(guildID, &discordgo.RoleParams{Name: name, Hoist: &hoist, Mentionable: &mentionable})
+		no, none := false, int64(0)
+		r, err := b.s.GuildRoleCreate(guildID, &discordgo.RoleParams{Name: name, Hoist: &no, Mentionable: &no, Permissions: &none})
 		if err != nil {
 			log.Printf("lfb ping role in %s: %v", guildID, err)
 			return ""
@@ -423,6 +451,18 @@ func (b *Bot) lfbRole(ctx context.Context, guildID string, create bool) string {
 	}
 	_ = b.store.SetMeta(ctx, "lfb_role:"+guildID, id)
 	return id
+}
+
+// dropPingRoles takes the battle-ping role from user in every server (Delete my data, a moved account).
+func (b *Bot) dropPingRoles(ctx context.Context, user string) {
+	if b.store == nil {
+		return
+	}
+	for _, g := range b.guildList() {
+		if role, _ := b.store.Meta(ctx, "lfb_role:"+g.GuildID); role != "" {
+			_ = b.s.GuildMemberRoleRemove(g.GuildID, user, role)
+		}
+	}
 }
 
 // lfbPing: someone started looking: one ping per server that pings, has the role and hasn't pinged in LFBPingEvery.
@@ -498,7 +538,7 @@ func (b *Bot) onLFBButton(i *discordgo.InteractionCreate, g *GuildConfig, id str
 		}
 		switch len(ps) {
 		case 0:
-			b.editReply(i, "Link your game first ("+linkWhere(g)+"), then select **I want to battle** again.")
+			b.editReplyComps(i, LinkFirstText("select **I want to battle** again"), linkFirstButtons())
 		case 1:
 			text, cur := b.lfbTierPrompt(ctx, user)
 			b.editReplyComps(i, text, LFBTierSelect(FormatTiers, ps[0].ProfileID, cur)) // batch 22: the tier first
@@ -533,7 +573,13 @@ func (b *Bot) onLFBButton(i *discordgo.InteractionCreate, g *GuildConfig, id str
 			}
 		}
 		b.editReplyComps(i, "That game isn't linked to you any more.", []discordgo.MessageComponent{})
-	case "off":
+	case "off", "off:here":
+		answer := func(text string) { b.replyEphemeral(i, text) }
+		if strings.HasSuffix(id, ":here") { // on the private "You're on the board" card, which isn't true any more after it
+			answer = func(text string) {
+				_ = b.respondPrivate(i, &discordgo.InteractionResponseData{Content: text, Components: []discordgo.MessageComponent{}})
+			}
+		}
 		ctx, cancel := b.ctx()
 		defer cancel()
 		gone, err := b.store.RemoveLFBSince(ctx, user)
@@ -541,11 +587,11 @@ func (b *Bot) onLFBButton(i *discordgo.InteractionCreate, g *GuildConfig, id str
 		case err != nil:
 			b.replyEphemeral(i, "Couldn't save that. Try again.")
 		case len(gone) == 0:
-			b.replyEphemeral(i, "You weren't on the board.")
+			answer("You weren't on the board.")
 		default:
 			b.eventData(ctx, EventLFBStopped, 0, "", map[string]any{"wait_min": waitMinutes(gone[0], b.now())}) // batch 38
 			b.lfbDirty()
-			b.replyEphemeral(i, "You're off the board. Thanks!")
+			answer("You're off the board. Thanks!")
 		}
 	case "ping": // batch 56 (U28): the answer says on or off, with the way back (players56.go)
 		b.defer_(i, true)
@@ -563,11 +609,11 @@ func (b *Bot) lfbTierPrompt(ctx context.Context, user string) (string, string) {
 				if e.Tier != "" {
 					wants = escapeName(e.Tier)
 				}
-				return "You're on the board (" + wants + "). Pick a tier to change it, or select **Stop looking**.", e.Tier
+				return "You're on the board (" + wants + "). Pick a tier to change it, or select **Stop looking** on the board.", e.Tier
 			}
 		}
 	}
-	return "Which tier do you want to play?", ""
+	return "Which tier do you want to play? A tier says how strong the vivosaurs are. Not sure? Pick **Any tier**.", ""
 }
 
 // onLFBTier: lfb:tier:<profile>, a tier picked. "Other…" opens the form (a modal must be the first answer).
@@ -676,7 +722,7 @@ func (b *Bot) lfbAdd(ctx context.Context, user string, p Profile, tier string) s
 	if m, until, ok, err := b.store.LFBStay(ctx, user, now); err == nil && ok && until.Sub(now) > LFBFor+time.Minute {
 		stay = fmt.Sprintf("for %s, until %s", stayWords(m), ts(until, "t"))
 	}
-	text := iconPrefix("ui_check") + fmt.Sprintf("You're on the board with **%s** (`%s`%s) %s.\nStay longer? Pick below. Done early? Select **Stop looking**. Your next battle also takes you off.",
+	text := iconPrefix("ui_check") + fmt.Sprintf("You're on the board with **%s** (`%s`%s) %s.\nStay longer? Pick below. Done early? Select **Stop looking**. A battle with another linked player also takes you off.",
 		escapeName(p.Name), fmtFC(p.FriendCode), wants, stay)
 	if broken {
 		text += "\n" + PingsBrokenText // batch 60 (W76)

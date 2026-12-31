@@ -36,13 +36,14 @@ func (v Vivosaur) SuperEvolution() bool { return v.Form != "base" }
 
 // Roster: the roster in file order, with a lookup by short or long name (lower case).
 type Roster struct {
-	List   []Vivosaur
-	byName map[string]int // lower(short or long) -> index in List
+	List    []Vivosaur
+	byName  map[string]int // lower(short or long) -> index in List
+	byLoose map[string]int // looseVivoName(short or long) -> index in List, -1 when two vivosaurs share it
 }
 
 // ParseRoster reads the TSV; names must be plain (SanitizeVivoName), rows unique, names unique across both columns.
 func ParseRoster(tsv string) (*Roster, error) {
-	r := &Roster{byName: map[string]int{}}
+	r := &Roster{byName: map[string]int{}, byLoose: map[string]int{}}
 	rows := map[int]bool{}
 	lines := strings.Split(strings.TrimRight(strings.ReplaceAll(tsv, "\r\n", "\n"), "\n"), "\n")
 	if len(lines) < 2 || lines[0] != "id\tshort name\tlong name\ttier\tform\trow" {
@@ -77,19 +78,34 @@ func ParseRoster(tsv string) (*Roster, error) {
 				return nil, fmt.Errorf("roster line %d: name %q twice", n+2, name)
 			}
 			r.byName[strings.ToLower(name)] = k
+			loose := looseVivoName(name)
+			if j, ok := r.byLoose[loose]; ok && j != k {
+				r.byLoose[loose] = -1
+			} else {
+				r.byLoose[loose] = k
+			}
 		}
 		r.List = append(r.List, v)
 	}
 	return r, nil
 }
 
-// Lookup: the vivosaur whose short or long name is name (ignoring case and spacing).
+// looseVivoName: name in lower case without spaces and hyphens, so "trex" and "t rex" find T-Rex.
+func looseVivoName(name string) string {
+	return strings.NewReplacer("-", "", " ", "").Replace(strings.ToLower(name))
+}
+
+// Lookup: the vivosaur whose short or long name is name (ignoring case, spaces and hyphens).
 func (r *Roster) Lookup(name string) (Vivosaur, bool) {
 	if r == nil {
 		return Vivosaur{}, false
 	}
-	k, ok := r.byName[strings.ToLower(SanitizeVivoName(name))]
+	name = SanitizeVivoName(name)
+	k, ok := r.byName[strings.ToLower(name)]
 	if !ok {
+		k, ok = r.byLoose[looseVivoName(name)]
+	}
+	if !ok || k < 0 {
 		return Vivosaur{}, false
 	}
 	return r.List[k], true

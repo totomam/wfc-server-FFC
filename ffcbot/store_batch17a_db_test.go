@@ -183,7 +183,7 @@ func TestCapWarningsPostgres(t *testing.T) {
 	}
 	if b.dayIsToday(now) {
 		b.onInteraction(b.s, slash(testMain, member("111"), "profile"))
-		if out := sentText(fd.take()); !strings.Contains(out, "Rated matches left today: 17") || !strings.Contains(out, "Limit reached vs") {
+		if out := sentText(fd.take()); !strings.Contains(out, "Rated matches left today: 17") || !strings.Contains(out, "Rating limit reached vs") {
 			t.Fatal(out)
 		}
 	}
@@ -241,7 +241,7 @@ func TestLeaderboardButtonsPostgres(t *testing.T) {
 		t.Fatal(sentText(calls))
 	}
 	b.onInteraction(b.s, selectMenu(testMain, member("p34"), "ux:lbs:g:p34", false, SortActive))
-	if out := sentText(fd.take()); !strings.Contains(out, "most matches in 30 days") || !strings.Contains(out, `1. \\(left the server\\) · 125 matches · 555`) {
+	if out := sentText(fd.take()); !strings.Contains(out, "most matches in 30 days") || !strings.Contains(out, `1. \\(left the server\\) · 125 matches · rating 555`) {
 		t.Fatal(out)
 	}
 	if lv, err := s.LevelsNow(ctx, 1); err != nil || lv == nil {

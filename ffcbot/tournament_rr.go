@@ -97,12 +97,12 @@ func AdvanceRoundRobin(ms []*TMatch, round int, dropped map[string]bool, active 
 	}
 }
 
-// RoundRobinStandings: points, then head-to-head among the players tied on points, then game difference, then Elo,
-// then id.
+// RoundRobinStandings: points, then head-to-head among the players tied on points, then game difference, then rating,
+// then seed.
 func RoundRobinStandings(players []string, rating map[string]float64, ms []*TMatch) []Standing {
 	st := map[string]*Standing{}
-	for _, p := range players {
-		st[p] = &Standing{ID: p, Rating: rating[p]}
+	for k, p := range players {
+		st[p] = &Standing{ID: p, Rating: rating[p], Seed: k + 1}
 	}
 	var decided []*TMatch
 	for _, m := range ms {
@@ -161,6 +161,9 @@ func RoundRobinStandings(players []string, rating map[string]float64, ms []*TMat
 		}
 		if a.Rating != b.Rating {
 			return a.Rating > b.Rating
+		}
+		if a.Seed != b.Seed {
+			return a.Seed < b.Seed
 		}
 		return a.ID < b.ID
 	})

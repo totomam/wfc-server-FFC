@@ -425,7 +425,7 @@ func TestTransferConfirmPostgres(t *testing.T) {
 	}
 	// Onto an account that already has matches: no simple undo.
 	b.onInteraction(b.s, slash(testMain, mod, "mod", groupOpt("bot", subOpt("transfer", userOpt("old", "222"), userOpt("new", "333")))))
-	if out := sentText(fd.take()); !strings.Contains(out, "already has profiles or matches") {
+	if out := sentText(fd.take()); !strings.Contains(out, "already has games or matches") {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, button(testMain, mod, transferPrefix+"222:333:"+testMod))

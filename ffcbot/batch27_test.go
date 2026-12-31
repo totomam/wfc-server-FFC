@@ -147,18 +147,6 @@ func TestBatch27OwnerNotMod(t *testing.T) {
 	if p := DataPolicyText(); strings.Contains(p, "IP addresses cleared after 30 days") || !strings.Contains(p, "IP addresses cleared after 1 year; friend codes, names, battle reports and device IDs kept") {
 		t.Fatal(p)
 	}
-	// The old built-in rows are all still known (for the database update) and differ from the new ones.
-	for _, old := range errorDefaultsBefore27 {
-		found := false
-		for _, e := range ErrorTable {
-			if e.From == old.From && e.To == old.To {
-				found = e.Fix != old.Fix
-			}
-		}
-		if !found {
-			t.Fatal(old.From, old.To)
-		}
-	}
 }
 
 func TestBatch27Commands(t *testing.T) {

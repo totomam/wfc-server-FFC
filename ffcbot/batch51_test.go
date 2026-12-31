@@ -48,7 +48,7 @@ func TestBatch51BracketKeepsActiveRound(t *testing.T) {
 		if (n <= 32 && shownPlain != playable) || (n > 32 && (shownPlain == 0 || !strings.Contains(plain, "more"))) {
 			t.Fatalf("%d players: %d of %d playable sets in the plain lines:\n%s", n, shownPlain, playable, plain)
 		}
-		txt := withProgress(TournamentGridText(tr, ms, nil, names), ProgressLine(tr, ms))
+		txt := withProgress(TournamentGrid(tr, ms, nil, names, 1890-len(tournamentHead(tr))), ProgressLine(tr, ms))
 		if len([]rune(txt)) > 2000 || strings.Count(txt, "```") != 2 || !strings.HasSuffix(txt, "```") {
 			t.Fatal(n, len(txt), txt)
 		}
@@ -73,7 +73,7 @@ func TestBatch51BracketKeepsActiveRound(t *testing.T) {
 	seeds := players(32)
 	ms := NewDoubleElim(32, false)
 	playDE(t, ms, seeds, nil, func(m *TMatch) string { return m.A })
-	if txt := TournamentGridText(tr, ms, nil, nil); !strings.Contains(txt, "Grand final") || !strings.Contains(txt, "(earlier rounds cut)") {
+	if txt := TournamentGrid(tr, ms, nil, nil, 1890-len(tournamentHead(tr))); !strings.Contains(txt, "Grand final") || !strings.Contains(txt, "(earlier rounds cut)") {
 		t.Fatal(txt)
 	}
 	if txt := TournamentText(tr, ms, nil, nil); !strings.Contains(txt, "**Grand final**") || !strings.Contains(txt, "(earlier rounds cut)") || len(txt) > 2000 {

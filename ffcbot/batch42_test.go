@@ -108,13 +108,13 @@ func TestBatch42SameOriginTexts(t *testing.T) {
 	if CapText(CapOrigin) != "(not rated; a mod can tell you why)" {
 		t.Fatal(CapText(CapOrigin))
 	}
-	// The integrity summary counts them (a count only).
+	// The integrity summary counts them (by pair).
 	ms := []*Match{{ID: 1, A: "x", B: "y", SameOrigin: true, Report: Report{State: StateFinal}}, {ID: 2, A: "x", B: "z", Report: Report{State: StatePending}},
 		{ID: 3, A: "x", B: "y", SameOrigin: true, Report: Report{State: StateSkipped}}}
 	r := Integrity(ms, IntegritySummary{}.Thresholds())
-	if r.SameOrigin != 1 || !strings.Contains(integrityCounts(r), "1 match between players on one console or home Wi-Fi") ||
-		!strings.Contains(IntegrityText(r, IntegritySummary{}.Thresholds(), t0, t0), "**Same console or home Wi-Fi:** 1 match") {
-		t.Fatalf("%+v %s", r, integrityCounts(r))
+	if len(r.SameOrigin) != 1 || r.SameOrigin[0] != (IntegrityRow{A: "x", B: "y", N: 1, Of: 1}) ||
+		!strings.Contains(IntegrityText(r, IntegritySummary{}.Thresholds(), t0, t0), "<@x> & <@y>: 1 match") {
+		t.Fatalf("%+v", r)
 	}
 }
 
@@ -175,7 +175,7 @@ func TestBatch42WeeklyCapNote(t *testing.T) {
 	if n := CapNote(a, b, "y", func(string) string { return "" }); !strings.Contains(n, "Rating limit for you two this week") {
 		t.Fatal(n)
 	}
-	if s := CapsLeftText(a, func(id string) string { return map[string]string{"y": "Tyra"}[id] }); !strings.Contains(s, "Limit reached vs Tyra") {
+	if s := CapsLeftText(a, func(id string) string { return map[string]string{"y": "Tyra"}[id] }); !strings.Contains(s, "Rating limit reached vs Tyra") {
 		t.Fatal(s)
 	}
 	a.WeekCap = 0

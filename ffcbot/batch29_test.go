@@ -137,7 +137,7 @@ func TestBatch29PlayerCommands(t *testing.T) {
 // panel when the line changes; the Leaderboard button answers privately.
 func TestBatch29Panel(t *testing.T) {
 	m := PanelMessage("3 online · 1 battling")
-	if !strings.HasPrefix(m.Embeds[0].Description, "**3 online · 1 battling**\n1. Select **Link my game**") {
+	if !strings.HasPrefix(m.Embeds[0].Description, "**3 online · 1 battling**\n1. Connect the game to our server once") {
 		t.Fatal(m.Embeds[0].Description)
 	}
 	raw, _ := json.Marshal(m)
@@ -213,8 +213,8 @@ func TestBatch29Layout(t *testing.T) {
 		}
 	}
 	txt := ConsolidatePreviewText(map[string]string{"links_channel": "L", "battle_channel": "B", "status_channel": "ST"})
-	for _, w := range []string{"links, status, leaderboard → **#start-here**", "battle-reports, looking-for-battle, tournaments → **#battles**",
-		"mod-queue, mod-log, mod-dashboard → **#mod**", "<#B>, <#L>, <#ST>", "I never delete channels", "Select **Move**"} {
+	for _, w := range []string{"**#start-here**: the Get-started panel", "**#battles**: battle reports, link announcements",
+		"**#mod**: notes for mods", "<#B>, <#L>, <#ST>", "I never delete channels", "Select **Move**"} {
 		if !strings.Contains(txt, w) {
 			t.Fatal(w, txt)
 		}

@@ -104,7 +104,7 @@ func ResultPickerTier(m *Match, tier string) (string, []discordgo.MessageCompone
 	case known: // batch 177: nothing to pick
 		text += "Tier: **" + TierName(tier) + "** (from the teams)"
 	case tier == "":
-		text += "Tier: none (pick one below if you played a tier)"
+		text += "Tier: none yet (the teams set it; no teams seen? Pick one below)"
 	case tier == m.BoardTier:
 		text += "Tier: **" + tier + "** (from the board)"
 	default:
@@ -140,10 +140,19 @@ func ResultPickerFor(m *Match, side, tier, otherName string) (string, []discordg
 	if other == ClaimNone || other == mine || m.TID != 0 {
 		return serverCard(m, side, tier, text, comps, false) // batch 172
 	}
-	head := "**" + otherName + " says: " + saysText(side, other) + ".**\nRight? Select **That's right**. If not, pick who won."
+	head := "**" + otherName + " says: " + answerSays(side, other) + ".**\nRight? Select **That's right**. If not, pick who won."
 	agree := discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.Button{Label: "That's right", Style: discordgo.SuccessButton,
 		CustomID: uxPrefix + "q:" + strconv.FormatInt(m.ID, 10) + ":" + pickAgree + ":" + tierCode(tier) + ":" + other}}}
 	return serverCard(m, side, tier, head+"\n"+strings.TrimPrefix(text, "**Who won?**\n"), append([]discordgo.MessageComponent{agree}, comps...), true)
+}
+
+// answerSays is saysText for a player's answer: without a score when it only says who won.
+func answerSays(side, claim string) string {
+	t := saysText(side, claim)
+	if sc, ok := ParseClaim(claim); !ok || sc.Total() != 1 {
+		return t
+	}
+	return strings.NewReplacer("you won 1–0", "you won", "you lost 0–1", "you lost", "a draw 0–0, 1 draw", "a draw").Replace(t)
 }
 
 // saysText: another player's claim as side reads it: "you won 3–1", "you lost 1–3", "a draw 2–2" (with draws and
@@ -172,9 +181,6 @@ func saysText(side, claim string) string {
 	}
 	return t
 }
-
-// countsButton: "Add battle counts" for match id (opens the score form), no tier.
-func countsButton(id int64) discordgo.MessageComponent { return countsButtonTier(id, "") }
 
 // countsButtonTier: "Add battle counts" for match id played in tier (batch 44).
 func countsButtonTier(id int64, tier string) discordgo.MessageComponent {
@@ -239,7 +245,7 @@ func (b *Bot) onQuickTier(i *discordgo.InteractionCreate, rest string) {
 		return
 	}
 	if !m.Report.Open() {
-		b.replyEphemeral(i, "This match is already final.")
+		b.replyEphemeral(i, ClosedText(m.Report))
 		return
 	}
 	text, comps := ResultPickerFor(m, side, tier, escapeName(b.quickName(i.GuildID, OtherPlayer(m, side))))
@@ -287,7 +293,7 @@ func (b *Bot) onQuickPick(i *discordgo.InteractionCreate, rest string) {
 		return
 	}
 	if !m.Report.Open() {
-		b.replyEphemeral(i, "This match is already final.")
+		b.replyEphemeral(i, ClosedText(m.Report))
 		return
 	}
 	mine := m.Report.ClaimA

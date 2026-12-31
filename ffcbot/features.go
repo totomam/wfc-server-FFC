@@ -388,10 +388,10 @@ func HelpRef(topic string) string {
 func HelpIndex(mods bool) string {
 	lines := []string{
 		"**How it works**",
-		"1. `/link` your game (once)",
-		"2. Battle a linked player online",
-		"3. Select **Report score**: who won?",
-		"4. The other player selects " + iconText("ui_check", "**Agree**"),
+		"1. Connect the game to our server once: **Connection help** below",
+		"2. Link your game: `/link`",
+		"3. Battle a linked player online",
+		"4. Both of you confirm the score on the bot's post",
 		"-# One **match** = every battle until one of you disconnects.", // batch 53 (wording audit W103)
 	}
 	if mods {
@@ -410,78 +410,71 @@ func HelpTopic(g *GuildConfig, topic string) string {
 	switch topic {
 	case HelpLinking:
 		return strings.Join([]string{"**Linking your game**",
-			"1. `/link` + your friend code (or **Link my game**)",
-			"2. Check the code and select **Confirm**",
-			"3. Add the code you get to your friend roster in the game",
+			"1. Never been online on this server? Connect once first: " + HelpRef(HelpConnection),
+			"2. `/link` + your friend code (or **Link my game**), then **Confirm**",
+			"3. Within 15 minutes, add the code you get to your friend roster in the game",
 			"4. Go online from the Wi-Fi menu. Linked within a minute!",
-			"• The code works for 15 minutes. You can link more than one game.",
+			"• You can link more than one game.",
 			"• `/code` shares your friend code. `/settings unlink` removes a game.",
 			"• Friend on the other version (US or Japanese)? Each of you runs `/crosscode` and gives the other that code."}, "\n") // batch 132
 	case HelpBattles:
-		return strings.Join([]string{"**Battles and reports**",
+		return strings.Join([]string{"**Battles: Ranked or Casual**",
 			"• Only **2+ minute** battles between **linked** players count.",
 			"• One **match** = every battle until one of you disconnects.",
 			"• Then a post appears in " + battleCh + ". It pings you only in your **home server** (where you linked; change it: `/settings home_server`).",
-			"1. Select **That's right** if it shows the server's score, else **Report score**.",
+			"1. After some minutes it shows the score the game server saw. Select **That's right**, or **Report score** if it's wrong or missing.",
 			"2. The other player selects " + iconText("ui_check", "**Agree**") + ". Done!",
-			"• **My matches** (on the Get started panel or your `/profile`) lists matches waiting for your score.", // batch 56 (W105)
-			"• Late or different scores: " + HelpRef(HelpDeadlines) + "."}, "\n")
+			"• **My matches** (on the Get started panel or your `/profile`) lists matches that wait for you.", // batch 56 (W105)
+			"• No answer, or a wrong score: " + HelpRef(HelpDeadlines) + "."}, "\n")
 	case HelpDeadlines:
 		return strings.Join([]string{"**Report deadlines**",
-			"• Only one of you reported? It becomes final after **24 h**.",
+			"• Only one of you answered? That score becomes final after **24 h**.",
 			"• Nobody reports within **24 h**? The match is dropped.",
-			"• Scores differ? You get **Fix mine** or **Send to mods**. Still different when time is up: a mod decides.",
-			"• The server saw every battle end in a knockout? Its score can become final. Wrong? **That's wrong** within **24 h**.", // batch 177
-			"• Playing on the modded ROM? The score fills in by itself. Wrong? Select **Score is wrong** within **24 h**."}, "\n")
+			"• You don't agree on the score? Select **Fix mine** or **Send to mods**. No agreement when time is up: a mod decides.",
+			"• The game server or the modded game set the final score, and it's wrong? Select **That's wrong** within **24 h**.",
+			"• Any other final score is wrong? Ask a mod."}, "\n")
 	case HelpRating:
-		// Batch 53 (wording audit W99-W101, W115): plain words; the limits on two lines.
-		return strings.Join([]string{"**Rating**",
-			"• One rating per Discord account, from **1000**. Same number of wins = a draw.",
-			fmt.Sprintf("• Vs the same player: **%d** rated a day, **%d** a week. Then only a draw, or a win by whoever won fewer of your matches, is rated.",
-				PairDailyRated, DefaultPairWeeklyRated), // batch 47
-			fmt.Sprintf("• Total: **%d** a day (%s).", PlayerDailyRated, DailyResetText(time.Now())), // batch 55 (U22): a Discord time
-			"• Same console or home Wi-Fi (siblings): not rated until a mod allows the pair.",        // batch 42
-			fmt.Sprintf("• Your first **%d** rated matches move it faster.", ProvisionalN),
-			fmt.Sprintf("• Leaderboard: after rated matches (%d+ min) vs **%d** different players; one every 30 days keeps you on.",
-				DefaultEstablishedMinMinutes, DefaultEstablishedOpponents),
-			"• The teams set the tier (or you do). Each has its own leaderboard (`/leaderboard tier:A`)."}, "\n") // batch 44
+		return ratingHelp(new(Config))
 	case HelpLevels:
 		return strings.Join([]string{"**Levels and seasons**",
 			fmt.Sprintf("• Earn XP: **36 XP** per hour you play (up to 4 h a day) and **%d XP** per rated match, win or lose.", XPMatch),
-			"• Your XP sets your **Level** (1–10) and its role.",
-			"• A season lasts 3 months. Then levels start again at 1; your rating stays.",
-			"• Badges (first match, win streaks, beating #1 and more) show on `/profile`."}, "\n")
+			fmt.Sprintf("• Your XP sets your **Level** (1–%d) and its role.", MaxRank),
+			"• A season lasts about 3 months (`/profile` shows when it ends). Then levels start again at 1; your rating stays.",
+			"• Badges on `/profile`: 1, 10, 50 and 100 matches, 5 wins in a row, 10 different opponents, beating #1, tournaments and more. Casual matches don't count for them."}, "\n")
 	case HelpFinding:
 		return strings.Join([]string{"**Finding a battle**",
-			"• Select **I want to battle** on the looking-for-battle board. Your friend code shows for 30 minutes (or 1 or 2 hours), or until you select **Stop looking** or play.",
-			"• Then pick a tier (or **Other…** to type one). Select **I want to battle** again to change it.",
+			"• No friend code needed: search in **Battle with Anyone** in the game.",
+			"• Select **I want to battle** on the looking-for-battle board. It lasts 30 minutes to 2 hours, or until you battle a linked player.",
+			"• Then pick a tier (or **Other…** to type one).",
 			"• **Battle pings**: get pinged when someone starts looking (at most every 15 minutes, where the server uses them).",
-			"• **Challenge** someone: Apps → **Challenge to a battle** on a member, the board or `/profile`. After a match: **Ask for a rematch**.",
-			"• `/code` posts your friend code so others can add you."}, "\n")
+			"• **Challenge** someone who is on the board or has battle pings on: Apps → **Challenge to a battle**. You both get the codes. After a match: **Ask for a rematch**.",
+			"• `/code` posts your friend code. Both of you must add each other's.",
+			"• Nobody around? " + battleBotText}, "\n")
 	case HelpTierList:
 		return strings.Join([]string{"**Vivosaurs and tier list**",
 			"• `/vivo`: stats, skills and tier for any vivosaur. Type its short or long name (T-Rex or Tyrannosaurus).",
-			"• On the card, select **Skills** or **More** (ability, super evolution, dex), or another rank or fossil. Only you see that.",
-			"• To show everyone another page, choose it with the command: `/vivo name:Gorgo page:Skills`.",
-			"• `/tierlist`: the mods' tier-list picture. For one vivosaur, use `/vivo`.",
-			"• Mods keep the tiers up to date."}, "\n")
+			"• On the card, select **Skills** or **More** (ability, super evolution, dex), or another rank or fossil. If you used the command, the card changes for everyone. On another player's card you get your own copy.",
+			"• To start on another page: `/vivo name:Gorgo page:Skills`.",
+			"• A tier says how strong a vivosaur is: S+ is the best, F the weakest. The mods set them.",
+			"• `/tierlist`: the mods' tier-list picture. For one vivosaur, use `/vivo`."}, "\n")
 	case HelpTournaments:
 		return strings.Join([]string{"**Tournaments**",
 			"• Join: **Sign up** on the post, or `/tournament join`. Link your game first.",
 			"• Leave: **Leave** on the post or `/tournament leave`, any time. After the start you lose your remaining sets.",
 			"• Your set gets a private thread. **My next set** on the post or `/tournament next-set`: who, friend code, deadline.", // batch 59 (P34)
-			"• Select **Ready** in time (if only your opponent is ready, you lose), then battle and report as usual.",
-			"• **Tournament news** on the post: a ping when sign-ups open (never a DM).", // batch 59 (P2)
+			"• Battle your opponent. The post shows the score or asks for it: confirm it, also if you're Casual.",
+			"• Your set has a time limit? Select **Ready** in time: if only your opponent is ready, you lose the set.",
+			"• **Tournament news** on the post: a ping when sign-ups open.", // batch 59 (P2)
 			"• Tournament matches **never** change your rating. `/tournament bracket` shows the bracket."}, "\n")
 	case HelpConnection, HelpDNS: // batch 29: /dns folded in; the owner's join instructions (dns.go), one home
 		return "**Connection help**\n" + DNSText("") + "\n" +
 			"Error code? `/help error:<code>` (or hold / right-click the message > Apps > **Explain FFC error**)."
 	case HelpData:
 		return strings.Join([]string{"**Your data**",
-			"• `/profile`: your card and matches (older ones too, not rated); **My matches** lists those waiting for your score. `/leaderboard`.",
+			"• `/profile`: your card and matches (older ones too, not rated); **My matches** lists those that wait for you. `/leaderboard`.",
 			"• `/profile player:@x`: their card and your record vs them.",
 			"• `/profile player:@x versus:@y`: x vs y.",
-			"• **My settings** on the panel (or `/settings`): hide from the leaderboards, home server, rank role (Bronze, Silver, Gold…), unlink a game.", // batch 56 (U1)
+			"• **My settings** on the panel (or `/settings`): leaderboards, home server, unlink a game.", // batch 56 (U1)
 			"• **Delete my data…** there unlinks your games and deletes your bot data.",
 			"• The bot never DMs you. What it keeps: " + HelpRef(HelpPolicy) + "."}, "\n")
 	case HelpPolicy:
@@ -490,7 +483,7 @@ func HelpTopic(g *GuildConfig, topic string) string {
 		// Batch 53 (wording audit W112; owner: no head mods): the buttons' real names; no "head mods".
 		return strings.Join([]string{"**For mods**",
 			"• Everything that needs you is on the Mod dashboard post in #mod. Its **How to mod** button explains each case; **Mod tools** opens each tool.", // batch 57 (M0)
-			"• Score disagreements, also a score a player says is wrong: select **Decide score**. The first mod to decide wins; another mod decides your own matches.",
+			"• A score two players don't agree on, or one a player says is wrong: select **Decide score**. The first mod to decide wins; another mod decides your own matches.",
 			"• `/mod match fix-score`, `cancel`, `enter`: fix a score, cancel a match, enter one the server missed. On a battle post: **Apps → " + FixMatchMenu + "**.", // batch 58 (M20)
 			"• `/mod restore`: lost friend codes; `check` lets a player prove which save is theirs.",
 			"• `/mod tournament`: run this server's tournament. `/mod rating`: siblings on one console or Wi-Fi, one player with two accounts, cancel a pair's matches.",
@@ -498,9 +491,25 @@ func HelpTopic(g *GuildConfig, topic string) string {
 				LookupMenuName + "**), the pairs list, the board.", // batch 57
 			// Batch 54: the bot tools are every mod's.
 			"• `/mod unlink-player`: unlink a player's game. `/mod bot transfer`: move their games to a new Discord account. `/mod bot`: stats, error texts. `/mod setup`: this server's channels.",
-			"• Every mod action goes to the mod log; most have **Undo** for 24 hours. Game server problems: ask @totomam."}, "\n")
+			"• Every mod action goes to the mod log; most have **Undo** for 24 hours. Problems with the game server: ask @totomam."}, "\n")
 	}
 	return ""
+}
+
+// ratingHelp: the Rating topic with the configured limits.
+func ratingHelp(cfg *Config) string {
+	r := cfg.RatingRules()
+	// Batch 53 (wording audit W99-W101, W115): plain words; the limits on two lines.
+	return strings.Join([]string{"**Rating**",
+		"• One rating per Discord account, from **1000**. Same number of wins = a draw.",
+		fmt.Sprintf("• Vs the same player: **%d** rated a day, **%d** a week. Then only a draw, or a win by whoever won fewer of your matches, is rated.",
+			PairDailyRated, r.PairWeekly), // batch 47
+		fmt.Sprintf("• Total: **%d** a day (%s).", PlayerDailyRated, DailyResetText(time.Now())), // batch 55 (U22): a Discord time
+		"• Same console or home Wi-Fi (siblings): not rated until a mod allows the pair.",        // batch 42
+		fmt.Sprintf("• Your first **%d** rated matches move it faster.", ProvisionalN),
+		fmt.Sprintf("• Leaderboard: after rated matches (%d+ min) vs **%d** different players; one every %d days keeps you on.",
+			r.EstMinS/60, r.EstOpponents, cfg.InactiveDays()),
+		"• The teams you use set a match's tier, S+ to F (you pick it if the bot can't see them). Each has its own leaderboard: `/leaderboard tier:A`."}, "\n") // batch 44
 }
 
 // rulesTopics: the topics of the rules post, in order; the rest is pointed to in its last embed.
@@ -534,11 +543,11 @@ func RulesEmbeds(g *GuildConfig) []*discordgo.MessageEmbed {
 
 // rulesEmbeds: RulesEmbeds as the modes are now (batch 126; the pinned post keeps its text until it is posted again).
 func (b *Bot) rulesEmbeds(g *GuildConfig) []*discordgo.MessageEmbed {
-	es := RulesEmbeds(g)
-	for _, e := range es {
-		e.Description = b.modesText(e.Description)
+	var es []*discordgo.MessageEmbed
+	for _, t := range rulesTopics {
+		es = append(es, topicEmbed(b.helpText(g, t)))
 	}
-	return es
+	return append(es, topicEmbed(rulesMore()))
 }
 
 // RulesButtons: the rules post's buttons (batch 56, WR-W113): More help (the /help card, privately) and What else
@@ -573,7 +582,7 @@ func (b *Bot) postRules(g *GuildConfig) string {
 			continue
 		}
 		if err := b.s.ChannelMessagePin(ch, msg.ID); err != nil {
-			out = append(out, "posted in <#"+ch+"> (pin it by hand: I need Manage Messages to pin)")
+			out = append(out, "posted in <#"+ch+"> (I couldn't pin it: please pin it by hand)")
 		} else {
 			out = append(out, "posted and pinned in <#"+ch+">")
 		}
@@ -701,7 +710,7 @@ func (b *Bot) cmdH2H(i *discordgo.InteractionCreate, g *GuildConfig, opts []*dis
 func H2HText(h H2H, a, other string) string {
 	na, nb := escapeName(a), escapeName(other)
 	if h.Sessions == 0 {
-		return fmt.Sprintf("**%s vs %s**: no finished matches yet.", na, nb)
+		return fmt.Sprintf("**%s vs %s**: no finished matches yet (casual ones don't count here).", na, nb)
 	}
 	return fmt.Sprintf("**%s vs %s**\n• Matches won–lost–drawn: %d–%d–%d (%d played, %d rated)\n• Battles won–lost–drawn: %d–%d–%d",
 		na, nb, h.W, h.L, h.D, h.Sessions, h.Rated, h.BW, h.BL, h.BD)
@@ -894,7 +903,7 @@ func (b *Bot) onForgetConfirm(i *discordgo.InteractionCreate, customID string) {
 	}()
 	if err != nil {
 		log.Printf("forget %s: %v", user, err)
-		b.editComponentMessage(i, "Your games are unlinked, but deleting the rest failed. Please tell a mod.", nil)
+		b.editComponentMessage(i, "Your games are unlinked, but deleting the rest failed. Try **Delete my data…** again in a minute. Still failing? Tell "+b.cfg().OwnerContact()+".", nil)
 		return
 	}
 	b.memberGone17(ctx, "", 0) // batch 17: integration17.go
@@ -903,7 +912,7 @@ func (b *Bot) onForgetConfirm(i *discordgo.InteractionCreate, customID string) {
 	if kept {
 		done = "Done: your FFC BOT data is deleted and your other games are unlinked. A banned game stays linked until its ban ends."
 	}
-	done += "\nOld posts change to \"(deleted player)\" over the next few minutes."
+	done += "\nMatch posts change to \"(deleted player)\" over the next few minutes. Another post names you, like the one from when you linked? Ask a mod to delete it."
 	b.editComponentMessage(i, done, nil)
 	go safely("re-render after forget_me", func() { b.rerenderMember(tomb, changed) })
 }
@@ -1107,6 +1116,7 @@ func (b *Bot) removeMemberRoles(ctx context.Context, user string) {
 	b.dropLinkedRole(ctx, user)        // batch 17a: linkedrole.go
 	b.dropTournamentRoles(ctx, user)   // batch 17c: tournament_threads.go
 	b.dropNewsRoles(ctx, user)         // batch 59: the Tournament news role (tourn59.go)
+	b.dropPingRoles(ctx, user)         // batch 197: else a deleted player is still pinged (lfb.go)
 	b.setRankedRoles(ctx, user, false) // batch 126: modes.go
 	b.reloadGuilds(ctx)
 }
@@ -1120,6 +1130,9 @@ func (b *Bot) removeMemberRoles(ctx context.Context, user string) {
 // profiles and matches, so the log says to ask @totomam instead.
 
 const transferPrefix = "xfer:"
+
+// transferNo stands where the old account's id is in the "Don't move it" button.
+const transferNo = "no"
 
 // OwnTransferText (batch 54): a mod moving their own account (to or from it); like their own match, another mod does it.
 const OwnTransferText = "That's your own account, so another mod has to move it."
@@ -1152,16 +1165,14 @@ func (b *Bot) transferPrompt(i *discordgo.InteractionCreate, oldID, newID, mod s
 		b.editReplyComps(i, "The game server didn't answer, nothing was moved.", nil)
 		return
 	}
-	undo := "It can be undone with the same command the other way round (" + mention(newID) + " has no profile or match yet)."
+	undo := "It can be undone with `/mod bot transfer` the other way round (" + mention(newID) + " has no game or match yet)."
 	if !clean {
-		undo = iconPrefix("ui_warn") + "Note: " + mention(newID) + " already has profiles or matches: after this they are mixed, and an undo would move those too " +
+		undo = iconPrefix("ui_warn") + "Note: " + mention(newID) + " already has games or matches: after this they are mixed, and an undo would move those too " +
 			"(ask @totomam to sort it out by hand)."
 	}
-	b.editReplyComps(i, fmt.Sprintf("**Move everything of %s to %s?** Their linked profiles, matches, tournament entries, settings "+
+	b.editReplyComps(i, fmt.Sprintf("**Move everything of %s to %s?** Their linked games, matches, tournament entries, settings "+
 		"and season results move; ratings are recalculated.\n%s", mention(oldID), mention(newID), undo),
-		[]discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
-			discordgo.Button{Label: "Move it", Style: discordgo.DangerButton, CustomID: transferPrefix + oldID + ":" + newID + ":" + mod},
-		}}})
+		confirmRow("Move it", discordgo.DangerButton, transferPrefix+oldID+":"+newID+":"+mod, "Don't move it", transferPrefix+transferNo+":"+newID+":"+mod))
 }
 
 // bothRunning: the name of a running tournament both accounts play in ("" = none).
@@ -1213,6 +1224,10 @@ func (b *Bot) onTransferConfirm(i *discordgo.InteractionCreate, g *GuildConfig, 
 		b.replyEphemeral(i, "That button isn't yours.")
 		return
 	}
+	if oldID == transferNo {
+		b.updateComponentMessage(i, "Nothing was moved.", nil)
+		return
+	}
 	if PlayedIn(mod, oldID, newID) { // batch 54
 		b.replyEphemeral(i, OwnTransferText)
 		return
@@ -1260,9 +1275,9 @@ func (b *Bot) onTransferConfirm(i *discordgo.InteractionCreate, g *GuildConfig, 
 	b.rerenderLater("transfer", changed)
 	if err != nil {
 		log.Printf("transfer %s -> %s: %v", oldID, newID, err)
-		b.modAct(ctx, true, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActTransfer, A: oldID, B: newID}, fmt.Sprintf("%s moved %s's profile links (%d) to %s, but moving the bot history FAILED",
+		b.modAct(ctx, true, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActTransfer, A: oldID, B: newID}, fmt.Sprintf("%s moved %s's linked games (%d) to %s, but moving the matches and settings failed",
 			mention(mod), mention(oldID), moved, mention(newID)))
-		b.replaceComponentMessage(i, fmt.Sprintf("Moved %d profile link(s), but moving the bot history failed. Check the logs.", moved))
+		b.replaceComponentMessage(i, fmt.Sprintf("Moved %d linked game(s), but moving the matches and settings failed. Tell %s.", moved, b.cfg().OwnerContact()))
 		return
 	}
 	// The champion role follows; the old account loses its level roles (the next sync gives the new one its level).
@@ -1282,12 +1297,12 @@ func (b *Bot) onTransferConfirm(i *discordgo.InteractionCreate, g *GuildConfig, 
 	b.memberGone17(ctx, newID, moved) // batch 17: integration17.go
 	undo := fmt.Sprintf("Undo: `/mod bot transfer old:%s new:%s` (%s had nothing before, so that restores it exactly).", newID, oldID, mention(newID))
 	if !clean {
-		undo = fmt.Sprintf("No simple undo: %s already had profiles or matches, which an undo would move too. Ask @totomam.", mention(newID))
+		undo = fmt.Sprintf("No simple undo: %s already had games or matches, which an undo would move too. Ask @totomam.", mention(newID))
 	}
 	// Batch 54: a mod action, so the mod log (was the journal).
-	b.modAct(ctx, true, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActTransfer, A: oldID, B: newID}, fmt.Sprintf("%s moved %s's profiles (%d) and history to %s (in %s). %s", mention(mod), mention(oldID), moved,
+	b.modAct(ctx, true, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActTransfer, A: oldID, B: newID}, fmt.Sprintf("%s moved %s's games (%d) and history to %s (in %s). %s", mention(mod), mention(oldID), moved,
 		mention(newID), b.serverLabel(g.GuildID), undo))
-	b.replaceComponentMessage(i, fmt.Sprintf("Moved %d profile link(s) and the history of %s to %s. Ratings recalculated. %s",
+	b.replaceComponentMessage(i, fmt.Sprintf("Moved %d linked game(s) and the history of %s to %s. Ratings recalculated. %s",
 		moved, mention(oldID), mention(newID), undo))
 }
 
@@ -1297,7 +1312,7 @@ func (b *Bot) onTransferConfirm(i *discordgo.InteractionCreate, g *GuildConfig, 
 func ExportCSV(ratings map[string]*PlayerRating, ms []*Match) (ratingsCSV, sessionsCSV []byte) {
 	var rb, sb bytes.Buffer
 	w := csv.NewWriter(&rb)
-	_ = w.Write([]string{"discord_id", "rating", "rated_sessions", "wins", "losses", "draws", "battle_wins", "battle_losses", "battle_draws", "last_rated_at"})
+	_ = w.Write([]string{"discord_id", "rating", "rated_matches", "wins", "losses", "draws", "battle_wins", "battle_losses", "battle_draws", "last_rated_at"})
 	ids := make([]string, 0, len(ratings))
 	for id := range ratings {
 		ids = append(ids, id)
@@ -1314,7 +1329,7 @@ func ExportCSV(ratings map[string]*PlayerRating, ms []*Match) (ratingsCSV, sessi
 	}
 	w.Flush()
 	w = csv.NewWriter(&sb)
-	_ = w.Write([]string{"session", "a_discord", "b_discord", "started_at", "duration_s", "state", "outcome", "final_by", "rated", "capped",
+	_ = w.Write([]string{"match", "a_discord", "b_discord", "started_at", "duration_s", "state", "outcome", "final_by", "rated", "capped",
 		"delta_a", "delta_b", "tournament", "tier", "tier_delta_a", "tier_delta_b"}) // batch 44: the tier columns
 	for _, m := range ms {
 		by := m.Report.FinalBy
@@ -1333,7 +1348,7 @@ func ExportCSV(ratings map[string]*PlayerRating, ms []*Match) (ratingsCSV, sessi
 func ExportTierCSV(ratings map[string]*PlayerRating) []byte {
 	var tb bytes.Buffer
 	w := csv.NewWriter(&tb)
-	_ = w.Write([]string{"discord_id", "tier", "rating", "rated_sessions", "wins", "losses", "draws", "opponents", "last_rated_at"})
+	_ = w.Write([]string{"discord_id", "tier", "rating", "rated_matches", "wins", "losses", "draws", "opponents", "last_rated_at"})
 	ids := make([]string, 0, len(ratings))
 	for id := range ratings {
 		ids = append(ids, id)
@@ -1375,7 +1390,7 @@ func (b *Bot) cmdExport(i *discordgo.InteractionCreate, g *GuildConfig) {
 	text := fmt.Sprintf("Export: %d players, %d matches.", len(ratings), len(ms))
 	if _, err := b.s.InteractionResponseEdit(i.Interaction, &discordgo.WebhookEdit{Content: &text, AllowedMentions: noMentions(),
 		Files: []*discordgo.File{{Name: "ffc-ratings.csv", ContentType: "text/csv", Reader: bytes.NewReader(rc)},
-			{Name: "ffc-sessions.csv", ContentType: "text/csv", Reader: bytes.NewReader(sc)},
+			{Name: "ffc-matches.csv", ContentType: "text/csv", Reader: bytes.NewReader(sc)},
 			{Name: "ffc-tier-ratings.csv", ContentType: "text/csv", Reader: bytes.NewReader(tc)}}}); err != nil {
 		log.Printf("export: %v", err)
 	}
@@ -1395,7 +1410,7 @@ var matchCommand = &discordgo.ApplicationCommand{
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "a_wins", Description: "Battles A won (leave out to pick who won with buttons)", MinValue: ptrF(0), MaxValue: MaxPerField},
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "b_wins", Description: "Battles B won (leave out to pick who won with buttons)", MinValue: ptrF(0), MaxValue: MaxPerField},
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "draws", Description: "Drawn battles", MinValue: ptrF(0), MaxValue: MaxPerField},
-				{Type: discordgo.ApplicationCommandOptionString, Name: "time", Description: "When it was played: pick from the list, or type e.g. 2026-12-08 21:30 (default: now)", Autocomplete: true}, // batch 55 (U26)
+				{Type: discordgo.ApplicationCommandOptionString, Name: "time", Description: "When it was played, up to 7 days ago: pick one, or type e.g. yesterday 9pm (default: now)", Autocomplete: true}, // batch 55 (U26)
 				{Type: discordgo.ApplicationCommandOptionString, Name: "tier", Description: "The tier it was played in (default: no tier)",
 					Choices: tierChoices("No tier")}, // batch 44
 			}},
@@ -1455,7 +1470,11 @@ func (b *Bot) matchCreate(i *discordgo.InteractionCreate, g *GuildConfig, opts [
 	if raw := optString(opts, "time"); raw != "" {
 		t, ok := ParseWhen(raw, b.now(), b.zone()) // batch 55 (U26): a picked preset, or typed (when.go)
 		if !ok || t.After(b.now()) {
-			b.replyEphemeral(i, "Time must be a past time: pick one from the list, or type e.g. `2026-12-08 21:30` (Eastern).")
+			b.replyEphemeral(i, "Time must be a past time: pick one from the list, or type e.g. `yesterday 9pm` (Eastern).")
+			return
+		}
+		if b.now().Sub(t) > EnterMaxAge { // before the card asks who won
+			b.replyEphemeral(i, EnterTooOldText)
 			return
 		}
 		at = t
@@ -1547,7 +1566,7 @@ func (b *Bot) enterMatch(mod string, g *GuildConfig, a, bID string, sc Score, ti
 	}
 	b.modAct(ctx, true, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActEnter, Target: strconv.FormatInt(m.ID, 10), A: a, B: bID}, fmt.Sprintf("%s entered match `#%d`: %s %d–%d %s (%s%s) in %s.", mention(mod), m.ID, mention(a), aw, bw, mention(bID),
 		plural(dr, "draw", "draws"), tierText, b.serverLabel(g.GuildID)))
-	return fmt.Sprintf("Entered match `#%d`: %s %d–%d %s%s. Ratings recalculated.", m.ID, mention(a), aw, bw, mention(bID), tierText)
+	return fmt.Sprintf("Added the match: %s %d–%d %s%s. Ratings recalculated.", mention(a), aw, bw, mention(bID), tierText)
 }
 
 func (b *Bot) matchSetScore(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {
@@ -1620,7 +1639,7 @@ func (b *Bot) applySetScore(mod, guildID string, head bool, id int64, claim stri
 		if cur, err := b.store.Match(ctx, id); err == nil && deciderOf(cur) != "" {
 			return AlreadyDecidedText(cur, b.serverLabel(cur.DecidedIn))
 		}
-		return "Someone changed that match just now, so nothing happened. Run the command again."
+		return "Someone changed that match just now, so nothing happened. Try again."
 	}
 	b.event(ctx, EventModScore, m.ID, guildID)
 	after := snapOf(m)

@@ -42,11 +42,9 @@ import (
 //	x57:gu:<player>:<mod>        Unlink a game… (menu; then the batch 55 prompt)
 //	x57:pl:<page>:<player|->:<mod> the pairs list
 //	x57:pr:<a|s>:<a>:<b>:<mod>   … Remove
-//	x57:bl:<mod>                 the board list
 //	x57:br:<player>:<mod>        … Remove
-//	x57:mf:<mod>, x57:mfm:<match>:<mod>  Fix a score: match pick, score form
+//	x57:mf:<mod>                 Fix a score: match pick (then fix58.go)
 //	x57:mc:<mod>                 Cancel a match: match pick
-//	x57:ml:<mod>                 Mod log
 //	x57:hp:<topic>               Post this help for a player (How to mod); x57:hu:<topic>:<mod>, x57:hc:<topic>:<player>:<mod>
 
 // ModToolsMenuID: the Mod tools menu on the dashboard.
@@ -90,7 +88,7 @@ var modToolsText = map[string]string{
 	"tiers": "**Tier list**\nOne vivosaur: `/mod tier-set` or `/mod tier-remove` (Undo under its mod log line).\nNew picture: `/mod tier-image`.",
 	"help":  "**Help texts**\nThe error code answers: `/mod bot error-list`. Change one: `/mod bot error-edit`.",
 	"posts": "**Bot posts and channels**\nThis server's channels, panel and boards: `/mod setup channels`.\n" +
-		"New server: `/mod setup create_channels`. Too many bot channels: `/mod setup consolidate`.",
+		"New server, or a bot channel was deleted: `/mod setup create_channels`. Bot posts in too many channels: `/mod setup consolidate`.",
 }
 
 func pickedValue(i *discordgo.InteractionCreate) string {
@@ -137,16 +135,11 @@ func (b *Bot) onModTools(i *discordgo.InteractionCreate, g *GuildConfig, parts [
 	case "pr":
 		b.deferPrivate(i)
 		b.removePair57(i, g, parts[1], parts[2], parts[3])
-	case "bl":
-		b.deferPrivate(i)
-		b.showBoard(i, g, "")
 	case "br":
 		b.deferPrivate(i)
 		b.removeFromBoard(i, g, parts[1])
 	case "mf":
 		b.fixPicked(i, pickedValue(i))
-	case "mfm":
-		b.fixSubmitted(i, g, parts[1])
 	case "mc":
 		id, err := strconv.ParseInt(pickedValue(i), 10, 64)
 		if err != nil || id == 0 {
@@ -155,9 +148,6 @@ func (b *Bot) onModTools(i *discordgo.InteractionCreate, g *GuildConfig, parts [
 		}
 		b.ackUpdate(i)
 		b.previewCorrection(i, g, CorrVoid, id, "")
-	case "ml":
-		b.deferPrivate(i)
-		b.showModLog(i)
 	case "hp":
 		b.helpPostWho(i, parts[1])
 	case "hu":
@@ -216,7 +206,7 @@ func (b *Bot) respondComps(i *discordgo.InteractionCreate, text string, comps []
 
 // ---------------------------------------------------------------- Fix a score / Cancel a match (M0)
 
-// showMatchPick: the last 7 days' matches to pick from (deferred).
+// showMatchPick: the last pickerMatchDays days' matches to pick from (deferred).
 func (b *Bot) showMatchPick(i *discordgo.InteractionCreate, g *GuildConfig, cancelling bool) {
 	mod := i.Member.User.ID
 	if b.store == nil {
@@ -225,13 +215,17 @@ func (b *Bot) showMatchPick(i *discordgo.InteractionCreate, g *GuildConfig, canc
 	}
 	ctx, cancel := b.ctx()
 	defer cancel()
-	cs := b.matchChoices(ctx, g, "", cancelling)
+	cs := b.pickable(ctx, mod, cancelling, b.matchChoices(ctx, g, "", cancelling))
 	head, id, cmd := "**Fix a score**\nWhich match?", b57Prefix+"mf:"+mod, "`/mod match fix-score`"
 	if cancelling {
 		head, id, cmd = "**Cancel a match**\nWhich match? Results up to 7 days old.", b57Prefix+"mc:"+mod, "`/mod match cancel`"
 	}
 	if len(cs) == 0 {
-		b.editReplyComps(i, head+"\nNo match in the last 7 days can be picked. Older: "+cmd+".", nil)
+		none := fmt.Sprintf("**Fix a score**\nNo match of the last %d days can be fixed. Older: %s and type its number.", pickerMatchDays, cmd)
+		if cancelling {
+			none = "**Cancel a match**\nNo match can be cancelled right now (only open ones, and results up to 7 days old)."
+		}
+		b.editReplyComps(i, none, nil)
 		return
 	}
 	var opts []discordgo.SelectMenuOption
@@ -243,20 +237,26 @@ func (b *Bot) showMatchPick(i *discordgo.InteractionCreate, g *GuildConfig, canc
 			discordgo.SelectMenu{MenuType: discordgo.StringSelectMenu, CustomID: id, Placeholder: "Pick the match", Options: opts}}}})
 }
 
-// fixForm: the score form for match m (Fix a score).
-func fixForm(m *Match, nameA, nameB, mod string) *discordgo.InteractionResponseData {
-	field := func(id, text string) discordgo.MessageComponent {
-		return discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.TextInput{CustomID: id, Label: truncRunes(text, 45),
-			Style: discordgo.TextInputShort, Required: id != "d", MaxLength: 2, Placeholder: "0"}}}
+// pickable: cs without the matches the card would refuse mod.
+func (b *Bot) pickable(ctx context.Context, mod string, cancelling bool, cs []*discordgo.ApplicationCommandOptionChoice) []*discordgo.ApplicationCommandOptionChoice {
+	ms, err := b.store.RecentMatches(ctx, b.now().Add(-pickerMatchDays*24*time.Hour), 200)
+	if err != nil {
+		return cs
 	}
-	return &discordgo.InteractionResponseData{CustomID: fmt.Sprintf("%smfm:%d:%s", b57Prefix, m.ID, mod),
-		Title: truncRunes(fmt.Sprintf("Match #%d: the right score", m.ID), 45),
-		Components: []discordgo.MessageComponent{field("a", "Battles "+nameA+" won"), field("b", "Battles "+nameB+" won"),
-			field("d", "Draws (empty = 0)")}}
+	no := map[string]bool{}
+	for _, m := range ms {
+		no[fmt.Sprint(m.ID)] = PlayedIn(mod, m.A, m.B) || !cancelling && b.fixCardRefusal(m, mod) != ""
+	}
+	var out []*discordgo.ApplicationCommandOptionChoice
+	for _, c := range cs {
+		if !no[fmt.Sprint(c.Value)] {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
-// fixPicked: a match picked for Fix a score: batch 58 (U12) the mods' who-won card (fix58.go; was the score form,
-// which is now its Add exact score).
+// fixPicked: a match picked for Fix a score: batch 58 (U12) the mods' who-won card (fix58.go).
 func (b *Bot) fixPicked(i *discordgo.InteractionCreate, v string) {
 	id, err := strconv.ParseInt(v, 10, 64)
 	if err != nil || id == 0 || b.store == nil {
@@ -299,23 +299,6 @@ func formValue(d discordgo.ModalSubmitInteractionData, id string) string {
 	return ""
 }
 
-// fixSubmitted: the score form sent: the usual fix-score preview (its Yes applies it).
-func (b *Bot) fixSubmitted(i *discordgo.InteractionCreate, g *GuildConfig, idText string) {
-	id, err := strconv.ParseInt(idText, 10, 64)
-	if err != nil || id == 0 || i.Type != discordgo.InteractionModalSubmit {
-		b.replyEphemeral(i, StaleButtonText)
-		return
-	}
-	d := i.ModalSubmitData()
-	sc, ok := ParseFixForm(formValue(d, "a"), formValue(d, "b"), formValue(d, "d"))
-	if !ok {
-		b.replyEphemeral(i, fmt.Sprintf("Type numbers from 0 to %d, at least one battle.", MaxPerField))
-		return
-	}
-	b.deferPrivate(i)
-	b.previewCorrectionTier(i, g, CorrSetScore, id, sc.Claim(), "")
-}
-
 // ---------------------------------------------------------------- Look up a player (M10, M11, U17)
 
 // LookupStartText: Look up a player, the first step.
@@ -336,6 +319,7 @@ type LookupData struct {
 	ID, Name    string
 	Self        bool
 	Home        string // a server label, "" = none
+	Mode        string // "Ranked" or "Casual", "" while the modes are off
 	Hidden      bool   // hidden from leaderboards
 	Games       []Profile
 	GamesErr    bool // the game server didn't answer
@@ -359,6 +343,9 @@ func LookupText(d LookupData) string {
 	}
 	var lines []string
 	head := fmt.Sprintf("**%s** · %s", escapeName(d.Name), mention(d.ID))
+	if d.Mode != "" {
+		head += " · " + d.Mode
+	}
 	if d.Home != "" {
 		head += " · home server " + d.Home
 	}
@@ -379,7 +366,7 @@ func LookupText(d LookupData) string {
 	case d.GamesErr:
 		lines = append(lines, "Games: the game server didn't answer")
 	case len(games) == 0:
-		lines = append(lines, "Games: none linked · game ban: no")
+		lines = append(lines, "Games: none linked (so the bot can't see a game ban)")
 	default:
 		ban := "no"
 		if banned {
@@ -396,7 +383,7 @@ func LookupText(d LookupData) string {
 		open = append(open, plural(d.Open, "match waiting for a score", "matches waiting for a score"))
 	}
 	if d.Disag > 0 {
-		open = append(open, plural(d.Disag, "score disagreement", "score disagreements"))
+		open = append(open, plural(d.Disag, "score for a mod to decide", "scores for a mod to decide"))
 	}
 	if len(open) > 0 {
 		rating += " · open: " + strings.Join(open, ", ")
@@ -408,7 +395,11 @@ func LookupText(d LookupData) string {
 		if m.B == d.ID {
 			other = m.A
 		}
-		recent = append(recent, fmt.Sprintf("`#%d` vs %s · %s · %s", m.ID, name(other), matchStateText(m), ts(m.StartedAt, "R")))
+		what := matchStateText(m)
+		if m.Report.State == StateSkipped {
+			what = CasualLine(m, d.ID)
+		}
+		recent = append(recent, fmt.Sprintf("`#%d` vs %s · %s · %s", m.ID, name(other), what, ts(m.StartedAt, "R")))
 	}
 	if len(recent) == 0 {
 		lines = append(lines, "Last matches: none")
@@ -480,9 +471,10 @@ func (s *Store) RatingOf(ctx context.Context, id string) (*PlayerRating, error) 
 	return &p, nil
 }
 
-// LookupMatches: a player's newest n matches (skipped ones left out) and how many are open and disputed.
+// LookupMatches: a player's newest n matches (casual ones too, not the other skipped ones) and how many are open and disputed.
 func (s *Store) LookupMatches(ctx context.Context, id string, n int) ([]*Match, int, int, error) {
-	ms, err := s.queryMatches(ctx, `WHERE (a_discord = $1 OR b_discord = $1) AND state <> 'skipped' ORDER BY started_at DESC, id DESC LIMIT $2`, id, n)
+	ms, err := s.queryMatches(ctx, `WHERE (a_discord = $1 OR b_discord = $1) AND (state <> 'skipped' OR skip_reason = $3)
+		ORDER BY started_at DESC, id DESC LIMIT $2`, id, n, SkipCasual)
 	if err != nil {
 		return nil, 0, 0, err
 	}
@@ -546,6 +538,12 @@ func (b *Bot) lookupData(ctx context.Context, g *GuildConfig, player, mod string
 	}
 	if st, err := b.store.Settings(ctx, player); err == nil {
 		d.Hidden = st.HideBoard
+	}
+	if b.cfg().RatingModes {
+		d.Mode = "Casual"
+		if b.isRanked(ctx, player) {
+			d.Mode = "Ranked"
+		}
 	}
 	d.Rating, _ = b.store.RatingOf(ctx, player)
 	d.Recent, d.Open, d.Disag, _ = b.store.LookupMatches(ctx, player, 2)
@@ -940,7 +938,7 @@ func (b *Bot) removePair57(i *discordgo.InteractionCreate, g *GuildConfig, kind,
 		b.rerenderPairAll(ctx, pa, pb)
 	} else {
 		b.modAct(ctx, true, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActRemovePair, A: pa, B: pb, Before: onSnap(true), After: onSnap(false)},
-			fmt.Sprintf("%s removed %s and %s from the same console / connection allow-list (in %s).", mention(mod), mention(pa), mention(pb), b.serverLabel(g.GuildID)))
+			fmt.Sprintf("%s took %s and %s off the allowed pairs (in %s).", mention(mod), mention(pa), mention(pb), b.serverLabel(g.GuildID)))
 		b.rerenderPair(ctx, pa, pb)
 	}
 	b.showPairs(i, g, 0, "", fmt.Sprintf("Removed %s + %s. "+UndoHint, mention(pa), mention(pb)))
@@ -1115,6 +1113,7 @@ func (b *Bot) HelpPostMessage(g *GuildConfig, topic, player string) *discordgo.M
 	switch topic {
 	case "connect":
 		text = b.helpText(g, HelpConnection)
+		m.Components = []discordgo.MessageComponent{DNSSelect("")}
 	case "link":
 		text = b.helpText(g, HelpLinking)
 	case "restore":

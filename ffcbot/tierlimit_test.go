@@ -29,7 +29,7 @@ func TestOverLimit(t *testing.T) {
 		t.Error(s)
 	}
 	tr.TierLimit = "B"
-	if s := tournamentHead(tr); !strings.Contains(s, "\nTier limit: B tier and lower (`/tierlist`)") {
+	if s := tournamentHead(tr); !strings.Contains(s, "\nTier limit: B tier and lower (a vivosaur's tier: `/vivo`)") {
 		t.Error(s)
 	}
 	if s := EventDescription(tr, nil, ""); !strings.Contains(s, "Tier limit: B tier and lower") {

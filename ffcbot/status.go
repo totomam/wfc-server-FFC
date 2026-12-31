@@ -198,7 +198,7 @@ func (b *Bot) publishStatusIn(ctx context.Context, guildID string, e *discordgo.
 }
 
 var statusChannelOption = &discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionChannel, Name: "status_channel",
-	Description: "The live server-status embed", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}}
+	Description: "A separate message with the server status (the Get started panel shows it too)", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}}
 
 // setupStatusChannel (/setup status_channel, Manage Server already checked): any approved server (batch 21). Stores
 // the channel, removes the old embed (best effort) and posts the new one right away. Returns a refusal text, "" when
@@ -236,7 +236,7 @@ func (b *Bot) statusSetupLine(g *GuildConfig) string {
 	defer cancel()
 	ch, _ := b.statusKV().Meta(ctx, "status_channel:"+g.GuildID)
 	if ch == "" {
-		return "\nStatus embed: not set"
+		return "" // optional: the panel shows the status
 	}
-	return "\nStatus embed: <#" + ch + ">"
+	return "\nServer status message: <#" + ch + ">"
 }

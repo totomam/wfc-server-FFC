@@ -130,7 +130,11 @@ func (b *Bot) autocompletePickers(i *discordgo.InteractionCreate, g *GuildConfig
 		if CanModerate(g, i.Member) {
 			out = b.matchChoices(ctx, g, typed, sub == "cancel" || sub == "void")
 		}
-	case "restore resolve ref", "restore dismiss ref", "restore undo ref", "restore check ref":
+	case "restore undo ref": // only what was given back can be undone, and that isn't among the waiting requests
+		if CanModerate(g, i.Member) {
+			out = b.restoredRefChoices(ctx, g, typed)
+		}
+	case "restore resolve ref", "restore dismiss ref", "restore check ref":
 		if CanModerate(g, i.Member) {
 			out = b.restoreRefChoices(ctx, typed)
 		}
@@ -228,8 +232,14 @@ func matchStateText(m *Match) string {
 	case StatePending:
 		return "no score yet"
 	case StateWaiting:
+		if m.Report.Mismatch() {
+			return "scores differ"
+		}
 		return "one score in"
 	case StateDisputed:
+		if m.Report.DisputedBy != "" {
+			return "a player says the score is wrong"
+		}
 		return "scores differ"
 	case StateExpired:
 		return "dropped"
@@ -259,6 +269,12 @@ func canVoidNow(m *Match, now time.Time) bool {
 	return cp.Void("x", now)
 }
 
+// canSetNow: what /mod match fix-score accepts (Report.SetScore without changing anything).
+func canSetNow(m *Match, now time.Time) bool {
+	cp := m.Report
+	return m.Report.State != StateVoid && cp.SetScore(ClaimDNF, "x", now)
+}
+
 func (b *Bot) matchChoices(ctx context.Context, g *GuildConfig, typed string, voidOnly bool) []*discordgo.ApplicationCommandOptionChoice {
 	ms, err := b.store.RecentMatches(ctx, b.now().Add(-pickerMatchDays*24*time.Hour), 200)
 	if err != nil {
@@ -270,7 +286,7 @@ func (b *Bot) matchChoices(ctx context.Context, g *GuildConfig, typed string, vo
 		if voidOnly && !canVoidNow(m, b.now()) {
 			continue
 		}
-		if !voidOnly && (m.Report.State == StateVoid) {
+		if !voidOnly && !canSetNow(m, b.now()) {
 			continue
 		}
 		name := MatchChoiceName(m, b.quickName(g.GuildID, m.A), b.quickName(g.GuildID, m.B), b.zone())
@@ -311,9 +327,9 @@ func (b *Bot) restoreReviewsCached(ctx context.Context) ([]RestoreReview, error)
 	return rs, nil
 }
 
-// RestoreRefChoiceName: "R-12 · Nate · 3 candidates · filed Fri Dec 11, 8:15 PM ET" (no friend code).
+// RestoreRefChoiceName: "R-12 · Nate · 3 new saves · asked Fri Dec 11, 8:15 PM ET" (no friend code).
 func RestoreRefChoiceName(r RestoreReview, loc *time.Location) string {
-	return fmt.Sprintf("%s · %s · %s · filed %s", r.Ref, strings.TrimSpace(r.InGameName), plural(len(r.Candidates), "candidate", "candidates"),
+	return fmt.Sprintf("%s · %s · %s · asked %s", r.Ref, strings.TrimSpace(r.InGameName), plural(len(r.Candidates), "new save", "new saves"),
 		whenShort(r.CreatedAt, loc))
 }
 
@@ -334,9 +350,30 @@ func (b *Bot) restoreRefChoices(ctx context.Context, typed string) []*discordgo.
 	return out
 }
 
-// RestoreProfileChoiceName: "profile 123 · Nate · created Dec 1 · 2 battle sessions" (+ "has played: can't be picked").
+// restoredRefChoices: the friend codes given back that can still be undone, newest first: "R-12 · given back Fri Dec 11, 8:15 PM ET by Nate".
+func (b *Bot) restoredRefChoices(ctx context.Context, g *GuildConfig, typed string) []*discordgo.ApplicationCommandOptionChoice {
+	if b.store == nil {
+		return nil
+	}
+	ds, err := b.store.RestoresToUndo(ctx, 25)
+	if err != nil {
+		log.Printf("restores to undo: %v", err)
+		return nil
+	}
+	low := strings.ToLower(typed)
+	var out []*discordgo.ApplicationCommandOptionChoice
+	for _, d := range ds {
+		name := fmt.Sprintf("%s · given back %s by %s", refText(d.Ref), whenShort(d.At, b.zone()), b.quickName(g.GuildID, d.ModID))
+		if low == "" || strings.Contains(strings.ToLower(name), low) {
+			out = append(out, choice(name, refText(d.Ref)))
+		}
+	}
+	return out
+}
+
+// RestoreProfileChoiceName: "save 123 · Nate · created Dec 1 · 2 battle sessions" (+ "has played: can't be picked").
 func RestoreProfileChoiceName(c RestoreCandidate, loc *time.Location) string {
-	parts := []string{fmt.Sprintf("profile %d", c.ThrowawayProfileID)}
+	parts := []string{fmt.Sprintf("save %d", c.ThrowawayProfileID)}
 	if c.ProfileCreatedAt == nil {
 		parts = append(parts, "gone")
 	} else {

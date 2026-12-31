@@ -26,13 +26,13 @@ import (
 //   - Buttons "vivo:<page>:<row>:<rank>:<fossil>": Stats, Skills, More (the rank and fossil carry across pages); on
 //     the Stats and Skills pages a Rank select (every rank, 1 to 20: stats, support and skill power at that rank,
 //     the fossil's bonus added flat as in the game) and a Fossil select (only with more than one legal fossil). The
-//     bonus assumes a perfect clean ("· score 100"; owner: "No fossil score picker, just assume 100"). A press on the
-//     public card answers with a private card for whoever pressed; a press on a private card turns that card
-//     (respondPrivate, like /help). The medal file is sent again each time (the old attachment is dropped).
+//     bonus assumes a perfect clean ("· score 100"). A press by the
+//     person who used /vivo turns the public card itself, for everybody. A press by somebody else answers with a private
+//     copy, which then turns in place (respondPrivate, like /help), so nobody turns another person's card. The medal file is sent again each time (the old attachment is dropped).
 //   - The main card's big image is the vivosaur's 3D model picture (attachment://model.png, vivo_data.go
 //     VivoModelPNG); a row without one would show the medal only.
-//   - Inferred data (FIELDS.md) is marked with "≈" only where it could mislead: the silver fossil part names and the
-//     status immunities other than Infection and Instant KO. Range multipliers are left out (positions inferred).
+//   - Inferred data (FIELDS.md) is marked with "≈" only where it could mislead: the status immunities other than
+//     Infection and Instant KO. Range multipliers are left out (positions inferred).
 
 const (
 	vivoPrefix    = "vivo:"
@@ -150,26 +150,15 @@ func vivoTitle(v Vivosaur) string {
 	return t
 }
 
-// fossilLabel: "Gold fossil", "Silver fossil (arms≈)" (the part names are inferred).
+// fossilLabel: "Gold fossil", "Silver fossil (arms)".
 func fossilLabel(f string) string {
-	if f == "gold" {
-		return "Gold fossil"
-	}
-	if part, ok := strings.CutPrefix(f, "silver_"); ok {
-		return "Silver fossil (" + part + vivoInferred + ")"
-	}
-	return f
-}
-
-// fossilFooter: "Gold fossil", "Silver fossil (arms)" (the Skills footer; plain text, no ≈ there).
-func fossilFooter(f string) string {
 	if part, ok := strings.CutPrefix(f, "silver_"); ok {
 		return "Silver fossil (" + part + ")"
 	}
 	return fossilShort(f) + " fossil"
 }
 
-// fossilShort: "Gold", "Silver (arms)" (the select; the ≈ on the part name is on the Stats page's fossil line).
+// fossilShort: "Gold", "Silver (arms)" (the select).
 func fossilShort(f string) string {
 	if f == "gold" {
 		return "Gold"
@@ -226,20 +215,27 @@ func supportText(icons VivoIcons, key, name string, v int) string {
 	return withIcon(icons.Icon(key), fmt.Sprintf("%s %s%d%%", name, arrow, v))
 }
 
-// VivoStatsEmbed: the main card's text at a rank and fossil. tier = the tier-list row (nil: not listed or unknown).
+// VivoStatsEmbed: the main card's text at a rank and fossil. tier = the tier-list row (nil: not listed; an
+// empty Tier: it couldn't be read, so the card doesn't name one).
 func VivoStatsEmbed(d *VivoData, v Vivosaur, st VivoState, tier *VivoTier, icons VivoIcons) *discordgo.MessageEmbed {
 	var lines []string
-	head := "Not on the tier list"
-	if tier != nil {
-		head = "**" + escapeName(tier.Tier) + "** tier"
+	head := "Not on the tier list · "
+	switch {
+	case tier != nil && tier.Tier == "":
+		head = ""
+	case tier != nil:
+		head = "**" + escapeName(tier.Tier) + "** tier · "
 	}
-	head += " · " + withIcon(icons.Icon(d.Element), titleCase(d.Element))
+	head += withIcon(icons.Icon(d.Element), titleCase(d.Element))
 	if d.KindText != "" && strings.HasPrefix(d.KindText, d.RangeName) {
 		head += " · " + d.KindText
 	} else {
 		head += " · " + d.RangeName
 	}
 	lines = append(lines, head)
+	if tier != nil && tier.Tier != "" {
+		lines = append(lines, "-# "+tierMeaning(tier.Tier))
+	}
 	total, bonus := d.StatsAt(st.Rank, st.Fossil, vivoFossilScore)
 	lines = append(lines, withIcon(icons.Icon("rank"), fmt.Sprintf("**Rank %d** · %s · cleaning score %d", st.Rank, fossilLabel(st.Fossil), vivoFossilScore)))
 	for _, s := range []struct {
@@ -273,6 +269,17 @@ func VivoStatsEmbed(d *VivoData, v Vivosaur, st VivoState, tier *VivoTier, icons
 		lines = append(lines, "-# Tier note: "+escapeName(tier.Note))
 	}
 	return vivoEmbed(d, v, st, strings.Join(lines, "\n"))
+}
+
+// tierMeaning: what a tier on the card says, for somebody who doesn't know the list.
+func tierMeaning(tier string) string {
+	switch tier {
+	case "Nigo":
+		return "Nigo: a tier of its own, above S+."
+	case "D*":
+		return "D\\*: rated without its Infection skill. Tiers go from S+ (strongest) to F."
+	}
+	return "Tiers go from S+ (strongest) to F, set by the mods."
 }
 
 // fossilStatText: one stat line, "LP **540** (440 + 100)": the total, then what it is made of: the stat without the
@@ -324,7 +331,7 @@ func targetText(s VivoSkill) string {
 // skillEffectText).
 var skillEffectWords = map[string]string{
 	"Attack AZ and SZ simultaneously":        "", // the target already says it
-	"Recover using ally LP":                  "heals from ally LP",
+	"Recover using ally LP":                  "takes LP from allies to heal itself",
 	"Give LP to allies":                      "gives own LP to allies",
 	"Eliminate all effects on a chosen ally": "clears its effects",
 	"Eliminate all effects (team)":           "clears all effects",
@@ -447,7 +454,10 @@ func teamSkillField(d *VivoData, s VivoSkill, atk int) *discordgo.MessageEmbedFi
 	return f
 }
 
-// teamGroupsText: "**Team groups:** 1, 6" for the stats card ("" for a vivosaur in no group).
+// teamGroupsHint: what the numbers are for.
+const teamGroupsHint = "\n-# A team skill works when all 3 vivosaurs share a group."
+
+// teamGroupsText: "**Team groups:** 1, 6" and the hint for the stats card ("" for a vivosaur in no group).
 func teamGroupsText(d *VivoData) string {
 	var ns []string
 	for _, g := range d.TeamGroups() {
@@ -456,7 +466,7 @@ func teamGroupsText(d *VivoData) string {
 	if len(ns) == 0 {
 		return ""
 	}
-	return "**Team groups:** " + strings.Join(ns, ", ")
+	return "**Team groups:** " + strings.Join(ns, ", ") + teamGroupsHint
 }
 
 // skillDamages: the skill deals damage: it targets enemies and its attack_defs damage value (power, read by the
@@ -499,11 +509,16 @@ func skillField(s VivoSkill, label string, atk int) *discordgo.MessageEmbedField
 func VivoSkillsEmbed(d *VivoData, v Vivosaur, st VivoState) *discordgo.MessageEmbed {
 	e := vivoEmbed(d, v, st, "")
 	total, _ := d.StatsAt(st.Rank, st.Fossil, vivoFossilScore)
+	var later []string
 	for _, s := range d.Skills {
 		if s.LearnRank > st.Rank { // batch 26 (owner: "Hide skill that aren't unlocked"): the game's rule,
-			continue // DinoBattle_CountUnlockedSkills: unlocked when learn level <= rank
+			later = append(later, strconv.Itoa(s.LearnRank)) // DinoBattle_CountUnlockedSkills: unlocked when learn level <= rank
+			continue
 		}
 		e.Fields = append(e.Fields, skillField(s, "", total.Atk))
+	}
+	if len(later) > 0 {
+		e.Description = "-# More skills at rank " + strings.Join(slices.Compact(later), ", ") + "."
 	}
 	if d.TeamSkill != nil && d.TeamSkill.Name != "" {
 		e.Fields = append(e.Fields, teamSkillField(d, *d.TeamSkill, total.Atk))
@@ -511,7 +526,7 @@ func VivoSkillsEmbed(d *VivoData, v Vivosaur, st VivoState) *discordgo.MessageEm
 	if d.LinkSkill != nil && d.LinkSkill.Name != "" && (len(d.Skills) == 0 || d.LinkSkill.ID != d.Skills[0].ID) {
 		e.Fields = append(e.Fields, skillField(*d.LinkSkill, "Link", total.Atk))
 	}
-	e.Footer.Text = fmt.Sprintf("Rank %d · %s · %s", st.Rank, fossilFooter(st.Fossil), vivoCredit)
+	e.Footer.Text = fmt.Sprintf("Rank %d · %s · %s", st.Rank, fossilLabel(st.Fossil), vivoCredit)
 	return e
 }
 
@@ -549,7 +564,7 @@ func firstSentences(s string, n int) string {
 }
 
 // VivoMoreEmbed: the More page as short fields: Ability, Super evolution, Growth, Immune to (if any), Era · Diet ·
-// Length, Found at, Dex (at most 2 sentences).
+// Length, How to get, Dex (at most 2 sentences).
 func VivoMoreEmbed(d *VivoData, v Vivosaur, st VivoState, icons VivoIcons) *discordgo.MessageEmbed {
 	e := vivoEmbed(d, v, st, "")
 	add := func(name, value string) {
@@ -600,19 +615,19 @@ func VivoMoreEmbed(d *VivoData, v Vivosaur, st VivoState, icons VivoIcons) *disc
 		add("Immune to", strings.Join(im, ", "))
 	}
 	var names, vals []string
-	if d.Dex.Era != "" {
+	if d.Dex.Era != "" && d.Dex.Era != "No time period" {
 		names, vals = append(names, "Era"), append(vals, gameText(d.Dex.Era))
 	}
 	if d.Dex.Diet != "" && d.Dex.Diet != "unknown" {
 		names, vals = append(names, "Diet"), append(vals, titleCase(d.Dex.Diet))
 	}
-	if l := strings.TrimSpace(d.Dex.Museum.Fields["Length"]); l != "" {
+	if l := strings.TrimSpace(d.Dex.Museum.Fields["Length"]); l != "" && !strings.HasPrefix(l, "?") {
 		names, vals = append(names, "Length"), append(vals, gameText(l))
 	}
 	if len(names) > 0 {
 		add(strings.Join(names, " · "), strings.Join(vals, " · "))
 	}
-	add("Found at", gameText(strings.Join(strings.Fields(d.Dex.Obtain), " ")))
+	add("How to get", gameText(strings.Join(strings.Fields(d.Dex.Obtain), " ")))
 	add("Dex", gameText(firstSentences(d.Dex.Description, 2)))
 	if marked {
 		e.Footer.Text = vivoInferred + " = read from the game data, not yet confirmed · " + vivoCredit
@@ -680,7 +695,7 @@ func VivoCard(d *VivoData, v Vivosaur, st VivoState, tier *VivoTier, icons VivoI
 	return e, VivoComponents(d, st), files, nil
 }
 
-// vivoTier: the vivosaur's row on the tier list (nil: not listed, or the database didn't answer in time).
+// vivoTier: the vivosaur's row on the tier list (nil: not listed; an empty one: the database didn't answer in time).
 func (b *Bot) vivoTier(short string) *VivoTier {
 	if b.store == nil {
 		return nil
@@ -691,14 +706,16 @@ func (b *Bot) vivoTier(short string) *VivoTier {
 	if err != nil {
 		log.Printf("vivo tier: %v", err)
 	}
-	if err != nil || !ok {
+	if err != nil {
+		return &VivoTier{}
+	}
+	if !ok {
 		return nil
 	}
 	return &t
 }
 
-// cmdVivo: /vivo name:<vivosaur> [page:<page>], the public card, on the page asked for (a press on it opens a private card, so
-// this is the only way to show everyone another page than Stats).
+// cmdVivo: /vivo name:<vivosaur> [page:<page>], the public card, on the page asked for.
 func (b *Bot) cmdVivo(i *discordgo.InteractionCreate, opts []*discordgo.ApplicationCommandInteractionDataOption) {
 	raw := SanitizeVivoName(optString(opts, "name"))
 	d, v, ok := VivoByName(raw)
@@ -725,8 +742,8 @@ func (b *Bot) cmdVivo(i *discordgo.InteractionCreate, opts []*discordgo.Applicat
 	b.stickyPosted(i.ChannelID)
 }
 
-// onVivoComponent: a button or select on a card: a private card for whoever pressed (from the public card), or the
-// private card turned.
+// onVivoComponent: a button or select on a card. A private card and the presser's own public card turn; on another
+// person's public card (or one whose owner Discord doesn't name) the presser gets a private copy.
 func (b *Bot) onVivoComponent(i *discordgo.InteractionCreate, id string) {
 	st, d, ok := ParseVivoID(id, i.MessageComponentData().Values)
 	if !ok {
@@ -750,10 +767,17 @@ func (b *Bot) onVivoComponent(i *discordgo.InteractionCreate, id string) {
 		return
 	}
 	data := &discordgo.InteractionResponseData{Embeds: []*discordgo.MessageEmbed{e}, Components: comps, Files: files}
-	if fromEphemeral(i) {
+	own := !fromEphemeral(i) && messageOwner(i, "") == i.Member.User.ID
+	if own || fromEphemeral(i) {
 		data.Attachments = &[]*discordgo.MessageAttachment{} // drop the old files; the new ones are added
 	}
-	if err := b.respondPrivate(i, data); err != nil {
+	if own {
+		data.AllowedMentions = noMentions()
+		err = b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{Type: discordgo.InteractionResponseUpdateMessage, Data: data})
+	} else {
+		err = b.respondPrivate(i, data)
+	}
+	if err != nil {
 		log.Printf("vivo card: %v", err)
 	}
 }

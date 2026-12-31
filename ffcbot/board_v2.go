@@ -69,7 +69,8 @@ type BoardData struct {
 	Names, IGNs    map[string]string
 	Levels, Active map[string]int
 	Days           int
-	Need           int // batch 44: different opponents to be on a tier board (its footer)
+	Need           int // batch 44: different opponents to be on the board
+	MinS           int // and how long a match must last to count for that (0 = not said)
 }
 
 // pages: the number of pages of n players.
@@ -91,13 +92,21 @@ func clampPage(page, n int) int {
 	return page
 }
 
+// boardNeed: " It takes rated A tier matches (10+ min) vs 5 different players." ("" when the rule isn't known).
+func boardNeed(d BoardData, tier string) string {
+	if d.Need <= 0 {
+		return ""
+	}
+	return fmt.Sprintf(" It takes rated %smatches%s vs %d different players.", tier, minLengthText(d.MinS), d.Need)
+}
+
 // BoardText: one page of the board; viewer "" = no "You are #k" line.
 func BoardText(d BoardData, q BoardQuery, viewer string) string {
 	if len(d.Board) == 0 {
 		if q.Tier != "" { // batch 44
-			return "Nobody on the " + TierName(q.Tier) + " board yet. Play a " + TierName(q.Tier) + " match and pick **" + q.Tier + "** when you report."
+			return "Nobody on the " + TierName(q.Tier) + " board yet." + boardNeed(d, TierName(q.Tier)+" ") + " The teams you battle with set a match's tier."
 		}
-		return "No one on the board yet. How to get on it: " + HelpRef(HelpRating) + "." // batch 20: the rule lives there
+		return "No one on the board yet." + boardNeed(d, "") + " More: " + HelpRef(HelpRating) + "."
 	}
 	page := clampPage(q.Page, len(d.Board))
 	var b strings.Builder
@@ -125,9 +134,9 @@ func BoardText(d BoardData, q BoardQuery, viewer string) string {
 		}
 		switch q.Sort {
 		case SortLevel:
-			fmt.Fprintf(&b, "%d. %s · Lv %d · %d", i+1, name, max(d.Levels[p.DiscordID], 1), Shown(p.Rating))
+			fmt.Fprintf(&b, "%d. %s · Lv %d · rating %d", i+1, name, max(d.Levels[p.DiscordID], 1), Shown(p.Rating))
 		case SortActive:
-			fmt.Fprintf(&b, "%d. %s · %s · %d", i+1, name, plural(d.Active[p.DiscordID], "match", "matches"), Shown(p.Rating))
+			fmt.Fprintf(&b, "%d. %s · %s · rating %d", i+1, name, plural(d.Active[p.DiscordID], "match", "matches"), Shown(p.Rating))
 		default:
 			fmt.Fprintf(&b, "%d. %s · %d · %d–%d–%d", i+1, name, Shown(p.Rating), p.Wins, p.Losses, p.Draws)
 		}
@@ -137,18 +146,18 @@ func BoardText(d BoardData, q BoardQuery, viewer string) string {
 		if own := RankOf(d.Board, viewer); own > 0 {
 			fmt.Fprintf(&b, "You are #%d.\n", own)
 		} else {
-			b.WriteString("You're not on this board yet.\n")
+			b.WriteString("You're not on this board.\n")
 		}
 	}
 	if q.Tier != "" && d.Need > 0 { // batch 44
-		fmt.Fprintf(&b, "-# To get on this board: rated %s matches vs %d different players.", TierName(q.Tier), d.Need)
+		fmt.Fprintf(&b, "-# To get on this board: rated %s matches%s vs %d different players.", TierName(q.Tier), minLengthText(d.MinS), d.Need)
 	} else {
 		b.WriteString("-# Not listed? See " + HelpRef(HelpRating) + ".") // batch 20: the rule lives there
 	}
 	return truncRunes(b.String(), 1990)
 }
 
-// BoardComponents: Prev / Next (batch 55, U24: were ◀ ▶), Jump to me, and the sort select.
+// BoardComponents: Prev / Next (batch 55, U24: were ◀ ▶), Jump to me, and the sort select. An empty board has only the tier select.
 func BoardComponents(q BoardQuery, n int) []discordgo.MessageComponent {
 	page := clampPage(q.Page, n)
 	tier := ""
@@ -161,6 +170,13 @@ func BoardComponents(q BoardQuery, n int) []discordgo.MessageComponent {
 	opt := func(label, value string) discordgo.SelectMenuOption {
 		return discordgo.SelectMenuOption{Label: label, Value: value, Default: value == q.Sort}
 	}
+	tiers := discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.SelectMenu{
+		MenuType: discordgo.StringSelectMenu, CustomID: boardTierSelect + q.Scope + ":" + q.Sort + ":" + q.Owner, Placeholder: "Tier…",
+		Options: boardTierOptions(q.Tier),
+	}}}
+	if n == 0 {
+		return []discordgo.MessageComponent{tiers}
+	}
 	return []discordgo.MessageComponent{
 		discordgo.ActionsRow{Components: []discordgo.MessageComponent{
 			// Batch 55 (U24): words, not ◀ ▶ (iPhones can draw those as emoji).
@@ -172,10 +188,7 @@ func BoardComponents(q BoardQuery, n int) []discordgo.MessageComponent {
 			MenuType: discordgo.StringSelectMenu, CustomID: boardSelect + q.Scope + ":" + q.Owner + tier, Placeholder: "Sort by…",
 			Options: []discordgo.SelectMenuOption{opt("Rating", SortRating), opt("Level", SortLevel), opt("Most active", SortActive)},
 		}}},
-		discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.SelectMenu{
-			MenuType: discordgo.StringSelectMenu, CustomID: boardTierSelect + q.Scope + ":" + q.Sort + ":" + q.Owner, Placeholder: "Tier…",
-			Options: boardTierOptions(q.Tier),
-		}}},
+		tiers,
 	}
 }
 
@@ -216,7 +229,8 @@ func (b *Bot) boardData(ctx context.Context, guildID string, q BoardQuery) (Boar
 	if err != nil {
 		return BoardData{}, err
 	}
-	d := BoardData{Days: b.cfg().InactiveDays(), Need: b.cfg().RatingRules().EstOpponents}
+	rules := b.cfg().RatingRules()
+	d := BoardData{Days: b.cfg().InactiveDays(), Need: rules.EstOpponents, MinS: rules.EstMinS}
 	switch q.Sort {
 	case SortLevel:
 		season := b.cfg().SeasonRule().At(b.now())

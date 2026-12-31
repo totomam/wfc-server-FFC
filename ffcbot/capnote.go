@@ -99,12 +99,6 @@ func (c DayCount) pairCap(opp string) (kind, onlyIf string, tiers []string) {
 // pairCapBoth: pairCap's onlyIf when either player's win (each in a tier they are behind in) would still count.
 const pairCapBoth = "\x00both"
 
-// pairFull: today's pair cap vs opp is full (only a comeback win would still count).
-func (c DayCount) pairFull(opp string) bool {
-	k, _, _ := c.pairCap(opp)
-	return k != ""
-}
-
 // CapsLeftText: "Rated matches left today: 17 (none left vs Tyra, Max)". names = display names of opponents.
 func CapsLeftText(c DayCount, names func(id string) string) string {
 	return CapsLeftTextReset(c, names, time.Time{})
@@ -125,24 +119,31 @@ func CapsLeftTextReset(c DayCount, names func(id string) string, reset time.Time
 		}
 		return t + " (" + DailyResetText(time.Now()) + ")" // batch 55 (U22): a Discord time
 	}
-	var full []string
+	full := map[string][]string{} // by when the limit ends
 	seen := map[string]bool{}
 	for opp := range c.Pairs {
 		seen[opp] = true
 	}
 	for opp := range seen {
-		if c.pairFull(opp) && !IsTombstone(opp) {
-			full = append(full, opp)
+		switch k, _, _ := c.pairCap(opp); {
+		case k == "" || IsTombstone(opp):
+		case k == CapPairWeek:
+			full["for this week"] = append(full["for this week"], opp)
+		default:
+			full["for today"] = append(full["for today"], opp)
 		}
 	}
-	sort.Strings(full)
-	if len(full) > 0 {
+	for _, when := range []string{"for today", "for this week"} {
+		if len(full[when]) == 0 {
+			continue
+		}
+		sort.Strings(full[when])
 		var ns []string
-		for _, id := range full {
+		for _, id := range full[when] {
 			ns = append(ns, escapeName(names(id)))
 		}
-		// Batch 53 (wording audit W49): the rule itself lives in /help Rating.
-		t += "\n-# Limit reached vs " + strings.Join(ns, ", ") + " for today."
+		// Batch 53 (wording audit W49): the rule itself (a comeback or a draw still counts) lives in /help Rating.
+		t += "\n-# Rating limit reached vs " + strings.Join(ns, ", ") + " " + when + " (" + HelpRef(HelpRating) + ")."
 	}
 	return t
 }
@@ -216,7 +217,7 @@ func (b *Bot) capNote(ctx context.Context, m *Match) string {
 
 // capsLine: the /profile line for player id today ("" without data).
 func (b *Bot) capsLine(ctx context.Context, guildID, id string) string {
-	if b.store == nil {
+	if b.store == nil || b.cfg().RatingModes && !b.isRanked(ctx, id) { // a Casual player's matches are never rated
 		return ""
 	}
 	fin, err := b.store.FinalOf(ctx, id)

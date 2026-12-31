@@ -1,6 +1,9 @@
 package main
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // Session report state machine (owner decisions 2026-12-06/07). Pure: no I/O; store.go persists, render.go renders.
 //
@@ -34,7 +37,7 @@ import "time"
 //   - Modded ROM (both consoles reported every battle, match_results "confirmed"): the bot finalizes the session with
 //     that score itself (FinalBy "modded"); either player can still press Dispute for AutoDisputeWindow (24 h), which
 //     sends it to the mods.
-//   - Reminders (no pings, the post is edited): RemindBeforeWindow (6 h) before a one-sided report counts, and
+//   - Reminders (the post is edited; the one-sided one also pings the silent player once, find60.go): RemindBeforeWindow (6 h) before a one-sided report counts, and
 //     RemindBeforeWindow before an unreported session expires (batch 20: was after 3 days). A dispute still open after DisputeReminderAfter (48 h) is
 //     reminded once in the mod queues the dispute went to (batch 21: the players' home servers).
 
@@ -336,6 +339,23 @@ func (r *Report) ReminderDue(now time.Time) string {
 // DisputeReminderDue: a dispute still open DisputeReminderAfter after it started.
 func (r *Report) DisputeReminderDue(now time.Time) bool {
 	return r.State == StateDisputed && !r.DisputedAt.IsZero() && !now.Before(r.DisputedAt.Add(DisputeReminderAfter))
+}
+
+// ClosedText: why a match takes no answers any more.
+func ClosedText(r Report) string {
+	switch r.State {
+	case StateDisputed:
+		return "The mods have this match now. You'll see their decision on the post."
+	case StateExpired:
+		return "This match was dropped: nobody answered in time. A mod can still set the score, up to 7 days later: ask one."
+	case StateVoid:
+		return "A mod cancelled this match."
+	case StateFinal:
+		if strings.HasPrefix(r.FinalBy, "mod:") {
+			return "A mod already decided this match."
+		}
+	}
+	return "This match is already final. Is the score wrong? Ask a mod."
 }
 
 // SetScore: a mod sets the session's score (a correction of a final result, or settling an open/disputed one).

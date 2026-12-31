@@ -21,8 +21,6 @@ import (
 //     contact is the plain name owner_contact_name ("@totomam"; every reply still has empty allowed_mentions).
 //   - No emoji (owner: "No emojis, they are cringe"). "Plaza: TBA" and "Modded play: TBA" are left out.
 
-var dnsCommand = &discordgo.ApplicationCommand{Name: "dns", Description: "How to connect: the DNS and the steps for your system"}
-
 const (
 	dnsSelectID = "dns:sys"
 	// DefaultDNSPadded: the owner's DNS as the DS takes it, when the config has no dns_ip.
@@ -151,8 +149,12 @@ func (b *Bot) onDNSSelect(i *discordgo.InteractionCreate) {
 		b.replyEphemeral(i, "Pick a system from the list under `/help` > **Connection help**.")
 		return
 	}
+	comps := []discordgo.MessageComponent{DNSSelect(section)}
+	if fromEphemeral(i) { // the help card: keep the way back to the other topics
+		comps = append(comps, HelpSelect(IsMod(b.guild(i.GuildID), i.Member) || CanSetup(i.Member), HelpConnection)...)
+	}
 	if err := b.respondPrivate(i, &discordgo.InteractionResponseData{Content: text, Embeds: []*discordgo.MessageEmbed{},
-		Components: []discordgo.MessageComponent{DNSSelect(section)}}); err != nil {
+		Components: comps}); err != nil {
 		log.Printf("dns section: %v", err)
 	}
 }

@@ -14,7 +14,7 @@ import (
 // /profile (batch 17a, owner: simpler): one card (an embed) with the headline: the level with a progress bar, the
 // rating with its leaderboard place, "New: on the leaderboard after rated games vs 5 different players (3/5)" while a
 // player isn't established (batch 42, rules42.go; was "Provisional (n/10 matches)"), and the record in one line
-// ("12 matches won · 31 battles won"). A "More stats" button answers privately with everything else (the full
+// ("12 rated matches won · 31 battles won"). A "More stats" button answers privately with everything else (the full
 // match and battle records, playtime, season XP, past seasons, streak, best rating, rival, in-game names). Your own
 // /profile still lists your last matches under the card; a mod (any approved server, batch 21) looking at someone else's gets them
 // privately (batch 16).
@@ -51,18 +51,25 @@ type ProfileCard struct {
 	PlaytimeOK bool // false: the game server didn't answer, XP counts matches only
 	HideXP     bool // batch 149: the player is hidden, and XP (or how full the bar is) tells their playtime
 	Rating     int
-	Rated      int // matches that counted for rating
-	Place      int // leaderboard place, 0 = not on it
-	MinN, Days int // what it takes to be on the leaderboard (batch 42: MinN = different opponents to be established)
-	Opponents  int // batch 42: different qualifying opponents so far
-	MatchesWon int // rated matches won
-	BattlesWon int // battles won in every final match
+	Rated      int    // matches that counted for rating
+	Place      int    // leaderboard place, 0 = not on it
+	MinN, Days int    // what it takes to be on the leaderboard (batch 42: MinN = different opponents to be established)
+	MinS       int    // … in matches of at least this many seconds
+	Opponents  int    // batch 42: different qualifying opponents so far
+	Mode       string // cardRanked or cardCasual ("" = the modes are off, or not known)
+	MatchesWon int    // rated matches won
+	BattlesWon int    // battles won in every final match
 	Inactive   bool
 	TiersLine  string   // batch 44: "Tiers: A 1032 · B 1010 (new 2/5)" ("" = no tier match yet)
 	Season     Season   // batch 56 (P29): "Season 1 ends <in 104 days>" under the level (zero = no line)
 	Lines      []string // extra lines under the headline
 	AvatarURL  string   // the thumbnail ("" = none)
 }
+
+const (
+	cardRanked = "ranked"
+	cardCasual = "casual"
+)
 
 // cardSeparator: the line between the card's parts (short enough for a phone screen).
 const cardSeparator = "━━━━━━━━━━━━"
@@ -86,20 +93,33 @@ func (c ProfileCard) Headline() string {
 	if !c.PlaytimeOK && !c.HideXP {
 		level.WriteString("\n-# Playtime unavailable right now: XP counts matches only.")
 	}
+	if c.Mode == cardRanked {
+		rating.WriteString("**Ranked** · ")
+	}
+	casual := c.Mode == cardCasual && c.Rated == 0
 	switch { // batch 20: how to get on the leaderboard is explained in /help Rating only
+	case casual:
+		rating.WriteString("**Casual** · matches aren't rated (`/settings`: Ranked or Casual)")
 	case c.Rated == 0:
 		fmt.Fprintf(&rating, "**Rating %d** · no rated match yet", c.Rating)
+	case c.HideXP: // hidden from the leaderboards
+		fmt.Fprintf(&rating, "**Rating %d**", c.Rating)
 	case c.Place > 0:
 		fmt.Fprintf(&rating, "**Rating %d** · #%d on the leaderboard", c.Rating, c.Place)
-	case c.Inactive:
+	case c.Inactive && c.Opponents >= c.MinN: // was on it before
 		fmt.Fprintf(&rating, "**Rating %d** · inactive: play a rated match to get back on the leaderboard", c.Rating)
 	default:
 		fmt.Fprintf(&rating, "**Rating %d** · not on the leaderboard yet", c.Rating)
 	}
-	if l := NewPlayerLine(c.Opponents, c.MinN); l != "" { // batch 42: rules42.go (was "Provisional (n/10 matches)")
+	if l := NewPlayerLine(c.Opponents, c.MinN, c.MinS); l != "" && !casual && !c.HideXP { // batch 42: rules42.go (was "Provisional (n/10 matches)")
 		rating.WriteString("\n" + l)
 	}
-	fmt.Fprintf(&rating, "\n%s won · %s won", plural(c.MatchesWon, "match", "matches"), plural(c.BattlesWon, "battle", "battles"))
+	if !casual || c.BattlesWon > 0 { // casual battles aren't in these numbers
+		fmt.Fprintf(&rating, "\n%s won · %s won", plural(c.MatchesWon, "rated match", "rated matches"), plural(c.BattlesWon, "battle", "battles"))
+	}
+	if c.Mode == cardCasual && !casual {
+		rating.WriteString("\n-# **Casual** now: new matches aren't rated.")
+	}
 	if c.TiersLine != "" {
 		rating.WriteString("\n" + c.TiersLine)
 	}
@@ -191,7 +211,7 @@ func (b *Bot) loadProfile(ctx context.Context, guildID, target string) (profileD
 func (b *Bot) card(guildID, target string, d profileData) ProfileCard {
 	cfg := b.cfg()
 	c := ProfileCard{Name: b.displayName(guildID, target), Level: d.rank, XP: d.xp, PlaytimeOK: d.ptOK, Season: d.season,
-		Rating: Shown(StartRating), MinN: cfg.RatingRules().EstOpponents, Days: cfg.InactiveDays()}
+		Rating: Shown(StartRating), MinN: cfg.RatingRules().EstOpponents, MinS: cfg.RatingRules().EstMinS, Days: cfg.InactiveDays()}
 	if p := d.p; p != nil {
 		c.Rating, c.Rated, c.MatchesWon, c.BattlesWon, c.Opponents = Shown(p.Rating), p.Rated, p.Wins, p.BattleWins, p.Opponents
 		c.Place = RankOf(d.board, target)
@@ -215,13 +235,20 @@ func (b *Bot) cmdProfile(i *discordgo.InteractionCreate, g *GuildConfig, opts []
 		return
 	}
 	if len(d.ps) == 0 {
-		b.editReply(i, escapeName(b.displayName(g.GuildID, target))+" hasn't linked a game yet ("+linkWhere(g)+").")
+		if target != i.Member.User.ID {
+			b.replyPrivateAfterPublicDefer(i, escapeName(b.displayName(g.GuildID, target))+" hasn't linked a game yet.")
+			return
+		}
+		if err := b.s.InteractionResponseDelete(i.Interaction); err != nil { // the deferred answer is public
+			log.Printf("delete deferred answer: %v", err)
+		}
+		b.followupComps(i, LinkFirstText("use `/profile` again"), linkFirstButtons())
 		return
 	}
 	c := b.card(g.GuildID, target, d)
 	c.HideXP = b.playtimeHidden(ctx, target) // also on their own card: it is posted for everybody
 	c.AvatarURL = b.avatarURL(g.GuildID, target, i.Member)
-	c.Lines = append(c.Lines, b.shortLines(ctx, target)...)                       // shortnote.go
+	c.Mode = b.cardMode(ctx, target)
 	if l := strings.TrimSuffix(b.profileBadgesLine(ctx, target), "\n"); l != "" { // batch 17b: achievements.go
 		c.Lines = append(c.Lines, l)
 	}
@@ -261,8 +288,11 @@ func (b *Bot) cmdProfile(i *discordgo.InteractionCreate, g *GuildConfig, opts []
 		if t := WaitingText(mine, links); t != "" { // batch 29 (was /reports)
 			parts = append(parts, t)
 		}
-		if t := b.capsLine(ctx, g.GuildID, target); t != "" { // batch 17a: capnote.go
-			parts = append(parts, t)
+		if c.Mode != cardCasual { // nothing of a Casual player is posted or rated
+			if t := b.capsLine(ctx, g.GuildID, target); t != "" { // batch 17a: capnote.go
+				parts = append(parts, t)
+			}
+			parts = append(parts, b.shortLines(ctx, target)...) // shortnote.go
 		}
 		hist, more := b.historyBlock(ctx, target) // batch 16: /history folded in
 		if hist != "" {
@@ -280,6 +310,22 @@ func (b *Bot) cmdProfile(i *discordgo.InteractionCreate, g *GuildConfig, opts []
 			b.followupComps(i, truncRunes(strings.Join(parts, "\n"), 1990), comps)
 		}
 	}
+}
+
+// cardMode: target's Ranked or Casual for the card ("" while the modes are off or when it can't be read).
+func (b *Bot) cardMode(ctx context.Context, target string) string {
+	if !b.cfg().RatingModes || b.store == nil {
+		return ""
+	}
+	ranked, err := b.store.RankedAt(ctx, target, b.now())
+	switch {
+	case err != nil:
+		log.Printf("mode of %s: %v", target, err)
+		return ""
+	case ranked:
+		return cardRanked
+	}
+	return cardCasual
 }
 
 // editReplyCard fills in a deferred answer with text, one embed and components (no pings).
@@ -326,9 +372,9 @@ func (b *Bot) moreStatsText(ctx context.Context, guildID, target string, d profi
 	// Batch 20: one short "label: value" line each.
 	fmt.Fprintf(&sb, "**More stats: %s**\n", escapeName(b.displayName(guildID, target)))
 	if p := d.p; p != nil && p.Rated > 0 {
-		fmt.Fprintf(&sb, "• Matches won–lost–drawn: %d–%d–%d (%d rated)\n", p.Wins, p.Losses, p.Draws, p.Rated)
+		fmt.Fprintf(&sb, "• Rated matches won–lost–drawn: %d–%d–%d\n", p.Wins, p.Losses, p.Draws)
 	} else {
-		sb.WriteString("• Matches won–lost–drawn: no rated match yet\n")
+		sb.WriteString("• Rated matches won–lost–drawn: none yet\n")
 	}
 	if p := d.p; p != nil && p.BattleWins+p.BattleLosses+p.BattleDraws > 0 {
 		fmt.Fprintf(&sb, "• Battles won–lost–drawn: %d–%d–%d\n", p.BattleWins, p.BattleLosses, p.BattleDraws)
@@ -355,7 +401,7 @@ func (b *Bot) moreStatsText(ctx context.Context, guildID, target string, d profi
 		}
 		fmt.Fprintf(&sb, "• Past seasons: %s\n", strings.Join(ps, " · "))
 	}
-	if t := InactiveText(d.p, b.now(), cfg.InactiveWindow()); t != "" {
+	if t := InactiveText(d.p, b.now(), cfg.InactiveWindow()); t != "" && cfg.RatingRules().EstablishedPlayer(d.p) && !hidePlaytime {
 		sb.WriteString("• " + t + "\n")
 	}
 	if fin, err := b.store.FinalOf(ctx, target); err == nil {

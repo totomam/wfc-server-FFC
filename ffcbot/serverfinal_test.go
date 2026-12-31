@@ -205,6 +205,9 @@ func TestContestServerScorePostgres(t *testing.T) {
 	if !strings.Contains(out, "Sent to the mods.") || !strings.Contains(out, "says the game server score is wrong: waiting for a mod") {
 		t.Fatal(out)
 	}
+	if n, err := s.EventCounts(ctx, time.Time{}); err != nil || n[EventDisputed] != 1 {
+		t.Fatal("counted twice:", n, err)
+	}
 	if q := ModQueueText(m); !strings.Contains(q, "• The game server score: <@111> 2–0 <@222>") || !strings.Contains(q, "<@222> says it's wrong.") ||
 		!strings.Contains(q, "The game server saw <@111> 2–0 <@222>") || !strings.Contains(q, "Is the game server score right?") {
 		t.Fatal(q)
@@ -231,7 +234,7 @@ func TestContestServerScorePostgres(t *testing.T) {
 	if m := get(); m.Report.State != StateFinal || m.Report.FinalBy != "mod:9" || m.Report.Outcome != "s2-0-0" || m.DeltaA != first.DeltaA || len(BattleButtons(m, "a", "b")) != 0 {
 		t.Fatalf("kept: %+v", m.Report)
 	}
-	if out := press("111", "rep:9003:dispute"); !strings.Contains(out, "24 hours") {
+	if out := press("111", "rep:9003:dispute"); !strings.Contains(out, "A mod already decided this match.") {
 		t.Fatal(out)
 	}
 }

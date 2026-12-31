@@ -11,7 +11,7 @@ import (
 )
 
 // Batch 172: the players of a match see the score the game server saw and confirm it with one press. A press saves that
-// score as the player's own answer, so every rule of report.go stays: both agree = final, one answer and 24 h of silence =
+// score as the player's own answer (also in place of an earlier one), so every rule of report.go stays: both agree = final, one answer and 24 h of silence =
 // final, different answers = a mod. Nothing is decided without a press.
 //
 // The replay is sure who won a knockout, but only guesses who gave up. With a give-up in the match the score is shown as
@@ -30,8 +30,8 @@ const (
 	guessNote = "It can't be sure who gave up."
 	// SawUpdatedText: the score on the button isn't the server's any more.
 	SawUpdatedText = "The server's score was updated. Nothing was saved. Look again in a few minutes."
-	// SawAnsweredText: a press by a player who has answered already.
-	SawAnsweredText = "You already answered. Nothing was changed. To change it, select **Report score**."
+	// SawAnsweredText: a press by a player whose answer has that score already.
+	SawAnsweredText = "That's your answer already. Nothing was changed."
 	// SawOtherText: the other player said who won since the button was shown, and the server's score says the same.
 	SawOtherText = "The other player answered in the meantime. Nothing was saved for you. Look at their answer first."
 )
@@ -61,27 +61,29 @@ func saidWinner(m *Match, theirs, claim string) bool {
 	return ok && m.TID == 0 && sc.Total() == 1 && SameWinner(theirs, claim)
 }
 
-// serverOffer: the server's claim for the post and whether it has the button. Not once both have answered, nor when the one
-// answer there is has the same score (Agree is that button).
-func serverOffer(m *Match) (claim string, guess, ok bool) {
+// offered: whether the server's claim gets a button of its own. Not when an answer has the same score: it is that player's
+// already, or Agree is the button.
+func offered(m *Match, claim string) bool {
 	r := m.Report
-	if !r.Open() || r.ClaimA != ClaimNone && r.ClaimB != ClaimNone {
-		return "", false, false
-	}
-	silent := ClaimB
-	if r.ClaimA == ClaimNone {
-		silent = ClaimA
-	}
-	claim, guess, ok = ServerClaim(m, ReportTier(m, silent))
-	if ok && (SameScore(claim, r.ClaimA) || SameScore(claim, r.ClaimB) || saidWinner(m, r.ClaimA, claim) || saidWinner(m, r.ClaimB, claim)) {
-		return "", false, false
-	}
-	return claim, guess, ok
+	return !SameScore(claim, r.ClaimA) && !SameScore(claim, r.ClaimB) && !saidWinner(m, r.ClaimA, claim) && !saidWinner(m, r.ClaimB, claim)
 }
 
-// serverOfferLine: the post's line with the server's score ("" = none).
+// serverOffer: the server's claim for the post's button.
+func serverOffer(m *Match) (claim string, ok bool) {
+	if !m.Report.Open() {
+		return "", false
+	}
+	silent := ClaimB
+	if m.Report.ClaimA == ClaimNone {
+		silent = ClaimA
+	}
+	claim, _, ok = ServerClaim(m, ReportTier(m, silent))
+	return claim, ok && offered(m, claim)
+}
+
+// serverOfferLine: the post's line with the server's score ("" = none). Also once both have answered, and with the mods.
 func serverOfferLine(m *Match) string {
-	claim, guess, ok := serverOffer(m)
+	claim, guess, ok := ServerClaim(m, "")
 	if !ok {
 		return ""
 	}
@@ -102,28 +104,26 @@ func serverOfferLabel(m *Match) string {
 
 // serverOfferButton: the post's button (ok=false = none).
 func serverOfferButton(m *Match) (discordgo.Button, bool) {
-	claim, _, ok := serverOffer(m)
+	claim, ok := serverOffer(m)
 	return discordgo.Button{Label: serverOfferLabel(m), Style: discordgo.SuccessButton,
 		CustomID: "rep:" + strconv.FormatInt(m.ID, 10) + ":" + sawAnswer + claim}, ok
 }
 
 // serverCard adds the server's score to side's who-won card (text and comps as ResultPickerFor made them; other: the card
-// starts with the other player's answer). Only for a player who hasn't answered.
+// starts with the other player's answer).
 func serverCard(m *Match, side, tier, text string, comps []discordgo.MessageComponent, other bool) (string, []discordgo.MessageComponent) {
-	mine, theirs := m.Report.ClaimA, m.Report.ClaimB
-	if side == ClaimB {
-		mine, theirs = theirs, mine
-	}
 	claim, guess, ok := ServerClaim(m, tier)
-	if !ok || m.TID != 0 || mine != ClaimNone || SameScore(claim, theirs) || saidWinner(m, theirs, claim) {
+	if !ok || m.TID != 0 {
 		return text, comps
 	}
 	line := "The game server saw: " + saysText(side, claim) + "."
 	if guess {
 		line = "The server's guess: " + saysText(side, claim) + ". " + guessNote
 	}
-	btn := discordgo.Button{Label: "That's right", Style: discordgo.SuccessButton,
-		CustomID: uxPrefix + "q:" + strconv.FormatInt(m.ID, 10) + ":" + pickSaw + ":" + tierCode(tier) + ":" + claim}
+	if !offered(m, claim) {
+		return line + "\n" + text, comps
+	}
+	btn := sawCardButton(m.ID, "That's right", tier, claim)
 	if other {
 		btn.Label = "Server's score is right"
 		row := comps[0].(discordgo.ActionsRow)
@@ -134,8 +134,14 @@ func serverCard(m *Match, side, tier, text string, comps []discordgo.MessageComp
 		append([]discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{btn}}}, comps...)
 }
 
+// sawCardButton: a private card's button for the server's score.
+func sawCardButton(id int64, label, tier, claim string) discordgo.Button {
+	return discordgo.Button{Label: label, Style: discordgo.SuccessButton,
+		CustomID: uxPrefix + "q:" + strconv.FormatInt(id, 10) + ":" + pickSaw + ":" + tierCode(tier) + ":" + claim}
+}
+
 // sawClaim is applyClaimWith's claimOf for a press on the server's score: shown is saved only while it is still what the
-// server says and the player hasn't answered. note is the player's answer otherwise.
+// server says, also in place of the player's earlier answer. note is what the player is told otherwise.
 func sawClaim(side, shown string, note *string) func(m *Match) string {
 	return func(m *Match) string {
 		mine, theirs := m.Report.ClaimA, m.Report.ClaimB
@@ -146,10 +152,10 @@ func sawClaim(side, shown string, note *string) func(m *Match) string {
 		switch {
 		case !m.Report.Open():
 			return shown // Answer refuses it and says so
-		case mine != ClaimNone:
-			*note = SawAnsweredText
 		case !ok || claim != shown && !SameScore(claim, shown):
 			*note = SawUpdatedText
+		case SameScore(claim, mine):
+			*note = SawAnsweredText
 		case !SameScore(claim, theirs) && saidWinner(m, theirs, claim):
 			*note = SawOtherText
 		default:
@@ -197,7 +203,7 @@ func (b *Bot) pickServerScore(i *discordgo.InteractionCreate, id int64, side, ti
 		return
 	}
 	m, err := b.store.Match(ctx, id)
-	if err != nil {
+	if err != nil || m.TID != 0 { // a tournament set has no who-won card
 		b.editReplyComps(i, note, []discordgo.MessageComponent{})
 		return
 	}
@@ -257,7 +263,7 @@ func (b *Bot) settleSaw(id int64, saw string) {
 		b.event(ctx, EventServerFinal, m.ID, "")
 	}
 	if m.Report == was {
-		if m.Report.Open() {
+		if m.Report.Open() || m.Report.State == StateDisputed {
 			b.render(ctx, m)
 		}
 		return

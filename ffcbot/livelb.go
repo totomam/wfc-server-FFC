@@ -149,5 +149,5 @@ func (b *Bot) liveSetupLine(g *GuildConfig) string {
 	if ch, _ := store.Meta(ctx, metaLiveChannel+g.GuildID); ch != "" {
 		return "\nLive leaderboard: <#" + ch + ">"
 	}
-	return "\nLive leaderboard: not set"
+	return ""
 }

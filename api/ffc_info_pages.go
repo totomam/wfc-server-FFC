@@ -19,6 +19,7 @@ import (
 //   54xxx          the Wi-Fi was lost while online (decomp: ov000/DWC_UpdateConnection; ops notes 2026-12-29: 54010 in Plaza battles)
 //   40755/40455/41155  Team Plaza: no usable answer (55 = connection error). The game forgets its connection 119.8 s after its last
 //                  use (decomp: ov000/CPSi_SslPeriodical) and Plaza can't make a new one; a login does (ops notes 2026-12-25)
+//   other 60xxx, 86xxx, 8xxxx, 31xxx, 32xxx  as in the bot's table (ffcbot/errorcodes.go)
 //   80430          no opponent could be reached; two consoles on one home network (FFC.md same-home NATNEG, ops notes)
 //   80431          matchmaking gave up after 60 s (decomp: ov000/DWCi_MatchProcess.c, relayed 2026-12-05)
 //   86420          connection to the opponent failed. Battle with Anyone retries itself first (5 failures in a row),
@@ -53,6 +54,9 @@ const ffcErrorsHTML = `<!doctype html>
 old friend code. This is expected the first time. Within 24 hours, and before you battle anyone, enter your old
 friend code and in-game name on the <a href="/ffc/restore_fc">restore page</a>, then connect again. Don't erase
 anything.</div></div>
+<div class="row" data-c="60 60001 60999"><div class="code">Other codes starting with 60</div>
+<div>A login problem, usually for the same reason as 60000. Try the <a href="/ffc/restore_fc">restore page</a>. If it doesn't
+help, message us on Discord with the exact code.</div></div>
 <div class="row" data-c="20100 20110"><div class="code">20100, 20110</div>
 <div>The game reached Nintendo's old servers instead of ours. Your DNS is wrong or still on Auto. Set Auto-obtain
 DNS to No and both Primary and Secondary DNS to 066.042.113.101, then save and test again.</div></div>
@@ -61,6 +65,9 @@ DNS to No and both Primary and Secondary DNS to 066.042.113.101, then save and t
 <div class="row" data-c="23 24 25 23000 25999"><div class="code">Other codes starting with 23, 24 or 25</div>
 <div>The server is busy or down for maintenance. Wait a few minutes and try again. If it keeps happening, message
 us on Discord with the code.</div></div>
+<div class="row" data-c="31 32 31000 32999"><div class="code">Codes starting with 31 or 32</div>
+<div>We don't know yet what these mean in this game. Check your Wi-Fi and DNS settings, run the connection test and try again.
+If it comes back, message us on Discord with the code and what you were doing.</div></div>
 <div class="row" data-c="51 51000 51099"><div class="code">Codes starting with 51</div>
 <div>The console couldn't join your Wi-Fi: wrong password, or a network type it can't use. A DS or DS Lite needs an
 open or WEP network. A DSi, 3DS or 2DS can also use WPA or WPA2 (DSi: Advanced Setup, Connection 4, 5 or 6).</div></div>
@@ -87,6 +94,12 @@ this is common: put one console on a different network (for example a phone hots
 <div>The connection to your opponent failed. In Battle with Anyone the game has already tried again several times
 by itself. In a battle with a friend there is no second try: both of you go back and start the battle again. Two
 consoles on the same home Wi-Fi: put one on a different network.</div></div>
+<div class="row" data-c="86 86000 86999"><div class="code">Other codes starting with 86</div>
+<div>The two consoles couldn't connect to each other. Both of you try again. If it keeps failing, one of you switches to a
+different network, for example a phone hotspot.</div></div>
+<div class="row" data-c="8 80000 89999"><div class="code">Other codes starting with 8</div>
+<div>Something failed while finding or connecting to an opponent. Try again. If the same code keeps coming back, message us on
+Discord with it.</div></div>
 <div class="row" data-c="91010"><div class="code">91010</div>
 <div>The connection to the friend server was lost. Check your friend roster: delete your own friend code if it is in
 there. Then restart the game or the emulator. Don't reset the DS Wi-Fi settings: that gives you a new friend code.</div></div>
@@ -110,9 +123,12 @@ teams: one is enough to stop every battle. Is the name harmless? Tell us on Disc
 var q=document.getElementById("q"),rows=document.querySelectorAll("#list .row"),none=document.getElementById("none");
 function norm(s){return String(s).toLowerCase().replace(/[^0-9a-z]/g,"")}
 function prefixMatch(key,v){if(!v)return true;var ks=key.split(" ");for(var i=0;i<ks.length;i++){var k=norm(ks[i]);if(k.indexOf(v)===0||v.indexOf(k)===0)return true}return false}
+// A whole code shows only the entry that fits it best: 23502 its own, not the one for other codes starting with 23.
+function fit(key,v){var n=0;key.split(" ").forEach(function(k){k=norm(k);if(v.indexOf(k)===0)n=Math.max(n,k.length)});return n}
 q.addEventListener("input",function(){
- var v=norm(q.value),shown=0;
- for(var i=0;i<rows.length;i++){var ok=prefixMatch(rows[i].getAttribute("data-c"),v);rows[i].hidden=!ok;if(ok)shown++}
+ var v=norm(q.value).replace(/^0(?=[1-9][0-9]{4}$)/,""),shown=0,best=0,i;
+ if(/^[0-9]{5,}$/.test(v))for(i=0;i<rows.length;i++)best=Math.max(best,fit(rows[i].getAttribute("data-c"),v));
+ for(i=0;i<rows.length;i++){var c=rows[i].getAttribute("data-c"),ok=best?fit(c,v)===best:prefixMatch(c,v);rows[i].hidden=!ok;if(ok)shown++}
  var t=shown?"":"No entry for that code. Message us on Discord with the code and what you were doing.";
  if(none.textContent!==t)none.textContent=t;
 });

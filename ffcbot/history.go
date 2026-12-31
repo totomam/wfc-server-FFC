@@ -36,8 +36,14 @@ func HistoryLine(m *Match, who string) string {
 		what = "waiting for scores"
 	case StateWaiting:
 		what = "waiting for the second score"
+		if r.Mismatch() {
+			what = "you two gave different scores"
+		}
 	case StateDisputed:
 		what = "with the mods (the scores differ)"
+		if r.DisputedBy != "" { // nobody gave another score: a player said the one that came by itself is wrong
+			what = "with the mods (a player says the score is wrong)"
+		}
 	case StateExpired:
 		what = "nobody reported it (dropped)"
 	case StateVoid:
