@@ -51,8 +51,8 @@ func SignupButtons(t *Tournament) []discordgo.MessageComponent {
 	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: bs}}
 }
 
-// onSignupButton: "sj:<tournament>" = /tournament join, "sl:<tournament>" = /tournament leave, for this server's
-// current tournament only (an old post's buttons never act on a newer tournament).
+// onSignupButton: "sj:<tournament>" = /tournament join, "sl:<tournament>" = /tournament leave, for the
+// tournament of the post only.
 func (b *Bot) onSignupButton(i *discordgo.InteractionCreate, g *GuildConfig, rest string) {
 	tid, err := strconv.ParseInt(rest[3:], 10, 64)
 	if err != nil {
@@ -61,15 +61,15 @@ func (b *Bot) onSignupButton(i *discordgo.InteractionCreate, g *GuildConfig, res
 	}
 	b.defer_(i, true) // Batch 52 (bot audit T15): before the tournament read (it came before any answer)
 	ctx, cancel := b.ctx()
-	t, err := b.store.ActiveTournament(ctx, g.GuildID)
+	t, err := b.currentT(ctx, g, tid)
 	cancel()
-	if err != nil || t == nil || t.ID != tid || (t.State != TStateSignup && t.State != TStateCheckIn) {
+	if err != nil || t == nil || (t.State != TStateSignup && t.State != TStateCheckIn) {
 		b.editReply(i, "Sign-ups for this tournament are closed.")
 		return
 	}
 	if rest[:2] == "sj" {
-		b.joinDeferred(i, g)
+		b.joinDeferred(i, g, tid)
 		return
 	}
-	b.leaveDeferred(i, g)
+	b.leaveDeferred(i, g, tid)
 }

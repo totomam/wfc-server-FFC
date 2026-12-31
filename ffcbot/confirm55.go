@@ -334,7 +334,7 @@ func CancelPromptText(t *Tournament, n int) string {
 	if t.State == TStateRunning {
 		where = fmt.Sprintf("%s, round %d", plural(n, "player", "players"), t.Round)
 	}
-	return fmt.Sprintf("**Cancel %s?** %s. This can't be undone.", escapeName(t.Name), where)
+	return fmt.Sprintf("**Cancel %s?** %s. You can undo it from the mod log.", escapeName(t.Name), where)
 }
 
 // LeavePromptText: the /tournament leave prompt once sign-ups are closed.

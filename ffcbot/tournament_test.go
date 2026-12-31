@@ -240,7 +240,7 @@ func TestSwissPairingNoRematchesAndByes(t *testing.T) {
 	}
 }
 
-func TestSwissStandingsBuchholz(t *testing.T) {
+func TestSwissStandingsPoints(t *testing.T) {
 	ms := []*TMatch{
 		{Bracket: BracketSwiss, Round: 1, A: "a", B: "b", State: TMDone, Winner: "a", Loser: "b"},
 		{Bracket: BracketSwiss, Round: 1, A: "c", B: ByeID, State: TMDone, Winner: "c", Loser: ByeID},

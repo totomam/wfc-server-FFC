@@ -125,12 +125,11 @@ database. No privileged gateway intents; it cannot read chat.
   offshoot. Pairings and the bracket stay in that server's tournament channel; the set itself is decided by the normal
   battle report (labelled "Tournament match: <name> (<server>) …"), and disputes of tournament matches go to the main
   server's mod queue like any other. The tournament's own mods can still `/tournament-admin set-result` and `forfeit`.
-- `/tournament-admin create name format best_of [signup_deadline] [round_hours] [swiss_rounds] [seeding] [bracket_reset]`
+- `/tournament-admin create name format best_of [signup_deadline] [round_hours] [swiss_rounds] [seeding]`
   (batch 17c: `[starts_at]`, the Discord event's start; both dates are pickers):
   format `double_elimination`, `swiss` or `round_robin` (batch 14, below); best of 1, 3 or 5; tournament sets never count for Elo (owner 2026-12-09:
   no `rated` option; they change no Elo and give no match XP, their battles still count in the battle record); sign-up deadline `YYYY-MM-DD HH:MM` Eastern; `round_hours` = time to play each set
-  (0 = none); Swiss rounds default ceil(log2 players); seeding by Elo (default) or random; `bracket_reset` (off by
-  default) replays the grand final when the losers-bracket player wins it.
+  (0 = none); Swiss rounds default ceil(log2 players); seeding by Elo (default) or random.
 - Players: `/tournament join`, `/tournament leave` (before the start), `/tournament bracket` (anyone).
 - Mods: `/tournament-admin start` (seeds, posts the bracket and the pairings), `/tournament-admin forfeit @player` (drops the
   player: every remaining set is lost), `/tournament-admin set-result match a_wins b_wins` (match = #n on the bracket;
@@ -1477,3 +1476,20 @@ edited move to the new text at the first use after an update (`UpdateWiFiTexts`)
 - `/vivo` buttons and menus: the person who used the command turns the public card itself; anybody else gets a private copy that turns in place.
 - Deleting your data takes the Battle pings role too. The transfer prompt has **Don't move it**.
 - `/admin export`: `ffc-matches.csv` (was `ffc-sessions.csv`), columns `match` and `rated_matches`.
+
+## Batch 198: tournaments can be changed at any time
+- **The bracket follows from the results** (`tournament_settle.go`, pure): every change is an operation (`TOp`) on a copy of the tournament (`PlanChange`), then
+  `Settle` works out who plays whom, the rounds and the champion. Nothing is refused because it is "too late", also after the end.
+  - Double elimination: a set whose two players stay the same keeps its result. A set that gets other players is opened again; its old result goes to
+    `tournament_matches.history` and comes back when a later correction gives it the same two players.
+  - Swiss: played sets stay, points and champion follow. The newest round is paired again while nothing in it was played, or taken back while an earlier set is open.
+  - Round robin: only the points change; a round that was opened too early is taken back in the same way.
+- **What a mod sees** (`tournament_change.go`): the prompt lists what else changes (`PlanLines`); its Yes carries a hash of that list, so a Yes to something else asks again.
+  The typed `/mod tournament set-result` applies at once when nothing else changes. It has a `tournament` option for older ones, and so has `manage`.
+- **Undo** without a time limit for everything in a tournament (results, players, seeds, settings, check-in, start, cancel). An undo has its own Undo. What was changed since stays.
+- Late entries: a free place, or an extra set before somebody's first set (its loser goes to the losers bracket); round robin: a set against everybody; Swiss: the next round.
+- Always a second grand final when the losers-bracket player wins the first; a bracket that runs without one gets it. `bracket_reset` is gone as an option.
+- Swiss ties: the set between the tied players (more than two: when all of them met), battles won, rating. Opponents' points decide nothing any more.
+- Ready only on sets with a time limit. `/tournament drop` is gone (`/tournament leave`).
+- After an undo or a correction two tournaments of a server can run at once: buttons carry the tournament's number, the card has **Another tournament…**.
+- Still refused: a mod changing a set they play in, or the players and seeds of a tournament they play in.

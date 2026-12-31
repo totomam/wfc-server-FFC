@@ -93,9 +93,6 @@ func TestNoShowTick(t *testing.T) {
 	}
 	// The bracket moves on from a no-show like from any forfeit; a mod's result undoes it.
 	ResolveDoubleElim(ms, players(4), nil)
-	if ok, _ := CanRollback(ms, ms[0].Key, false, nil); !ok {
-		t.Fatal("nothing played after it")
-	}
 	SetResult(ms[0], 2, 1, "mod:x")
 	if ms[0].Forfeit || ms[0].Winner != "p01" {
 		t.Fatalf("%+v", ms[0])

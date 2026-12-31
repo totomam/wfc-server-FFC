@@ -301,17 +301,26 @@ func (b *Bot) syncTournamentRole(ctx context.Context, t *Tournament) {
 	if b.store == nil {
 		return
 	}
-	var want map[string]bool
-	if t.State == TStateRunning {
-		ps, err := b.store.Players(ctx, t.ID)
+	want := map[string]int64{} // of every running tournament here: an old one can be open again next to the current one
+	running, err := b.store.RunningTournaments(ctx)
+	if err != nil {
+		return
+	}
+	for _, r := range running {
+		if r.GuildID != t.GuildID {
+			continue
+		}
+		ps, err := b.store.Players(ctx, r.ID)
 		if err != nil {
 			return
 		}
-		ms, err := b.store.TMatches(ctx, t.ID)
+		ms, err := b.store.TMatches(ctx, r.ID)
 		if err != nil {
 			return
 		}
-		want = StillIn(t, ps, ms)
+		for id := range StillIn(r, ps, ms) {
+			want[id] = r.ID
+		}
 	}
 	held, err := b.store.RoleHolders(ctx, t.GuildID)
 	if err != nil {
@@ -323,8 +332,8 @@ func (b *Bot) syncTournamentRole(ctx context.Context, t *Tournament) {
 			add = append(add, id)
 		}
 	}
-	for id, tid := range held {
-		if !want[id] && (tid == t.ID || t.State == TStateRunning) {
+	for id := range held {
+		if want[id] == 0 {
 			drop = append(drop, id)
 		}
 	}
@@ -344,7 +353,7 @@ func (b *Bot) syncTournamentRole(ctx context.Context, t *Tournament) {
 				escapeName(t.Name), discordReason(err)))
 			continue
 		}
-		_ = b.store.SetRoleHolder(ctx, t.GuildID, id, t.ID, true)
+		_ = b.store.SetRoleHolder(ctx, t.GuildID, id, want[id], true)
 	}
 	for _, id := range drop {
 		if err := b.s.GuildMemberRoleRemove(t.GuildID, id, role); err != nil {

@@ -28,7 +28,6 @@ var tournamentCommand = &discordgo.ApplicationCommand{
 	Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "join", Description: "Join this server's open tournament"},
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "leave", Description: "Leave the tournament (after the start you lose your remaining sets)"},
-		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "drop", Description: "Same as /tournament leave"},
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "bracket", Description: "Show the bracket / standings",
 			Options: []*discordgo.ApplicationCommandOption{tournamentPickOption}}, // batch 17c: pickers.go
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "next-set", Description: "Your next set: who, friend code, deadline (only you see it)"}, // batch 59 (P34)
@@ -52,20 +51,21 @@ var tournamentAdminCommand = &discordgo.ApplicationCommand{
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "swiss_rounds", Description: "Swiss rounds (default: chosen by the number of players)", MinValue: ptrF(1), MaxValue: 15},
 				{Type: discordgo.ApplicationCommandOptionString, Name: "seeding", Description: "Seeding", Choices: []*discordgo.ApplicationCommandOptionChoice{
 					{Name: "By rating", Value: "elo"}, {Name: "Random", Value: "random"}}},
-				{Type: discordgo.ApplicationCommandOptionBoolean, Name: "bracket_reset", Description: "Grand final again if the losers-bracket player wins it (default: only from the short form)"},
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "check_in_minutes", Description: "Check-in before the start (0 = none)", MinValue: ptrF(0), MaxValue: 1440},
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "noshow_minutes", Description: "Minutes to select Ready once a set opens; a no-show loses to a ready opponent (0 = off)", MinValue: ptrF(0), MaxValue: 1440},
 				{Type: discordgo.ApplicationCommandOptionString, Name: "tier_limit", Description: "The highest tier allowed; mods are told if a team breaks it", Choices: tierChoices("No limit")}, // batch 177
 			}},
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "start", Description: "Close sign-ups, seed and post the bracket (asks first)"},
-		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "manage", Description: "The tournament card: edit, players, check-in, sets (step by step)"}, // batch 59
+		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "manage", Description: "The tournament card: settings, players, seeds, results (step by step)", // batch 59
+			Options: []*discordgo.ApplicationCommandOption{tournamentPickOption}},
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "forfeit", Description: "Remove a player: they forfeit their remaining sets (asks first)",
 			Options: []*discordgo.ApplicationCommandOption{{Type: discordgo.ApplicationCommandOptionString, Name: "player", Description: "The player (pick from the list)", Required: true, Autocomplete: true}}},
-		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "set-result", Description: "Set or correct a set's result",
+		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "set-result", Description: "Set or correct a set's result (any round, also after the end)",
 			Options: []*discordgo.ApplicationCommandOption{
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "match", Description: "The set (pick from the list, or type #n from the bracket)", Required: true, MinValue: ptrF(1), Autocomplete: true},
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "a_wins", Description: "Battle wins of the first-listed player", Required: true, MinValue: ptrF(0), MaxValue: 5},
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "b_wins", Description: "Battle wins of the second-listed player", Required: true, MinValue: ptrF(0), MaxValue: 5},
+				{Type: discordgo.ApplicationCommandOptionString, Name: "tournament", Description: "Which tournament (default: the running one, else the last one)", Autocomplete: true},
 			}},
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "next-round", Description: "Swiss and round robin: start the next round"},
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "cancel", Description: "Cancel the tournament (asks first)"},
@@ -111,8 +111,6 @@ func (b *Bot) cmdTournament(i *discordgo.InteractionCreate, g *GuildConfig, d di
 		b.tJoin(i, g)
 	case "leave":
 		b.tLeave(i, g)
-	case "drop":
-		b.tDrop(i, g)
 	case "start":
 		b.tStart(i, g)
 	case "bracket":
@@ -131,7 +129,7 @@ func (b *Bot) cmdTournament(i *discordgo.InteractionCreate, g *GuildConfig, d di
 	case "export":
 		b.tExport(i, g, opts)
 	case "manage":
-		b.showTCard(i, g, "")
+		b.showPickedTCard(i, g, optString(opts, "tournament"))
 	}
 }
 
@@ -148,8 +146,8 @@ func (b *Bot) tCreate(i *discordgo.InteractionCreate, g *GuildConfig, opts []*di
 	t := &Tournament{GuildID: g.GuildID, Name: strings.TrimSpace(optString(opts, "name")), Format: optString(opts, "format"), BestOf: int(optInt(opts, "best_of")),
 		Seeding: optString(opts, "seeding"), RoundHours: int(optInt(opts, "round_hours")), SwissRounds: int(optInt(opts, "swiss_rounds")),
 		CreatedBy: i.Member.User.ID}
-	t.Rated = false // owner 2026-12-09: no tournament gives Elo (and so no match XP); results still show in brackets
-	t.BracketReset, _ = optBool(opts, "bracket_reset")
+	t.Rated = false       // owner 2026-12-09: no tournament gives Elo (and so no match XP); results still show in brackets
+	t.BracketReset = true // owner 2026-12-31: always a second grand final when the losers-bracket player wins the first
 	t.CheckInMinutes = int(optInt(opts, "check_in_minutes"))
 	t.NoShowMinutes = int(optInt(opts, "noshow_minutes"))
 	if t.Seeding == "" {
@@ -157,7 +155,7 @@ func (b *Bot) tCreate(i *discordgo.InteractionCreate, g *GuildConfig, opts []*di
 	}
 	t.TierLimit, _ = parseTierCode(optString(opts, "tier_limit"))
 	if t.Name != "" && (t.Format == "" || t.BestOf == 0) {
-		b.createCardFromCommand(i, g, t, optString(opts, "signup_deadline"), optString(opts, "starts_at"), hasOpt(opts, "bracket_reset"))
+		b.createCardFromCommand(i, g, t, optString(opts, "signup_deadline"), optString(opts, "starts_at"))
 		return
 	}
 	b.defer_(i, true)
@@ -230,17 +228,18 @@ func (b *Bot) createTournament(ctx context.Context, g *GuildConfig, mod string, 
 
 func (b *Bot) tJoin(i *discordgo.InteractionCreate, g *GuildConfig) {
 	b.defer_(i, true)
-	b.joinDeferred(i, g)
+	b.joinDeferred(i, g, 0)
 }
 
-// joinDeferred is /tournament join after the private defer (batch 52: the Sign up button defers first, T15).
-func (b *Bot) joinDeferred(i *discordgo.InteractionCreate, g *GuildConfig) {
+// joinDeferred is /tournament join after the private defer (batch 52: the Sign up button defers first, T15). tid: the
+// tournament of the button (0 = the server's current one).
+func (b *Bot) joinDeferred(i *discordgo.InteractionCreate, g *GuildConfig, tid int64) {
 	ctx, cancel := b.ctx()
 	defer cancel()
 	// Batch 36 (red team): the game-server calls (up to 10 s each) run before the bot-wide lock is taken, so a slow
 	// game server never holds up reports, buttons and the tick; the sign-up checks are made again under the lock.
 	open := func() (*Tournament, string) {
-		t, err := b.store.ActiveTournament(ctx, g.GuildID)
+		t, err := b.currentT(ctx, g, tid)
 		if err != nil || t == nil || t.State != TStateSignup {
 			return nil, "There's no tournament taking sign-ups here right now."
 		}
@@ -296,23 +295,35 @@ func (b *Bot) joinDeferred(i *discordgo.InteractionCreate, g *GuildConfig) {
 
 func (b *Bot) tLeave(i *discordgo.InteractionCreate, g *GuildConfig) {
 	b.defer_(i, true)
-	b.leaveDeferred(i, g)
+	b.leaveDeferred(i, g, 0)
+}
+
+// currentT: tournament tid when it is this server's (0 = its current one; nil = none).
+func (b *Bot) currentT(ctx context.Context, g *GuildConfig, tid int64) (*Tournament, error) {
+	if tid == 0 {
+		return b.store.ActiveTournament(ctx, g.GuildID)
+	}
+	t, err := b.store.Tournament(ctx, tid)
+	if err != nil || t.GuildID != g.GuildID {
+		return nil, err
+	}
+	return t, nil
 }
 
 // leaveDeferred is /tournament leave after the private defer (batch 52, bot audit T15).
-func (b *Bot) leaveDeferred(i *discordgo.InteractionCreate, g *GuildConfig) {
+func (b *Bot) leaveDeferred(i *discordgo.InteractionCreate, g *GuildConfig, tid int64) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	ctx, cancel := b.ctx() // Batch 51 (bot audit T1): after b.mu, so the wait for the lock doesn't use it up
 	defer cancel()
-	b.leaveLocked(ctx, i, g)
+	b.leaveLocked(ctx, i, g, tid)
 }
 
-// leaveLocked is /tournament leave after the defer, under b.mu (batch 52: tDrop uses it too, bot audit T15). Batch 55
+// leaveLocked is /tournament leave after the defer, under b.mu. Batch 55
 // (U14): leave works any time; once sign-ups are closed (check-in, or the tournament runs) it can't be taken back, so
 // the player confirms first (leaveDo).
-func (b *Bot) leaveLocked(ctx context.Context, i *discordgo.InteractionCreate, g *GuildConfig) {
-	t, err := b.store.ActiveTournament(ctx, g.GuildID)
+func (b *Bot) leaveLocked(ctx context.Context, i *discordgo.InteractionCreate, g *GuildConfig, tid int64) {
+	t, err := b.currentT(ctx, g, tid)
 	if err != nil || t == nil || (t.State != TStateSignup && t.State != TStateCheckIn && t.State != TStateRunning) {
 		b.editReply(i, "There's no tournament here to leave.")
 		return
@@ -361,7 +372,8 @@ func seedRand(t *Tournament) *mrand.Rand {
 	return mrand.New(mrand.NewSource(t.CreatedAt.UnixNano() + t.ID))
 }
 
-// SeedPlayers orders players by rating (desc, ties drawn with rnd, by id without) or randomly, and numbers the seeds from 1.
+// SeedPlayers orders players by rating (desc, ties drawn with rnd, by id without), randomly, or as the mods put them
+// ("manual"; players who joined after that come last, by rating), and numbers the seeds from 1.
 func SeedPlayers(ps []TPlayer, seeding string, rnd *mrand.Rand) []TPlayer {
 	out := append([]TPlayer(nil), ps...)
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
@@ -370,6 +382,12 @@ func SeedPlayers(ps []TPlayer, seeding string, rnd *mrand.Rand) []TPlayer {
 	}
 	if seeding != "random" || rnd == nil {
 		sort.SliceStable(out, func(i, j int) bool { return out[i].Rating > out[j].Rating })
+	}
+	if seeding == "manual" {
+		sort.SliceStable(out, func(i, j int) bool {
+			a, b := out[i].Seed, out[j].Seed
+			return a > 0 && (b == 0 || a < b)
+		})
 	}
 	for k := range out {
 		out[k].Seed = k + 1
@@ -409,12 +427,12 @@ func (b *Bot) tStartDo(i *discordgo.InteractionCreate, g *GuildConfig, tid int64
 	defer b.mu.Unlock()
 	ctx, cancel := b.ctx() // Batch 51 (bot audit T1): after b.mu, so the wait for the lock doesn't use it up
 	defer cancel()
-	t, err := b.store.ActiveTournament(ctx, g.GuildID)
+	t, err := b.currentT(ctx, g, tid)
 	if err != nil || t == nil || (t.State != TStateSignup && t.State != TStateCheckIn) {
 		b.editReply(i, "There's no tournament in sign-ups here.")
 		return
 	}
-	if t.ID != tid || t.State != state {
+	if t.State != state {
 		b.editReply(i, ChangedMeanwhileText)
 		return
 	}
@@ -423,11 +441,15 @@ func (b *Bot) tStartDo(i *discordgo.InteractionCreate, g *GuildConfig, tid int64
 		b.editReply(i, "A tournament needs at least 2 players.")
 		return
 	}
+	was := b.fullSnap(ctx, t)
+	mod := i.Member.User.ID
 	if t.State == TStateSignup && t.CheckInMinutes > 0 {
 		if !b.openCheckIn(ctx, t, ps) {
 			b.editReply(i, "Couldn't post the check-in message, so check-in has not started. Check that I can write in the tournament channel, then try again.")
 			return
 		}
+		b.modAct(ctx, false, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActTState, Target: strconv.FormatInt(t.ID, 10), Before: was, After: &ActSnap{}},
+			fmt.Sprintf("%s opened check-in for **%s**.", mention(mod), escapeName(t.Name)))
 		b.editReply(i, fmt.Sprintf("Check-in is open until %s. Players select **Check in**; run `/mod tournament start` again to start early.", ts(t.CheckInEnds, "f"))) // batch 52 (bot audit T12): with the date
 		return
 	}
@@ -442,7 +464,7 @@ func (b *Bot) tStartDo(i *discordgo.InteractionCreate, g *GuildConfig, tid int64
 		b.editReply(i, msg)
 		return
 	}
-	b.modAct(ctx, false, ModAction{Mod: i.Member.User.ID, Guild: g.GuildID, Kind: ActTournament}, fmt.Sprintf("%s started **%s** with %d players.", mention(i.Member.User.ID), escapeName(t.Name), len(ps)))
+	b.modAct(ctx, false, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActTState, Target: strconv.FormatInt(t.ID, 10), Before: was, After: &ActSnap{}}, fmt.Sprintf("%s started **%s** with %d players.", mention(i.Member.User.ID), escapeName(t.Name), len(ps)))
 	b.editReply(i, fmt.Sprintf("**%s** has started with %d players.", escapeName(t.Name), len(ps)))
 }
 
@@ -553,7 +575,7 @@ func (b *Bot) startTournament(ctx context.Context, t *Tournament, ps []TPlayer) 
 	}
 	var ms []*TMatch
 	if t.Format == FormatDoubleElim {
-		ms = NewDoubleElim(len(ps), t.BracketReset)
+		ms = NewDoubleElim(len(ps), true)
 	} else if t.SwissRounds == 0 {
 		t.SwissRounds = SwissRounds(len(ps))
 	}
@@ -600,7 +622,8 @@ func (b *Bot) checkInTick(ctx context.Context) {
 		if err != nil {
 			continue
 		}
-		in := CheckedIn(ps)
+		in, was := CheckedIn(ps), b.fullSnap(ctx, t)
+		auto := ModAction{Guild: t.GuildID, Kind: ActTState, Target: strconv.FormatInt(t.ID, 10), Before: was, After: &ActSnap{}} // the bot did it; Undo works all the same
 		if len(in) < 2 {
 			t.State, t.FinishedAt = TStateCancelled, b.now()
 			if !b.saveTournamentLogged(t) { // batch 52 (bot audit T11): tried again at the next tick
@@ -609,11 +632,11 @@ func (b *Bot) checkInTick(ctx context.Context) {
 			b.closeCancelled(ctx, t) // batch 52 (bot audit T13)
 			_, _ = b.sendTo(b.tChannel(t), "**"+escapeName(t.Name)+"** was cancelled: fewer than 2 players checked in.", nil, nil)
 			b.renderTournament(ctx, t)
-			b.modLog(ctx, t.GuildID, "**"+escapeName(t.Name)+"** was cancelled: fewer than 2 players checked in.")
+			b.modAct(ctx, false, auto, "**"+escapeName(t.Name)+"** was cancelled: fewer than 2 players checked in.")
 			continue
 		}
 		if msg := b.startTournament(ctx, t, in); msg == "" {
-			b.modLog(ctx, t.GuildID, fmt.Sprintf("**%s** started after check-in with %d players.", escapeName(t.Name), len(in)))
+			b.modAct(ctx, false, auto, fmt.Sprintf("**%s** started after check-in with %d players.", escapeName(t.Name), len(in)))
 		}
 	}
 }
@@ -659,11 +682,6 @@ func (b *Bot) onCheckInButton(i *discordgo.InteractionCreate, customID string) {
 	b.followup(i, "You're checked in. Good luck!")
 }
 
-// tDrop: /tournament drop is /tournament leave since batch 55 (U14: one Leave; kept so the old command still works).
-func (b *Bot) tDrop(i *discordgo.InteractionCreate, g *GuildConfig) {
-	b.tLeave(i, g)
-}
-
 // leaveDo: the player selected Leave on the prompt (tournament tid): check-in = off the list, running = out, with
 // their remaining sets forfeited (the old /tournament drop).
 func (b *Bot) leaveDo(i *discordgo.InteractionCreate, g *GuildConfig, tid int64) {
@@ -671,8 +689,8 @@ func (b *Bot) leaveDo(i *discordgo.InteractionCreate, g *GuildConfig, tid int64)
 	defer b.mu.Unlock()
 	ctx, cancel := b.ctx() // Batch 51 (bot audit T1): after b.mu, so the wait for the lock doesn't use it up
 	defer cancel()
-	t, err := b.store.ActiveTournament(ctx, g.GuildID)
-	if err != nil || t == nil || t.ID != tid {
+	t, err := b.currentT(ctx, g, tid)
+	if err != nil || t == nil || t.State == TStateFinished || t.State == TStateCancelled {
 		b.editReply(i, "That tournament is over.")
 		return
 	}
@@ -719,27 +737,7 @@ func (b *Bot) leaveDo(i *discordgo.InteractionCreate, g *GuildConfig, tid int64)
 
 // SwissRoundMatches: the next round's matches (keys after the existing ones). Byes are decided at once.
 func SwissRoundMatches(existing []*TMatch, ps []TPlayer, round int) []*TMatch {
-	ids := make([]string, 0, len(ps))
-	rating := map[string]float64{}
-	active := map[string]bool{}
-	for _, p := range ps {
-		ids = append(ids, p.ID)
-		rating[p.ID] = p.Rating
-		if !p.Dropped {
-			active[p.ID] = true
-		}
-	}
-	st := SwissStandings(ids, rating, existing)
-	pairs := SwissPair(st, active)
-	out := append([]*TMatch(nil), existing...)
-	for _, pr := range pairs {
-		m := &TMatch{Key: len(out), Bracket: BracketSwiss, Round: round, A: pr[0], B: pr[1], State: TMPlayable}
-		if pr[1] == ByeID {
-			m.State, m.Winner, m.Loser, m.DecidedBy = TMDone, pr[0], ByeID, "bye"
-		}
-		out = append(out, m)
-	}
-	return out
+	return pairRound(append([]*TMatch(nil), existing...), ps, round)
 }
 
 // advance: settle the bracket, open newly playable sets (deadline, pairing post), progress Swiss rounds, finish.
@@ -748,58 +746,11 @@ func (b *Bot) advance(ctx context.Context, t *Tournament) {
 		b.renderTournament(ctx, t)
 		return
 	}
-	ps, err := b.store.Players(ctx, t.ID)
+	st, err := b.loadT(ctx, t)
 	if err != nil {
 		return
 	}
-	ms, err := b.store.TMatches(ctx, t.ID)
-	if err != nil {
-		return
-	}
-	dropped := map[string]bool{}
-	seeds := make([]string, len(ps))
-	for _, p := range ps {
-		if p.Dropped {
-			dropped[p.ID] = true
-		}
-		if p.Seed >= 1 && p.Seed <= len(ps) {
-			seeds[p.Seed-1] = p.ID
-		}
-	}
-	champion := ""
-	switch t.Format {
-	case FormatDoubleElim:
-		ResolveDoubleElim(ms, seeds, dropped)
-		champion = DoubleElimChampion(ms)
-	case FormatRoundRobin:
-		round, over := AdvanceRoundRobin(ms, t.Round, dropped, activeCount(ps))
-		t.Round = round
-		if over {
-			ids := make([]string, 0, len(ps))
-			rating := map[string]float64{}
-			for _, p := range ps {
-				ids = append(ids, p.ID)
-				rating[p.ID] = p.Rating
-			}
-			champion = SwissChampion(RoundRobinStandings(ids, rating, ms), dropped)
-		}
-	default:
-		ForfeitDropped(ms, dropped)
-		if roundDone(ms, t.Round) {
-			if t.Round >= t.SwissRounds || activeCount(ps) < 2 {
-				ids := make([]string, 0, len(ps))
-				rating := map[string]float64{}
-				for _, p := range ps {
-					ids = append(ids, p.ID)
-					rating[p.ID] = p.Rating
-				}
-				champion = SwissChampion(SwissStandings(ids, rating, ms), dropped)
-			} else {
-				t.Round++
-				ms = SwissRoundMatches(ms, ps, t.Round)
-			}
-		}
-	}
+	ms, champion := Settle(t, st.Ps, st.Ms, false) // tournament_settle.go
 	now := b.now()
 	var started []*TMatch
 	for _, m := range ms {
@@ -815,7 +766,7 @@ func (b *Bot) advance(ctx context.Context, t *Tournament) {
 	// saved in one transaction BEFORE the pairing posts and the champion announcement (was: the round's sets
 	// first and the row afterwards, its error only logged, so a failed second write paired the round again or
 	// announced the champion again).
-	done := champion != "" && champion != ByeID
+	done := champion != ""
 	was := b.firstFinish(ctx, t.ID)
 	if was == nil {
 		was = t.reopened // its end was never saved
@@ -842,6 +793,8 @@ func (b *Bot) advance(ctx context.Context, t *Tournament) {
 	switch {
 	case done && was == nil:
 		b.finishTournament(ctx, t, champion)
+	case done && was.champion == "": // it was cancelled in between: the champion had lost the role
+		b.giveChampionIfNewest(ctx, t)
 	case done && was.champion != champion:
 		b.correctChampion(ctx, t, was.champion)
 	}
@@ -1010,20 +963,10 @@ func (b *Bot) tournamentText(ctx context.Context, t *Tournament) string {
 	ps, _ := b.store.Players(ctx, t.ID)
 	ms, _ := b.store.TMatches(ctx, t.ID)
 	names := map[string]string{}
-	ids := make([]string, 0, len(ps))
-	rating := map[string]float64{}
 	for _, p := range ps {
 		names[p.ID] = b.displayName(t.GuildID, p.ID)
-		ids = append(ids, p.ID)
-		rating[p.ID] = p.Rating
 	}
-	var st []Standing
-	switch t.Format {
-	case FormatSwiss:
-		st = SwissStandings(ids, rating, ms)
-	case FormatRoundRobin:
-		st = RoundRobinStandings(ids, rating, ms)
-	}
+	st := StandingsOf(t, ps, ms)
 	progress := ProgressLine(t, ms) // batch 17c: tournament_export.go
 	if t.State == TStateSignup || t.State == TStateCheckIn {
 		progress += "\n" + ScheduleLine(t, b.startsAt(ctx, t))
@@ -1136,45 +1079,38 @@ func forfeitRefusal(ps []TPlayer, mod, player string) string {
 	return mention(player) + " isn't in this tournament."
 }
 
-// tForfeitDo: the forfeit after the mod selected Remove on the prompt.
+// tForfeitDo: the forfeit after the mod selected Remove on the prompt (also in a finished tournament).
 func (b *Bot) tForfeitDo(i *discordgo.InteractionCreate, g *GuildConfig, tid int64, player string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	ctx, cancel := b.ctx() // Batch 51 (bot audit T1): after b.mu, so the wait for the lock doesn't use it up
 	defer cancel()
-	t, _, ok := b.activeRunning(ctx, i, g)
-	if !ok {
-		return
+	mod := i.Member.User.ID
+	st, msg := b.startedT(ctx, g, tid)
+	if msg == "" {
+		msg = forfeitRefusal(st.Ps, mod, player)
 	}
-	if t.ID != tid {
-		b.editReply(i, ChangedMeanwhileText)
-		return
-	}
-	ps, err := b.store.Players(ctx, t.ID)
-	if err != nil {
-		b.editReply(i, "Couldn't read the tournament. Try again.")
-		return
-	}
-	if msg := forfeitRefusal(ps, i.Member.User.ID, player); msg != "" {
+	if msg != "" {
 		b.editReply(i, msg)
 		return
 	}
-	for k := range ps {
-		if ps[k].ID == player {
-			ps[k].Dropped = true
-		}
+	was := *st.player(player)
+	after, msg := PlanChange(st, b.now(), opDrop(player))
+	if msg == "" {
+		msg = b.applyChange(ctx, st, after)
 	}
-	if err := b.store.SavePlayers(ctx, t.ID, ps); err != nil { // Batch 52 (bot audit T11): was `_ =`
-		log.Printf("tournament %d forfeit: %v", t.ID, err)
-		b.editReply(i, "Couldn't save that. Try again.")
+	if msg != "" {
+		b.editReply(i, msg)
 		return
 	}
-	log.Printf("tournament %d: mod %s forfeited %s", t.ID, i.Member.User.ID, player)
-	b.advance(ctx, t)
-	b.modAct(ctx, false, ModAction{Mod: i.Member.User.ID, Guild: g.GuildID, Kind: ActTournament}, fmt.Sprintf("%s removed %s from **%s** (they lose their remaining sets).", mention(i.Member.User.ID), mention(player), escapeName(t.Name)))
-	b.editReply(i, mention(player)+" is out of **"+escapeName(t.Name)+"** and loses their remaining sets.")
+	log.Printf("tournament %d: mod %s forfeited %s", tid, mod, player)
+	b.modAct(ctx, false, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActTRemove, Target: strconv.FormatInt(tid, 10), A: player,
+		Before: &ActSnap{TP: &TPlayerSnap{TID: tid, Player: was, In: true}}, After: &ActSnap{TP: &TPlayerSnap{TID: tid, Player: *after.player(player), In: true}}},
+		fmt.Sprintf("%s removed %s from **%s** (they lose their remaining sets).", mention(mod), mention(player), escapeName(st.T.Name)))
+	b.editReply(i, mention(player)+" is out of **"+escapeName(st.T.Name)+"** and loses their remaining sets. "+UndoHintT)
 }
 
+// tSetResult: /mod tournament set-result: at once when nothing else changes, else it asks first (setResult, tournament_change.go).
 func (b *Bot) tSetResult(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {
 	b.defer_(i, true)
 	n, aw, bw := int(optInt(opts, "match")), int(optInt(opts, "a_wins")), int(optInt(opts, "b_wins"))
@@ -1182,53 +1118,16 @@ func (b *Bot) tSetResult(i *discordgo.InteractionCreate, g *GuildConfig, opts []
 	defer b.mu.Unlock()
 	ctx, cancel := b.ctx() // Batch 51 (bot audit T1): after b.mu, so the wait for the lock doesn't use it up
 	defer cancel()
-	t := b.correctable(ctx, g.GuildID)
-	if t == nil || t.State != TStateRunning && !b.reopenFinished(ctx, t) {
-		b.editReply(i, "There's no running tournament here. Results can also be set for 24 hours after the end.")
+	t, err := b.pickedTournament(ctx, g, optString(opts, "tournament"))
+	if err == nil && t == nil {
+		t = b.correctable(ctx, g.GuildID)
+	}
+	if err != nil || t == nil {
+		b.editReply(i, "There's no tournament here with sets.")
 		return
 	}
-	ms, err := b.store.TMatches(ctx, t.ID)
-	if err != nil {
-		b.editReply(i, "Couldn't read the bracket.")
-		return
-	}
-	b.editReply(i, b.applySetResult(ctx, g, i.Member.User.ID, t, ms, n, aw, bw))
-}
-
-// applySetResult: set-result's checks and change for set n (#n) of the running tournament t by mod; returns the
-// answer for the mod. Caller holds b.mu. (Batch 17c: shared with the mod dashboard's buttons, mod_dashboard.go.)
-func (b *Bot) applySetResult(ctx context.Context, g *GuildConfig, mod string, t *Tournament, ms []*TMatch, n, aw, bw int) string {
-	if n < 1 || n > len(ms) {
-		return "There's no set #" + strconv.Itoa(n) + "."
-	}
-	m := ms[n-1]
-	if PlayedIn(mod, m.A, m.B) {
-		return OwnMatchText
-	}
-	if m.State == TMWaiting || m.A == ByeID || m.B == ByeID || m.NotNeeded {
-		return "Set #" + strconv.Itoa(n) + " isn't playable (its players aren't known yet, or it's a bye)."
-	}
-	if !ValidSetScore(t.BestOf, aw, bw) {
-		return fmt.Sprintf("That isn't a best of %d result: the winner needs exactly %d wins and the other player fewer.", t.BestOf, Need(t.BestOf))
-	}
-	if m.State == TMDone {
-		hs := b.setsWithSessions(ctx, t.ID)
-		played := func(k int) bool { return hs[k] }
-		if ok, _ := CanRollback(ms, m.Key, t.Format == FormatSwiss, played); !ok {
-			return "Nothing was changed. " + RollbackHelp(ms, m.Key, t.Format == FormatSwiss, played)
-		}
-		b.markChanged(Rollback(ms, m.Key))
-	}
-	SetResult(m, aw, bw, "mod:"+mod)
-	// Batch 144: with the tournament, which may be running again for this correction (as in onTournamentSession).
-	if err := b.store.SaveTournamentAndTMatches(ctx, t, ms); err != nil {
-		log.Printf("tournament %d: save set %d: %v", t.ID, n, err)
-		return "Couldn't save that. Try again."
-	}
-	log.Printf("tournament %d: mod %s set match %d to %d-%d", t.ID, mod, n, aw, bw)
-	b.advance(ctx, t)
-	b.modAct(ctx, false, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActTournament}, fmt.Sprintf("%s set **%s** set %d to %s %d–%d %s.", mention(mod), escapeName(t.Name), n, mention(m.A), aw, bw, mention(m.B)))
-	return fmt.Sprintf("Set #%d is now %s %d–%d %s.", n, mention(m.A), aw, bw, mention(m.B))
+	text, comps := b.setResult(ctx, g, i.Member.User.ID, t.ID, n-1, aw, bw, "0")
+	b.editReplyComps(i, text, comps)
 }
 
 // keyList: "#3, #5".
@@ -1243,25 +1142,12 @@ func keyList(keys []int) string {
 // markChanged edits pairing posts of sets that were reset by a correction (no pings).
 func (b *Bot) markChanged(refs []PostRef) {
 	for _, r := range refs {
-		text := iconPrefix("ui_restore") + "This pairing changed after a result correction; see the new pairing post."
+		text := iconPrefix("ui_restore") + "This set changed because something before it was corrected. When it's played, it gets a new post."
 		empty := []discordgo.MessageComponent{}
 		_ = b.editPairingPost(&discordgo.MessageEdit{ID: r.ID, Channel: r.Channel, Content: &text, Components: &empty,
 			AllowedMentions: noMentions()}, true) // batch 17c: an archived set thread is reopened for the edit
 		b.closeStaleThread(r.Channel)
 	}
-}
-
-// setsWithSessions: the set keys of tournament tid with a battle session attached (not voided/expired/skipped).
-func (b *Bot) setsWithSessions(ctx context.Context, tid int64) map[int]bool {
-	out := map[int]bool{}
-	ms, err := b.store.queryMatches(ctx, `WHERE t_id = $1 AND state IN ('pending', 'waiting', 'disputed', 'final')`, tid)
-	if err != nil {
-		return out
-	}
-	for _, m := range ms {
-		out[m.TKey] = true
-	}
-	return out
 }
 
 // SetResult decides set m with aw/bw battle wins (first-listed / second-listed player).
@@ -1325,7 +1211,7 @@ func (b *Bot) nextRoundLocked(ctx context.Context, g *GuildConfig, mod string, t
 	return "Done: next round posted (or the tournament finished)."
 }
 
-// tCancel: /mod tournament cancel asks first (batch 55, U5; audit M47): "Cancel Winter Cup? … This can't be undone."
+// tCancel: /mod tournament cancel asks first (batch 55, U5; audit M47): "Cancel Winter Cup? …"
 // with Yes, cancel tournament and Keep it; tCancelDo runs it.
 func (b *Bot) tCancel(i *discordgo.InteractionCreate, g *GuildConfig) {
 	b.defer_(i, true)
@@ -1348,11 +1234,12 @@ func (b *Bot) tCancelDo(i *discordgo.InteractionCreate, g *GuildConfig, tid int6
 	defer b.mu.Unlock()
 	ctx, cancel := b.ctx() // Batch 51 (bot audit T1): after b.mu, so the wait for the lock doesn't use it up
 	defer cancel()
-	t, err := b.store.ActiveTournament(ctx, g.GuildID)
-	if err != nil || t == nil || t.ID != tid {
+	t, err := b.currentT(ctx, g, tid) // tid: more than one can be open after a correction or an undo
+	if err != nil || t == nil || t.State == TStateFinished || t.State == TStateCancelled {
 		b.editReply(i, "There's no tournament to cancel.")
 		return
 	}
+	was := b.fullSnap(ctx, t)
 	t.State, t.FinishedAt = TStateCancelled, b.now()
 	if err := b.store.SaveTournament(ctx, t); err != nil { // Batch 52 (bot audit T11): was `_ =`
 		log.Printf("tournament %d cancel: %v", t.ID, err)
@@ -1362,9 +1249,9 @@ func (b *Bot) tCancelDo(i *discordgo.InteractionCreate, g *GuildConfig, tid int6
 	b.closeCancelled(ctx, t) // batch 52 (bot audit T13)
 	b.dropCancelledChampion(ctx, t)
 	log.Printf("tournament %d cancelled by %s", t.ID, i.Member.User.ID)
-	b.modAct(ctx, false, ModAction{Mod: i.Member.User.ID, Guild: g.GuildID, Kind: ActTournament}, fmt.Sprintf("%s cancelled **%s**.", mention(i.Member.User.ID), escapeName(t.Name)))
+	b.modAct(ctx, false, ModAction{Mod: i.Member.User.ID, Guild: g.GuildID, Kind: ActTState, Target: strconv.FormatInt(t.ID, 10), Before: was, After: &ActSnap{}}, fmt.Sprintf("%s cancelled **%s**.", mention(i.Member.User.ID), escapeName(t.Name)))
 	b.renderTournament(ctx, t)
-	b.editReply(i, "**"+escapeName(t.Name)+"** cancelled.")
+	b.editReply(i, "**"+escapeName(t.Name)+"** cancelled. "+UndoHintT)
 }
 
 // finishTournament: champion role (it moves to the new champion), announcement. advance has saved the state.
@@ -1403,49 +1290,23 @@ func (b *Bot) saveFinish(ctx context.Context, t *Tournament) error {
 	return b.store.SetMeta(ctx, finishKey(t.ID), t.FinishedAt.UTC().Format(time.RFC3339Nano)+"|"+t.Champion)
 }
 
-// ChampionLock (owner 2026-12-22): how long after its end a tournament's results, the champion included, still follow a
-// corrected or cancelled match. After that they stay.
-const ChampionLock = 24 * time.Hour
-
-// canReopen: t finished less than ChampionLock ago and the server has no other tournament now.
-func (b *Bot) canReopen(ctx context.Context, t *Tournament) bool {
-	if t == nil || t.State != TStateFinished || t.FinishedAt.IsZero() || b.now().Sub(t.FinishedAt) >= ChampionLock {
-		return false
-	}
-	other, err := b.store.ActiveTournament(ctx, t.GuildID)
-	return err == nil && other == nil
-}
-
-// correctable: the tournament of guildID whose set results a mod can set now: the running one, or (batch 144) one that finished
-// less than ChampionLock ago, still as finished. nil: there is none.
+// correctable: the tournament of guildID that set-result means without a name: the running one, else the one that ended last
+// (owner 2026-12-31: results can change at any time, also after the end). nil: none has sets.
 func (b *Bot) correctable(ctx context.Context, guildID string) *Tournament {
-	t, err := b.store.ActiveTournament(ctx, guildID)
-	if err != nil || t != nil && t.State != TStateRunning {
+	ts, err := b.store.GuildTournaments(ctx, guildID, 25)
+	if err != nil {
 		return nil
 	}
-	if t != nil {
-		return t
-	}
-	if t, err = b.store.LatestTournament(ctx, guildID); err != nil || !b.canReopen(ctx, t) {
-		return nil
-	}
-	return t
-}
-
-// reopenFinished makes a tournament that finished less than ChampionLock ago take a correction like a running one.
-// false: it stays as it is (too old, or the server already has another tournament).
-func (b *Bot) reopenFinished(ctx context.Context, t *Tournament) bool {
-	if !b.canReopen(ctx, t) {
-		return false
-	}
-	if b.firstFinish(ctx, t.ID) == nil { // it ended before its end was saved: a set opened now may be decided hours later
-		if err := b.saveFinish(ctx, t); err != nil {
-			log.Printf("tournament %d: save its end: %v", t.ID, err)
+	var last *Tournament
+	for _, t := range ts {
+		if t.State == TStateRunning {
+			return t
+		}
+		if t.State == TStateFinished && last == nil {
+			last = t
 		}
 	}
-	t.reopened = &finishedAs{champion: t.Champion, at: t.FinishedAt}
-	t.State, t.Champion, t.FinishedAt = TStateRunning, "", time.Time{}
-	return true
+	return last
 }
 
 // dropChampionBadge takes the "Tournament champion" badge from id unless a finished tournament still has them as its champion
@@ -1466,6 +1327,9 @@ func (b *Bot) dropCancelledChampion(ctx context.Context, t *Tournament) {
 	if fin == nil || fin.champion == "" {
 		return
 	}
+	if err := b.saveFinish(ctx, &Tournament{ID: t.ID, FinishedAt: fin.at}); err != nil { // the cancel may be undone: the role is given again then
+		log.Printf("tournament %d: save its end: %v", t.ID, err)
+	}
 	b.dropChampionBadge(ctx, fin.champion)
 	gs := b.guildSettings(t.GuildID)
 	if gs.ChampionHolder != fin.champion || gs.ChampionRole == "" {
@@ -1482,16 +1346,20 @@ func (b *Bot) dropCancelledChampion(ctx context.Context, t *Tournament) {
 	b.reloadGuilds(ctx)
 }
 
-// correctChampion: a corrected match gave t another champion: the role moves and the channel is told.
-func (b *Bot) correctChampion(ctx context.Context, t *Tournament, before string) {
-	log.Printf("tournament %d corrected: champion %s, was %s", t.ID, t.Champion, before)
-	// The role is the newest champion's: a newer tournament may have finished meanwhile.
+// giveChampionIfNewest: t's champion gets the role, unless a newer tournament has finished meanwhile.
+func (b *Bot) giveChampionIfNewest(ctx context.Context, t *Tournament) {
 	newer, err := b.store.tournamentsWhere(ctx, `WHERE guild_id = $1 AND state = $2 AND id <> $3 AND finished_at > $4`, t.GuildID, TStateFinished, t.ID, t.FinishedAt)
 	if err != nil {
-		log.Printf("tournament %d corrected: newer tournaments: %v", t.ID, err)
+		log.Printf("tournament %d: newer tournaments: %v", t.ID, err)
 	} else if len(newer) == 0 {
 		b.giveChampionRole(ctx, t.GuildID, t.Champion)
 	}
+}
+
+// correctChampion: a corrected match gave t another champion: the role moves and the channel is told.
+func (b *Bot) correctChampion(ctx context.Context, t *Tournament, before string) {
+	log.Printf("tournament %d corrected: champion %s, was %s", t.ID, t.Champion, before)
+	b.giveChampionIfNewest(ctx, t)
 	b.dropChampionBadge(ctx, before)
 	_, _ = b.sendTo(b.tChannel(t), iconPrefix("ui_trophy")+fmt.Sprintf("Correction: a match of **%s** was fixed, so %s is the champion.", escapeName(t.Name), mention(t.Champion)), nil, []string{t.Champion})
 	b.modLog(ctx, t.GuildID, fmt.Sprintf("**%s**: the champion changed from %s to %s after a match was corrected.", escapeName(t.Name), mention(before), mention(t.Champion)))
@@ -1634,127 +1502,6 @@ func (b *Bot) tournamentLabel(ctx context.Context, m *Match) string {
 		return ""
 	}
 	return MatchLabel(t, ms[m.TKey], b.serverName(t.GuildID))
-}
-
-// onTournamentSession: a session attached to a set changed state. The set's score is recomputed from all its final
-// sessions (RecomputeSet). A set decided by play whose result changes (a void, or a mod's score change) is corrected
-// when no later set depends on it yet (CanRollback); otherwise the mods are told. Sets decided by a mod or a forfeit
-// are left alone.
-//
-// byMod: a mod corrected, cancelled, settled or restored it. Only that reaches a tournament that has finished (batch 100):
-// a report that comes in late doesn't change a champion, the mods get a note.
-func (b *Bot) onTournamentSession(ctx context.Context, m *Match, byMod bool) {
-	t, err := b.store.Tournament(ctx, m.TID)
-	if err != nil || t.State != TStateRunning && !b.reopenFinished(ctx, t) {
-		return
-	}
-	ms, err := b.store.TMatches(ctx, t.ID)
-	if err != nil || m.TKey < 0 || m.TKey >= len(ms) {
-		return
-	}
-	set := ms[m.TKey]
-	if set.State == TMDone && set.DecidedBy != "play" {
-		return
-	}
-	sessions, err := b.store.SetSessions(ctx, t.ID, set.Key)
-	if err != nil {
-		return
-	}
-	var ss []SetSession
-	games, playS := 0, 0 // batch 38: for the set-done event
-	for _, x := range sessions {
-		if x.Report.State != StateFinal && !x.Report.Contested() {
-			continue
-		}
-		out := x.Report.Outcome
-		if x.Report.Contested() { // batch 177: it counts until a mod decides
-			out = x.Report.ClaimA
-		}
-		if sc, ok := ParseClaim(out); ok {
-			ss = append(ss, SetSession{ID: x.ID, A: x.A, Score: sc})
-			games, playS = games+sc.Total(), playS+x.DurationS
-		}
-	}
-	decided := false
-	aw, bw, winner, tie, _ := RecomputeSet(t.BestOf, set.A, ss)
-	if t.reopened != nil && !byMod {
-		if cur := (map[bool]string{true: ClaimA, false: ClaimB})[set.Winner == set.A]; winner != cur {
-			b.modQueueNote(ctx, t.GuildID, iconPrefix("ui_warn")+fmt.Sprintf("**%s** set %d (%s vs %s): a result came in after the tournament ended. With it the set would be %d–%d. Nothing was changed; fix the match (Mod tools → **Fix a score**) if it should count.",
-				escapeName(t.Name), set.Key+1, mention(set.A), mention(set.B), aw, bw))
-		}
-		return
-	}
-	set.SessionID = m.ID
-	var notes []string
-	modNote := ""
-	if set.State == TMDone {
-		curWinner := ClaimA
-		if set.Winner == set.B {
-			curWinner = ClaimB
-		}
-		switch {
-		case winner == curWinner:
-			set.AWins, set.BWins = aw, bw // same result, corrected score
-		default:
-			hs := b.setsWithSessions(ctx, t.ID)
-			played := func(k int) bool { return k != set.Key && hs[k] }
-			if ok, _ := CanRollback(ms, set.Key, t.Format == FormatSwiss, played); !ok {
-				modNote = iconPrefix("ui_warn") + fmt.Sprintf("**%s** set %d (%s vs %s): one of its matches changed after the set was decided. It would now be %d–%d, but the set stays as it was. %s",
-					escapeName(t.Name), set.Key+1, mention(set.A), mention(set.B), aw, bw, RollbackHelp(ms, set.Key, t.Format == FormatSwiss, played))
-				break
-			}
-			b.markChanged(Rollback(ms, set.Key))
-			if winner != "" {
-				SetResult(set, aw, bw, "play")
-			} else {
-				Reopen(set, b.now(), t.RoundHours)
-				set.AWins, set.BWins = aw, bw
-				open := fmt.Sprintf("**%s** set %d: a mod changed a match. The set is open again at %d–%d.", escapeName(t.Name), set.Key+1, aw, bw)
-				if tie { // Batch 52 (bot audit T6): a reopened set that is tied is flagged to the mods, as below
-					set.TieFlagged = true
-					modNote = tieModNote(t, set)
-				}
-				notes = append(notes, iconPrefix("ui_restore")+open+" "+SetGoal(t.BestOf, aw, bw))
-			}
-			b.modLog(ctx, t.GuildID, fmt.Sprintf("**%s** set %d was updated after one of its matches changed: %s %d–%d %s.",
-				escapeName(t.Name), set.Key+1, mention(set.A), aw, bw, mention(set.B)))
-		}
-	} else {
-		prevA, prevB := set.AWins, set.BWins
-		set.AWins, set.BWins = aw, bw
-		switch {
-		case winner != "":
-			SetResult(set, aw, bw, "play")
-			decided = true
-		case tie && !set.TieFlagged:
-			set.TieFlagged = true
-			modNote = tieModNote(t, set)
-			notes = append(notes, fmt.Sprintf("Set %d: %s vs %s is tied %d–%d. Play on: %s",
-				set.Key+1, mention(set.A), mention(set.B), aw, bw, lowerFirst(SetGoal(t.BestOf, aw, bw))))
-		case (aw != prevA || bw != prevB) && aw+bw > 0:
-			notes = append(notes, fmt.Sprintf("Set %d: %s vs %s is %d–%d. %s Keep playing: your next match counts too.",
-				set.Key+1, mention(set.A), mention(set.B), aw, bw, SetGoal(t.BestOf, aw, bw)))
-		}
-	}
-	// Batch 100: the tournament too: one that is worked out again is running from here, so a failure in advance leaves
-	// something the tick picks up (stalled), not a finished tournament with other sets.
-	if err := b.store.SaveTournamentAndTMatches(ctx, t, ms); err != nil {
-		return
-	}
-	if decided { // batch 38: a set decided by play (games, sessions, seconds played, minutes since it opened)
-		d := map[string]any{"tournament": t.ID, "set": set.Key, "games": games, "sessions": len(ss), "play_s": playS}
-		if !set.PlayableAt.IsZero() {
-			d["open_min"] = waitMinutes(set.PlayableAt, b.now())
-		}
-		b.eventData(ctx, EventTSetDone, 0, t.GuildID, d)
-	}
-	for _, n := range notes {
-		_, _ = b.sendTo(b.setChannel(ctx, t, set), n, nil, []string{set.A, set.B}) // batch 17c: the set's thread while open
-	}
-	if modNote != "" {
-		b.modQueueNote(ctx, t.GuildID, modNote)
-	}
-	b.advance(ctx, t)
 }
 
 // tieModNote: what the mods hear of a tied set.
@@ -1908,13 +1655,15 @@ func (b *Bot) onReadyButton(i *discordgo.InteractionCreate, customID string) {
 	case m.State != TMPlayable:
 		b.followup(i, "This set is already decided.")
 		return
+	case user != m.A && user != m.B:
+		b.followup(i, "This isn't your set.")
+		return
+	case !readyCounts(t, m): // a post from before batch 198: its button goes
+		b.followup(i, "This set has no time limit, so you don't need **Ready**: battle any time.")
 	case user == m.A:
 		m.ReadyA = true
 	case user == m.B:
 		m.ReadyB = true
-	default:
-		b.followup(i, "This isn't your set.")
-		return
 	}
 	if err := b.store.SaveTMatches(ctx, tid, ms); err != nil {
 		b.followup(i, "Couldn't save that. Try again.")

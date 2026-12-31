@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -10,7 +11,7 @@ import (
 
 // Tournament texts and buttons. Pure (tournament_test.go).
 
-// RoundLabel: "Winners R1", "Losers R3", "Grand final", "Grand final reset", "Round 2".
+// RoundLabel: "Winners R1", "Losers R3", "Grand final", "Second grand final", "Round 2".
 func RoundLabel(m *TMatch) string {
 	switch m.Bracket {
 	case BracketWinners:
@@ -20,7 +21,7 @@ func RoundLabel(m *TMatch) string {
 	case BracketFinal:
 		return "Grand final"
 	case BracketReset:
-		return "Grand final reset"
+		return "Second grand final"
 	}
 	return fmt.Sprintf("Round %d", m.Round)
 }
@@ -83,6 +84,8 @@ func codeName(names map[string]string, id string, width int) string {
 // bye, or the second grand final until it is known to be played.
 func hiddenSet(t *Tournament, m *TMatch) bool {
 	switch m.Bracket {
+	case BracketSwiss:
+		return m.NotNeeded || m.A == "" // a round that was taken back
 	case BracketRoundRobin:
 		return m.NotNeeded || m.Round > t.Round
 	case BracketLosers:
@@ -91,6 +94,20 @@ func hiddenSet(t *Tournament, m *TMatch) bool {
 		return m.NotNeeded || m.A == "" || m.B == ""
 	}
 	return m.NotNeeded
+}
+
+// shownOrder: the sets by round. Sets made for a late entry have the last numbers but belong to an early round.
+func shownOrder(ms []*TMatch) []*TMatch {
+	at := map[string]int{BracketWinners: 1, BracketLosers: 2, BracketFinal: 3, BracketReset: 4}
+	out := append([]*TMatch(nil), ms...)
+	sort.SliceStable(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if at[a.Bracket] != at[b.Bracket] {
+			return at[a.Bracket] < at[b.Bracket]
+		}
+		return a.Round < b.Round
+	})
+	return out
 }
 
 // ScheduleLine: when sign-ups close, when tournament t starts and how long a set may take (before the start). startsAt: the
@@ -144,7 +161,7 @@ func readyCounts(t *Tournament, m *TMatch) bool {
 }
 
 // setScoreHow: where a set's score comes from, for its players.
-const setScoreHow = "The score comes up on the match post: confirm it if the bot asks."
+const setScoreHow = "The result counts by itself when you leave. Wrong? Select **Contest** on the match post."
 
 // TournamentText: the bracket post (batch 59, U21): plain lines that read well on a phone, no fixed-width block.
 // One line per set ("`#3` **Nate** 2–1 Tyra", the winner in bold), grouped by round under a bold round title; Swiss
@@ -159,7 +176,7 @@ func TournamentText(t *Tournament, ms []*TMatch, standings []Standing, names map
 			blocks = append(blocks, textBlock{lines: append([]string{"**" + label + "**"}, cur...), active: active, done: done})
 		}
 	}
-	for _, m := range ms {
+	for _, m := range shownOrder(ms) {
 		if hiddenSet(t, m) {
 			continue
 		}
@@ -177,7 +194,7 @@ func TournamentText(t *Tournament, ms []*TMatch, standings []Standing, names map
 	}
 	flush()
 	if (t.Format == FormatSwiss || t.Format == FormatRoundRobin) && len(standings) > 0 {
-		lines := []string{"**Standings** (points · opponents' points)"}
+		lines := []string{"**Standings** (points · battles won; tied players: their own set first)"}
 		if t.Format == FormatRoundRobin {
 			lines[0] = fmt.Sprintf("**Standings** · round %d of %d (points · battles won minus lost; tied players: their own set first)", t.Round, RoundRobinRounds(ms))
 		}
@@ -186,7 +203,7 @@ func TournamentText(t *Tournament, ms []*TMatch, standings []Standing, names map
 				lines = append(lines, fmt.Sprintf("… %d more", len(standings)-k))
 				break
 			}
-			extra := fmt.Sprintf("%d", s.Buchholz)
+			extra := fmt.Sprintf("%d", s.Battles)
 			if t.Format == FormatRoundRobin {
 				extra = fmt.Sprintf("%+d", s.GameDiff)
 			}
@@ -234,7 +251,7 @@ func TournamentGrid(t *Tournament, ms []*TMatch, standings []Standing, names map
 			blocks = append(blocks, textBlock{lines: append([]string{label}, cur...), active: active, done: done})
 		}
 	}
-	for _, m := range ms {
+	for _, m := range shownOrder(ms) {
 		if hiddenSet(t, m) {
 			continue
 		}
@@ -263,13 +280,13 @@ func TournamentGrid(t *Tournament, ms []*TMatch, standings []Standing, names map
 	}
 	flush()
 	if t.Format == FormatSwiss && len(standings) > 0 {
-		lines := []string{"Standings (points · opponents' points)"}
+		lines := []string{"Standings (points · battles won)"}
 		for k, s := range standings {
 			if k >= 16 {
 				lines = append(lines, fmt.Sprintf("… %d more", len(standings)-k))
 				break
 			}
-			lines = append(lines, fmt.Sprintf("%2d. %s %2d · %d", k+1, codeName(names, s.ID, 14), s.Points, s.Buchholz))
+			lines = append(lines, fmt.Sprintf("%2d. %s %2d · %d", k+1, codeName(names, s.ID, 14), s.Points, s.Battles))
 		}
 		blocks = append(blocks, textBlock{lines: lines, active: true})
 	}
@@ -408,7 +425,7 @@ func PairingText(t *Tournament, m *TMatch, codes map[string]string) string {
 			return fmt.Sprintf("%s\n%s%s wins the set: time ran out and only they were ready. Wrong? Tell a mod.", head, iconPrefix("ui_check"), mention(m.Winner))
 		}
 		if m.Forfeit {
-			return fmt.Sprintf("%s\n%s%s wins the set: %s left the tournament.", head, iconPrefix("ui_check"), mention(m.Winner), mention(m.Loser))
+			return fmt.Sprintf("%s\n%s%s wins the set: %s is out of the tournament.", head, iconPrefix("ui_check"), mention(m.Winner), mention(m.Loser))
 		}
 		w, l, ww, lw := m.A, m.B, m.AWins, m.BWins
 		if m.Winner == m.B {
@@ -438,6 +455,7 @@ func PairingText(t *Tournament, m *TMatch, codes map[string]string) string {
 	}
 	ready := ""
 	switch {
+	case !readyCounts(t, m): // batch 198: no Ready without a time limit
 	case m.ReadyA && m.ReadyB:
 		ready = "\nBoth players are ready."
 	case m.ReadyA:
@@ -463,14 +481,14 @@ func PairingText(t *Tournament, m *TMatch, codes map[string]string) string {
 	// Batch 20: the action first.
 	do := "\nSelect **Ready**, then battle. "
 	if !readyCounts(t, m) {
-		do = "\nBattle any time (**Ready** only tells your opponent that you can play). "
+		do = "\nBattle any time. "
 	}
 	return head + "\n" + line + do + SetGoal(t.BestOf, m.AWins, m.BWins) + " " + setScoreHow + progress + ready
 }
 
-// PairingButtons: Ready (only while the set is open).
+// PairingButtons: Ready (only while the set is open and Ready decides something: batch 198).
 func PairingButtons(t *Tournament, m *TMatch) []discordgo.MessageComponent {
-	if m.State != TMPlayable {
+	if m.State != TMPlayable || !readyCounts(t, m) {
 		return []discordgo.MessageComponent{}
 	}
 	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{

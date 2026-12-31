@@ -255,7 +255,7 @@ func TestCommandList(t *testing.T) {
 	for n, want := range map[string]string{
 		"mod":        "unlink-player,rating,tier-set,tier-remove,tier-image,match,restore,tournament,setup,bot,player", // batch 54: + setup, bot; batch 57: + player
 		"admin":      "export,mod-role",                                                                                // batch 54: only the owner's
-		"tournament": "join,leave,drop,bracket,next-set", "profile": "player,versus", "help": "topic,error",
+		"tournament": "join,leave,bracket,next-set", "profile": "player,versus", "help": "topic,error",
 		"settings": "hide_from_leaderboard,unlink,forget_me,home_server"} {
 		if got := subs(byName[n].Options); got != want {
 			t.Fatalf("/%s: %s, want %s", n, got, want)

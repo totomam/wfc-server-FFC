@@ -63,7 +63,7 @@ func NewRoundRobin(ids []string) []*TMatch {
 func RoundRobinRounds(ms []*TMatch) int {
 	r := 0
 	for _, m := range ms {
-		if m.Bracket == BracketRoundRobin && m.Round > r {
+		if m.Bracket == BracketRoundRobin && m.Round > r && !m.NotNeeded { // not the extra round of somebody who was taken off again
 			r = m.Round
 		}
 	}

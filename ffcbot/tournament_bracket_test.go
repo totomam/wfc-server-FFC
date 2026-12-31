@@ -76,7 +76,7 @@ func TestTournamentEmbed(t *testing.T) {
 	if e.Footer == nil || !strings.Contains(e.Description, "Champion") {
 		t.Fatal("cut rounds must be noted", e.Footer)
 	}
-	if last := e.Fields[len(e.Fields)-1]; !strings.HasPrefix(last.Name, "Grand final") {
+	if last := e.Fields[len(e.Fields)-1]; last.Name != RoundLabel(ms[len(ms)-1]) && last.Name != "Grand final" {
 		t.Fatal("the newest rounds stay", last.Name)
 	}
 	// Round robin: open rounds and the standings field; sign-ups list the players.
@@ -118,7 +118,7 @@ func TestTournamentEmbed(t *testing.T) {
 	tr = &Tournament{Name: strings.Repeat("x", 60), Format: FormatSwiss, BestOf: 5, State: TStateRunning, Round: 12}
 	e = TournamentEmbed(tr, sw, standingsOf(ps, sw), long, nil)
 	checkEmbedLimits(t, e)
-	if e.Fields[len(e.Fields)-1].Name != "Standings" || !strings.Contains(e.Fields[len(e.Fields)-1].Value, "opponents' points") {
+	if e.Fields[len(e.Fields)-1].Name != "Standings" || !strings.Contains(e.Fields[len(e.Fields)-1].Value, "battles won") {
 		t.Fatal(fmt.Sprint(e.Fields[len(e.Fields)-1]))
 	}
 }

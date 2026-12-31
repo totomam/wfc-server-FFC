@@ -1005,7 +1005,7 @@ func ModLogText(as []ModAction) string {
 func ModLogButtons(as []ModAction, now time.Time) []discordgo.MessageComponent {
 	var bs []discordgo.MessageComponent
 	for k, a := range as {
-		if Undoable(a.Kind) && a.Before != nil && a.UndoneAt.IsZero() && now.Sub(a.At) <= UndoWindow {
+		if Undoable(a.Kind) && a.Before != nil && a.UndoneAt.IsZero() && (tournamentKind[a.Kind] || now.Sub(a.At) <= UndoWindow) {
 			bs = append(bs, discordgo.Button{Label: fmt.Sprintf("Undo %d", k+1), Style: discordgo.SecondaryButton, CustomID: fmt.Sprintf("%su:%d", b57Prefix, a.ID)})
 		}
 	}

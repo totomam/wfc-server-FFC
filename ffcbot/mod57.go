@@ -29,7 +29,7 @@ import (
 //     it isn't the presser's own match, pair or board entry. The undo is a mod action itself: saved and logged.
 //   - Not undoable here (logged and saved only): unlink (the game server has no re-link for the bot: the player links
 //     again with /link), the account move (its own undo line), adding a missed match, restores (their own undo),
-//     tournaments, tier picture, error texts and setup.
+//     tier picture, error texts and setup.
 //
 //	x57:u:<action>           Undo on a mod-log line (any mod)
 //	x57:uy:<action>:<mod>    Yes, undo it (only the mod who asked)
@@ -121,6 +121,10 @@ type ActSnap struct {
 	TConf *TConfSnap   `json:"t_conf,omitempty"`
 	TP    *TPlayerSnap `json:"t_player,omitempty"`
 	TSet  *TSetSnap    `json:"t_set,omitempty"`
+	// Batch 198 (tournament_change.go): a set's result, the seeds, a whole tournament.
+	TRes   *TResSnap   `json:"t_res,omitempty"`
+	TSeeds *TSeedsSnap `json:"t_seeds,omitempty"`
+	TFull  *TFullSnap  `json:"t_full,omitempty"`
 }
 
 // ModAction is one mod_actions row.
@@ -386,7 +390,7 @@ func (b *Bot) undoCheck(a ModAction, mod string) string {
 		return "That action can't be undone with a button."
 	case !a.UndoneAt.IsZero():
 		return fmt.Sprintf("Already undone by %s %s.", mention(a.UndoneBy), ts(a.UndoneAt, "R"))
-	case b.now().Sub(a.At) > UndoWindow:
+	case b.now().Sub(a.At) > UndoWindow && !tournamentKind[a.Kind]: // batch 198: a tournament's changes can always be undone
 		return fmt.Sprintf("%s This was %s.", undoExpiredText, ts(a.At, "R"))
 	case PlayedIn(mod, a.A, a.B):
 		return UndoOwnText
@@ -462,7 +466,7 @@ func (b *Bot) onUndo(i *discordgo.InteractionCreate, g *GuildConfig, id int64) {
 		}
 		text = CorrectionPreviewText(head, changes, cur[0].TID != 0)
 	} else {
-		text = truncRunes(head+"\nNothing changes until you select **Yes**.", 1900)
+		text = withLines(head, append(b.undoTournamentLines(ctx, g, a, mod), "Nothing changes until you select **Yes**."))
 	}
 	b.editReplyComps(i, text, UndoButtons(id, mod))
 }
@@ -478,7 +482,11 @@ func (b *Bot) undoDo(g *GuildConfig, mod string, id int64) string {
 	if msg := b.undoCheck(a, mod); msg != "" {
 		return msg
 	}
-	won, err := b.store.ClaimUndo(ctx, id, mod, b.now(), b.now().Add(-UndoWindow))
+	since := b.now().Add(-UndoWindow)
+	if tournamentKind[a.Kind] {
+		since = time.Time{}
+	}
+	won, err := b.store.ClaimUndo(ctx, id, mod, b.now(), since)
 	if err != nil {
 		return "Couldn't save that. Try again."
 	}
@@ -491,6 +499,7 @@ func (b *Bot) undoDo(g *GuildConfig, mod string, id int64) string {
 		return ChangedMeanwhileText
 	}
 	var msg string
+	var redo *ModAction // batch 198: the undo of a tournament action can be undone too
 	switch a.Kind {
 	case ActCancel, ActScore, ActDecide, ActCancelPair:
 		msg = b.undoMatchAction(ctx, a, mod)
@@ -500,8 +509,8 @@ func (b *Bot) undoDo(g *GuildConfig, mod string, id int64) string {
 		msg = b.undoBoardRemove(ctx, a)
 	case ActTierSet, ActTierRemove:
 		msg = b.undoTier(ctx, a, mod)
-	case ActTEdit, ActTAdd, ActTRemove, ActTCheckIn, ActTMoreTime: // batch 59: tourn59.go
-		msg = b.undoTournament(ctx, g, a, mod)
+	case ActTEdit, ActTAdd, ActTRemove, ActTCheckIn, ActTMoreTime, ActTResult, ActTSeeds, ActTState: // tournament_change.go
+		msg, redo = b.undoTournament(ctx, g, a, mod)
 	default:
 		msg = "That action can't be undone with a button."
 	}
@@ -512,6 +521,11 @@ func (b *Bot) undoDo(g *GuildConfig, mod string, id int64) string {
 		return msg
 	}
 	line := fmt.Sprintf("%s undid this (in %s): %s", mention(mod), b.serverLabel(g.GuildID), strings.TrimSpace(a.Summary))
+	if redo != nil {
+		redo.Mod, redo.Guild, redo.UndoOf = mod, g.GuildID, a.ID
+		b.modAct(ctx, false, *redo, truncRunes(line, 1900))
+		return "Undone. The mod log says so."
+	}
 	b.modAct(ctx, true, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActUndo, Target: a.Target, A: a.A, B: a.B, UndoOf: a.ID}, truncRunes(line, 1900))
 	return "Undone. The mod log says so."
 }

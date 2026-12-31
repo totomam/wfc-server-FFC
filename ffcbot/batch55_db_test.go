@@ -60,8 +60,8 @@ func TestBatch55TournamentConfirmsPostgres(t *testing.T) {
 		}
 		return false
 	}
-	// A player leaves after the start (U14: leave works any time; drop is the same): asked first; Stay keeps them in.
-	for _, sub := range []string{"leave", "drop"} {
+	// A player leaves after the start (U14: leave works any time): asked first; Stay keeps them in.
+	for _, sub := range []string{"leave"} {
 		b.onInteraction(b.s, slash(testOff, member("1001"), "tournament", subOpt(sub)))
 		calls = rd.take()
 		if out := sent17(calls); b55YesID(calls) != fmt.Sprintf("x17:lv:%d:1001", tr.ID) || !strings.Contains(out, "**Leave Winter Cup?** You lose your remaining sets.") ||
@@ -98,7 +98,7 @@ func TestBatch55TournamentConfirmsPostgres(t *testing.T) {
 	// Cancel: Keep it changes nothing; Yes cancels.
 	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("cancel")))
 	calls = rd.take()
-	if out := sent17(calls); b55YesID(calls) != fmt.Sprintf("x17:tc:%d:9", tr.ID) || !strings.Contains(out, "**Cancel Winter Cup?** 4 players, round 1. This can't be undone.") ||
+	if out := sent17(calls); b55YesID(calls) != fmt.Sprintf("x17:tc:%d:9", tr.ID) || !strings.Contains(out, "**Cancel Winter Cup?** 4 players, round 1. You can undo it from the mod log.") ||
 		!strings.Contains(out, `"label":"Keep it"`) || strings.Contains(out, `"label":"Cancel"`) {
 		t.Fatal(out)
 	}

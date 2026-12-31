@@ -183,7 +183,7 @@ func ModFixCard(m *Match, nameA, nameB, tier, mod string) (string, []discordgo.M
 	text := fmt.Sprintf("**Fix match #%d: %s vs %s**\n%s\nWho won? %s\n-# Only the tier is wrong? Pick the tier, then the same winner: the score stays.",
 		m.ID, nameA, nameB, fixNowLine(m, nameA, nameB), tierLine(tier))
 	if m.TID != 0 {
-		text = fmt.Sprintf("**Fix match #%d: %s vs %s**\n%s\nWho won? It's a tournament battle: its set result is updated too (until 24 hours after the tournament ends).",
+		text = fmt.Sprintf("**Fix match #%d: %s vs %s**\n%s\nWho won? It's a tournament battle: its set result is updated too, and later sets follow.",
 			m.ID, nameA, nameB, fixNowLine(m, nameA, nameB))
 	}
 	comps := []discordgo.MessageComponent{

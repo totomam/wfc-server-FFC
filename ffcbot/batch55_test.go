@@ -190,7 +190,7 @@ func TestBatch55TournamentPrompts(t *testing.T) {
 		t.Fatal(text)
 	}
 	tr.State = TStateRunning
-	if s := CancelPromptText(tr, 16); s != "**Cancel Winter \\*Cup\\*?** 16 players, round 2. This can't be undone." {
+	if s := CancelPromptText(tr, 16); s != "**Cancel Winter \\*Cup\\*?** 16 players, round 2. You can undo it from the mod log." {
 		t.Fatal(s)
 	}
 	if s := LeavePromptText(tr); s != "**Leave Winter \\*Cup\\*?** You lose your remaining sets." {
@@ -206,9 +206,9 @@ func TestBatch55TournamentPrompts(t *testing.T) {
 	if forfeitRefusal(ps, "9", "3") != "" || !strings.Contains(forfeitRefusal(ps, "9", "7"), "isn't in this tournament") {
 		t.Fatal("forfeit checks")
 	}
-	// U14: one Leave (drop stays as the same thing); the mod commands say they ask first.
+	// U14: one Leave; the mod commands say they ask first.
 	for _, o := range tournamentCommand.Options {
-		if (o.Name == "leave" && !strings.Contains(o.Description, "after the start")) || (o.Name == "drop" && o.Description != "Same as /tournament leave") {
+		if (o.Name == "leave" && !strings.Contains(o.Description, "after the start")) || o.Name == "drop" {
 			t.Fatal(o.Name, o.Description)
 		}
 	}

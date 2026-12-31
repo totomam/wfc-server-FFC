@@ -337,7 +337,7 @@ func TestTournamentThreadsAndRolePostgres(t *testing.T) {
 	// The pairing post pings only its two players, in the thread.
 	for _, c := range calls {
 		if c.Method == "POST" && c.Path == "/api/v9/channels/"+th+"/messages" &&
-			!(strings.Contains(c.Body, `"users":["`+ms[0].A+`","`+ms[0].B+`"]`) && strings.Contains(c.Body, "Ready")) {
+			!(strings.Contains(c.Body, `"users":["`+ms[0].A+`","`+ms[0].B+`"]`) && strings.Contains(c.Body, "Battle any time") && !strings.Contains(c.Body, "Ready")) {
 			t.Fatal(c.Body)
 		}
 	}
@@ -598,7 +598,8 @@ func TestModDashboardPostgres(t *testing.T) {
 	ps, _ := s.Players(ctx, tr.ID)
 	_ = s.SavePlayers(ctx, tr.ID, SeedPlayers(ps, "elo", nil))
 	ps, _ = s.Players(ctx, tr.ID)
-	ms := SwissRoundMatches(nil, ps, 1)
+	ms := NewDoubleElim(len(ps), true)
+	ResolveDoubleElim(ms, seedList(ps), nil)
 	ms[1].NoShowFlagged, ms[1].PlayableAt = true, time.Now()
 	_ = s.SaveTMatches(ctx, tr.ID, ms)
 	// /setup mod_dashboard (batch 21: any approved server; this test uses the main server's).

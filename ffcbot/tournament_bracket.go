@@ -110,7 +110,7 @@ func TournamentEmbed(t *Tournament, ms []*TMatch, standings []Standing, names ma
 			fields = append(fields, &discordgo.MessageEmbedField{Name: label, Value: fieldValue(lines)})
 		}
 	}
-	for _, m := range ms {
+	for _, m := range shownOrder(ms) {
 		if hiddenSet(t, m) {
 			continue
 		}
@@ -129,7 +129,7 @@ func TournamentEmbed(t *Tournament, ms []*TMatch, standings []Standing, names ma
 				sl = append(sl, fmt.Sprintf("… %d more", len(standings)-k))
 				break
 			}
-			extra := fmt.Sprintf("opponents' points %d", s.Buchholz)
+			extra := fmt.Sprintf("battles won %d", s.Battles)
 			if t.Format == FormatRoundRobin {
 				extra = fmt.Sprintf("battles %+d", s.GameDiff)
 			}
@@ -173,19 +173,11 @@ func (b *Bot) tournamentEmbed(ctx context.Context, t *Tournament) *discordgo.Mes
 	ms, _ := b.store.TMatches(ctx, t.ID)
 	names := map[string]string{}
 	ids := make([]string, 0, len(ps))
-	rating := map[string]float64{}
 	for _, p := range ps {
 		names[p.ID] = b.displayName(t.GuildID, p.ID)
 		ids = append(ids, p.ID)
-		rating[p.ID] = p.Rating
 	}
-	var st []Standing
-	switch t.Format {
-	case FormatSwiss:
-		st = SwissStandings(ids, rating, ms)
-	case FormatRoundRobin:
-		st = RoundRobinStandings(ids, rating, ms)
-	}
+	st := StandingsOf(t, ps, ms)
 	var signed []string
 	progress := ProgressLine(t, ms) // batch 17c: tournament_export.go
 	if t.State == TStateSignup || t.State == TStateCheckIn {

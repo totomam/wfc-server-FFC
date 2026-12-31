@@ -190,57 +190,6 @@ func TestRecomputeSet(t *testing.T) {
 	}
 }
 
-func TestRollbackDoubleElim(t *testing.T) {
-	ms := NewDoubleElim(4, false)
-	seeds := []string{"a", "b", "c", "d"}
-	ResolveDoubleElim(ms, seeds, nil)
-	var r1 []*TMatch
-	for _, x := range ms {
-		if x.Bracket == BracketWinners && x.Round == 1 {
-			r1 = append(r1, x)
-		}
-	}
-	SetResult(r1[0], 1, 0, "play")
-	ResolveDoubleElim(ms, seeds, nil)
-	deps := Dependents(ms, r1[0].Key)
-	if len(deps) != 2 {
-		t.Fatalf("a WB round-1 set feeds the WB final and the LB: %v", deps)
-	}
-	if ok, _ := CanRollback(ms, r1[0].Key, false, nil); !ok {
-		t.Fatal("nothing downstream played yet")
-	}
-	ms[deps[0]].MsgID, ms[deps[0]].MsgChannel = "m", "c"
-	SetResult(r1[1], 1, 0, "play")
-	ResolveDoubleElim(ms, seeds, nil)
-	if ok, bl := CanRollback(ms, r1[0].Key, false, func(k int) bool { return k == deps[0] }); ok || len(bl) == 0 {
-		t.Fatal("a session on a dependent set blocks")
-	}
-	refs := Rollback(ms, r1[0].Key)
-	if len(refs) != 1 || ms[deps[0]].State != TMWaiting || ms[deps[0]].A != "" {
-		t.Fatal(refs, ms[deps[0]])
-	}
-	// Played dependents block.
-	ResolveDoubleElim(ms, seeds, nil)
-	SetResult(ms[deps[0]], 1, 0, "play")
-	if ok, _ := CanRollback(ms, r1[0].Key, false, nil); ok {
-		t.Fatal("decided dependent")
-	}
-	Reopen(r1[0], t0, 0)
-	if r1[0].State != TMPlayable || r1[0].Winner != "" || r1[0].AWins != 0 {
-		t.Fatal(r1[0])
-	}
-}
-
-func TestRollbackSwiss(t *testing.T) {
-	ms := []*TMatch{{Key: 0, Bracket: BracketSwiss, Round: 1, State: TMDone}, {Key: 1, Bracket: BracketSwiss, Round: 2}}
-	if ok, bl := CanRollback(ms, 0, true, nil); ok || len(bl) != 1 {
-		t.Fatal("a later round blocks")
-	}
-	if ok, _ := CanRollback(ms, 1, true, nil); !ok {
-		t.Fatal("newest round")
-	}
-}
-
 func TestSwissPairBounded(t *testing.T) {
 	// 40 players; "p39" has met everyone else: full backtracking would explode; the budget falls back to greedy.
 	var st []Standing

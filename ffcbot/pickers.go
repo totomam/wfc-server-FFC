@@ -144,7 +144,7 @@ func (b *Bot) autocompletePickers(i *discordgo.InteractionCreate, g *GuildConfig
 		}
 	case "tournament-admin set-result match":
 		if CanRunTournament(g, i.Member) {
-			out = b.setChoices(ctx, g, typed)
+			out = b.setChoices(ctx, g, optNamedRaw(opts, "tournament"), typed)
 		}
 	case "tournament-admin forfeit player":
 		if CanRunTournament(g, i.Member) {
@@ -154,7 +154,7 @@ func (b *Bot) autocompletePickers(i *discordgo.InteractionCreate, g *GuildConfig
 		out = b.homeChoices(i.Member.User.ID, typed)
 	case "tournament bracket tournament":
 		out = b.tournamentChoices(ctx, g, typed)
-	case "tournament-admin export tournament":
+	case "tournament-admin export tournament", "tournament-admin manage tournament", "tournament-admin set-result tournament":
 		if CanRunTournament(g, i.Member) {
 			out = b.tournamentChoices(ctx, g, typed)
 		}
@@ -446,9 +446,12 @@ func pickableSets(ms []*TMatch) []*TMatch {
 	return append(open, done...)
 }
 
-func (b *Bot) setChoices(ctx context.Context, g *GuildConfig, typed string) []*discordgo.ApplicationCommandOptionChoice {
-	t := b.correctable(ctx, g.GuildID)
-	if t == nil {
+func (b *Bot) setChoices(ctx context.Context, g *GuildConfig, tournament, typed string) []*discordgo.ApplicationCommandOptionChoice {
+	t, err := b.pickedTournament(ctx, g, tournament)
+	if err == nil && t == nil {
+		t = b.correctable(ctx, g.GuildID)
+	}
+	if err != nil || t == nil {
 		return nil
 	}
 	ms, err := b.store.TMatches(ctx, t.ID)

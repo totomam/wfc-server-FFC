@@ -116,18 +116,17 @@ func TestBatch59Forms(t *testing.T) {
 	loc := nyLoc17(t)
 	now := time.Date(2026, 12, 17, 15, 0, 0, 0, loc)
 	c := DefaultConf("Cup")
-	got, msg := ParseMoreForm(c, "24", "30", "15", "", "no")
-	if msg != "" || got.RoundHours != 24 || got.CheckIn != 30 || got.NoShow != 15 || got.SwissRounds != 0 || got.Reset {
+	got, msg := ParseMoreForm(c, "24", "30", "15", "")
+	if msg != "" || got.RoundHours != 24 || got.CheckIn != 30 || got.NoShow != 15 || got.SwissRounds != 0 {
 		t.Fatal(got, msg)
 	}
-	for _, bad := range [][5]string{{"721", "0", "0", "", "yes"}, {"1", "x", "0", "", "yes"}, {"1", "0", "1441", "", "yes"}, {"1", "0", "0", "16", "yes"},
-		{"1", "0", "0", "", "maybe"}, {"-1", "0", "0", "", "yes"}} {
-		if out, msg := ParseMoreForm(c, bad[0], bad[1], bad[2], bad[3], bad[4]); msg == "" || out != c {
+	for _, bad := range [][4]string{{"721", "0", "0", ""}, {"1", "x", "0", ""}, {"1", "0", "1441", ""}, {"1", "0", "0", "16"}, {"-1", "0", "0", ""}} {
+		if out, msg := ParseMoreForm(c, bad[0], bad[1], bad[2], bad[3]); msg == "" || out != c {
 			t.Fatal(bad, out, msg)
 		}
 	}
 	f := MoreForm(tDraft{Mod: "9", Conf: got}, 3)
-	if f.CustomID != "x59:dmm:3:9" || len(f.Components) != 5 {
+	if f.CustomID != "x59:dmm:3:9" || len(f.Components) != 4 {
 		t.Fatal(f.CustomID, len(f.Components))
 	}
 	for _, r := range f.Components {
@@ -215,11 +214,12 @@ func TestBatch59TournamentCard(t *testing.T) {
 	sets := comps[0].(discordgo.ActionsRow).Components[0].(discordgo.SelectMenu)
 	if !strings.Contains(text, "**Winter Cup** · running · round 2") || !strings.Contains(text, "2 sets being played · 1 waiting on the mods") ||
 		len(sets.Options) != 2 || sets.Options[0].Value != "2" || sets.Options[0].Description != "Round 2 · time ran out" || sets.CustomID != "x59:sp:7:9" ||
-		rows[1][0] != "menu:Remove a player…=x59:fp:7:9" || strings.Join(rows[2], "|") != "Next round…=x59:nr:7:9|Cancel tournament…=x59:cx:7:9" {
+		rows[1][0] != "menu:Change a result…=x59:sd:7:9" || strings.Join(rows[2], "|") != "Edit=x59:ed:7:9|Players (5)=x59:pl:7:9" ||
+		strings.Join(rows[3], "|") != "Next round…=x59:nr:7:9|Cancel tournament…=x59:cx:7:9" {
 		t.Fatal(text, rows, sets.Options)
 	}
-	if fp := comps[1].(discordgo.ActionsRow).Components[0].(discordgo.SelectMenu); len(fp.Options) != 4 {
-		t.Fatal(fp.Options) // the dropped player isn't listed
+	if fp := comps[1].(discordgo.ActionsRow).Components[0].(discordgo.SelectMenu); len(fp.Options) != 1 || fp.Options[0].Value != "0" {
+		t.Fatal(fp.Options) // the decided set, not the bye
 	}
 	de := b59Tour(TStateRunning)
 	if _, comps := TCard(TCardData{T: de, Players: ps, Sets: ms, Mod: "9", Now: now, Name: name}, ""); strings.Contains(fmt.Sprint(b59Rows(t, comps)), "Next round") {
@@ -234,7 +234,7 @@ func TestBatch59PlayersCard(t *testing.T) {
 	b59Plain(t, text)
 	rows := b59Rows(t, comps)
 	if text != "**Winter Cup: players** (2)\nP1, P2" || len(rows) != 3 || rows[0][0] != "menu:Add a player…=x59:pa:7:9" ||
-		rows[1][0] != "menu:Remove a player…=x59:pd:7:9" || rows[2][0] != "Back=x59:c:9" {
+		rows[1][0] != "menu:Remove a player…=x59:pd:7:9" || strings.Join(rows[2], "|") != "Seeds…=x59:sl:7:9|Back=x59:ct:7:9" {
 		t.Fatal(text, rows)
 	}
 	if comps[0].(discordgo.ActionsRow).Components[0].(discordgo.SelectMenu).MenuType != discordgo.UserSelectMenu {
@@ -286,7 +286,7 @@ func TestBatch59SetCard(t *testing.T) {
 		t.Fatal(rows, text)
 	}
 	tr.BestOf = 3
-	text, comps = SetScorePrompt(tr, m, "Nate", "Tyra", 1, 2, "9")
+	text, comps = SetScorePrompt(tr, m, "Nate", "Tyra", 1, 2, "9", nil)
 	b59Plain(t, text)
 	if rows := b59Rows(t, comps); text != "**Winter Cup set 3: Tyra wins 2–1 against Nate?** The bracket moves on at once: the next sets are posted." ||
 		strings.Join(rows[0], "|") != "Yes, Tyra 2–1=x59:sy:7:2:1:2:9|Don't change it=x59:k:9" {
@@ -443,8 +443,8 @@ func TestBatch59BracketPlainLines(t *testing.T) {
 	}
 	sw := b59Tour(TStateRunning)
 	sw.Format = FormatSwiss
-	st := []Standing{{ID: "1", Points: 2, Buchholz: 3}, {ID: "2", Points: 1, Buchholz: 2}}
-	if txt := TournamentText(sw, nil, st, names); !strings.Contains(txt, "**Standings** (points · opponents' points)\n1. Player name 01 long · 2 · 3") {
+	st := []Standing{{ID: "1", Points: 2, Battles: 3}, {ID: "2", Points: 1, Buchholz: 2}}
+	if txt := TournamentText(sw, nil, st, names); !strings.Contains(txt, "**Standings** (points · battles won; tied players: their own set first)\n1. Player name 01 long · 2 · 3") {
 		t.Fatal(txt)
 	}
 	if grid := TournamentGrid(tr, small, nil, names, 1800); strings.Count(grid, "```") != 2 || !strings.Contains(grid, "Winners R1") {
@@ -462,7 +462,7 @@ func TestBatch59UndoLinesAndKinds(t *testing.T) {
 		}
 	}
 	if Undoable(ActTournament) {
-		t.Fatal("start / cancel / set results / nudges have no Undo button")
+		t.Fatal("nudges and created tournaments have no Undo button")
 	}
 	c := DefaultConf("Cup")
 	for _, x := range []struct {
@@ -471,7 +471,7 @@ func TestBatch59UndoLinesAndKinds(t *testing.T) {
 	}{
 		{ModAction{Kind: ActTEdit, Before: &ActSnap{TConf: &c}}, "The settings go back to: **Cup** · Double elimination · best of 3"},
 		{ModAction{Kind: ActTAdd, A: "5", Before: &ActSnap{TP: &TPlayerSnap{}}}, "<@5> comes off the tournament's list again."},
-		{ModAction{Kind: ActTRemove, A: "5", Before: &ActSnap{TP: &TPlayerSnap{}}}, "<@5> goes back on the tournament's list."},
+		{ModAction{Kind: ActTRemove, A: "5", Before: &ActSnap{TP: &TPlayerSnap{In: true}}}, "<@5> goes back on the tournament's list."},
 		{ModAction{Kind: ActTCheckIn, A: "5", Before: &ActSnap{TP: &TPlayerSnap{}}}, "<@5> isn't checked in any more."},
 		{ModAction{Kind: ActTMoreTime, Before: &ActSnap{TSet: &TSetSnap{Key: 2}}}, "Set 3 goes back to no time limit."},
 		{ModAction{Kind: ActTMoreTime, Before: &ActSnap{TSet: &TSetSnap{Key: 2, Deadline: time.Unix(2000000000, 0)}}}, "Set 3's deadline goes back to <t:2000000000:f>."},

@@ -657,22 +657,6 @@ func (b *Bot) dashSettle(i *discordgo.InteractionCreate, g *GuildConfig, rest st
 	b.onModButton(i, g, "mod:"+strings.TrimPrefix(rest, "ds:"))
 }
 
-// dashTSet: tournament tid (of this server, running) and its set key.
-func (b *Bot) dashTSet(ctx context.Context, g *GuildConfig, tid int64, key int) (*Tournament, []*TMatch, *TMatch, string) {
-	t, err := b.store.Tournament(ctx, tid)
-	if err != nil || t.GuildID != g.GuildID || t.State != TStateRunning {
-		return nil, nil, nil, "That tournament isn't running any more."
-	}
-	ms, err := b.store.TMatches(ctx, tid)
-	if err != nil || key < 0 || key >= len(ms) {
-		return nil, nil, nil, "That set can't be found."
-	}
-	if ms[key].State != TMPlayable {
-		return nil, nil, nil, fmt.Sprintf("Set %d is already decided.", key+1)
-	}
-	return t, ms, ms[key], ""
-}
-
 // dashSet: Decide set on the dashboard: batch 59 (U13, M43, M44) the set card (tourn59.go): one button per score
 // the set can end on, +24 hours, Nudge and Remove a player….
 func (b *Bot) dashSet(i *discordgo.InteractionCreate, g *GuildConfig, tid int64, key int) {

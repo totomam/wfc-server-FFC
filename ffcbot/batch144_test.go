@@ -30,7 +30,12 @@ func (c *cup100) setResult(key int, aw, bw float64) string {
 	c.t.Helper()
 	c.rd.take()
 	c.b.onInteraction(c.b.s, slash(testOff, member("9", testModRole), "tournament-admin", subOpt("set-result", intOpt("match", float64(key+1)), intOpt("a_wins", aw), intOpt("b_wins", bw))))
-	return sent17(c.rd.take())
+	calls := c.rd.take()
+	if yes := yes198(calls); yes != "" { // more changes than this set: asked first
+		c.b.onInteraction(c.b.s, button(testOff, member("9", testModRole), yes))
+		calls = append(calls, c.rd.take()...)
+	}
+	return sent17(calls)
 }
 
 func (c *cup100) hasBadge(id string) bool {
@@ -49,7 +54,7 @@ func (c *cup100) badges() {
 	}
 }
 
-// A final that a mod decided wrongly can be set again for 24 hours; the champion, the role and the badge follow.
+// A final that a mod decided wrongly can be set again at any time; the champion, the role and the badge follow.
 func TestModFinalCorrectedPostgres(t *testing.T) {
 	c := newCup100(t)
 	ctx := context.Background()
@@ -71,7 +76,7 @@ func TestModFinalCorrectedPostgres(t *testing.T) {
 		t.Fatalf("champion %s, want %s", wrong, f.B)
 	}
 	c.badges()
-	if ch := c.b.setChoices(ctx, c.b.guild(testOff), ""); len(ch) == 0 {
+	if ch := c.b.setChoices(ctx, c.b.guild(testOff), "", ""); len(ch) == 0 {
 		t.Error("the picker offers no set of the finished tournament")
 	}
 	out := c.setResult(f.Key, 2, 0)
@@ -94,7 +99,7 @@ func TestModFinalCorrectedPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	out = c.setResult(f.Key, 0, 2)
-	if c.reload().Champion != f.A || !strings.Contains(out, "for 24 hours after the end") || len(c.b.setChoices(ctx, c.b.guild(testOff), "")) != 0 {
+	if c.reload().Champion != f.B || !strings.Contains(out, "is now") || len(c.b.setChoices(ctx, c.b.guild(testOff), "", "")) == 0 {
 		t.Errorf("after 24 hours: champion %s\n%s", c.tr.Champion, out)
 	}
 }

@@ -66,6 +66,9 @@ ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS noshow_minutes int NOT NULL DEF
 ALTER TABLE tournament_matches ADD COLUMN IF NOT EXISTS noshow_flagged boolean NOT NULL DEFAULT false;
 -- batch 177: the highest tier allowed ('' = no limit).
 ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS tier_limit text NOT NULL DEFAULT '';
+-- batch 198: the results a set had with other players, and since when battles count for a set that is played again.
+ALTER TABLE tournament_matches ADD COLUMN IF NOT EXISTS history jsonb;
+ALTER TABLE tournament_matches ADD COLUMN IF NOT EXISTS counts_from timestamptz;
 `
 
 const (
@@ -337,8 +340,8 @@ func saveTMatchesTx(ctx context.Context, tx pgx.Tx, tid int64, ms []*TMatch) err
 		src, _ := json.Marshal([2]Source{m.SrcA, m.SrcB})
 		if _, err := tx.Exec(ctx, `INSERT INTO tournament_matches (tournament_id, key, bracket, round, src, a, b, state, winner, loser,
 			a_wins, b_wins, forfeit, not_needed, session_id, decided_by, ready_a, ready_b, playable_at, deadline, flagged, msg_channel, msg_id,
-			remind_half, remind_hour, msg_hash, tie_flagged, noshow_flagged, more_time)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29)
+			remind_half, remind_hour, msg_hash, tie_flagged, noshow_flagged, more_time, history, counts_from)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30::jsonb, $31)
 			ON CONFLICT (tournament_id, key) DO UPDATE SET bracket = EXCLUDED.bracket, round = EXCLUDED.round, src = EXCLUDED.src,
 			a = EXCLUDED.a, b = EXCLUDED.b, state = EXCLUDED.state, winner = EXCLUDED.winner, loser = EXCLUDED.loser,
 			a_wins = EXCLUDED.a_wins, b_wins = EXCLUDED.b_wins, forfeit = EXCLUDED.forfeit, not_needed = EXCLUDED.not_needed,
@@ -346,10 +349,12 @@ func saveTMatchesTx(ctx context.Context, tx pgx.Tx, tid int64, ms []*TMatch) err
 			playable_at = EXCLUDED.playable_at, deadline = EXCLUDED.deadline, flagged = EXCLUDED.flagged,
 			msg_channel = EXCLUDED.msg_channel, msg_id = EXCLUDED.msg_id, remind_half = EXCLUDED.remind_half,
 			remind_hour = EXCLUDED.remind_hour, msg_hash = EXCLUDED.msg_hash, tie_flagged = EXCLUDED.tie_flagged,
-			noshow_flagged = EXCLUDED.noshow_flagged, more_time = EXCLUDED.more_time`,
+			noshow_flagged = EXCLUDED.noshow_flagged, more_time = EXCLUDED.more_time,
+			history = EXCLUDED.history, counts_from = EXCLUDED.counts_from`,
 			tid, m.Key, m.Bracket, m.Round, string(src), m.A, m.B, m.State, m.Winner, m.Loser, m.AWins, m.BWins, m.Forfeit, m.NotNeeded,
 			m.SessionID, m.DecidedBy, m.ReadyA, m.ReadyB, nullTime(m.PlayableAt), nullTime(m.Deadline), m.Flagged, m.MsgChannel, m.MsgID,
-			m.RemindHalf, m.RemindHour, m.MsgHash, m.TieFlagged, m.NoShowFlagged, m.MoreTime); err != nil {
+			m.RemindHalf, m.RemindHour, m.MsgHash, m.TieFlagged, m.NoShowFlagged, m.MoreTime,
+			historyJSON(m.History), nullTime(m.CountsFrom)); err != nil {
 			return err
 		}
 	}
@@ -360,7 +365,7 @@ func saveTMatchesTx(ctx context.Context, tx pgx.Tx, tid int64, ms []*TMatch) err
 func (s *Store) TMatches(ctx context.Context, tid int64) ([]*TMatch, error) {
 	rows, err := s.pool.Query(ctx, `SELECT key, bracket, round, src, a, b, state, winner, loser, a_wins, b_wins, forfeit, not_needed,
 		session_id, decided_by, ready_a, ready_b, playable_at, deadline, flagged, msg_channel, msg_id, remind_half, remind_hour, msg_hash,
-		tie_flagged, noshow_flagged, more_time FROM tournament_matches WHERE tournament_id = $1 ORDER BY key`, tid)
+		tie_flagged, noshow_flagged, more_time, history::text, counts_from FROM tournament_matches WHERE tournament_id = $1 ORDER BY key`, tid)
 	if err != nil {
 		return nil, err
 	}
@@ -369,10 +374,12 @@ func (s *Store) TMatches(ctx context.Context, tid int64) ([]*TMatch, error) {
 	for rows.Next() {
 		var m TMatch
 		var src string
-		var pa, dl *time.Time
+		var pa, dl, cf *time.Time
+		var hist *string
 		if err := rows.Scan(&m.Key, &m.Bracket, &m.Round, &src, &m.A, &m.B, &m.State, &m.Winner, &m.Loser, &m.AWins, &m.BWins,
 			&m.Forfeit, &m.NotNeeded, &m.SessionID, &m.DecidedBy, &m.ReadyA, &m.ReadyB, &pa, &dl, &m.Flagged, &m.MsgChannel, &m.MsgID,
-			&m.RemindHalf, &m.RemindHour, &m.MsgHash, &m.TieFlagged, &m.NoShowFlagged, &m.MoreTime); err != nil {
+			&m.RemindHalf, &m.RemindHour, &m.MsgHash, &m.TieFlagged, &m.NoShowFlagged, &m.MoreTime,
+			&hist, &cf); err != nil {
 			return nil, err
 		}
 		var srcs [2]Source
@@ -380,6 +387,12 @@ func (s *Store) TMatches(ctx context.Context, tid int64) ([]*TMatch, error) {
 			_ = json.Unmarshal([]byte(src), &srcs)
 		}
 		m.SrcA, m.SrcB = srcs[0], srcs[1]
+		if hist != nil {
+			_ = json.Unmarshal([]byte(*hist), &m.History)
+		}
+		if cf != nil {
+			m.CountsFrom = *cf
+		}
 		if pa != nil {
 			m.PlayableAt = *pa
 		}
@@ -389,6 +402,86 @@ func (s *Store) TMatches(ctx context.Context, tid int64) ([]*TMatch, error) {
 		out = append(out, &m)
 	}
 	return out, rows.Err()
+}
+
+// SaveTState saves a whole tournament in one transaction (batch 198): its row with the settings, exactly these players and
+// exactly these sets.
+func (s *Store) SaveTState(ctx context.Context, st TState) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	t := &st.T
+	if _, err := tx.Exec(ctx, `UPDATE tournaments SET name = $2, format = $3, best_of = $4, seeding = $5, signup_deadline = $6, round_hours = $7,
+		swiss_rounds = $8, check_in_minutes = $9, noshow_minutes = $10, tier_limit = $11, state = $12, round = $13, started_at = $14, finished_at = $15,
+		champion = $16, bracket_channel = $17, bracket_msg = $18, checkin_ends = $19, checkin_channel = $20, checkin_msg = $21 WHERE id = $1`,
+		t.ID, t.Name, t.Format, t.BestOf, t.Seeding, nullTime(t.SignupDeadline), t.RoundHours, t.SwissRounds, t.CheckInMinutes, t.NoShowMinutes, t.TierLimit,
+		t.State, t.Round, nullTime(t.StartedAt), nullTime(t.FinishedAt), t.Champion, t.BracketChannel, t.BracketMsg, nullTime(t.CheckInEnds), t.CheckInChannel,
+		t.CheckInMsg); err != nil {
+		return err
+	}
+	ids := make([]string, 0, len(st.Ps))
+	for _, p := range st.Ps {
+		ids = append(ids, p.ID)
+		if _, err := tx.Exec(ctx, `INSERT INTO tournament_players (tournament_id, discord_id, seed, rating, dropped, checked_in) VALUES ($1, $2, $3, $4, $5, $6)
+			ON CONFLICT (tournament_id, discord_id) DO UPDATE SET seed = EXCLUDED.seed, rating = EXCLUDED.rating, dropped = EXCLUDED.dropped,
+			checked_in = EXCLUDED.checked_in`, t.ID, p.ID, p.Seed, p.Rating, p.Dropped, p.CheckedIn); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM tournament_players WHERE tournament_id = $1 AND discord_id <> ALL($2)`, t.ID, ids); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM tournament_matches WHERE tournament_id = $1 AND key >= $2`, t.ID, len(st.Ms)); err != nil {
+		return err
+	}
+	if err := saveTMatchesTx(ctx, tx, t.ID, st.Ms); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// TournamentSessions: the matches attached to tournament tid by set key, in order.
+func (s *Store) TournamentSessions(ctx context.Context, tid int64) (map[int][]*Match, error) {
+	ms, err := s.queryMatches(ctx, `WHERE t_id = $1 ORDER BY started_at, id`, tid)
+	if err != nil {
+		return nil, err
+	}
+	out := map[int][]*Match{}
+	for _, m := range ms {
+		out[m.TKey] = append(out[m.TKey], m)
+	}
+	return out, nil
+}
+
+// DetachSessions takes tournament tid's matches off its sets (the start was undone). They keep the negative number: still
+// tournament matches, never rated. Returns their ids.
+func (s *Store) DetachSessions(ctx context.Context, tid int64) ([]int64, error) {
+	rows, err := s.pool.Query(ctx, `UPDATE matches SET t_id = -t_id WHERE t_id = $1 RETURNING id`, tid)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[int64])
+}
+
+// AttachSessions is DetachSessions taken back.
+func (s *Store) AttachSessions(ctx context.Context, tid int64, ids []int64) error {
+	_, err := s.pool.Exec(ctx, `UPDATE matches SET t_id = $1 WHERE t_id = -$1::bigint AND id = ANY($2)`, tid, ids)
+	return err
+}
+
+func init() {
+	// The history of a set names its players (and the mod who decided it): it follows a deleted or moved account.
+	memberRewriteHooks = append(memberRewriteHooks, func(ctx context.Context, tx pgx.Tx, from, to string, forget bool) error {
+		if _, err := tx.Exec(ctx, `UPDATE tournament_matches SET history = replace(history::text, '"' || $1::text || '"', '"' || $2::text || '"')::jsonb
+			WHERE strpos(history::text, '"' || $1::text || '"') > 0`, from, to); err != nil || !forget {
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE tournament_matches SET history = replace(history::text, '"mod:' || $1::text || '"', '"mod:' || $2::text || '"')::jsonb
+			WHERE strpos(history::text, '"mod:' || $1::text || '"') > 0`, from, to)
+		return err
+	})
 }
 
 // SetMatchTournament marks battle session matchID as deciding set key of tournament tid; rated is the tournament's

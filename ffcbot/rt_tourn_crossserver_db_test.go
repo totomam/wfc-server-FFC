@@ -38,7 +38,7 @@ func TestRTTournCrossServerMatchCreateDecidesSetPostgres(t *testing.T) {
 	xmod := member("555", testModRole) // a plain mod in testMain only
 	// The intended gate holds: set-result in X sees no tournament.
 	b.onInteraction(b.s, slash(testMain, xmod, "tournament-admin", subOpt("set-result", intOpt("match", 1), intOpt("a_wins", 2), intOpt("b_wins", 0))))
-	if out := sent17(rd.take()); !strings.Contains(out, "no running tournament") {
+	if out := sent17(rd.take()); !strings.Contains(out, "no tournament here with sets") {
 		t.Fatal("set-result from X:", out)
 	}
 	// The bypass: /match create in X with Y's two players.
