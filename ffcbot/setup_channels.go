@@ -133,7 +133,7 @@ const (
 		discordgo.PermissionReadMessageHistory
 	// botThreads: the bot in #tournaments (private set threads; public ones as the fallback).
 	botThreads = discordgo.PermissionCreatePrivateThreads | discordgo.PermissionCreatePublicThreads | discordgo.PermissionSendMessagesInThreads
-	// botOptional: given to the bot only when it has it in the server (the rules post is pinned).
+	// botOptional: given to the bot only when it has it in the server.
 	botOptional = discordgo.PermissionManageMessages
 	// modAllow: the mod role in a mod-only channel.
 	modAllow = discordgo.PermissionViewChannel | discordgo.PermissionSendMessages | discordgo.PermissionReadMessageHistory
@@ -294,7 +294,7 @@ func CreatePreviewText(p ChannelPlan, modRole string, categoryExists, lfbPings b
 			fmt.Fprintf(&sb, "• #%s: %s\n", c.Name, slotLabels(c.Keys))
 		}
 		if modRole == "" {
-			sb.WriteString("No mod role is set, so only admins will see them. Ask " + DefaultOwnerContactName + " to set it (`/admin mod-role`) first.\n")
+			sb.WriteString("No mod role is set, so only admins will see them. " + adminWho + " can set it first (`/admin mod-role`).\n")
 		}
 	}
 	for _, r := range p.Reuse {
@@ -594,4 +594,11 @@ func (b *Bot) assignCreated(ctx context.Context, i *discordgo.InteractionCreate,
 		return ""
 	})
 	return bad, lfbLine
+}
+
+// consolidatePrefix: the buttons of /mod setup consolidate, gone since batch 198 (it moved a server from nine channels to three).
+const consolidatePrefix = "ccx:"
+
+func (b *Bot) onConsolidateButton(i *discordgo.InteractionCreate, _ *GuildConfig, _ string) {
+	b.replyEphemeral(i, StaleButtonText)
 }

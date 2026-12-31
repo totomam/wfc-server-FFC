@@ -16,8 +16,7 @@ import (
 // private; the bot never DMs. Buttons on a private card carry the id of the player it belongs to and are re-checked
 // on the press ("That button isn't yours.").
 //
-//	ux:ph                    the panel's "Help…" menu (U3)
-//	ux:wf                    the "What else can I do?" menu (U4)
+//	ux:ph, ux:wf             the help menus before batch 198
 //	ux:mm:<owner>            "My matches (2)" on a /profile card: the presser's own list (U2)
 //	ux:st:<act>:<player>[:…] the settings card (U1): hide, show, rron, rroff, home (menu), ul (menu), uy:<profile>, un, del
 //	ux:lk:c:<player>:<request>:<expires>:<code>:<friend code>  link status: Check again (P43)
@@ -34,142 +33,12 @@ func SeasonEndsLine(s Season) string {
 	return fmt.Sprintf("Season %d ends %s", s.N, ts(s.End, "R"))
 }
 
-// ---------------------------------------------------------------- the panel's Help menu (U3)
+// ---------------------------------------------------------------- the menus before batch 198
 
-const panelHelpID = uxPrefix + "ph"
-
-// panelHelpElse: the menu value of "What else can I do?" ("how" = the help card's start).
-const (
-	panelHelpHow  = "how"
-	panelHelpElse = "else"
-)
-
-// panelHelpTopics: the panel's Help menu, in order.
-var panelHelpTopics = []struct{ Value, Label, Desc string }{
-	{panelHelpHow, "How it works", "Connect, link, battle"},
-	{HelpConnection, "Connection help", "DNS, steps for each system, error codes"},
-	{HelpLevels, "Levels and seasons", "XP, levels, seasons, badges"},
-	{HelpTournaments, "Tournaments", "Join, play your sets"},
-	{HelpTierList, "Vivosaurs and tier list", "/vivo, /tierlist"},
-	{HelpPolicy, "What the bot keeps", "And for how long"},
-	{panelHelpElse, "What else can I do?", "Everything else the bot does"},
-}
-
-// PanelHelpMenu: the panel's third row, a "Help…" menu.
-func PanelHelpMenu() discordgo.MessageComponent {
-	var opts []discordgo.SelectMenuOption
-	for _, t := range panelHelpTopics {
-		opts = append(opts, discordgo.SelectMenuOption{Label: t.Label, Value: t.Value, Description: t.Desc})
-	}
-	return discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.SelectMenu{
-		MenuType: discordgo.StringSelectMenu, CustomID: panelHelpID, Placeholder: "Help…", Options: opts,
-	}}}
-}
-
-// onPanelHelp: a topic picked in the panel's Help menu, privately.
-func (b *Bot) onPanelHelp(i *discordgo.InteractionCreate, g *GuildConfig) {
-	v := ""
-	if vs := i.MessageComponentData().Values; len(vs) == 1 {
-		v = vs[0]
-	}
-	var data *discordgo.InteractionResponseData
-	switch v {
-	case panelHelpElse:
-		data = WhatElsePage("")
-	case panelHelpHow:
-		data = b.helpCard(g, i.Member, "")
-	default:
-		known := false
-		for _, t := range panelHelpTopics {
-			known = known || t.Value == v
-		}
-		if !known {
-			b.replyEphemeral(i, StaleButtonText)
-			return
-		}
-		data = b.helpCard(g, i.Member, v)
-	}
-	if err := b.respondPrivate(i, data); err != nil {
-		log.Printf("panel help: %v", err)
-	}
-}
-
-// ---------------------------------------------------------------- "What else can I do?" (U4)
-
-const whatElseID = uxPrefix + "wf"
-
-// WhatElseIntro: the menu's text before a pick.
-const WhatElseIntro = "**What else can I do?**\nPick one below."
-
-// whatElseTopics: the menu, in order; each answer 1–3 lines naming the command or button.
-var whatElseTopics = []struct{ Value, Label, Answer string }{
-	{"report", "Confirm a score",
-		"Battles between linked players post by themselves. Select **That's right** if the score the game server saw is right, or **Report score**.\n" +
-			"Waiting for your score? Select **My matches** on the Get started panel."},
-	{"rating", "See my rating and level",
-		"`/profile`: your rating, level and record. Select **More stats** for the rest."},
-	{"board", "Leaderboards",
-		"`/leaderboard`: everyone, or this server. Each tier has its own: `/leaderboard tier:A`."},
-	{"find", "Find a battle",
-		"**Find a battle** on the Get started panel, then **I want to battle**: your code goes on the board.\n" +
-			"**Challenge someone looking…** there gives you both the codes. **Battle pings** pings you when someone looks.\n" +
-			"Nobody around? Add the computer: " + battleBotCodes + "."},
-	{"tournament", "Tournaments",
-		"`/tournament join` while sign-ups are open. `/tournament bracket` shows the bracket.\n" +
-			"Your next set: `/tournament next-set`. Leaving: `/tournament leave`."}, // batch 59 (P34)
-	{"vivo", "Vivosaur stats", "`/vivo`: stats, skills and tier of any vivosaur."},
-	{"tiers", "Tier list", "`/tierlist`: the mods' tier list. A match's tier comes from the teams you used."},
-	{"code", "Share my friend code",
-		"`/code` posts your friend code so others can add you. **My friend code** on the panel shows it only to you."},
-	{"player", "Look at a player",
-		"`/profile` and pick the player: their card and your record against them.\n" +
-			"Or hold (phone) or right-click a member: **Apps → " + ViewProfileMenu + "**."},
-	{"error", "An error code in the game",
-		"`/help error:<code>`, or hold (phone) or right-click the message: **Apps → " + ExplainErrorMenu + "**."},
-	{"settings", "Settings and my data",
-		"Select **My settings** on the panel (or `/settings`): leaderboards, home server, unlink a game, delete your data."},
-}
-
-// WhatElseAnswer: the answer for a menu value (ok=false for an unknown one).
-func WhatElseAnswer(value string) (title, text string, ok bool) {
-	for _, t := range whatElseTopics {
-		if t.Value == value {
-			return t.Label, t.Answer, true
-		}
-	}
-	return "", "", false
-}
-
-// WhatElsePage: the intro, or the picked answer, with the menu below (the pick shown as selected).
-func WhatElsePage(value string) *discordgo.InteractionResponseData {
-	text := WhatElseIntro
-	if title, ans, ok := WhatElseAnswer(value); ok {
-		text = "**" + title + "**\n" + ans
-	} else {
-		value = ""
-	}
-	var opts []discordgo.SelectMenuOption
-	for _, t := range whatElseTopics {
-		opts = append(opts, discordgo.SelectMenuOption{Label: t.Label, Value: t.Value, Default: t.Value == value})
-	}
-	return &discordgo.InteractionResponseData{Content: text, Embeds: []*discordgo.MessageEmbed{},
-		Components: []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
-			discordgo.SelectMenu{MenuType: discordgo.StringSelectMenu, CustomID: whatElseID, Placeholder: "What do you want to do?", Options: opts},
-		}}}}
-}
-
-// onWhatElse: a pick in the "What else can I do?" menu (the private card turns to it).
-func (b *Bot) onWhatElse(i *discordgo.InteractionCreate) {
-	v := ""
-	if vs := i.MessageComponentData().Values; len(vs) == 1 {
-		v = vs[0]
-	}
-	data := WhatElsePage(v)
-	data.Content = b.modesText(data.Content)
-	if err := b.respondPrivate(i, data); err != nil {
-		log.Printf("what else: %v", err)
-	}
-}
+// onPanelHelp ("ux:ph", the panel's own Help menu) and onWhatElse ("ux:wf", "What else can I do?"): a pick on an old
+// message opens the one help menu (help_card.go helpAlias).
+func (b *Bot) onPanelHelp(i *discordgo.InteractionCreate, g *GuildConfig) { b.onHelpSelect(i, g) }
+func (b *Bot) onWhatElse(i *discordgo.InteractionCreate)                  { b.onHelpSelect(i, b.guild(i.GuildID)) }
 
 // ---------------------------------------------------------------- My matches (U2, U19)
 
@@ -396,7 +265,7 @@ func LinkedNextButtons(modes bool) []discordgo.MessageComponent {
 
 // LinkedText: the private "linked" answer (name = the game's in-game name).
 func LinkedText(name string) string {
-	return iconPrefix("ui_check") + "**" + escapeName(name) + "** is linked to you.\nNext: find a battle or challenge someone, then confirm the score."
+	return iconPrefix("ui_check") + "**" + escapeName(name) + "** is linked to you.\nNext: find a battle or challenge someone. The score shows by itself."
 }
 
 // LinkWaitingText: a pending link code, with the time left.
@@ -528,7 +397,7 @@ func SettingsCard(v settingsView) (string, []discordgo.MessageComponent) {
 	if v.Hidden {
 		board = "Leaderboards: hidden (your rating stays; others can't see your playtime or XP, or challenge you)"
 	}
-	if v.RankUsed || v.RankOn {
+	if v.RankUsed {
 		if v.RankOn {
 			board += " · Rating role: on"
 		} else {
@@ -556,7 +425,7 @@ func SettingsCard(v settingsView) (string, []discordgo.MessageComponent) {
 	} else {
 		row1 = append(row1, discordgo.Button{Label: "Hide me from leaderboards", Style: discordgo.SecondaryButton, CustomID: settingsID("hide", v.User)})
 	}
-	if v.RankOn {
+	if v.RankUsed && v.RankOn {
 		row1 = append(row1, discordgo.Button{Label: "Turn rating role off", Style: discordgo.SecondaryButton, CustomID: settingsID("rroff", v.User)})
 	} else if v.RankUsed {
 		row1 = append(row1, discordgo.Button{Label: "Turn rating role on", Style: discordgo.SecondaryButton, CustomID: settingsID("rron", v.User)})

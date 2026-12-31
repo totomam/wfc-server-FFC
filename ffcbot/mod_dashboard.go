@@ -28,7 +28,7 @@ import (
 // Batch 43 (owner: "A lot of mod stuff is weird and confusing for them ... Ease of use and understanding is key"):
 // "Nothing needs you right now." when empty; otherwise a count and only the non-empty sections in plain words (Score
 // disagreements, Tournament matches needing a decision, Neither player showed up, Friend-code restore requests,
-// Suspicious matches), one line per item, Decide/Review buttons, the "How to mod" guide. No regulars count (owner:
+// Suspicious matches), one line per item, Decide/Review buttons, the Mod tools menu. No regulars count (owner:
 // /mod bot regulars), no "Updated" line, no "didn't answer" line.
 //
 // Edits are debounced: a mod action (anything posted to the mod log) or a new dispute asks for a refresh, which runs
@@ -268,11 +268,10 @@ func DashboardText(d DashData) string {
 	return truncRunes(b.String(), 1900)
 }
 
-// DashboardButtons: one button per item, in the text's order (Decide, Review, details), at most dashButtons; the
-// "How to mod" guide is always last.
+// DashboardButtons: one button per item, in the text's order (Decide, Review, details), at most dashButtons.
 //
 // Batch 52 (bot audit UX-6): only items whose line is shown (the first dashShown of a section) get a button, and
-// the dashButtons-1 places are shared out one per section in turn, so a busy section can't take every button.
+// the dashButtons places are shared out one per section in turn, so a busy section can't take every button.
 func DashboardButtons(d DashData) []discordgo.MessageComponent {
 	var per [][]discordgo.Button
 	for _, sec := range dashSections(d) {
@@ -288,7 +287,7 @@ func DashboardButtons(d DashData) []discordgo.MessageComponent {
 		per = append(per, bs)
 	}
 	take := make([]int, len(per))
-	for left, more := dashButtons-1, true; left > 0 && more; {
+	for left, more := dashButtons, true; left > 0 && more; {
 		more = false
 		for k := range per {
 			if left > 0 && take[k] < len(per[k]) {
@@ -302,8 +301,6 @@ func DashboardButtons(d DashData) []discordgo.MessageComponent {
 	for k := range per {
 		bs = append(bs, per[k][:take[k]]...)
 	}
-	// batch 40: the guide behind a button, always present; batch 43: "How to mod" (was "Mod features")
-	bs = append(bs, discordgo.Button{Label: "How to mod", Style: discordgo.SecondaryButton, CustomID: b17Prefix + "df"})
 	rows := []discordgo.MessageComponent{}
 	for k := 0; k < len(bs); k += 5 {
 		var row []discordgo.MessageComponent
@@ -613,18 +610,8 @@ func (b *Bot) onDashboardButton(i *discordgo.InteractionCreate, g *GuildConfig, 
 		b.replaceComponentMessage(i, b.dismissRestore(ctx, g, i.Member.User.ID, ref))
 	case "di":
 		b.dashIntegrity(i)
-	case "df": // batch 40: the guide, privately (mods only: checked above); batch 43: "How to mod"; batch 50: the menu
-		if err := b.respondPrivate(i, HowToModPage("", b.cfg().DNSIP)); err != nil {
-			log.Printf("dashboard how to mod: %v", err)
-		}
-	case "dh": // batch 50: a situation picked in the How to mod menu
-		value := ""
-		if vs := i.MessageComponentData().Values; len(vs) == 1 {
-			value = vs[0]
-		}
-		if err := b.respondPrivate(i, HowToModPage(value, b.cfg().DNSIP)); err != nil {
-			log.Printf("dashboard how to mod: %v", err)
-		}
+	case "df", "dh": // the How to mod button and menu of older posts (dh: a pick)
+		b.openModMenu(i, g, pickedValue(i))
 	}
 }
 

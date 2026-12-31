@@ -209,10 +209,10 @@ func selectMenu(guild string, m *discordgo.Member, customID string, ephemeral bo
 }
 
 // Item 11: /help is one card with three numbered steps and a topic select; topics answer privately (the same card
-// turns); the mods topic is offered to and answered for mods only.
+// turns); the old mods topic opens the mods' menu, for mods only.
 func TestHelpCard(t *testing.T) {
 	idx := HelpIndex(false)
-	for _, step := range []string{"1. Connect the game", "2. Link your game: `/link`", "3. Battle", "4. Both of you confirm the score"} {
+	for _, step := range []string{"1. Connect the game", "2. Link your game: `/link`", "3. Battle", "4. The bot posts the score by itself"} {
 		if !strings.Contains(idx, step) {
 			t.Fatal(idx)
 		}
@@ -220,12 +220,12 @@ func TestHelpCard(t *testing.T) {
 	b, fd, _ := b17Bot(t)
 	b.onInteraction(b.s, slash(testMain, member("1"), "help"))
 	out := sentText(fd.take())
-	if !strings.Contains(out, helpSelectID) || strings.Contains(out, `"value":"mods"`) || !strings.Contains(out, `"flags":64`) ||
+	if !strings.Contains(out, helpSelectID) || !strings.Contains(out, `"flags":64`) ||
 		!strings.Contains(out, `"value":"battles"`) {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, slash(testMain, member("2", testModRole), "help"))
-	if out := sentText(fd.take()); !strings.Contains(out, `"value":"mods"`) {
+	if out := sentText(fd.take()); !strings.Contains(out, "Mods: your menu is on the") {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, selectMenu(testMain, member("1"), helpSelectID, true, HelpConnection))
@@ -233,11 +233,11 @@ func TestHelpCard(t *testing.T) {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, selectMenu(testMain, member("1"), helpSelectID, true, HelpMods))
-	if out := sentText(fd.take()); strings.Contains(out, "/mod unlink-player") || !strings.Contains(out, "Link your game: `/link`") || !strings.Contains(out, "Only mods can open that page.") {
+	if out := sentText(fd.take()); strings.Contains(out, ModToolsMenuID) || !strings.Contains(out, "Link your game: `/link`") {
 		t.Fatal("mods topic for a member:", out)
 	}
 	b.onInteraction(b.s, selectMenu(testMain, member("2", testModRole), helpSelectID, true, HelpMods))
-	if out := sentText(fd.take()); !strings.Contains(out, "/mod unlink-player") {
+	if out := sentText(fd.take()); !strings.Contains(out, ModToolsMenuID) {
 		t.Fatal(out)
 	}
 }
@@ -261,7 +261,7 @@ func TestGetStartedPanel(t *testing.T) {
 		t.Fatal("batch 19: the panel isn't pinned", out)
 	}
 	for _, want := range []string{"POST /api/v9/channels/pc/messages", "ux:p:link", "ux:p:code", "ux:p:mm", "ux:p:lfb", "ux:p:set", "ux:p:lb", // batch 56
-		`"custom_id":"ux:ph"`, `"value":"connection"`, `"value":"how"`, `"value":"else"`,
+		`"custom_id":"ux:help"`, `"value":"connection"`, `"value":"how"`, `"value":"data"`,
 		`"allowed_mentions":{"parse":[]`} {
 		if !strings.Contains(out, want) {
 			t.Fatal(want, out)

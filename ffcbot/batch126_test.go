@@ -16,9 +16,7 @@ func TestModeTextsMatchTheHelp(t *testing.T) {
 	set := func(on bool) { b.cfgp.Store(&Config{Batch125: Batch125{RatingModes: on}}) }
 	sources := map[string]string{"battles": HelpTopic(nil, HelpBattles), "rating": HelpTopic(nil, HelpRating), "linked": LinkedText("Nate"), "index": HelpIndex(false),
 		"panel": PanelMessage("").Embeds[0].Description}
-	for _, w := range whatElseTopics {
-		sources["else "+w.Value] = w.Answer
-	}
+	sources["data"] = HelpTopic(nil, HelpData)
 	for k := 0; k < len(modeTexts); k += 2 {
 		n := 0
 		for _, s := range sources {

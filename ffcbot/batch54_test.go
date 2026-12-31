@@ -70,14 +70,8 @@ func TestBatch54MovedToolsModCheck(t *testing.T) {
 		"create_channels": func(m *discordgo.Member) {
 			b.onInteraction(b.s, slash(testOff, m, "mod", groupOpt("setup", subOpt("create_channels"))))
 		},
-		"consolidate": func(m *discordgo.Member) {
-			b.onInteraction(b.s, slash(testOff, m, "mod", groupOpt("setup", subOpt("consolidate"))))
-		},
 		"create button": func(m *discordgo.Member) {
 			b.onCreateChannelsButton(button(testOff, m, ""), g, createChannelsPrefix+"go:"+m.User.ID+":1")
-		},
-		"consolidate button": func(m *discordgo.Member) {
-			b.onConsolidateButton(button(testOff, m, ""), g, consolidatePrefix+"go:"+m.User.ID+":1")
 		},
 	} {
 		run(member("5455"))
@@ -111,7 +105,7 @@ func TestBatch54ModRoleOwnerOnly(t *testing.T) {
 			t.Fatal(sentText(calls))
 		}
 	}
-	if ModRoleOwnerText != "Only @totomam can change who is a mod." {
+	if ModRoleOwnerText != "Only @totomam and Administrators of the main FFC server can change who is a mod." {
 		t.Fatal(ModRoleOwnerText)
 	}
 	// Not offered under /mod.
@@ -145,30 +139,27 @@ func TestBatch54ModRoleOwnerOnly(t *testing.T) {
 	}
 }
 
-// The texts: players ask a mod to move a game; How to mod has the move topic; /help mods names /mod bot and /mod setup.
+// The texts: players ask a mod to move a game; the mods' menu has the move topic, /mod bot and /mod setup.
 func TestBatch54Texts(t *testing.T) {
 	if s := linkErrors["linked_to_other_account"]; !strings.Contains(s, "ask a mod") || strings.Contains(s, "totomam") {
 		t.Fatal(s)
 	}
-	title, ans, ok := HowToModAnswer("move", "")
-	if !ok || !strings.Contains(title, "new account") || !strings.Contains(ans, "/mod bot transfer") || !strings.Contains(ans, "select **Move it**") {
+	title, ans, _, ok := modTopic("move", "")
+	if !ok || !strings.Contains(title, "new Discord account") || !strings.Contains(ans, "/mod bot transfer") || !strings.Contains(ans, "select **Move it**") {
 		t.Fatal(title, ans)
 	}
-	if _, ans, _ := HowToModAnswer("wrong", ""); !strings.Contains(ans, "/mod bot transfer") || strings.Contains(ans, "totomam") {
+	if ans := modAnswer("wrong"); !strings.Contains(ans, "/mod bot transfer") || strings.Contains(ans, "totomam") {
 		t.Fatal(ans)
 	}
-	if len(howToModTopics) > 25 {
-		t.Fatal("menu over 25")
-	}
-	help := HelpTopic(&GuildConfig{}, HelpMods)
-	for _, want := range []string{"/mod bot transfer", "/mod setup", "@totomam"} {
+	help := modMenuAll("")
+	for _, want := range []string{"/mod bot transfer", "/mod setup channels", "@totomam"} {
 		if !strings.Contains(help, want) {
 			t.Fatal(want, help)
 		}
 	}
-	for _, s := range []string{help, HowToModIntro, ans, ModRoleOwnerText} {
-		for _, bad := range []string{"head mod", "press", "click", "DM", "<@"} {
-			if strings.Contains(strings.ToLower(s), strings.ToLower(bad)) {
+	for _, s := range []string{help, ModMenuIntro, ans, ModRoleOwnerText} {
+		for _, bad := range []string{"head mod", "press", "click", " DM", "<@"} {
+			if strings.Contains(strings.ReplaceAll(strings.ToLower(s), "right-click", ""), strings.ToLower(bad)) {
 				t.Fatalf("%q in %q", bad, s)
 			}
 		}

@@ -707,6 +707,9 @@ func (b *Bot) undoTier(ctx context.Context, a ModAction, mod string) string {
 		return ""
 	}
 	v := *a.Before.Tier
+	if v.Tier == nigoTier { // an edit from before batch 198
+		v.Tier = "S+"
+	}
 	v.UpdatedBy, v.UpdatedAt = mod, b.now()
 	if _, err := b.store.SetVivoTier(ctx, v); err != nil {
 		return "Couldn't save that. Try again."
@@ -733,8 +736,8 @@ func (b *Bot) onB57Component(i *discordgo.InteractionCreate, g *GuildConfig, id 
 		}
 		return n
 	}
-	// want: the number of parts; the last one is the mod who asked (except on public posts: u, mt).
-	want := map[string]int{"u": 2, "uy": 3, "uk": 2, "mt": 1, "lu": 2, "lf": 2, "lm": 2, "lk": 3, "mv": 3, "ms": 3, "gu": 3,
+	// want: the number of parts; the last one is the mod who asked (except u, mt, go and hp).
+	want := map[string]int{"u": 2, "uy": 3, "uk": 2, "mt": 1, "go": 2, "lu": 2, "lf": 2, "lm": 2, "lk": 3, "mv": 3, "ms": 3, "gu": 3,
 		"pl": 4, "pr": 5, "br": 3, "mf": 2, "mc": 2, "hp": 2, "hu": 3, "hc": 4}
 	n, ok := want[parts[0]]
 	if !ok || len(parts) != n {
@@ -742,7 +745,7 @@ func (b *Bot) onB57Component(i *discordgo.InteractionCreate, g *GuildConfig, id 
 		return
 	}
 	switch parts[0] {
-	case "u", "mt", "hp": // on a public post (Undo, Mod tools) or the How to mod answer: any mod
+	case "u", "mt", "go", "hp": // on a public post (Undo, Mod tools) or a Mod tools page: any mod
 	default:
 		if parts[len(parts)-1] != user {
 			b.replyEphemeral(i, NotYourButtonText)

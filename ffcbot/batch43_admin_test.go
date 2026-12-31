@@ -44,7 +44,7 @@ func TestBatch43AdminCommand(t *testing.T) {
 			t.Errorf("/mod lacks %s", n)
 		}
 	}
-	if s := m["setup"]; s == nil || s.Type != discordgo.ApplicationCommandOptionSubCommandGroup || len(s.Options) != 3 {
+	if s := m["setup"]; s == nil || s.Type != discordgo.ApplicationCommandOptionSubCommandGroup || len(s.Options) != 2 {
 		t.Fatal("setup group")
 	}
 	if s := m["bot"]; s == nil || s.Type != discordgo.ApplicationCommandOptionSubCommandGroup || len(s.Options) != 5 {
@@ -149,7 +149,7 @@ func TestBatch43AdminRoutes(t *testing.T) {
 		subOpt("stats"):                          "This moved to `/mod bot stats`.",
 		subOpt("transfer"):                       "This moved to `/mod bot transfer`.",
 		subOpt("error-edit"):                     "This moved to `/mod bot error-edit`.",
-		groupOpt("setup", subOpt("consolidate")): "This moved to `/mod setup consolidate`.",
+		groupOpt("setup", subOpt("consolidate")): "This moved to `/mod setup channels`. The mod role: `/admin mod-role`.",
 		groupOpt("setup", subOpt("channels")):    "This moved to `/mod setup channels`. The mod role: `/admin mod-role`.",
 		subOpt("export"):                         "",
 	} {

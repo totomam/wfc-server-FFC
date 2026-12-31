@@ -395,16 +395,6 @@ func TestBatch31BoardTop(t *testing.T) {
 	}
 }
 
-// /help mods says what /mod match create does: it enters the result at once (no preview); set-score and void
-// preview first.
-func TestBatch31HelpModsMatchCreate(t *testing.T) {
-	s := HelpTopic(nil, HelpMods)
-	if !strings.Contains(s, "`/mod match fix-score`, `cancel`, `enter`: fix a score, cancel a match, enter one the server missed") || // batch 43
-		strings.Contains(s, "create|set-score") {
-		t.Fatal(s)
-	}
-}
-
 // /mod stays at Manage Messages (Discord can't say "or Manage Server"); an admin with Manage Server only can read
 // /help mods, which says how to see /mod.
 func TestBatch31ModVisibility(t *testing.T) {
@@ -419,10 +409,10 @@ func TestBatch31ModVisibility(t *testing.T) {
 	}
 	b, fd, _ := restoreTestBot(t)
 	adm := member("5")
-	adm.Permissions = discordgo.PermissionManageGuild
+	adm.Permissions = discordgo.PermissionAdministrator
 	b.onInteraction(b.s, slash(testMain, adm, "help", strOpt("topic", HelpMods)))
 	// Batch 43: the admin hint left /help mods (owner matters are /admin's); the topic still answers privately.
-	if out := sentText(fd.take()); !strings.Contains(out, "How to mod") || strings.Contains(out, "Integrations") || !strings.Contains(out, `"flags":64`) {
+	if out := sentText(fd.take()); !strings.Contains(out, ModToolsMenuID) || strings.Contains(out, "Integrations") || !strings.Contains(out, `"flags":64`) {
 		t.Fatal(out)
 	}
 }

@@ -10,9 +10,9 @@ import (
 // the discord bot"; "There are no owner and head mods, just mods"): the bot tools moved to /mod (zmod_groups.go):
 //
 //	/mod bot stats | regulars | error-edit | error-list | transfer
-//	/mod setup channels | create_channels | consolidate
+//	/mod setup channels | create_channels
 //
-// Two things stay with the owner under /admin:
+// Two things stay with the owner and the main server's Administrators under /admin:
 //
 //	/admin export     the full data dump (everyone's ratings and matches)
 //	/admin mod-role   who is a mod (the old setup channels mod_role option)
@@ -49,11 +49,14 @@ var adminSubs = map[string]bool{"export": true}
 // adminMovedSubs (batch 54): the old /admin subcommands now under /mod bot.
 var adminMovedSubs = map[string]bool{"stats": true, "transfer": true, "regulars": true, "error-edit": true, "error-list": true}
 
-// OwnerAdminText: the refusal for /admin and its buttons.
-const OwnerAdminText = "Only " + DefaultOwnerContactName + " can use `/admin`."
+// adminWho: who may use /admin (isOwnerAdmin).
+const adminWho = DefaultOwnerContactName + " and Administrators of the main FFC server"
 
-// ModRoleOwnerText (batch 54): the refusal of a mod_role (or old head_mod_role) change by anyone but the owner.
-const ModRoleOwnerText = "Only " + DefaultOwnerContactName + " can change who is a mod."
+// OwnerAdminText: the refusal for /admin and its buttons.
+const OwnerAdminText = "Only " + adminWho + " can use `/admin`."
+
+// ModRoleOwnerText (batch 54): the refusal of a mod_role (or old head_mod_role) change by anyone else.
+const ModRoleOwnerText = "Only " + adminWho + " can change who is a mod."
 
 // adminMovedText (batch 54): the answer to an old /admin path of a tool that moved to /mod ("" = not moved).
 func adminMovedText(d discordgo.ApplicationCommandInteractionData) string {
@@ -66,8 +69,8 @@ func adminMovedText(d discordgo.ApplicationCommandInteractionData) string {
 		return "This moved to `/mod bot " + o.Name + "`."
 	case o.Type == discordgo.ApplicationCommandOptionSubCommandGroup && o.Name == "setup":
 		sub := setupSubChannels
-		if len(o.Options) == 1 {
-			sub = o.Options[0].Name
+		if len(o.Options) == 1 && o.Options[0].Name == setupSubCreate {
+			sub = setupSubCreate
 		}
 		text := "This moved to `/mod setup " + sub + "`."
 		if sub == setupSubChannels {

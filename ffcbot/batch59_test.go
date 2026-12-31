@@ -545,7 +545,7 @@ func TestBatch59Permissions(t *testing.T) {
 		t.Fatal(out)
 	}
 	// Mod tools → Tournament is for mods (the menu itself is checked by batch 57).
-	b.onInteraction(b.s, selectMenu(testMain, member("5"), ModToolsMenuID, false, "tournament"))
+	b.onInteraction(b.s, selectMenu(testMain, member("5"), "x57:go:tournament", true))
 	if out := sentText(fd.take()); !strings.Contains(out, "Only") {
 		t.Fatal(out)
 	}

@@ -12,19 +12,15 @@ import (
 // Batch 43 (owner @totomam: "Let's overhaul the mod section ... Ease of use and understanding is key"; "Leave server
 // stuff here between you and me, mods are only for moderation and basic troubleshooting").
 
-// The empty dashboard is exactly two lines and the guide button.
+// The empty dashboard is exactly two lines, without buttons.
 func TestBatch43DashboardEmpty(t *testing.T) {
 	d := DashData{Now: t0, Integrity: &IntegrityReport{Sessions: 12}} // integrity on, nothing flagged: still empty
 	if got := DashboardText(d); got != "**Mod dashboard**\nNothing needs you right now." {
 		t.Fatalf("%q", got)
 	}
 	rows := DashboardButtons(d)
-	if len(rows) != 1 {
+	if len(rows) != 0 {
 		t.Fatal(rows)
-	}
-	row := rows[0].(discordgo.ActionsRow).Components
-	if len(row) != 1 || row[0].(discordgo.Button).Label != "How to mod" || row[0].(discordgo.Button).CustomID != b17Prefix+"df" {
-		t.Fatal(row)
 	}
 }
 
@@ -59,7 +55,7 @@ func TestBatch43DashboardBusy(t *testing.T) {
 			labels = append(labels, c.(discordgo.Button).Label)
 		}
 	}
-	if strings.Join(labels, "|") != "Decide score: Nate vs Tyra|Review|Suspicious matches: details|How to mod" {
+	if strings.Join(labels, "|") != "Decide score: Nate vs Tyra|Review|Suspicious matches: details" {
 		t.Fatal(labels)
 	}
 	// Owner (batch 43 tweak): the same two players in a disagreement and a tournament match: two different labels;
@@ -70,7 +66,7 @@ func TestBatch43DashboardBusy(t *testing.T) {
 	for _, c := range DashboardButtons(both)[0].(discordgo.ActionsRow).Components {
 		bl = append(bl, c.(discordgo.Button).Label)
 	}
-	if strings.Join(bl, "|") != "Decide score: Nate vs Tyra|Decide set: Nate vs Tyra|How to mod" {
+	if strings.Join(bl, "|") != "Decide score: Nate vs Tyra|Decide set: Nate vs Tyra" {
 		t.Fatal(bl)
 	}
 	long := strings.Repeat("N", 100)

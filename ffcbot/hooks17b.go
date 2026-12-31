@@ -55,11 +55,6 @@ var setupOptions17b = []*discordgo.ApplicationCommandOption{
 
 func init() {
 	setupCommand.Options = append(setupCommand.Options, setupOptions17b...) // batch 29; batch 54: /mod setup channels
-	for _, c := range commands {
-		if c.Name == "settings" {
-			c.Options = append(c.Options, tierSettingOption) // tiers.go
-		}
-	}
 	// errorSubcommands17b (errorcodes_db.go): batch 54: /mod bot error-edit and error-list (zmod_groups.go).
 	commands = append(commands, contextMenus17b...) // contextmenu.go
 }

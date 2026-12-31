@@ -15,11 +15,17 @@ database. No privileged gateway intents; it cannot read chat.
 - **Mods** (the server's mod role, or Administrator): everything under `/mod`, also in the parts below that say "head mods" or
   "owner": transfers, unlinking, entering and correcting matches, restores, error texts, this server's channels. A mod never decides
   their own match, pair or tournament set, and can't unlink their own banned game.
-- **Owner only**: `/admin export` and `/admin mod-role`.
+- **Owner and Administrators of the main server only**: `/admin export` and `/admin mod-role`.
+- **Menus** (batch 198): players have one (`help_card.go`: on the panel, `/help` and every help page), mods have one (`features_guide.go`,
+  "Mod tools": on the Mod dashboard post and under its answers; situations with their tool, and every `/mod` command). "What else can I do?",
+  "How to mod" and the topic buttons of old posts open the same pages (`helpAlias`, `modMenuAlias`).
+- **Gone** since batch 198: `/mod setup consolidate`, the rules post (`post_rules`), the tier "Nigo" (it is S+). `/settings rank_role` is offered
+  only while `rating_tiers.guilds` names a server.
+- **Monday posts** come only with something to show: a player on the board or a highlight; for the mods, an unusual match.
 - **What is stored**: `DataPolicyText()` in `data_policy.go`.
 - **The game server's results** (`serverresults.go`; a few minutes after a match, only for battles it recorded):
   - The post shows the score, with **That's right** (`serverclaim.go`). "I won" becomes the exact score when the server's is clear.
-  - The tier is the highest tier of a vivosaur on either team, by the mods' tier list (`teamtier.go`). Nigo or a vivosaur that isn't
+  - The tier is the highest tier of a vivosaur on either team, by the mods' tier list (`teamtier.go`). A vivosaur that isn't
     listed = no tier. Without results the players pick it.
   - `server_finals` (`serverfinal.go`), batch 198: `"on"` (default): the game server's result makes a match final by itself, seconds after the
     players left: knockouts, give-ups and a console that vanished. What players answered before doesn't matter. The post waits for the

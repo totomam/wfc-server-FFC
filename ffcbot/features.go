@@ -318,34 +318,15 @@ func (b *Bot) startupMessage() {
 	log.Print(line)
 }
 
-// ---------------------------------------------------------------- /help and the rules post
+// ---------------------------------------------------------------- /help
 
-// /help by topic (batch 16, owner): /help shows a short index that fits one phone screen; /help topic:<x> shows one
-// section. The mods topic is answered only to mods (that server's mod role, Manage Server or Administrator). Plain
-// words for casual players: a "match" is everything two players play in one online connection (the code says
-// session).
-//
-// Batch 20 (owner: "way wordy and just a wall of text", rules approved "Yes"): every player topic is at most about 8
-// short lines (bullets or numbered steps, the action first), and each rule is explained in ONE topic only: other
-// replies point to it with HelpRef. Where each rule lives:
-//   - 2-minute minimum, linked players only, what a match is, /reports: HelpBattles
-//   - the 24 h windows (one-sided reports and the unreported expiry; batch 21: 24 h for everyone), Fix mine / Send to
-//     mods, the modded-ROM Dispute: HelpDeadlines
-//   - where reports ping you (your home server, batch 21): HelpBattles
-//   - Elo, daily and weekly rating limits, same console / connection, provisional, leaderboard entry (batch 42:
-//     established players, rules42.go): HelpRating
-//   - XP, levels, seasons, badges: HelpLevels
-//   - the looking-for-battle board (batch 22: and its tier choice), battle pings, rematch: HelpFinding
-//   - the vivosaur tier list, /tierlist (batch 22), and /vivo, one vivosaur's card (batch 25): HelpTierList
-//   - tournaments (never change Elo): HelpTournaments
-//   - error codes: HelpConnection; DNS, Wi-Fi, each system's steps and the restore steps: HelpDNS (/dns; batch 27:
-//     the owner's join instructions, dns.go)
-//   - commands for your data, /settings, /forget-me, no DMs: HelpData; what is kept and how long: HelpPolicy
+// /help shows a short first page; /help topic:<x> one topic (help_card.go: the menu). Plain words for casual players: a
+// "match" is everything two players play in one online connection (the code says session). A topic is about 8 short
+// lines, the action first, and each rule is explained in ONE topic only: other replies point to it with HelpRef.
 
 const (
 	HelpLinking     = "linking"
 	HelpBattles     = "battles"
-	HelpDeadlines   = "deadlines"
 	HelpRating      = "rating"
 	HelpLevels      = "levels"
 	HelpFinding     = "finding"
@@ -353,8 +334,8 @@ const (
 	HelpConnection  = "connection"
 	HelpDNS         = "dns"
 	HelpData        = "data"
-	HelpPolicy      = "policy"
-	HelpMods        = "mods"
+	HelpPolicy      = "policy"   // behind a button on HelpData
+	HelpMods        = "mods"     // old posts only: opens the mods' menu
 	HelpTierList    = "tierlist" // batch 22
 )
 
@@ -383,25 +364,30 @@ func HelpRef(topic string) string {
 	return "`/help`"
 }
 
-// HelpIndex: the short /help answer and the panel's "How it works" (batch 20, the owner's example): four numbered
-// steps; the topics are buttons and a select under it (help_card.go). mods = mention the mods topic.
+// HelpIndex: the first help page (batch 20, four numbered steps). mods = say where the mods' menu is.
 func HelpIndex(mods bool) string {
 	lines := []string{
 		"**How it works**",
-		"1. Connect the game to our server once: **Connection help** below",
+		"1. Connect the game to our server once: **Connection help** in the menu below",
 		"2. Link your game: `/link`",
 		"3. Battle a linked player online",
-		"4. Both of you confirm the score on the bot's post",
+		"4. The bot posts the score by itself",
 		"-# One **match** = every battle until one of you disconnects.", // batch 53 (wording audit W103)
 	}
 	if mods {
-		lines = append(lines, "Mods: pick **For mods** below.")
+		lines = append(lines, "Mods: your menu is on the **Mod dashboard** post in #mod.")
 	}
 	return strings.Join(lines, "\n")
 }
 
+// connectionHelp: the Connection help topic with the DNS (dns.go; "" = the default one).
+func connectionHelp(dns string) string {
+	return "**Connection help**\n" + DNSText(dns) + "\n" +
+		"Error code? `/help error:<code>`, or hold (phone) or right-click the message → **Apps → " + ExplainErrorMenu + "**."
+}
+
 // HelpTopic: one section ("" for an unknown topic). The first line is the title (help_card.go shows it as the
-// embed's title). HelpDNS needs the DNS value: helpText.
+// embed's title). The configured DNS and limits: helpText.
 func HelpTopic(g *GuildConfig, topic string) string {
 	battleCh := "the battle channel" // batch 53 (wording audit W104): this server's channel when it has one
 	if g != nil && g.BattleChannel != "" {
@@ -409,30 +395,24 @@ func HelpTopic(g *GuildConfig, topic string) string {
 	}
 	switch topic {
 	case HelpLinking:
-		return strings.Join([]string{"**Linking your game**",
+		return strings.Join([]string{"**Linking and friend codes**",
 			"1. Never been online on this server? Connect once first: " + HelpRef(HelpConnection),
 			"2. `/link` + your friend code (or **Link my game**), then **Confirm**",
 			"3. Within 15 minutes, add the code you get to your friend roster in the game",
 			"4. Go online from the Wi-Fi menu. Linked within a minute!",
-			"• You can link more than one game.",
-			"• `/code` shares your friend code. `/settings unlink` removes a game.",
+			"• You can link more than one game. `/settings unlink` removes one.",
+			"• `/code` posts your friend code so others can add you. **My friend code** on the Get started panel shows it only to you.",
 			"• Friend on the other version (US or Japanese)? Each of you runs `/crosscode` and gives the other that code."}, "\n") // batch 132
-	case HelpBattles:
-		return strings.Join([]string{"**Battles: Ranked or Casual**",
+	case HelpBattles: // batch 198: the game server decides the score; Contest instead of reporting
+		return strings.Join([]string{"**Battles and scores**",
 			"• Only **2+ minute** battles between **linked** players count.",
-			"• One **match** = every battle until one of you disconnects.",
-			"• Then a post appears in " + battleCh + ". It pings you only in your **home server** (where you linked; change it: `/settings home_server`).",
-			"1. After some minutes it shows the score the game server saw. Select **That's right**, or **Report score** if it's wrong or missing.",
-			"2. The other player selects " + iconText("ui_check", "**Agree**") + ". Done!",
-			"• **My matches** (on the Get started panel or your `/profile`) lists matches that wait for you.", // batch 56 (W105)
-			"• No answer, or a wrong score: " + HelpRef(HelpDeadlines) + "."}, "\n")
-	case HelpDeadlines:
-		return strings.Join([]string{"**Report deadlines**",
-			"• Only one of you answered? That score becomes final after **24 h**.",
-			"• Nobody reports within **24 h**? The match is dropped.",
-			"• You don't agree on the score? Select **Fix mine** or **Send to mods**. No agreement when time is up: a mod decides.",
-			"• The game server or the modded game set the final score, and it's wrong? Select **That's wrong** within **24 h**.",
-			"• Any other final score is wrong? Ask a mod."}, "\n")
+			"• One **match** = every battle until one of you disconnects. Then a post appears in " + battleCh +
+				". It pings you only in your **home server** (where you linked; change it: `/settings home_server`).",
+			"• The game server decides the score by itself, also when someone gave up or left.",
+			"• Wrong, or it shouldn't count? Select **Contest** on the post within **24 h** (later: ask a mod). The other player selects **Agree** or **No**.",
+			"• **No**, or no answer in **24 h**: the mods decide. Until then the score stands.",
+			"• No score from the server? The post asks who won. No answer in **24 h**: it's dropped.",
+			"• **My matches** (Get started panel or `/profile`) lists what waits for you."}, "\n") // batch 56 (W105)
 	case HelpRating:
 		return ratingHelp(new(Config))
 	case HelpLevels:
@@ -444,11 +424,10 @@ func HelpTopic(g *GuildConfig, topic string) string {
 	case HelpFinding:
 		return strings.Join([]string{"**Finding a battle**",
 			"• No friend code needed: search in **Battle with Anyone** in the game.",
-			"• Select **I want to battle** on the looking-for-battle board. It lasts 30 minutes to 2 hours, or until you battle a linked player.",
+			"• **Find a battle** on the Get started panel, then **I want to battle**: your code goes on the board for 30 minutes to 2 hours, or until you battle a linked player.",
 			"• Then pick a tier (or **Other…** to type one).",
 			"• **Battle pings**: get pinged when someone starts looking (at most every 15 minutes, where the server uses them).",
-			"• **Challenge** someone who is on the board or has battle pings on: Apps → **Challenge to a battle**. You both get the codes. After a match: **Ask for a rematch**.",
-			"• `/code` posts your friend code. Both of you must add each other's.",
+			"• **Challenge** someone who is on the board or has battle pings on: Apps → **Challenge to a battle**. You both get the codes and must add each other's. After a match: **Ask for a rematch**.",
 			"• Nobody around? " + battleBotText}, "\n")
 	case HelpTierList:
 		return strings.Join([]string{"**Vivosaurs and tier list**",
@@ -462,36 +441,21 @@ func HelpTopic(g *GuildConfig, topic string) string {
 			"• Join: **Sign up** on the post, or `/tournament join`. Link your game first.",
 			"• Leave: **Leave** on the post or `/tournament leave`, any time. After the start you lose your remaining sets.",
 			"• Your set gets a private thread. **My next set** on the post or `/tournament next-set`: who, friend code, deadline.", // batch 59 (P34)
-			"• Battle your opponent. The post shows the score or asks for it: confirm it, also if you're Casual.",
+			"• Battle your opponent, also if you're Casual. The game server counts the battles and the bracket moves on by itself. Wrong? Select **Contest**.",
 			"• Your set has a time limit? Select **Ready** in time: if only your opponent is ready, you lose the set.",
 			"• **Tournament news** on the post: a ping when sign-ups open.", // batch 59 (P2)
 			"• Tournament matches **never** change your rating. `/tournament bracket` shows the bracket."}, "\n")
 	case HelpConnection, HelpDNS: // batch 29: /dns folded in; the owner's join instructions (dns.go), one home
-		return "**Connection help**\n" + DNSText("") + "\n" +
-			"Error code? `/help error:<code>` (or hold / right-click the message > Apps > **Explain FFC error**)."
+		return connectionHelp("")
 	case HelpData:
-		return strings.Join([]string{"**Your data**",
-			"• `/profile`: your card and matches (older ones too, not rated); **My matches** lists those that wait for you. `/leaderboard`.",
-			"• `/profile player:@x`: their card and your record vs them.",
-			"• `/profile player:@x versus:@y`: x vs y.",
+		return strings.Join([]string{"**Your profile, settings and data**",
+			"• `/profile`: your card, rating, level and matches. **More stats** there shows the rest.",
+			"• `/profile player:@x`: their card and your record vs them, also with **Apps → " + ViewProfileMenu + "** on a member. `/profile player:@x versus:@y`: x vs y.",
 			"• **My settings** on the panel (or `/settings`): leaderboards, home server, unlink a game.", // batch 56 (U1)
 			"• **Delete my data…** there unlinks your games and deletes your bot data.",
-			"• The bot never DMs you. What it keeps: " + HelpRef(HelpPolicy) + "."}, "\n")
+			"• The bot never DMs you. What it keeps, and for how long: the button below."}, "\n")
 	case HelpPolicy:
 		return DataPolicyText() // batch 17c: data_policy.go
-	case HelpMods: // batch 54 (owner: "Mods should be able to do just about anything related to the discord bot")
-		// Batch 53 (wording audit W112; owner: no head mods): the buttons' real names; no "head mods".
-		return strings.Join([]string{"**For mods**",
-			"• Everything that needs you is on the Mod dashboard post in #mod. Its **How to mod** button explains each case; **Mod tools** opens each tool.", // batch 57 (M0)
-			"• A score two players don't agree on, or one a player says is wrong: select **Decide score**. The first mod to decide wins; another mod decides your own matches.",
-			"• `/mod match fix-score`, `cancel`, `enter`: fix a score, cancel a match, enter one the server missed. On a battle post: **Apps → " + FixMatchMenu + "**.", // batch 58 (M20)
-			"• `/mod restore`: lost friend codes; `check` lets a player prove which save is theirs.",
-			"• `/mod tournament`: run this server's tournament. `/mod rating`: siblings on one console or Wi-Fi, one player with two accounts, cancel a pair's matches.",
-			"• `/mod tier-set`, `tier-remove`, `tier-image`: the tier list. `/mod player`: look up a player (also the member's Apps menu: **" +
-				LookupMenuName + "**), the pairs list, the board.", // batch 57
-			// Batch 54: the bot tools are every mod's.
-			"• `/mod unlink-player`: unlink a player's game. `/mod bot transfer`: move their games to a new Discord account. `/mod bot`: stats, error texts. `/mod setup`: this server's channels.",
-			"• Every mod action goes to the mod log; most have **Undo** for 24 hours. Problems with the game server: ask @totomam."}, "\n")
 	}
 	return ""
 }
@@ -509,88 +473,13 @@ func ratingHelp(cfg *Config) string {
 		fmt.Sprintf("• Your first **%d** rated matches move it faster.", ProvisionalN),
 		fmt.Sprintf("• Leaderboard: after rated matches (%d+ min) vs **%d** different players; one every %d days keeps you on.",
 			r.EstMinS/60, r.EstOpponents, cfg.InactiveDays()),
-		"• The teams you use set a match's tier, S+ to F (you pick it if the bot can't see them). Each has its own leaderboard: `/leaderboard tier:A`."}, "\n") // batch 44
-}
-
-// rulesTopics: the topics of the rules post, in order; the rest is pointed to in its last embed.
-var rulesTopics = []string{HelpLinking, HelpBattles, HelpDeadlines, HelpRating, HelpTournaments}
-
-// rulesMore: the rules post's last embed.
-func rulesMore() string {
-	return strings.Join([]string{"**More help**",
-		"• Select **More help** below (or `/help`): levels, finding a battle, tiers, connecting.", // batch 56 (WR-W113)
-		"• Your settings and your data: `/settings` (`/settings forget_me` deletes it).",
-		"• The bot never DMs you. Stuck? Ask a mod."}, "\n")
-}
-
-// HelpText: the rules post (pinned by /setup post_rules) as one text: the rules topics and the "More help" part.
-func HelpText(g *GuildConfig) string {
-	var parts []string
-	for _, t := range rulesTopics {
-		parts = append(parts, HelpTopic(g, t))
-	}
-	return strings.Join(append(parts, rulesMore()), "\n\n")
-}
-
-// RulesEmbeds: the rules post, one embed per topic (batch 20: a title and short bullets each, easier on a phone).
-func RulesEmbeds(g *GuildConfig) []*discordgo.MessageEmbed {
-	var out []*discordgo.MessageEmbed
-	for _, t := range rulesTopics {
-		out = append(out, topicEmbed(HelpTopic(g, t)))
-	}
-	return append(out, topicEmbed(rulesMore()))
-}
-
-// rulesEmbeds: RulesEmbeds as the modes are now (batch 126; the pinned post keeps its text until it is posted again).
-func (b *Bot) rulesEmbeds(g *GuildConfig) []*discordgo.MessageEmbed {
-	var es []*discordgo.MessageEmbed
-	for _, t := range rulesTopics {
-		es = append(es, topicEmbed(b.helpText(g, t)))
-	}
-	return append(es, topicEmbed(rulesMore()))
-}
-
-// RulesButtons: the rules post's buttons (batch 56, WR-W113): More help (the /help card, privately) and What else
-// can I do? (the menu).
-func RulesButtons() []discordgo.MessageComponent {
-	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
-		discordgo.Button{Label: "More help", Style: discordgo.PrimaryButton, CustomID: uxPrefix + helpBtnKind + ":"},
-		discordgo.Button{Label: "What else can I do?", Style: discordgo.SecondaryButton, CustomID: uxPrefix + "p:feat"},
-	}}}
+		"• `/leaderboard`: everyone, or this server. The teams you use set a match's tier, S+ to F; each has its own board: `/leaderboard tier:A`."}, "\n") // batch 44
 }
 
 func (b *Bot) cmdHelp(i *discordgo.InteractionCreate, g *GuildConfig, topic string) {
 	if err := b.respondPrivate(i, b.helpCard(g, i.Member, topic)); err != nil { // batch 17a: help_card.go
 		log.Printf("help: %v", err)
 	}
-}
-
-// postRules posts the rules in the server's link and battle channels and pins them when the bot may. It returns a
-// line for the /setup reply.
-func (b *Bot) postRules(g *GuildConfig) string {
-	var out []string
-	seen := map[string]bool{}
-	for _, ch := range []string{g.LinksChannel, g.BattleChannel} {
-		if ch == "" || seen[ch] {
-			continue
-		}
-		seen[ch] = true
-		msg, err := b.postMessage(ch, &discordgo.MessageSend{
-			Embeds: b.rulesEmbeds(g), Components: RulesButtons(), AllowedMentions: noMentions()}) // batch 20: one short embed per topic
-		if err != nil {
-			out = append(out, "couldn't post in <#"+ch+">")
-			continue
-		}
-		if err := b.s.ChannelMessagePin(ch, msg.ID); err != nil {
-			out = append(out, "posted in <#"+ch+"> (I couldn't pin it: please pin it by hand)")
-		} else {
-			out = append(out, "posted and pinned in <#"+ch+">")
-		}
-	}
-	if len(out) == 0 {
-		return "Rules: set a link or battle channel first."
-	}
-	return "Rules: " + strings.Join(out, "; ") + "."
 }
 
 // ---------------------------------------------------------------- /settings

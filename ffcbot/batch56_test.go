@@ -14,16 +14,6 @@ import (
 // Batch 56 (owner-approved "Do now" items of the 2026-12-17 audit): players help themselves. Database tests are in
 // batch56_db_test.go (FFCBOT_TEST_PG).
 
-// whatElseAll: the What else intro and every answer (batch 56), for the text checks.
-func whatElseAll() string {
-	parts := []string{WhatElseIntro}
-	for _, t := range whatElseTopics {
-		_, a, _ := WhatElseAnswer(t.Value)
-		parts = append(parts, "**"+t.Label+"**", a)
-	}
-	return strings.Join(parts, "\n")
-}
-
 // b56Limits: Discord's limits and the owner's phone rule (3 buttons a row) on a message's components.
 func b56Limits(t *testing.T, what string, comps []discordgo.MessageComponent) {
 	t.Helper()
@@ -86,7 +76,8 @@ func TestBatch56PanelLayout(t *testing.T) {
 		labels = append(labels, o.Label)
 	}
 	if menu.Placeholder != "Help…" || strings.Join(labels, "|") !=
-		"How it works|Connection help|Levels and seasons|Tournaments|Vivosaurs and tier list|What the bot keeps|What else can I do?" {
+		"How it works|Connection help|Linking and friend codes|Finding a battle|Battles and scores|Rating and leaderboards|Levels and seasons|Tournaments|"+
+			"Vivosaurs and tier list|Your profile, settings and data" {
 		t.Fatal(labels)
 	}
 	d := m.Embeds[0].Description
@@ -100,83 +91,6 @@ func TestBatch56PanelLayout(t *testing.T) {
 	b, _, _ := b17Bot(t)
 	if d := b.panelMessage("").Embeds[0].Description; !strings.Contains(d, "-# Season ") || !strings.Contains(d, " ends <t:") {
 		t.Fatal(d)
-	}
-}
-
-// U3: the Help menu answers privately (a new private message from the public panel); What else is its last entry.
-func TestBatch56PanelHelpMenu(t *testing.T) {
-	b, fd, _ := b17Bot(t)
-	b.onInteraction(b.s, selectMenu(testMain, member("1"), panelHelpID, false, panelHelpElse))
-	out := b55Calls(fd.take())
-	if !strings.Contains(out, `"type":4`) || !strings.Contains(out, `"flags":64`) || !strings.Contains(out, "What else can I do?") ||
-		!strings.Contains(out, `"custom_id":"ux:wf"`) {
-		t.Fatal(out)
-	}
-	b.onInteraction(b.s, selectMenu(testMain, member("1"), panelHelpID, false, HelpConnection))
-	if out := b55Calls(fd.take()); !strings.Contains(out, "Connection help") || !strings.Contains(out, `"flags":64`) {
-		t.Fatal(out)
-	}
-	b.onInteraction(b.s, selectMenu(testMain, member("1"), panelHelpID, false, "how"))
-	if out := b55Calls(fd.take()); !strings.Contains(out, `"flags":64`) || !strings.Contains(out, helpSelectID) {
-		t.Fatal(out)
-	}
-	b.onInteraction(b.s, selectMenu(testMain, member("1"), panelHelpID, false, HelpMods)) // not on the menu
-	if out := b55Calls(fd.take()); !strings.Contains(out, StaleButtonText) {
-		t.Fatal(out)
-	}
-	// The old panel buttons still answer (panels not edited yet).
-	b.onInteraction(b.s, button(testMain, member("1"), "ux:p:feat"))
-	if out := b55Calls(fd.take()); !strings.Contains(out, `"custom_id":"ux:wf"`) || !strings.Contains(out, `"flags":64`) {
-		t.Fatal(out)
-	}
-	// An unknown ux id says so (it was silent).
-	b.onInteraction(b.s, button(testMain, member("1"), "ux:zz:1"))
-	if out := b55Calls(fd.take()); !strings.Contains(out, StaleButtonText) {
-		t.Fatal(out)
-	}
-}
-
-// U4: the players' feature list is a "What else can I do?" menu like How to mod: short answers, the pick kept.
-func TestBatch56WhatElseMenu(t *testing.T) {
-	if len(whatElseTopics) > 25 {
-		t.Fatal("too many options")
-	}
-	seen := map[string]bool{}
-	for _, tp := range whatElseTopics {
-		_, a, ok := WhatElseAnswer(tp.Value)
-		if !ok || seen[tp.Value] || strings.Count(a, "\n") > 2 || len(a) > 300 || hasEmoji(strings.ReplaceAll(a, "✓", "")) {
-			t.Fatalf("%s: %q", tp.Value, a)
-		}
-		seen[tp.Value] = true
-		for _, bad := range []string{"press", "click", "tap ", "Features"} { // "right-click" is the menu's name (batch 53)
-			if strings.Contains(strings.ReplaceAll(strings.ToLower(a), "right-click", ""), strings.ToLower(bad)) {
-				t.Fatalf("%s: %q", tp.Value, bad)
-			}
-		}
-	}
-	start := WhatElsePage("")
-	if start.Content != WhatElseIntro || strings.Count(WhatElseIntro, "\n") > 4 {
-		t.Fatal(start.Content)
-	}
-	p := WhatElsePage("find")
-	b56Limits(t, "what else", p.Components)
-	menu := p.Components[0].(discordgo.ActionsRow).Components[0].(discordgo.SelectMenu)
-	if !strings.HasPrefix(p.Content, "**Find a battle**\n") || menu.CustomID != whatElseID || menu.Placeholder != "What do you want to do?" {
-		t.Fatal(p.Content)
-	}
-	for _, o := range menu.Options {
-		if o.Default != (o.Value == "find") {
-			t.Fatal(o.Value)
-		}
-	}
-	if WhatElsePage("nope").Content != WhatElseIntro {
-		t.Fatal("unknown value")
-	}
-	// A pick on the private card turns that card (UpdateMessage).
-	b, fd, _ := b17Bot(t)
-	b.onInteraction(b.s, selectMenu(testMain, member("1"), whatElseID, true, "settings"))
-	if out := b55Calls(fd.take()); !strings.Contains(out, `"type":7`) || !strings.Contains(out, "**Settings and my data**") {
-		t.Fatal(out)
 	}
 }
 
@@ -277,7 +191,7 @@ func TestBatch56SettingsCard(t *testing.T) {
 		t.Fatal(del)
 	}
 	// Hidden, rank role on, home server they left, games not loaded.
-	v = settingsView{User: "111", Hidden: true, RankOn: true, HomeName: "Offshoot", HomeID: "off", HomeAway: true, GamesErr: true}
+	v = settingsView{User: "111", Hidden: true, RankOn: true, RankUsed: true, HomeName: "Offshoot", HomeID: "off", HomeAway: true, GamesErr: true}
 	text, comps = SettingsCard(v)
 	if strings.Count(text, "\n")+1 > 5 || !strings.Contains(text, "Leaderboards: hidden") || !strings.Contains(text, "Rating role: on") ||
 		!strings.Contains(text, "You aren't in that server") || !strings.Contains(text, "unlinking is not shown") {
@@ -445,31 +359,6 @@ func TestBatch56LinkPostNext(t *testing.T) {
 	// Anyone's press: their own private answer.
 	b.onInteraction(b.s, button(testMain, member("222"), "ux:ht:battles"))
 	if out := b55Calls(fd.take()); !strings.Contains(out, `"flags":64`) || !strings.Contains(out, helpLabel(HelpBattles)) {
-		t.Fatal(out)
-	}
-}
-
-// WR-W113: the rules post has More help (the /help card) and What else can I do? (the menu).
-func TestBatch56RulesButtons(t *testing.T) {
-	comps := RulesButtons()
-	b56Limits(t, "rules", comps)
-	row := comps[0].(discordgo.ActionsRow).Components
-	if row[0].(discordgo.Button).Label != "More help" || row[0].(discordgo.Button).CustomID != "ux:ht:" ||
-		row[1].(discordgo.Button).CustomID != "ux:p:feat" {
-		t.Fatal(row)
-	}
-	if m := rulesMore(); !strings.Contains(m, "Select **More help** below") {
-		t.Fatal(m)
-	}
-	b, fd, _ := b17Bot(t)
-	b.onInteraction(b.s, button(testMain, member("1"), "ux:ht:"))
-	if out := b55Calls(fd.take()); !strings.Contains(out, `"flags":64`) || !strings.Contains(out, helpSelectID) {
-		t.Fatal(out)
-	}
-	// The post carries them.
-	b2, rd, _ := b17Bot(t)
-	b2.postRules(b2.guild(testMain))
-	if out := b55Calls(rd.take()); !strings.Contains(out, `"custom_id":"ux:ht:"`) || !strings.Contains(out, "More help") {
 		t.Fatal(out)
 	}
 }

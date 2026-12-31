@@ -490,7 +490,7 @@ func TestDashboardTexts(t *testing.T) {
 	now := time.Date(2026, 12, 12, 20, 0, 0, 0, time.UTC)
 	var d DashData
 	d.Now = now
-	if got := DashboardText(d); got != DashEmptyText || len(DashboardButtons(d)) != 1 { // batch 43: the empty state, the guide button only
+	if got := DashboardText(d); got != DashEmptyText || len(DashboardButtons(d)) != 0 { // batch 43: the empty state
 		t.Fatal(got)
 	}
 	for k := 0; k < 30; k++ {
@@ -524,8 +524,8 @@ func TestDashboardTexts(t *testing.T) {
 	for _, r := range rows {
 		n += len(r.(discordgo.ActionsRow).Components)
 	}
-	// Batch 52 (bot audit UX-6): buttons only for the lines shown (was 24 + the guide, mostly hidden disputes).
-	if len(rows) != 3 || n != 15 {
+	// Batch 52 (bot audit UX-6): buttons only for the lines shown.
+	if len(rows) != 3 || n != 14 {
 		t.Fatal(len(rows), n)
 	}
 	if bt := rows[0].(discordgo.ActionsRow).Components[0].(discordgo.Button); bt.Label != "Decide score: Nate vs Tyra" || bt.CustomID != b17Prefix+"dd:100" {
@@ -551,13 +551,9 @@ func TestDataPolicy(t *testing.T) {
 			t.Fatal(bad)
 		}
 	}
-	// Batch 20: the policy is its own /help topic; Your data points to it; the rules post doesn't carry it.
-	if data := HelpTopic(nil, HelpData); !strings.HasPrefix(data, "**Your data**") || !strings.Contains(data, HelpRef(HelpPolicy)) ||
+	// Batch 20: the policy is its own /help topic; Your data points to it.
+	if data := HelpTopic(nil, HelpData); !strings.HasPrefix(data, "**Your profile, settings and data**") || !strings.Contains(data, "What it keeps, and for how long: the button below") ||
 		HelpTopic(nil, HelpPolicy) != p {
 		t.Fatal(data)
-	}
-	rules := HelpText(&GuildConfig{Main: true})
-	if strings.Contains(rules, p) || !strings.Contains(rules, "your data") || len([]rune(rules)) > 4000 {
-		t.Fatal(len([]rune(rules)))
 	}
 }

@@ -15,10 +15,9 @@ import (
 
 // Batch 57 (owner-approved "Do now" items of the 2026-12-17 audit): the mods' tools.
 //
-//   - M0: one "Mod tools" menu on the Mod dashboard post ("What do you want to do?"): Fix a score, Cancel a match, Look
-//     up a player, Looking for a battle board, Pairs, Tournament, Tier list, Help texts, Bot posts and channels, Bot
-//     activity, Mod log. Each opens privately, step by step (a match list, a member pick, a form); the slash commands
-//     stay for mods who like them.
+//   - M0: the "Mod tools" menu on the Mod dashboard post (since batch 198 with the guide, features_guide.go). Each
+//     entry opens privately, step by step (a match list, a member pick, a form); the slash commands stay for mods who
+//     like them.
 //   - M10 + M11 + U17: "Look up a player": hold (phone) or right-click a member → Apps → "FFC mod actions", /mod
 //     player lookup (a member, or an in-game name or friend code), or Mod tools. A private card in 5 lines: games and
 //     friend codes, game ban yes/no, home server, rating and record, open matches and disagreements, the last 2
@@ -28,13 +27,14 @@ import (
 //   - U18: [Move games to another account] → pick the new account → the /mod bot transfer preview and its Move it.
 //   - M60: the allowed and same-person pairs, 5 a page, each with a Remove button (logged, with Undo).
 //   - M38: who is on the Looking for a battle board, each with a Remove button (logged, with Undo).
-//   - M68: "Post this help for a player" under some How to mod answers: pick the player, then the channel; the bot
+//   - M68: "Post this help for a player" under some Mod tools pages: pick the player, then the channel; the bot
 //     posts the player help there and mentions that player once (nobody else).
 //
 // Every component carries the mod who opened it (re-checked: "That button isn't yours.") and is for mods only
 // (CanModerate, on every press). Light on the host: one card reads one player's rows (and one game-server call).
 //
-//	x57:mt                       the Mod tools menu (dashboard)
+//	x57:mt                       the Mod tools menu (dashboard and private answers)
+//	x57:go:<tool>                a tool's button on a Mod tools page
 //	x57:lu:<mod>                 Look up: member pick
 //	x57:lf:<mod>                 … Find by name or friend code (form x57:lm:<mod>)
 //	x57:lk:<player>:<mod>        … one of several found
@@ -45,50 +45,17 @@ import (
 //	x57:br:<player>:<mod>        … Remove
 //	x57:mf:<mod>                 Fix a score: match pick (then fix58.go)
 //	x57:mc:<mod>                 Cancel a match: match pick
-//	x57:hp:<topic>               Post this help for a player (How to mod); x57:hu:<topic>:<mod>, x57:hc:<topic>:<player>:<mod>
+//	x57:hp:<topic>               Post this help for a player (Mod tools); x57:hu:<topic>:<mod>, x57:hc:<topic>:<player>:<mod>
 
-// ModToolsMenuID: the Mod tools menu on the dashboard.
+// ModToolsMenuID: the mods' menu (features_guide.go).
 const ModToolsMenuID = b57Prefix + "mt"
 
 // LookupMenuName: the member Apps menu item for mods (U17).
 const LookupMenuName = "FFC mod actions"
 
-var modToolsOptions = []struct{ Value, Label, Desc string }{
-	{"fix", "Fix a score", "A score or tier is wrong"},
-	{"cancel", "Cancel a match", "A match shouldn't count"},
-	{"lookup", "Look up a player", "Games, rating, matches, marks"},
-	{"board", "Looking for a battle board", "Take someone off it"},
-	{"pairs", "Pairs", "Allowed and same-person pairs"},
-	{"log", "Mod log", "Recent mod actions, with Undo"},
-	{"tournament", "Tournament", "Create, edit, players, decide or nudge a set"},
-	{"tiers", "Tier list", "A vivosaur's tier, the picture"},
-	{"help", "Help texts", "Error code answers"},
-	{"posts", "Bot posts and channels", "Panel, boards, channels"},
-	{"activity", "Bot activity", "What the bot did this week"},
-}
-
-// ModToolsMenu: the dashboard's last row (M0).
-func ModToolsMenu() discordgo.MessageComponent {
-	var opts []discordgo.SelectMenuOption
-	for _, o := range modToolsOptions {
-		opts = append(opts, discordgo.SelectMenuOption{Label: o.Label, Value: o.Value, Description: o.Desc})
-	}
-	return discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.SelectMenu{
-		MenuType: discordgo.StringSelectMenu, CustomID: ModToolsMenuID, Placeholder: "What do you want to do?", Options: opts,
-	}}}
-}
-
-// DashboardComponents: the dashboard's buttons and the Mod tools menu below them.
+// DashboardComponents: the dashboard's buttons and the Mod tools menu (features_guide.go) below them.
 func DashboardComponents(d DashData) []discordgo.MessageComponent {
-	return append(DashboardButtons(d), ModToolsMenu())
-}
-
-// modToolsText: the pointer answers (tools that are slash commands for now).
-var modToolsText = map[string]string{
-	"tiers": "**Tier list**\nOne vivosaur: `/mod tier-set` or `/mod tier-remove` (Undo under its mod log line).\nNew picture: `/mod tier-image`.",
-	"help":  "**Help texts**\nThe error code answers: `/mod bot error-list`. Change one: `/mod bot error-edit`.",
-	"posts": "**Bot posts and channels**\nThis server's channels, panel and boards: `/mod setup channels`.\n" +
-		"New server, or a bot channel was deleted: `/mod setup create_channels`. Bot posts in too many channels: `/mod setup consolidate`.",
+	return append(DashboardButtons(d), ModMenu(""))
 }
 
 func pickedValue(i *discordgo.InteractionCreate) string {
@@ -106,7 +73,9 @@ func (b *Bot) onModTools(i *discordgo.InteractionCreate, g *GuildConfig, parts [
 	mod := i.Member.User.ID
 	switch parts[0] {
 	case "mt":
-		b.modToolsPick(i, g, pickedValue(i))
+		b.openModMenu(i, g, pickedValue(i))
+	case "go":
+		b.openModTool(i, g, parts[1])
 	case "lu":
 		player := pickedValue(i)
 		if player == "" {
@@ -159,41 +128,6 @@ func (b *Bot) onModTools(i *discordgo.InteractionCreate, g *GuildConfig, parts [
 	}
 }
 
-// modToolsPick: an entry picked in the Mod tools menu (a new private message; the dashboard stays as it is).
-func (b *Bot) modToolsPick(i *discordgo.InteractionCreate, g *GuildConfig, v string) {
-	mod := i.Member.User.ID
-	switch v {
-	case "fix", "cancel":
-		b.deferPrivate(i)
-		b.showMatchPick(i, g, v == "cancel")
-	case "lookup":
-		b.respondComps(i, LookupStartText, LookupStartComps(mod))
-	case "board":
-		b.deferPrivate(i)
-		b.showBoard(i, g, "")
-	case "pairs":
-		b.deferPrivate(i)
-		b.showPairs(i, g, 0, "", "")
-	case "log":
-		b.deferPrivate(i)
-		b.showModLog(i)
-	case "activity":
-		b.cmdStats(i, g)
-	case "tournament": // batch 59: the tournament card, step by step (tourn59.go)
-		if !CanRunTournament(g, i.Member) {
-			b.replyEphemeral(i, "Only this server's mods can do that.")
-			return
-		}
-		b.showTCard(i, g, "")
-	default:
-		if t, ok := modToolsText[v]; ok {
-			b.respondComps(i, t, nil)
-			return
-		}
-		b.replyEphemeral(i, StaleButtonText)
-	}
-}
-
 // respondComps answers privately (in place on a private message) with text and components.
 func (b *Bot) respondComps(i *discordgo.InteractionCreate, text string, comps []discordgo.MessageComponent) {
 	if comps == nil {
@@ -220,21 +154,26 @@ func (b *Bot) showMatchPick(i *discordgo.InteractionCreate, g *GuildConfig, canc
 	if cancelling {
 		head, id, cmd = "**Cancel a match**\nWhich match? Results up to 7 days old.", b57Prefix+"mc:"+mod, "`/mod match cancel`"
 	}
+	topic := "fix"
+	if cancelling {
+		topic = "cancel"
+	}
+	hint := modHint(topic)
 	if len(cs) == 0 {
 		none := fmt.Sprintf("**Fix a score**\nNo match of the last %d days can be fixed. Older: %s and type its number.", pickerMatchDays, cmd)
 		if cancelling {
 			none = "**Cancel a match**\nNo match can be cancelled right now (only open ones, and results up to 7 days old)."
 		}
-		b.editReplyComps(i, none, nil)
+		b.editReplyComps(i, none+hint, withModMenu(nil, topic))
 		return
 	}
 	var opts []discordgo.SelectMenuOption
 	for _, c := range cs {
 		opts = append(opts, discordgo.SelectMenuOption{Label: label(c.Name), Value: fmt.Sprint(c.Value)})
 	}
-	b.editReplyComps(i, head+" Newest first. Not listed? "+cmd+" and type a player's name.",
-		[]discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
-			discordgo.SelectMenu{MenuType: discordgo.StringSelectMenu, CustomID: id, Placeholder: "Pick the match", Options: opts}}}})
+	b.editReplyComps(i, head+" Newest first. Not listed? "+cmd+" and type a player's name."+hint,
+		withModMenu([]discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
+			discordgo.SelectMenu{MenuType: discordgo.StringSelectMenu, CustomID: id, Placeholder: "Pick the match", Options: opts}}}}, topic))
 }
 
 // pickable: cs without the matches the card would refuse mod.
@@ -900,7 +839,10 @@ func (b *Bot) showPairs(i *discordgo.InteractionCreate, g *GuildConfig, page int
 		names[p.A], names[p.B] = b.quickName(g.GuildID, p.A), b.quickName(g.GuildID, p.B)
 	}
 	text, page := PairsText(ps, page, names, head)
-	b.editReplyComps(i, text, PairsButtons(ps, page, player, i.Member.User.ID, names))
+	if head == "" && player == "" {
+		text += modHint("pairs")
+	}
+	b.editReplyComps(i, text, withModMenu(PairsButtons(ps, page, player, i.Member.User.ID, names), "pairs"))
 }
 
 // removePair57: Remove on the list (logged, with Undo; never the mod's own pair).
@@ -1006,7 +948,7 @@ func (b *Bot) showBoard(i *discordgo.InteractionCreate, g *GuildConfig, head str
 	for _, e := range es {
 		names[e.DiscordID] = b.quickName(g.GuildID, e.DiscordID)
 	}
-	b.editReplyComps(i, BoardListText(es, names, head), BoardButtons(es, names, i.Member.User.ID))
+	b.editReplyComps(i, BoardListText(es, names, head), withModMenu(BoardButtons(es, names, i.Member.User.ID), "board"))
 }
 
 // removeFromBoard: Remove on the list or the card (logged, with Undo).
@@ -1083,12 +1025,12 @@ func (b *Bot) showModLog(i *discordgo.InteractionCreate) {
 		b.editReplyComps(i, "Couldn't read the mod log. Try again.", nil)
 		return
 	}
-	b.editReplyComps(i, ModLogText(as), ModLogButtons(as, b.now()))
+	b.editReplyComps(i, ModLogText(as)+modHint("log"), withModMenu(ModLogButtons(as, b.now()), "log"))
 }
 
 // ---------------------------------------------------------------- Post this help for a player (M68)
 
-// helpPostTopics: How to mod answers that have a player help to post, and its first words.
+// helpPostTopics: the player helps a mod can post from a Mod tools page, and their first words.
 var helpPostTopics = map[string]string{
 	"connect": "here's how to connect to the FFC server:",
 	"link":    "here's how to link your game:",
@@ -1096,13 +1038,24 @@ var helpPostTopics = map[string]string{
 	"unlink":  "to unlink a game: use `/settings` and pick it in **Unlink a game…**. Your rating and matches stay.",
 }
 
-// HelpPostRow: the button under a How to mod answer that has a player help (nil otherwise).
-func HelpPostRow(topic string) discordgo.MessageComponent {
-	if _, ok := helpPostTopics[topic]; !ok {
-		return nil
+// helpPostOf: the player help of a Mod tools page ("" = none).
+func helpPostOf(page string) string {
+	if page == "account" {
+		return "unlink"
 	}
-	return discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.Button{Label: "Post this help for a player",
-		Style: discordgo.SecondaryButton, CustomID: b57Prefix + "hp:" + topic}}}
+	if _, ok := helpPostTopics[page]; ok {
+		return page
+	}
+	return ""
+}
+
+// HelpPostButton: posts the player help topic.
+func HelpPostButton(topic string) discordgo.MessageComponent {
+	label := "Post this help for a player"
+	if topic == "unlink" { // the page has more than that
+		label = "Post how to unlink for a player"
+	}
+	return discordgo.Button{Label: label, Style: discordgo.SecondaryButton, CustomID: b57Prefix + "hp:" + topic}
 }
 
 // HelpPostMessage: the public post: one mention of the player, then the help (an embed for the longer ones).
@@ -1134,7 +1087,7 @@ func (b *Bot) helpPostWho(i *discordgo.InteractionCreate, topic string) {
 	b.respondComps(i, "**Post this help for a player**\nPick the player. Next you pick the channel: the bot posts the help there and mentions only them.",
 		[]discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.SelectMenu{
 			MenuType: discordgo.UserSelectMenu, CustomID: fmt.Sprintf("%shu:%s:%s", b57Prefix, topic, i.Member.User.ID), Placeholder: "The player"}}},
-			HowToModMenu(topic)[0]})
+			ModMenu(topic)})
 }
 
 // helpPostWhere: step 2, the channel.
@@ -1147,7 +1100,7 @@ func (b *Bot) helpPostWhere(i *discordgo.InteractionCreate, topic, player string
 		[]discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.SelectMenu{
 			MenuType: discordgo.ChannelSelectMenu, CustomID: fmt.Sprintf("%shc:%s:%s:%s", b57Prefix, topic, player, i.Member.User.ID),
 			Placeholder: "The channel", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}}}},
-			HowToModMenu(topic)[0]})
+			ModMenu(topic)})
 }
 
 // helpPostDo: step 3, the post.
@@ -1161,7 +1114,7 @@ func (b *Bot) helpPostDo(i *discordgo.InteractionCreate, g *GuildConfig, topic, 
 		b.respondComps(i, fmt.Sprintf("The bot couldn't post in <#%s>. Pick another channel.", ch), nil)
 		return
 	}
-	b.respondComps(i, fmt.Sprintf("Posted in <#%s> for %s.", ch, mention(player)), []discordgo.MessageComponent{HowToModMenu(topic)[0]})
+	b.respondComps(i, fmt.Sprintf("Posted in <#%s> for %s.", ch, mention(player)), []discordgo.MessageComponent{ModMenu(topic)})
 }
 
 // ---------------------------------------------------------------- /mod player (M10, M60, M38; U25)

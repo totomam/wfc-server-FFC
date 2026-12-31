@@ -36,8 +36,6 @@ func TestBatch29UnwrapModGroups(t *testing.T) {
 			groupOpt("setup", subOpt("channels", chanOpt("links_channel", "L")))}}, "setup", "links_channel"},
 		{discordgo.ApplicationCommandInteractionData{Name: "mod", Options: []*discordgo.ApplicationCommandInteractionDataOption{
 			groupOpt("setup", subOpt("create_channels"))}}, "setup", "create_channels"},
-		{discordgo.ApplicationCommandInteractionData{Name: "mod", Options: []*discordgo.ApplicationCommandInteractionDataOption{
-			groupOpt("setup", subOpt("consolidate"))}}, "setup", "consolidate"},
 	} {
 		d, ok := unwrapModGroup(c.in)
 		if !ok || d.Name != c.name || len(d.Options) == 0 || d.Options[0].Name != c.firstOpt {
@@ -69,7 +67,7 @@ func TestBatch29ModGroupRouting(t *testing.T) {
 		t.Fatal(sentText(c))
 	}
 	// Batch 54: setup is /mod's again (every mod; a player is refused); the old /admin setup says where it moved.
-	for _, sub := range []string{"channels", "create_channels", "consolidate"} {
+	for _, sub := range []string{"channels", "create_channels"} {
 		b.onInteraction(b.s, slash(testMain, member("1"), "mod", groupOpt("setup", subOpt(sub))))
 		if c := fd.take(); len(c) != 1 || !strings.Contains(c[0].Body, "Only mods") || !strings.Contains(c[0].Body, `"flags":64`) {
 			t.Fatal(sub, sentText(c))
@@ -193,7 +191,10 @@ func TestBatch29Panel(t *testing.T) {
 func TestBatch29Layout(t *testing.T) {
 	want := map[string]string{"panel": "start-here", "battle_channel": "battles", "links_channel": "battles", "leaderboard_channel": "battles",
 		"tournament_channel": "battles", "lfb_channel": "battles", "modqueue_channel": "mod", "log_channel": "mod", "mod_dashboard": "mod"}
-	got := consolidateTargets()
+	got := map[string]string{}
+	for _, s := range createSlots {
+		got[s.Key] = s.Channel
+	}
 	if len(got) != len(want) {
 		t.Fatal(got)
 	}
@@ -211,20 +212,5 @@ func TestBatch29Layout(t *testing.T) {
 		if len(ks) != 1 {
 			t.Fatal(ch, ks)
 		}
-	}
-	txt := ConsolidatePreviewText(map[string]string{"links_channel": "L", "battle_channel": "B", "status_channel": "ST"})
-	for _, w := range []string{"**#start-here**: the Get-started panel", "**#battles**: battle reports, link announcements",
-		"**#mod**: notes for mods", "<#B>, <#L>, <#ST>", "I never delete channels", "Select **Move**"} {
-		if !strings.Contains(txt, w) {
-			t.Fatal(w, txt)
-		}
-	}
-	for _, r := range txt {
-		if emojiRune27(r) {
-			t.Fatalf("emoji %q", r)
-		}
-	}
-	if old := oldChannels(map[string]string{"a": "X", "b": "X", "c": "N", "d": ""}, map[string]bool{"N": true}); len(old) != 1 || old[0] != "X" {
-		t.Fatal(old)
 	}
 }

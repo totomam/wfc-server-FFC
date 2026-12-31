@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"log"
+	"slices"
 	"time"
 
 	"github.com/bwmarrin/discordgo"
@@ -34,8 +35,28 @@ func TierFor(tiers []Tier, p *PlayerRating, r RatingRules) int {
 }
 
 var tierSettingOption = &discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionString, Name: "rank_role",
-	Description: "A role for your rating (Bronze, Silver, Gold…), only in servers that use them",
+	Description: "A role for your rating (Bronze, Silver, Gold…), in servers that use them",
 	Choices:     []*discordgo.ApplicationCommandOptionChoice{{Name: "on", Value: "on"}, {Name: "off", Value: "off"}}}
+
+// commandList: the commands to register. /settings has rank_role only while a server uses rating roles.
+func commandList(cfg *Config) []*discordgo.ApplicationCommand {
+	used := false
+	for _, on := range cfg.RatingTiers.Guilds {
+		used = used || on
+	}
+	if !used {
+		return commands
+	}
+	out := slices.Clone(commands)
+	for k, c := range out {
+		if c.Name == "settings" {
+			cp := *c
+			cp.Options = append(slices.Clone(c.Options), tierSettingOption)
+			out[k] = &cp
+		}
+	}
+	return out
+}
 
 // saveRankRole: the /settings rank_role option, saved when given (batch 56: the answer is the settings card).
 // saved = it was given and saved; refused = why it couldn't be saved ("" = fine).

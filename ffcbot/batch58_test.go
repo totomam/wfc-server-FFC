@@ -223,11 +223,8 @@ func TestBatch58CommandOptions(t *testing.T) {
 			}
 		}
 	}
-	if _, d, _ := HowToModAnswer("fix", ""); !strings.Contains(d, "**Apps → "+FixMatchMenu+"**") {
+	if d := modAnswer("fix"); !strings.Contains(d, "**Apps → "+FixMatchMenu+"**") {
 		t.Fatal(d)
-	}
-	if h := HelpTopic(&GuildConfig{GuildID: "1"}, HelpMods); !strings.Contains(h, "On a battle post: **Apps → Fix this match**.") {
-		t.Fatal(h)
 	}
 }
 

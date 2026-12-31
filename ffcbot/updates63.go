@@ -29,18 +29,17 @@ const FeatureListText = `Here is everything the FFC BOT can do. This post stays 
 • Lost your friend code on a new save? The restore page (` + "`" + `/help error:60000` + "`" + `) gets your old one back.
 
 **Playing**
-• Battles between linked players post by themselves. After some minutes the post shows the score the game server saw: select **That's right**, or **Report score** if it's wrong.
-• Looking for someone to play? Hop on the **Looking for a battle** board for 30 minutes to 2 hours, or turn on battle pings.
+` + featureListPlaying + `• Looking for someone to play? Hop on the **Looking for a battle** board for 30 minutes to 2 hours, or turn on battle pings.
 • Want a specific opponent? Hold their name, then **Apps → Challenge to a battle** (they must be on the board or have battle pings on).
 • Nobody around? ` + battleBotText + ` Or search in **Battle with Anyone**.
 • Friend has the Japanese game? ` + "`" + `/crosscode` + "`" + ` gives you the code they need.
-• Forgot to report? **My matches** shows anything still waiting on you, and the bot pings you once if your opponent already answered.
+• **My matches** shows anything still waiting on you.
 
 **Your stats**
 • ` + "`" + `/profile` + "`" + ` shows your rating, record, level and badges. Add a player to see your head-to-head.
 • ` + "`" + `/leaderboard` + "`" + ` has a combined board and one for every tier.
 • Earn levels and badges as you play, and climb each season.
-• A weekly post shows the top players, the biggest upsets and new badges.
+• When there is something to show, a post on Monday has the top players, the biggest upsets and new badges.
 
 **Tournaments**
 • Sign up right from the tournament post. Double elimination, Swiss and round robin, with a tier limit if the mods want one.
@@ -59,7 +58,7 @@ const FeatureListText = `Here is everything the FFC BOT can do. This post stays 
 • The bot never DMs you.
 
 **For mods**
-• Everything that needs you shows up on the **Mod dashboard** post in #mod, with a **How to mod** guide.
+• Everything that needs you shows up on the **Mod dashboard** post in #mod. Its menu has every tool and what to do when.
 • Fix or cancel matches with buttons, and undo most actions for 24 hours.
 • Look up a player: hold their name → **Apps → ` + LookupMenuName + `**.
 • Run tournaments, handle friend-code restores, edit the tier list, and manage the bot with ` + "`" + `/mod bot` + "`" + ` and ` + "`" + `/mod setup` + "`" + `.`

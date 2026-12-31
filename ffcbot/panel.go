@@ -37,16 +37,15 @@ func PanelMessage(statusLine string) *discordgo.MessageSend {
 // Discord time, so it counts down by itself; a zero season = no line).
 //
 // Batch 56 (U3, WR-W3): phone-width rows of three: [Link my game] [My matches] [Find a battle], then [My friend
-// code] [Leaderboard] [My settings], then a "Help…" menu (How it works, Connection help, Levels and seasons,
-// Tournaments, Vivosaurs and tier list, What the bot keeps, What else can I do?). The old buttons' ids (conn, how,
-// feat) still answer, for panels not edited yet.
+// code] [Leaderboard] [My settings], then the help menu (help_card.go). The old buttons' ids (conn, how, feat) still
+// answer, for old posts.
 func PanelMessageSeason(statusLine string, s Season) *discordgo.MessageSend {
 	// Linking needs a friend code the server has seen, so connecting is step 1.
 	// Batch 53 (wording audit W1): step 2 names the key step (adding the bot's code); "friend" suggested they must
 	// already be friends.
 	desc := "1. Connect the game to our server once: **Help…** → **Connection help**\n" +
 		"2. Select **Link my game**. Add the code it gives you in the game, then go online\n" +
-		"3. Battle a linked player and confirm the score"
+		"3. Battle a linked player. The score shows by itself"
 	if statusLine != "" {
 		desc = "**" + statusLine + "**\n" + desc
 	}
@@ -73,7 +72,7 @@ func PanelMessageSeason(statusLine string, s Season) *discordgo.MessageSend {
 				btn("Leaderboard", "lb", discordgo.SecondaryButton),
 				btn("My settings", "set", discordgo.SecondaryButton),
 			}},
-			PanelHelpMenu(),
+			HelpMenu(""),
 		},
 		AllowedMentions: noMentions(),
 	}
@@ -135,18 +134,10 @@ func (b *Bot) onPanelButton(i *discordgo.InteractionCreate, g *GuildConfig, act 
 			text = "No game linked yet. Select **Link my game** first."
 		}
 		b.editReply(i, text)
-	case "conn": // batch 20: the connection topic; DNS and Wi-Fi tips behind its button
-		if err := b.respondPrivate(i, b.helpCard(g, i.Member, HelpConnection)); err != nil {
-			log.Printf("panel connection help: %v", err)
-		}
-	case "how":
-		if err := b.respondPrivate(i, b.helpCard(g, i.Member, "")); err != nil {
-			log.Printf("panel help: %v", err)
-		}
-	case "feat": // batch 40; batch 56 (U4): the "What else can I do?" menu
-		if err := b.respondPrivate(i, WhatElsePage("")); err != nil {
-			log.Printf("panel features: %v", err)
-		}
+	case "conn": // old posts
+		b.openHelp(i, g, HelpConnection)
+	case "how", "feat": // old posts
+		b.openHelp(i, g, "")
 	case "mm": // batch 56 (U2): the matches waiting for your score
 		b.showMyMatches(i, g)
 	case "lfb": // batch 56 (U3): the board, privately, with its buttons

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"regexp"
 	"strings"
 	"testing"
@@ -13,22 +14,12 @@ import (
 
 // b57Texts: every fixed text a mod sees from this batch (for the wording checks).
 func b57Texts() []string {
-	out := []string{LookupStartText, UndoHint, UndoChangedText, UndoOwnText, UndoNotFound, undoExpiredText, HowToModIntro}
-	for _, t := range modToolsText {
-		out = append(out, t)
-	}
+	out := []string{LookupStartText, UndoHint, UndoChangedText, UndoOwnText, UndoNotFound, undoExpiredText, ModMenuIntro}
 	for _, t := range helpPostTopics {
 		out = append(out, t)
 	}
-	for _, o := range modToolsOptions {
-		out = append(out, o.Label, o.Desc)
-	}
-	for _, v := range []string{"undo", "lookup", "board", "pairs", "wrong", "move"} {
-		title, ans, ok := HowToModAnswer(v, "")
-		if !ok {
-			panic(v)
-		}
-		out = append(out, title, ans)
+	for _, o := range modMenuTopics {
+		out = append(out, o.Label, o.Desc, o.Text)
 	}
 	return out
 }
@@ -50,24 +41,6 @@ func TestBatch57Wording(t *testing.T) {
 		if strings.Count(s, "\n") > 4 {
 			t.Errorf("over 5 lines: %q", s)
 		}
-	}
-	// M69: a How to mod topic for each new tool, all in one menu; the menu still fits Discord.
-	for _, v := range []string{"undo", "lookup", "board", "pairs"} {
-		if _, _, ok := HowToModAnswer(v, ""); !ok {
-			t.Fatal("no How to mod topic", v)
-		}
-	}
-	if len(howToModTopics) > 25 {
-		t.Fatal("How to mod menu over 25")
-	}
-	if _, a, _ := HowToModAnswer("lookup", ""); !strings.Contains(a, "Apps → "+LookupMenuName) || !strings.Contains(a, "`/mod player lookup`") {
-		t.Fatal(a)
-	}
-	if _, a, _ := HowToModAnswer("undo", ""); !strings.Contains(a, "**Undo**") || !strings.Contains(a, "24 hours") {
-		t.Fatal(a)
-	}
-	if !strings.Contains(HelpTopic(nil, HelpMods), "**Undo** for 24 hours") || !strings.Contains(HelpTopic(nil, HelpMods), "`/mod player`") {
-		t.Fatal(HelpTopic(nil, HelpMods))
 	}
 }
 
@@ -360,21 +333,13 @@ func TestBatch57FixForm(t *testing.T) {
 
 // M0: the Mod tools menu is the dashboard's last row; with the busiest dashboard it still fits Discord's 5 rows.
 func TestBatch57ModToolsMenu(t *testing.T) {
-	menu := ModToolsMenu().(discordgo.ActionsRow).Components[0].(discordgo.SelectMenu)
-	if menu.CustomID != "x57:mt" || len(menu.Options) != len(modToolsOptions) || len(menu.Options) > 25 || !strings.Contains(menu.Placeholder, "What do you want to do?") {
+	menu := ModMenu("").(discordgo.ActionsRow).Components[0].(discordgo.SelectMenu)
+	if menu.CustomID != "x57:mt" || len(menu.Options) > 25 || !strings.Contains(menu.Placeholder, "what happened?") {
 		t.Fatal(menu)
 	}
-	var labels []string
 	for _, o := range menu.Options {
-		labels = append(labels, o.Label)
 		if len(o.Label) > 100 || len(o.Description) > 100 {
 			t.Fatal(o)
-		}
-	}
-	for _, want := range []string{"Fix a score", "Cancel a match", "Look up a player", "Looking for a battle board", "Pairs", "Tournament", "Tier list",
-		"Help texts", "Bot posts and channels", "Bot activity", "Mod log"} {
-		if !strings.Contains(strings.Join(labels, "|"), want) {
-			t.Fatal(want)
 		}
 	}
 	now := time.Now()
@@ -392,29 +357,25 @@ func TestBatch57ModToolsMenu(t *testing.T) {
 	if _, ok := comps[len(comps)-1].(discordgo.ActionsRow).Components[0].(discordgo.SelectMenu); !ok {
 		t.Fatal("last row is not the menu")
 	}
-	if ids := customIDsOf(comps); ids[len(ids)-1] != "x57:mt=11" {
+	if ids := customIDsOf(comps); ids[len(ids)-1] != fmt.Sprintf("x57:mt=%d", len(modMenuTopics)) {
 		t.Fatal(ids)
 	}
 	empty := DashboardComponents(DashData{})
-	if len(empty) != 2 {
-		t.Fatal("empty dashboard: How to mod and the menu")
+	if len(empty) != 1 {
+		t.Fatal("empty dashboard: only the menu")
 	}
 }
 
 // M68: a Post this help button only under the answers that have a player help; the post mentions only the player.
 func TestBatch57HelpPost(t *testing.T) {
 	for _, v := range []string{"connect", "link", "restore", "unlink"} {
-		p := HowToModPage(v, "")
-		if len(p.Components) != 2 {
-			t.Fatal(v)
-		}
-		bt := p.Components[1].(discordgo.ActionsRow).Components[0].(discordgo.Button)
-		if bt.Label != "Post this help for a player" || bt.CustomID != "x57:hp:"+v {
-			t.Fatal(bt)
+		row := ModMenuPage(v, "").Components[0].(discordgo.ActionsRow).Components
+		if bt, ok := row[len(row)-1].(discordgo.Button); !ok || bt.CustomID != "x57:hp:"+v {
+			t.Fatal(v, row)
 		}
 	}
-	for _, v := range []string{"", "scores", "undo"} {
-		if len(HowToModPage(v, "").Components) != 1 {
+	for _, v := range []string{"", "scores", "roles"} {
+		if len(ModMenuPage(v, "").Components) != 1 {
 			t.Fatal(v)
 		}
 	}
@@ -445,7 +406,7 @@ func TestBatch57HelpPost(t *testing.T) {
 func TestBatch57Permissions(t *testing.T) {
 	b, fd, _ := restoreTestBot(t)
 	player := member("1")
-	for _, id := range []string{"x57:u:5", "x57:uy:5:1", "x57:mt", "x57:lu:1", "x57:br:2:1", "x57:pr:a:2:3:1", "x57:pl:0:-:1", "x57:hp:connect",
+	for _, id := range []string{"x57:u:5", "x57:uy:5:1", "x57:mt", "x57:go:lookup", "x57:lu:1", "x57:br:2:1", "x57:pr:a:2:3:1", "x57:pl:0:-:1", "x57:hp:connect",
 		"x57:mv:2:1", "x57:gu:2:1"} {
 		b.onInteraction(b.s, button(testMain, player, id))
 		if out := sentText(fd.take()); !strings.Contains(out, "Only mods can do that.") {

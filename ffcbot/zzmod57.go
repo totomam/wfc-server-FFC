@@ -4,7 +4,7 @@ import "github.com/bwmarrin/discordgo"
 
 // Batch 57 command layout: /mod player (lookup, pairs, board), the members' Apps menu item "FFC mod actions" (mods
 // only by default; the bot checks again), and U25: every /mod description starts with the situation, so Discord's
-// command list reads like the How to mod menu. This init runs after zmod_groups.go's (Go runs init functions in file
+// command list reads like the Mod tools menu. This init runs after zmod_groups.go's (Go runs init functions in file
 // name order), so the groups exist when the descriptions are set.
 
 // modDescriptions57: "group sub" (or "sub", or "group") -> description (Discord: at most 100 characters).
@@ -36,7 +36,6 @@ var modDescriptions57 = map[string]string{
 	"setup":                  "Bot channels: this server's channels, panel and boards",
 	"setup channels":         "Bot channels: set this server's channels, panel and boards (nothing picked: shows them)",
 	"setup create_channels":  "New server: create #start-here, #battles and #mod (preview first)",
-	"setup consolidate":      "Too many bot channels: move every setting to the 3 channels (preview first)",
 	"bot":                    "Bot tools: activity, regulars, error texts, move an account",
 	"bot stats":              "Bot activity: what the bot did in the last 7 days",
 	"bot regulars":           "Regulars gone quiet: not seen for 5+ days, with their last day (private)",

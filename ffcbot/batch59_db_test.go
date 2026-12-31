@@ -101,7 +101,7 @@ func TestBatch59CreateCardPostgres(t *testing.T) {
 	// Mod tools → Tournament → New tournament: the name form, then the card.
 	b.onInteraction(b.s, button(testOff, omod, fmt.Sprintf("x17:tc:%d:9", tr.ID)))
 	rd.take()
-	b.onInteraction(b.s, selectMenu(testOff, omod, ModToolsMenuID, false, "tournament"))
+	b.onInteraction(b.s, selectMenu(testOff, omod, "x57:go:tournament", true))
 	if out := sent17(rd.take()); !strings.Contains(out, "No tournament here right now.") || !strings.Contains(out, `"custom_id":"x59:new:9"`) {
 		t.Fatal(out)
 	}
@@ -338,7 +338,7 @@ func TestBatch59SetCardPostgres(t *testing.T) {
 			t.Fatal("the bracket post is a code block:", c.Body)
 		}
 	}
-	b.onInteraction(b.s, selectMenu(testOff, omod, ModToolsMenuID, false, "tournament"))
+	b.onInteraction(b.s, selectMenu(testOff, omod, "x57:go:tournament", true))
 	if out := sent17(rd.take()); !strings.Contains(out, "**Winter Cup** · running") || !strings.Contains(out, fmt.Sprintf(`"custom_id":"x59:sp:%d:9"`, tr.ID)) {
 		t.Fatal(out)
 	}

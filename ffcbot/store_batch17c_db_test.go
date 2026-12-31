@@ -631,7 +631,7 @@ func TestModDashboardPostgres(t *testing.T) {
 		t.Fatal("friend code or typed name on the dashboard", out)
 	}
 	ids := customIDs(calls)
-	want := []string{"x17:dd:31", fmt.Sprintf("x17:dt:%d:1", tr.ID), "x17:dr:12", "x17:df", "x57:mt"} // batch 40: + the guide (batch 43: How to mod); batch 57: + Mod tools
+	want := []string{"x17:dd:31", fmt.Sprintf("x17:dt:%d:1", tr.ID), "x17:dr:12", "x57:mt"}
 	if strings.Join(ids, ",") != strings.Join(want, ",") {
 		t.Fatal(ids)
 	}

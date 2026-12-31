@@ -403,8 +403,11 @@ func TestExportCSV(t *testing.T) {
 }
 
 func TestHelpAndSettingsText(t *testing.T) {
-	h := HelpText(&GuildConfig{GuildID: "1"})
-	for _, w := range []string{"/link", "/leaderboard", "/tournament", "/settings", "/settings forget_me"} {
+	h := ""
+	for _, tp := range helpTopics {
+		h += HelpTopic(nil, tp.Value)
+	}
+	for _, w := range []string{"/link", "/leaderboard", "/tournament", "/settings"} {
 		if !strings.Contains(h, w) {
 			t.Errorf("help lacks %s", w)
 		}

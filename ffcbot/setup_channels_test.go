@@ -198,11 +198,3 @@ func TestCreatePreviewText(t *testing.T) {
 		t.Fatal("pings")
 	}
 }
-
-// /help For mods names the command and still fits a message.
-func TestHelpModsCreateChannels(t *testing.T) {
-	h := HelpTopic(nil, HelpMods)
-	if !strings.Contains(h, "`/mod setup`") || len([]rune(h)) > 1900 { // batch 54: setup is /mod's again
-		t.Fatal(len([]rune(h)), h)
-	}
-}

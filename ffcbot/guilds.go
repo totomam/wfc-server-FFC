@@ -179,10 +179,6 @@ func (b *Bot) cmdSetup(i *discordgo.InteractionCreate, g *GuildConfig, opts []*d
 		b.replyEphemeral(i, ModRoleOwnerText) // nothing else in the same command is applied
 		return
 	}
-	if c, _ := optBool(opts, "consolidate"); c { // batch 29: consolidate.go
-		b.cmdConsolidate(i, g)
-		return
-	}
 	if create, _ := optBool(opts, "create_channels"); create { // batch 18: setup_channels.go
 		if len(opts) > 1 {
 			b.replyEphemeral(i, "Run `create_channels` on its own (the new channels then get every setting that isn't set yet). Nothing was changed.")
@@ -191,7 +187,7 @@ func (b *Bot) cmdSetup(i *discordgo.InteractionCreate, g *GuildConfig, opts []*d
 		b.cmdCreateChannels(i, g)
 		return
 	}
-	b.defer_(i, true)   // posting the rules and the status embed can take a while
+	b.defer_(i, true)   // posting the panel and the status embed can take a while
 	if len(opts) == 0 { // only looking
 		b.editReply(i, truncRunes(b.setupSummary(g), 1990))
 		return
@@ -219,7 +215,6 @@ func (b *Bot) cmdSetup(i *discordgo.InteractionCreate, g *GuildConfig, opts []*d
 			set.LogChannel = optID(o)
 		}
 	}
-	postRules, _ := optBool(opts, "post_rules")
 	ctx, cancel := b.ctx()
 	defer cancel()
 	// Batch 52 (bot audit UX-15): the channel settings are saved first, then the options kept in meta (status,
@@ -270,9 +265,6 @@ func (b *Bot) cmdSetup(i *discordgo.InteractionCreate, g *GuildConfig, opts []*d
 		}
 	}
 	text += summary + line17b
-	if postRules {
-		text += "\n" + b.postRules(&cur)
-	}
 	b.modAct(ctx, false, ModAction{Mod: i.Member.User.ID, Guild: g.GuildID, Kind: ActSetup}, mention(i.Member.User.ID)+" changed the setup: "+setupChanges(opts)+".") // batch 54: a mod action
 	b.editReply(i, truncRunes(text, 1990))
 }
@@ -412,7 +404,7 @@ func (b *Bot) reloadConfig() {
 			if listed[g.ID] {
 				continue
 			}
-			if _, err := b.s.ApplicationCommandBulkOverwrite(merged.AppID, g.ID, commands); err != nil {
+			if _, err := b.s.ApplicationCommandBulkOverwrite(merged.AppID, g.ID, commandList(merged)); err != nil {
 				log.Printf("register commands in %s: %v", g.ID, err)
 			}
 		}

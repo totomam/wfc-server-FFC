@@ -342,22 +342,20 @@ func (s *Store) RankedPlayers(ctx context.Context) ([]string, error) {
 // checked by a test, so a reworded help text can't lose its other half.
 var modeTexts = []string{
 	"• Only **2+ minute** battles between **linked** players count.",
-	"• Everybody starts as **Casual**: no post, no score, no rating (tournament sets are always posted).\n" +
+	"• Everybody starts as **Casual**: no post, no rating (tournament sets are always posted).\n" +
 		"• Rated matches: both of you **linked** and **Ranked** (`/settings`) when the match starts, **2+ minutes**.",
 	"• One rating per Discord account, from **1000**.",
 	"• Only matches where both players are **Ranked** (`/settings`) are rated. One rating per Discord account, from **1000**.",
-	"Battles between linked players post by themselves. Select ",
-	"When both players are **Ranked** (`/settings`), the match posts by itself. Select ",
 	"(or `/settings`): leaderboards, home server,",
 	"(or `/settings`): Ranked or Casual, leaderboards, home server,",
-	"Next: find a battle or challenge someone, then confirm the score.",
+	"Next: find a battle or challenge someone. The score shows by itself.",
 	casualNowText + " Then find a battle or challenge someone.",
-	"3. Battle a linked player online\n4. Both of you confirm the score on the bot's post",
+	"3. Battle a linked player online\n4. The bot posts the score by itself",
 	"3. Battle a linked player online. You start as **Casual**: no post, no rating\n" +
-		"4. Want rated matches? Both of you switch to **Ranked** in `/settings`. Then the bot posts the match and you confirm the score",
-	"3. Battle a linked player and confirm the score",
-	"3. Battle a linked player. You start as **Casual**: no scores to confirm, no rating\n" +
-		"4. Want rated matches? Both of you select **My settings** and switch to **Ranked**. Then the bot posts the match and you confirm the score",
+		"4. Want rated matches? Both of you switch to **Ranked** in `/settings`. Then the bot posts every match with its score by itself",
+	"3. Battle a linked player. The score shows by itself",
+	"3. Battle a linked player. You start as **Casual**: no post, no rating\n" +
+		"4. Want rated matches? Both of you select **My settings** and switch to **Ranked**. Then the bot posts every match with its score by itself",
 }
 
 // casualNowText, rankedNowText: a player's choice after linking a game. A player can link more than one, so this says what
@@ -414,7 +412,7 @@ func FeatureList(modes bool) string {
 	}
 	return strings.Replace(FeatureListText, featureListPlaying,
 		"• **Ranked or Casual**: everybody starts as Casual, with no posts and no rating. Pick Ranked in `/settings`: when both players are Ranked, the match is posted and rated.\n"+
-			"• After some minutes the post shows the score the game server saw. Select **That's right**, or **Report score** if it's wrong.\n", 1)
+			"• The game server decides the score by itself. Something wrong? Select **Contest** on the post.\n", 1)
 }
 
-const featureListPlaying = "• Battles between linked players post by themselves. After some minutes the post shows the score the game server saw: select **That's right**, or **Report score** if it's wrong.\n"
+const featureListPlaying = "• Battles between linked players post by themselves, with the score from the game server. Something wrong? Select **Contest** on the post.\n"

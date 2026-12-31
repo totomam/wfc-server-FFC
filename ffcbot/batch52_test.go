@@ -179,7 +179,7 @@ func TestBatch52DashboardButtonsShared(t *testing.T) {
 			}
 		}
 	}
-	if n != dashButtons || dd != 7 || dt != 6 || dr != 6 { // batch 57: 20 places (the 5th row is the Mod tools menu)
+	if n != dashButtons || dd != 7 || dt != 7 || dr != 6 { // batch 57: 20 places (the 5th row is the Mod tools menu)
 		t.Fatalf("%d buttons: %d disputes, %d sets, %d reviews", n, dd, dt, dr)
 	}
 }
@@ -237,18 +237,6 @@ func TestBatch52DiscordErrorKinds(t *testing.T) {
 	if !permanentRefusal(rest(403, 50001)) || !permanentRefusal(rest(400, 50035)) || !permanentRefusal(rest(0, discordgo.ErrCodeMissingPermissions)) ||
 		permanentRefusal(rest(502, 0)) || permanentRefusal(errors.New("timeout")) {
 		t.Fatal("permanentRefusal")
-	}
-}
-
-// UX-11: a reused #mod must deny View Channel to @everyone.
-func TestBatch52HiddenFromEveryone(t *testing.T) {
-	open := &discordgo.Channel{}
-	shut := &discordgo.Channel{PermissionOverwrites: []*discordgo.PermissionOverwrite{
-		{ID: "g", Type: discordgo.PermissionOverwriteTypeRole, Deny: discordgo.PermissionViewChannel}}}
-	other := &discordgo.Channel{PermissionOverwrites: []*discordgo.PermissionOverwrite{
-		{ID: "someone", Type: discordgo.PermissionOverwriteTypeRole, Deny: discordgo.PermissionViewChannel}}}
-	if hiddenFromEveryone(open, "g") || !hiddenFromEveryone(shut, "g") || hiddenFromEveryone(other, "g") {
-		t.Fatal("hiddenFromEveryone")
 	}
 }
 

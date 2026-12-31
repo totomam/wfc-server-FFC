@@ -256,13 +256,13 @@ func TestCommandList(t *testing.T) {
 		"mod":        "unlink-player,rating,tier-set,tier-remove,tier-image,match,restore,tournament,setup,bot,player", // batch 54: + setup, bot; batch 57: + player
 		"admin":      "export,mod-role",                                                                                // batch 54: only the owner's
 		"tournament": "join,leave,drop,bracket,next-set", "profile": "player,versus", "help": "topic,error",
-		"settings": "hide_from_leaderboard,unlink,forget_me,home_server,rank_role"} {
+		"settings": "hide_from_leaderboard,unlink,forget_me,home_server"} {
 		if got := subs(byName[n].Options); got != want {
 			t.Fatalf("/%s: %s, want %s", n, got, want)
 		}
 	}
 	for g, want := range map[string]string{"match": "enter,fix-score,cancel", // batch 43: were create,set-score,void "restore": "list,resolve,dismiss,undo,check",
-		"tournament": "create,start,manage,forfeit,set-result,next-round,cancel,export", "setup": "channels,create_channels,consolidate",
+		"tournament": "create,start,manage,forfeit,set-result,next-round,cancel,export", "setup": "channels,create_channels",
 		"rating": "allow-pair,remove-pair,same-person,not-same-person,cancel-pair", // batch 48
 		"bot":    "stats,regulars,error-edit,error-list,transfer"} {                // batch 54
 		if got := subs(group(g)); got != want {
@@ -272,7 +272,7 @@ func TestCommandList(t *testing.T) {
 	// /mod setup channels: every old /setup option except create_channels (its own subcommand now) and mod_role (batch
 	// 54: the owner's, /admin mod-role).
 	if got := subs(group("setup")[0].Options); got != "links_channel,battle_channel,leaderboard_channel,modqueue_channel,tournament_channel,weekly_scope,"+
-		"log_channel,post_rules,status_channel,panel,leaderboard_live,mod_dashboard,lfb_channel,status_channel_name" {
+		"log_channel,status_channel,panel,leaderboard_live,mod_dashboard,lfb_channel,status_channel_name" {
 		t.Fatal(got)
 	}
 	var walk func(path string, os []*discordgo.ApplicationCommandOption, depth int)
@@ -464,13 +464,16 @@ func TestWaitingReports(t *testing.T) {
 // Batch 16: /help is a short index; topics answer one section; the mods topic only for mods.
 func TestHelpTopics(t *testing.T) {
 	idx := HelpIndex(false)
-	if lines := strings.Count(idx, "\n") + 1; lines > 10 || len([]rune(idx)) > 600 || strings.Contains(idx, "For mods") {
+	if lines := strings.Count(idx, "\n") + 1; lines > 10 || len([]rune(idx)) > 600 || strings.Contains(idx, "Mod dashboard") {
 		t.Fatalf("index too long for a phone screen (%d lines): %s", lines, idx)
 	}
-	if !strings.Contains(HelpIndex(true), "For mods") {
+	if !strings.Contains(HelpIndex(true), "**Mod dashboard** post in #mod") {
 		t.Fatal("mods line")
 	}
 	for _, c := range helpCommand.Options[0].Choices {
+		if c.Value == helpStart {
+			continue
+		}
 		s := HelpTopic(&GuildConfig{Main: true}, c.Value.(string))
 		if s == "" || len([]rune(s)) > 1500 || strings.Contains(strings.ToLower(s), "session") {
 			t.Fatalf("topic %v: %q", c.Value, s)
@@ -479,20 +482,20 @@ func TestHelpTopics(t *testing.T) {
 	if !strings.Contains(HelpTopic(nil, HelpLevels), "**50 XP** per rated match, win or lose") {
 		t.Fatal(HelpTopic(nil, HelpLevels))
 	}
-	if HelpTopic(nil, "nope") != "" || len([]rune(HelpText(nil))) > 4000 {
-		t.Fatal("rules post")
+	if HelpTopic(nil, "nope") != "" {
+		t.Fatal("unknown topic")
 	}
 	b, fd, _ := restoreTestBot(t)
 	b.onInteraction(b.s, slash(testMain, member("1"), "help", strOpt("topic", HelpMods)))
-	if out := sentText(fd.take()); strings.Contains(out, "For mods**\\n") || strings.Contains(out, "/mod unlink-player") || !strings.Contains(out, `"flags":64`) {
+	if out := sentText(fd.take()); strings.Contains(out, ModToolsMenuID) || !strings.Contains(out, `"flags":64`) {
 		t.Fatal("mods topic shown to a member:", out)
 	}
 	b.onInteraction(b.s, slash(testMain, member("2", testModRole), "help", strOpt("topic", HelpMods)))
-	if out := sentText(fd.take()); !strings.Contains(out, "/mod unlink-player") {
+	if out := sentText(fd.take()); !strings.Contains(out, ModToolsMenuID) {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, slash(testMain, member("3"), "help", strOpt("topic", HelpBattles)))
-	if out := sentText(fd.take()); !strings.Contains(out, "Agree") {
+	if out := sentText(fd.take()); !strings.Contains(out, "**Contest**") {
 		t.Fatal(out)
 	}
 }

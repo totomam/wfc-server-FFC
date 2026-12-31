@@ -525,7 +525,7 @@ func TestBatch57ModToolsPostgres(t *testing.T) {
 		!strings.Contains(out, `"label":"Undo 1"`) {
 		t.Fatal(out)
 	}
-	for v, want := range map[string]string{"tournament": "No tournament here right now.", "tiers": "`/mod tier-set`", "help": "`/mod bot error-edit`",
+	for v, want := range map[string]string{"tournament": "Open the tournament", "tiers": "`/mod tier-set`", "help": "`/mod bot error-edit`",
 		"posts": "`/mod setup channels`", "lookup": "**Look up a player**", "pairs": "**Allowed and same-person pairs**"} {
 		b.onInteraction(b.s, selectMenu(testMain, mod, ModToolsMenuID, false, v))
 		if out := sent17(fd.take()); !strings.Contains(out, want) || !strings.Contains(out, `"flags":64`) {
