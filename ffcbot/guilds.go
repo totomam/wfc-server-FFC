@@ -20,7 +20,11 @@ import (
 
 // Merge: the file's guild entry with a server's /setup overrides (non-empty values win).
 func Merge(g GuildConfig, s GuildSettings) GuildConfig {
+	g.TournamentsOff = s.TournamentChannel == offValue
 	pick := func(db, file string) string {
+		if db == offValue { // turnoff198.go
+			return ""
+		}
 		if db != "" {
 			return db
 		}
@@ -189,10 +193,16 @@ func (b *Bot) cmdSetup(i *discordgo.InteractionCreate, g *GuildConfig, opts []*d
 	}
 	if create, _ := optBool(opts, "create_channels"); create { // batch 18: setup_channels.go
 		if len(opts) > 1 {
-			b.replyEphemeral(i, "Run `create_channels` on its own (the new channels then get every setting that isn't set yet). Nothing was changed.")
+			b.replyEphemeral(i, "Run `create-channels` on its own (the new channels then get every setting that isn't set yet). Nothing was changed.")
 			return
 		}
 		b.cmdCreateChannels(i, g)
+		return
+	}
+	if off, _ := optBool(opts, setupSubOff); off { // turnoff198.go
+		b.defer_(i, true)
+		text, comps := b.turnOffCard(g, i.Member.User.ID, "")
+		b.editReplyComps(i, text, comps)
 		return
 	}
 	b.defer_(i, true)   // posting the panel and the status embed can take a while
@@ -234,7 +244,7 @@ func (b *Bot) cmdSetup(i *discordgo.InteractionCreate, g *GuildConfig, opts []*d
 		b.editReply(i, "Couldn't save that. Try again.")
 		return
 	}
-	var refused []string
+	var refused, on []string
 	for _, o := range opts {
 		msg := ""
 		switch o.Name {
@@ -249,8 +259,11 @@ func (b *Bot) cmdSetup(i *discordgo.InteractionCreate, g *GuildConfig, opts []*d
 		}
 		if msg != "" {
 			refused = append(refused, msg)
+		} else {
+			on = append(on, o.Name)
 		}
 	}
+	b.setupIsOn(ctx, g.GuildID, on...)
 	b.reloadGuilds(ctx)
 	log.Printf("setup in %s by %s", g.GuildID, i.Member.User.ID)
 	cg := b.guild(g.GuildID) // Batch 52 (bot audit M13/UX-16): nil when a config reload dropped the server

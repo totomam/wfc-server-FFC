@@ -131,3 +131,103 @@ func TestDashboardNeverTwicePostgres(t *testing.T) {
 		t.Fatal("moved for something old")
 	}
 }
+
+// Turning things off: the post goes, it stays off (also against the config file and create-channels), and on again by setting it.
+func TestTurnOffPostgres(t *testing.T) {
+	b, fg, _, s := bot18(t)
+	ctx := context.Background()
+	mod := member(testMod, testModRole)
+	b.cfgp.Store(&Config{Guilds: []GuildConfig{{GuildID: testMain, Main: true, ModRole: testModRole, BattleChannel: "battles", TournamentChannel: "file", LogChannel: testModLog, ModQueueChannel: "modq"}}})
+	for k, v := range map[string]string{metaLiveChannel + testMain: "live", metaLiveMsg + testMain: "77", metaSetupOff + testMain: "", metaSetupLost + testMain: "",
+		metaPanelChannel + testMain: "", "dashboard_channel:" + testMain: ""} {
+		if err := s.SetMeta(ctx, k, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b.reloadGuilds(ctx)
+	b.onInteraction(b.s, slash(testMain, mod, "mod", groupOpt("setup", subOpt("turn-off"))))
+	out := sentText(fg.take())
+	for _, want := range []string{`"value":"leaderboard_live"`, `"value":"tournament_channel"`, `"custom_id":"x57:to:` + testMod} {
+		if !strings.Contains(out, want) {
+			t.Fatal(want, out)
+		}
+	}
+	for _, not := range []string{`"value":"battle_channel"`, `"value":"modqueue_channel"`, `"value":"log_channel"`, `"value":"panel"`} {
+		if strings.Contains(out, not) {
+			t.Fatal(not, out)
+		}
+	}
+	pick := func(k string) []discordCall {
+		b.onInteraction(b.s, selectMenu(testMain, mod, "x57:to:"+testMod, true, k))
+		return fg.take()
+	}
+	c := pick("leaderboard_live")
+	if len(callsTo(c, "DELETE", "/channels/live/messages/77")) != 1 || !strings.Contains(sentText(c), "**Live leaderboard** is off; its post is deleted.") || !strings.Contains(sentText(c), "turned off: live leaderboard") {
+		t.Fatal(sentText(c))
+	}
+	if c := pick("battle_channel"); !strings.Contains(sentText(c), StaleButtonText) || b.guild(testMain).BattleChannel != "battles" {
+		t.Fatal(sentText(c))
+	}
+	pick("tournament_channel")
+	g := b.guild(testMain)
+	if no, _ := noTournaments(g); g.TournamentChannel != "" || no != TournamentsOffText {
+		t.Fatal(g.TournamentChannel, no)
+	}
+	if text, _ := b.setupAnswer(g); !strings.Contains(text, "Turned off: tournaments, live leaderboard") {
+		t.Fatal(text)
+	}
+	if p := PlanChannels(b.withOff(ctx, testMain, b.createState(ctx, g))); strings.Contains(slotLabels(append(p.Create[0].Keys, "")), "tournaments") || len(p.Reuse) == 0 {
+		t.Fatal(p)
+	}
+	b.onInteraction(b.s, slash(testMain, mod, "mod", groupOpt("setup", subOpt("channels", chanOpt("tournament_channel", "222333444555666777")))))
+	fg.take()
+	if g := b.guild(testMain); g.TournamentsOff || g.TournamentChannel != "222333444555666777" || strings.Join(b.metaList(ctx, metaSetupOff+testMain), ",") != "leaderboard_live" {
+		t.Fatal(g, b.metaList(ctx, metaSetupOff+testMain))
+	}
+	// The old name of create-channels from a client that still shows it.
+	b.onInteraction(b.s, slash(testMain, mod, "mod", groupOpt("setup", subOpt("create_channels"))))
+	if out := sentText(fg.take()); !strings.Contains(out, "cch:go:") && !strings.Contains(out, "nothing to create") {
+		t.Fatal(out)
+	}
+}
+
+// What the bot lost is one thing on the dashboard, gone when it is fixed; a forgotten channel stays named until it is set or off.
+func TestDashboardShowsWhatIsLostPostgres(t *testing.T) {
+	b, fg, fs, s := bot18(t)
+	b.cfg().AppID = "app"
+	fs.answers["/api/ffc/bot/restore_reviews"] = answer(200, `{"reviews":[]}`)
+	ctx := context.Background()
+	mod := member(testMod, testModRole)
+	_ = s.SetMeta(ctx, metaSetupLost+testMain, "")
+	_ = s.SetMeta(ctx, metaSetupOff+testMain, "")
+	_ = s.SetMeta(ctx, metaLiveChannel+testMain, "")
+	fg.channels = `[{"id":"modlog","type":0}]` // #battles is gone
+	g := b.guild(testMain)
+	d := b.dashData(ctx, g)
+	text := DashboardText(DashData{Lost: d.Lost})
+	if len(d.Lost) != 1 || !strings.Contains(text, "· 1 thing needs you**") || !strings.Contains(text, "• Deleted channel: match posts.") || strings.Join(dashKeys(DashData{Lost: []string{"a", "b"}}), ",") != dashKeyLost {
+		t.Fatal(d.Lost, text)
+	}
+	if ids := strings.Join(customIDsOf(DashboardButtons(DashData{Lost: d.Lost})), ","); ids != "x57:go:setup=Check the setup" {
+		t.Fatal(ids)
+	}
+	fg.channels = `[{"id":"modlog","type":0},{"id":"battles","type":0}]`
+	if d := b.dashData(ctx, g); len(d.Lost) != 1 { // read again after dashCheckEvery, or ...
+		t.Fatal(d.Lost)
+	}
+	b.onInteraction(b.s, button(testMain, mod, "x57:go:setup")) // ... after a look at the setup
+	fg.take()
+	if d := b.dashData(ctx, g); len(d.Lost) != 0 {
+		t.Fatal(d.Lost)
+	}
+	b.noteLost(ctx, metaLiveChannel+testMain)
+	if d := b.dashData(ctx, g); len(d.Lost) != 1 || !strings.Contains(d.Lost[0], "live leaderboard") {
+		t.Fatal(d.Lost)
+	}
+	if no, _ := b.turnOff(g, testMod, "leaderboard_live"); no != "" {
+		t.Fatal(no)
+	}
+	if d := b.dashData(ctx, g); len(d.Lost) != 0 {
+		t.Fatal(d.Lost)
+	}
+}

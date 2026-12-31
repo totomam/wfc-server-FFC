@@ -8,7 +8,7 @@ import "github.com/bwmarrin/discordgo"
 //	/mod match create|set-score|void          (was /match)
 //	/mod restore list|resolve|dismiss|undo|check (was /restore)
 //	/mod tournament create|manage|export          (was /tournament-admin)
-//	/mod setup channels|create_channels       (was /setup; batch 43: /admin setup; batch 54: /mod again, without
+//	/mod setup channels|create-channels|turn-off (was /setup; batch 43: /admin setup; batch 54: /mod again, without
 //	                                          mod_role, admin43.go)
 //	/mod bot stats|regulars|error-edit|error-list|transfer (batch 54: were /admin <sub>; they run as "/mod <sub>")
 //
@@ -58,10 +58,12 @@ func setupChannelOptions() []*discordgo.ApplicationCommandOption {
 	return out
 }
 
-// /mod setup's subcommands (the old /setup options, create_channels:True).
+// /mod setup's subcommands.
 const (
 	setupSubChannels = "channels"
-	setupSubCreate   = "create_channels"
+	setupSubCreate   = "create-channels"
+	setupSubOff      = "turn-off"
+	setupOldCreate   = "create_channels" // its name before batch 198, and the old /setup option it still runs as
 )
 
 func init() {
@@ -74,6 +76,8 @@ func init() {
 			Description: "Set this server's channels, panel and boards", Options: setupChannelOptions()},
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: setupSubCreate,
 			Description: "Create #start-here, #battles and #mod (preview first)"},
+		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: setupSubOff,
+			Description: "Turn one of the bot's posts off: pick it from what is on"},
 	}
 	modCommand.Options = append(modCommand.Options,
 		group("match", "Fix a score, cancel a match, or enter one the server missed", matchCommand.Options),
@@ -104,8 +108,10 @@ func unwrapModGroup(d discordgo.ApplicationCommandInteractionData) (discordgo.Ap
 			switch sub := g.Options[0]; sub.Name {
 			case setupSubChannels:
 				nd.Options = sub.Options
-			case setupSubCreate:
-				nd.Options = []*discordgo.ApplicationCommandInteractionDataOption{{Name: sub.Name, Type: discordgo.ApplicationCommandOptionBoolean, Value: true}}
+			case setupSubCreate, setupOldCreate:
+				nd.Options = []*discordgo.ApplicationCommandInteractionDataOption{{Name: setupOldCreate, Type: discordgo.ApplicationCommandOptionBoolean, Value: true}}
+			case setupSubOff:
+				nd.Options = []*discordgo.ApplicationCommandInteractionDataOption{{Name: setupSubOff, Type: discordgo.ApplicationCommandOptionBoolean, Value: true}}
 			}
 		}
 	}

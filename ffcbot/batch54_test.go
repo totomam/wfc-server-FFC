@@ -68,7 +68,7 @@ func TestBatch54MovedToolsModCheck(t *testing.T) {
 			b.onInteraction(b.s, slash(testOff, m, "mod", groupOpt("setup", subOpt("channels", chanOpt("links_channel", "L")))))
 		},
 		"create_channels": func(m *discordgo.Member) {
-			b.onInteraction(b.s, slash(testOff, m, "mod", groupOpt("setup", subOpt("create_channels"))))
+			b.onInteraction(b.s, slash(testOff, m, "mod", groupOpt("setup", subOpt("create-channels"))))
 		},
 		"create button": func(m *discordgo.Member) {
 			b.onCreateChannelsButton(button(testOff, m, ""), g, createChannelsPrefix+"go:"+m.User.ID+":1")

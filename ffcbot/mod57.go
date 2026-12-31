@@ -796,7 +796,7 @@ func (b *Bot) onB57Component(i *discordgo.InteractionCreate, g *GuildConfig, id 
 	// want: the number of parts; the last one is the mod who asked (except those any mod may use, below).
 	want := map[string]int{"u": 2, "uy": 3, "uk": 2, "mt": 1, "go": 2, "lu": 2, "lf": 2, "lm": 2, "lk": 3, "mv": 3, "ms": 3, "gu": 3,
 		"pl": 4, "pr": 5, "br": 3, "mf": 2, "mc": 2, "hp": 2, "hu": 3, "hc": 4,
-		"mp": 3, "pk": 2, "pa": 4, "ps": 4, "ma": 2, "mw": 4, "mb": 3, "ru": 2, "rp": 2, "rq": 3, "rw": 4, "rc": 5} // modtools198.go
+		"mp": 3, "pk": 2, "pa": 4, "ps": 4, "ma": 2, "mw": 4, "mb": 3, "to": 2, "ru": 2, "rp": 2, "rq": 3, "rw": 4, "rc": 5} // modtools198.go
 	n, ok := want[parts[0]]
 	if !ok || len(parts) != n {
 		b.replyEphemeral(i, StaleButtonText)

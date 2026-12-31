@@ -99,11 +99,14 @@ type ChannelPlan struct {
 // Empty: nothing to create or assign.
 func (p ChannelPlan) Empty() bool { return len(p.Create) == 0 && len(p.Reuse) == 0 }
 
-// PlanChannels: the plan for a server. cur maps each setting to its channel id ("" = not set).
+// PlanChannels: the plan for a server. cur maps each setting to its channel id ("" = not set, offValue = turned off).
 func PlanChannels(cur map[string]string) ChannelPlan {
 	var p ChannelPlan
 	idx := map[string]int{}
 	for _, s := range createSlots {
+		if cur[s.Key] == offValue {
+			continue
+		}
 		if id := cur[s.Key]; id != "" {
 			p.Kept = append(p.Kept, ChannelAssign{s.Key, id})
 			continue
@@ -379,7 +382,7 @@ func (b *Bot) createPrep(i *discordgo.InteractionCreate, g *GuildConfig) (p Chan
 	if v := b.viewServer(g.GuildID, b.botUserID(i)); v != nil {
 		cur, _ = v.withoutDeleted(cur) // a deleted channel is made again
 	}
-	p = PlanChannels(cur)
+	p = PlanChannels(b.withOff(ctx, g.GuildID, cur))
 	if p.Empty() {
 		all, _ := b.setupAnswer(g)
 		return p, "", 0, "", "Every channel the bot needs is there already; nothing to create.\n\n" + all
@@ -548,7 +551,7 @@ func (b *Bot) createChannels(i *discordgo.InteractionCreate, g *GuildConfig) str
 	if len(bad) > 0 {
 		out = append(out, "Created but not set up (set them with `/mod setup channels` or remove the channels): "+strings.Join(bad, "; "))
 	}
-	logLine := mention(i.Member.User.ID) + " ran /mod setup create_channels"
+	logLine := mention(i.Member.User.ID) + " ran /mod setup create-channels"
 	if len(created) > 0 {
 		logLine += ": created " + strings.Join(created, ", ")
 	}
@@ -599,6 +602,13 @@ func (b *Bot) assignCreated(ctx context.Context, i *discordgo.InteractionCreate,
 		}
 		return ""
 	})
+	var on []string
+	for key := range assign {
+		if bad[key] == "" {
+			on = append(on, key)
+		}
+	}
+	b.setupIsOn(ctx, g.GuildID, on...)
 	return bad
 }
 

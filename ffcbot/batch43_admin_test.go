@@ -44,7 +44,7 @@ func TestBatch43AdminCommand(t *testing.T) {
 			t.Errorf("/mod lacks %s", n)
 		}
 	}
-	if s := m["setup"]; s == nil || s.Type != discordgo.ApplicationCommandOptionSubCommandGroup || len(s.Options) != 2 {
+	if s := m["setup"]; s == nil || s.Type != discordgo.ApplicationCommandOptionSubCommandGroup || len(s.Options) != 3 {
 		t.Fatal("setup group")
 	}
 	if s := m["bot"]; s == nil || s.Type != discordgo.ApplicationCommandOptionSubCommandGroup || len(s.Options) != 5 {

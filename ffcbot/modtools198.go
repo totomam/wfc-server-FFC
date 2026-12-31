@@ -21,6 +21,7 @@ import (
 //	x57:ma:<mod>                       Add a match: the two players picked
 //	x57:mw:<a>:<b>:<mod>               … when (then the who-won card, fix58.go)
 //	x57:mb:<from>:<to>                 Move it back: the move preview the other way round
+//	x57:to:<mod>                       Turn something off: what (turnoff198.go)
 //	x57:ru:<ref>                       Undo under a friend code given back
 //	x57:rp:<ref>                       Ask for proof
 //	x57:rq:<ref>:<mod>                 … the save
@@ -92,6 +93,9 @@ func (b *Bot) onModTools198(i *discordgo.InteractionCreate, g *GuildConfig, part
 			b.deferPrivate(i)
 			b.transferPrompt(i, parts[1], parts[2], mod)
 		}
+	case "to":
+		b.deferPrivate(i)
+		b.turnOffPicked(i, g, pickedValue(i))
 	case "ru":
 		if ref := num(1); ref > 0 {
 			b.askRestoreUndo(i, ref)

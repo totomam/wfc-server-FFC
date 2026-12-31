@@ -130,6 +130,8 @@ type GuildConfig struct {
 	// read so old configs still load (any value), never used.
 	HeadModRole string `json:"head_mod_role,omitempty"`
 	GuildUX            // linked_role (config_batch17a.go)
+	// TournamentsOff: turned off with /mod setup turn-off (turnoff198.go), never in the file.
+	TournamentsOff bool `json:"-"`
 }
 
 const (

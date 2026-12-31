@@ -534,7 +534,7 @@ func (b *Bot) fillSettingsCard(i *discordgo.InteractionCreate, head string) {
 		b.editReplyComps(i, refused, nil)
 		return
 	}
-	if g := b.guild(i.GuildID); g != nil && (g.TournamentChannel != "" || g.BattleChannel != "") { // batch 59 (P2)
+	if g := b.guild(i.GuildID); g != nil && !g.TournamentsOff && (g.TournamentChannel != "" || g.BattleChannel != "") { // batch 59 (P2)
 		v.NewsHere, v.NewsOn = true, b.newsOn(ctx, i.GuildID, i.Member)
 	}
 	text, comps := SettingsCard(v)

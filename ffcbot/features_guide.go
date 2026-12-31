@@ -68,8 +68,8 @@ var modMenuTopics = []struct {
 			"**Battle pings**, **Tournament news**: they want those pings. **In tournament**: still in one.\n" +
 			"You may rename them all. Deleted ones come back. Keep them below the bot's own role.", false},
 	{"setup", "The bot's channels and posts", "Panel, boards, channels",
-		"You may rename or move the bot's channels and roles: it still finds them. A deleted post comes back by itself.\n" +
-			"A deleted channel: select **Create the missing channels** (or `/mod setup create_channels`). Another channel: `/mod setup channels`.\n" +
+		"You may rename or move the bot's channels and roles: it still finds them. A deleted post comes back by itself; to stop one, select **Turn something off** (or `/mod setup turn-off`).\n" +
+			"A deleted channel: select **Create the missing channels** (or `/mod setup create-channels`). Another channel: `/mod setup channels`.\n" +
 			"Who is a mod: an Administrator picks the role with `/admin mod-role`.", false},
 	{"bot", "Bot activity and error texts", "This week, regulars, /help error",
 		"What the bot did in the last 7 days: the button, or `/mod bot stats`. Regulars who went quiet: `/mod bot regulars`.\n" +
@@ -129,7 +129,7 @@ func withModMenu(comps []discordgo.MessageComponent, cur string) []discordgo.Mes
 // modTopicButtons: the tools under a page's text.
 var modTopicButtons = map[string][]struct{ Tool, Label string }{
 	"account": {{"lookup", LookupMenuName}},
-	"setup":   {{"setup", "Show the setup"}, {"create", "Create the missing channels"}},
+	"setup":   {{"setup", "Show the setup"}, {"create", "Create the missing channels"}, {"off", "Turn something off"}},
 	"bot":     {{"activity", "The last 7 days"}},
 }
 
@@ -204,6 +204,10 @@ func (b *Bot) openModTool(i *discordgo.InteractionCreate, g *GuildConfig, tool s
 		b.editReplyComps(i, truncRunes(text, 1990), withModMenu(comps, "setup"))
 	case "create":
 		b.cmdCreateChannels(i, g)
+	case "off":
+		b.deferPrivate(i)
+		text, comps := b.turnOffCard(g, i.Member.User.ID, "")
+		b.editReplyComps(i, text, comps)
 	case "tournament": // batch 59: the tournament card, step by step (tourn59.go)
 		if !CanRunTournament(g, i.Member) {
 			b.replyEphemeral(i, onlyModsText(g))

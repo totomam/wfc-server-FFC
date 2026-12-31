@@ -35,7 +35,7 @@ func TestBatch29UnwrapModGroups(t *testing.T) {
 		{discordgo.ApplicationCommandInteractionData{Name: "mod", Options: []*discordgo.ApplicationCommandInteractionDataOption{
 			groupOpt("setup", subOpt("channels", chanOpt("links_channel", "L")))}}, "setup", "links_channel"},
 		{discordgo.ApplicationCommandInteractionData{Name: "mod", Options: []*discordgo.ApplicationCommandInteractionDataOption{
-			groupOpt("setup", subOpt("create_channels"))}}, "setup", "create_channels"},
+			groupOpt("setup", subOpt("create-channels"))}}, "setup", "create_channels"},
 	} {
 		d, ok := unwrapModGroup(c.in)
 		if !ok || d.Name != c.name || len(d.Options) == 0 || d.Options[0].Name != c.firstOpt {
@@ -67,13 +67,17 @@ func TestBatch29ModGroupRouting(t *testing.T) {
 		t.Fatal(sentText(c))
 	}
 	// Batch 54: setup is /mod's again (every mod; a player is refused); the old /admin setup says where it moved.
-	for _, sub := range []string{"channels", "create_channels"} {
+	for _, sub := range []string{"channels", "create-channels", "create_channels", "turn-off"} {
 		b.onInteraction(b.s, slash(testMain, member("1"), "mod", groupOpt("setup", subOpt(sub))))
 		if c := fd.take(); len(c) != 1 || !strings.Contains(c[0].Body, "Only members with the") || !strings.Contains(c[0].Body, `"flags":64`) {
 			t.Fatal(sub, sentText(c))
 		}
 		b.onInteraction(b.s, slash(testMain, member(testMod, testModRole), "admin", groupOpt("setup", subOpt(sub))))
-		if c := fd.take(); len(c) != 1 || !strings.Contains(c[0].Body, "This moved to `/mod setup "+sub+"`.") || !strings.Contains(c[0].Body, `"flags":64`) {
+		if sub == "turn-off" { // never was there
+			fd.take()
+			continue
+		}
+		if c := fd.take(); len(c) != 1 || !strings.Contains(c[0].Body, "This moved to `/mod setup "+strings.ReplaceAll(sub, "_", "-")+"`.") || !strings.Contains(c[0].Body, `"flags":64`) {
 			t.Fatal(sub, sentText(c))
 		}
 	}

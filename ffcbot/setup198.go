@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -25,6 +26,20 @@ func setupRow(text string) []discordgo.MessageComponent {
 
 // NoTournamentChannelText: a tournament started where the bot has no channel for it, with CreateChannelsLabel under it.
 const NoTournamentChannelText = "This server has no tournament channel yet."
+
+// TournamentsOffText: a tournament started where they are turned off.
+const TournamentsOffText = "Tournaments are turned off in this server. Turn them on again with `/mod setup channels tournament_channel:`."
+
+// noTournaments: why g can't have a tournament now, with its button ("" = it can).
+func noTournaments(g *GuildConfig) (string, []discordgo.MessageComponent) {
+	switch {
+	case g.TournamentsOff:
+		return TournamentsOffText, nil
+	case g.TournamentChannel == "" && g.BattleChannel == "":
+		return NoTournamentChannelText, setupRow(CreateChannelsLabel)
+	}
+	return "", nil
+}
 
 // CreateChannelsLabel: the button where nothing is set yet.
 const CreateChannelsLabel = "Create channels"
@@ -97,13 +112,17 @@ func setupLabel(key string) string {
 	return key
 }
 
-// SetupText: the server's settings, a line per channel. cur: setting -> channel id.
+// SetupText: the server's settings, a line per channel. cur: setting -> channel id (offValue = turned off).
 func SetupText(g GuildConfig, cur map[string]string) string {
 	lines := []string{"**FFC BOT settings for this server**"}
-	var order, unset []string
+	var order, unset, off []string
 	in := map[string][]string{}
 	for _, s := range setupNames {
 		id := cur[s.Key]
+		if id == offValue {
+			off = append(off, s.Name)
+			continue
+		}
 		if id == "" {
 			if slotByKey(s.Key).Key != "" { // the others are extras
 				unset = append(unset, s.Name)
@@ -127,6 +146,9 @@ func SetupText(g GuildConfig, cur map[string]string) string {
 	if len(unset) > 0 {
 		lines = append(lines, "Not set: "+strings.Join(unset, ", "))
 	}
+	if len(off) > 0 {
+		lines = append(lines, "Turned off: "+strings.Join(off, ", "))
+	}
 	return strings.Join(lines, "\n")
 }
 
@@ -142,17 +164,18 @@ func (b *Bot) setupAnswer(g *GuildConfig) (string, []discordgo.MessageComponent)
 	for _, id := range cur {
 		any = any || id != ""
 	}
-	if !any {
+	if !any && len(b.metaList(ctx, metaSetupOff+g.GuildID)) == 0 {
 		return "**Nothing is set up here yet.** The bot can make its channels.", setupRow(CreateChannelsLabel)
 	}
 	v := b.viewServer(g.GuildID, b.botUserID(nil))
-	left, shown := cur, *g
+	left, shown := maps.Clone(cur), *g
 	if v != nil {
 		left, _ = v.withoutDeleted(cur)
 		if v.roles[g.ModRole] == nil {
 			shown.ModRole = ""
 		}
 	}
+	left = b.withOff(ctx, g.GuildID, left)
 	text := SetupText(shown, left) + SetupWarnings(*g) + b.setupNotesOf(ctx, g, v, cur)
 	if PlanChannels(left).Empty() {
 		return text, nil
@@ -223,7 +246,9 @@ func (b *Bot) setupNotesOf(ctx context.Context, g *GuildConfig, v *serverView, c
 	if v == nil {
 		return ""
 	}
-	notes := v.channelNotes(cur, g.ModRole, b.cfg().LFBPings(g))
+	b.setupFound(g.GuildID, v, b.lostLines(ctx, g, v, cur))
+	b.pokeDashboard()
+	notes := v.channelNotes(cur, g.ModRole, b.cfg().LFBPings(g), b.metaList(ctx, metaSetupLost+g.GuildID)...)
 	if n := v.roleNote(b.givenRoles(ctx, g.GuildID)); n != "" {
 		notes = append(notes, n)
 	}

@@ -60,6 +60,8 @@ type dashState struct {
 	run    sync.Mutex        // one refresh at a time
 
 	seen map[string]time.Time // guild -> when its dashboard message was last seen to exist (batch 52, UX-7)
+
+	setup map[string]setupCheck // guild -> what the bot lost there (lost198.go)
 }
 
 // DashSet is a tournament set waiting on the mods.
@@ -75,6 +77,7 @@ type DashData struct {
 	Disputes  []*Match
 	Sets      []DashSet
 	Reviews   []RestoreReview
+	Lost      []string          // what the bot lost in this server (lost198.go)
 	Integrity *IntegrityReport  // nil = the summary is off
 	Names     map[string]string // batch 43: Discord id -> display name (plain text); missing = a mention
 	Unread    []string          // the kinds of item (dashKeys) whose source didn't answer: what they had stays known
@@ -225,6 +228,15 @@ func dashSections(d DashData) []dashSection {
 			CustomID: fmt.Sprintf("%sdr:%d", b17Prefix, r.ID)}})
 	}
 	add("**Friend-code restore requests**", items)
+	items = nil
+	for k, l := range d.Lost {
+		it := dashItem{line: l}
+		if k == 0 {
+			it.button = &discordgo.Button{Label: "Check the setup", Style: discordgo.SecondaryButton, CustomID: b57Prefix + "go:setup"}
+		}
+		items = append(items, it)
+	}
+	add("**The bot's setup**", items)
 	if d.Integrity != nil {
 		items = nil
 		for k, l := range suspiciousLines(*d.Integrity, d.name) {
@@ -242,8 +254,10 @@ func dashSections(d DashData) []dashSection {
 // UnusualLabel: the button for the week's unusual matches.
 const UnusualLabel = "Unusual matches: details"
 
-// dashCount: how many things need the mods. The unusual matches don't count: nobody can clear them.
-func dashCount(d DashData) int { return len(d.Disputes) + len(d.Sets) + len(d.Reviews) }
+// dashCount: how many things need the mods; the setup is one. The unusual matches don't count: nobody can clear them.
+func dashCount(d DashData) int {
+	return len(d.Disputes) + len(d.Sets) + len(d.Reviews) + min(1, len(d.Lost))
+}
 
 // DashEmptyText: the whole dashboard when nothing needs the mods (batch 43).
 const DashEmptyText = "**Mod dashboard**\nNothing needs you right now."
@@ -340,6 +354,7 @@ func (b *Bot) dashData(ctx context.Context, g *GuildConfig) DashData {
 		log.Printf("mod dashboard: restore requests: %v", err)
 		d.Unread = append(d.Unread, dashKeyRestore)
 	}
+	d.Lost = b.lostIn(ctx, g)
 	if cfg := b.cfg(); cfg.Integrity.On() {
 		if ms, err := b.unhandledMatches(ctx, b.now().Add(-7*24*time.Hour)); err == nil {
 			r := Integrity(ms, cfg.Integrity.Thresholds())

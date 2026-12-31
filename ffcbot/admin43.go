@@ -77,7 +77,7 @@ func adminMovedText(d discordgo.ApplicationCommandInteractionData) string {
 		return "This moved to `/mod bot " + o.Name + "`."
 	case o.Type == discordgo.ApplicationCommandOptionSubCommandGroup && o.Name == "setup":
 		sub := setupSubChannels
-		if len(o.Options) == 1 && o.Options[0].Name == setupSubCreate {
+		if len(o.Options) == 1 && (o.Options[0].Name == setupSubCreate || o.Options[0].Name == setupOldCreate) {
 			sub = setupSubCreate
 		}
 		text := "This moved to `/mod setup " + sub + "`."

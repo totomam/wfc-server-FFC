@@ -119,12 +119,12 @@ func TestSetupNotes(t *testing.T) {
 	// What only one setting needs: threads, the ping, the name of the online count's channel. An extra is only set again.
 	n = strings.Join(v.channelNotes(map[string]string{"tournament_channel": "open", "lfb_channel": "open", nameKey: "open", "status_channel": "gone"}, "", true), "\n")
 	for _, want := range []string{"I can't open set threads in <#open>: give me **Create Private Threads**, **Send Messages in Threads** there.", "battle pings don't work yet",
-		"online count in <#open>'s name", "**Manage Events**", "deleted channel: server status message. Set it again with `/mod setup channels`."} {
+		"online count in <#open>'s name", "**Manage Events**", "deleted channel: server status message. Set it again with `/mod setup channels`, or turn it off with `/mod setup turn-off`."} {
 		if !strings.Contains(n, want) {
 			t.Fatalf("%q missing:\n%s", want, n)
 		}
 	}
-	if strings.Contains(n, "create_channels") {
+	if strings.Contains(n, "create-channels") {
 		t.Fatal(n)
 	}
 	// A server where @everyone sees no channel at all needs no overwrite on #mod.

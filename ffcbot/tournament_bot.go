@@ -121,8 +121,8 @@ func (b *Bot) zone() *time.Location {
 // createTournament creates t (checked) with the Discord event's start, posts the sign-up post and the Tournament
 // news ping (batch 59, P2), and logs it; the answer for the mod. Caller holds b.mu.
 func (b *Bot) createTournament(ctx context.Context, g *GuildConfig, mod string, t *Tournament, startsAt time.Time) (string, []discordgo.MessageComponent) {
-	if g.TournamentChannel == "" && g.BattleChannel == "" {
-		return NoTournamentChannelText, setupRow(CreateChannelsLabel)
+	if no, comps := noTournaments(g); no != "" {
+		return no, comps
 	}
 	if err := b.store.CreateTournament(ctx, t); err != nil {
 		if errors.Is(err, ErrActiveTournament) {

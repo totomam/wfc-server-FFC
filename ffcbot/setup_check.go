@@ -125,16 +125,15 @@ func (v *serverView) withoutDeleted(cur map[string]string) (left map[string]stri
 // nameKey: the channel whose name shows how many are online (the bot doesn't post there).
 const nameKey = "status_channel_name"
 
-// channelNotes: the notes about the mod role and the channels in cur (none = all is well), one per line. pings: the server
-// uses battle pings.
-func (v *serverView) channelNotes(cur map[string]string, modRole string, pings bool) []string {
+// lostNotes: the notes about channels in cur that are gone, or where the bot can't do its work.
+func (v *serverView) lostNotes(cur map[string]string, lost []string) []string {
 	var out []string
-	if r := v.roles[modRole]; modRole != "" && r == nil {
-		out = append(out, "the mod role was deleted, so only Administrators are mods here. Set a new one with `/admin mod-role`.")
-	} else if r != nil && v.serverPerms(modRole)&discordgo.PermissionManageMessages == 0 {
-		out = append(out, "<@&"+modRole+"> may not see `/mod`: give that role **Manage Messages** (Server Settings > Roles).")
-	}
 	left, gone := v.withoutDeleted(cur)
+	for _, k := range lost {
+		if cur[k] == "" {
+			gone = append(gone, k)
+		}
+	}
 	var made, extra []string // create_channels makes the first ones again
 	for _, k := range gone {
 		if slotByKey(k).Key != "" {
@@ -144,10 +143,10 @@ func (v *serverView) channelNotes(cur map[string]string, modRole string, pings b
 		}
 	}
 	if len(made) > 0 {
-		out = append(out, "deleted channel: "+strings.Join(made, ", ")+". Set it again with `/mod setup channels`, or run `/mod setup create_channels`.")
+		out = append(out, "deleted channel: "+strings.Join(made, ", ")+". Set it again with `/mod setup channels`, or run `/mod setup create-channels`.")
 	}
 	if len(extra) > 0 {
-		out = append(out, "deleted channel: "+strings.Join(extra, ", ")+". Set it again with `/mod setup channels`.")
+		out = append(out, "deleted channel: "+strings.Join(extra, ", ")+". Set it again with `/mod setup channels`, or turn it off with `/mod setup turn-off`.")
 	}
 	seen := map[string]bool{"": true}
 	for _, k := range setupKeys() {
@@ -174,18 +173,32 @@ func (v *serverView) channelNotes(cur map[string]string, modRole string, pings b
 			out = append(out, "I can't "+what+" in <#"+id+">: give me **"+strings.Join(missing, "**, **")+"** there.")
 		}
 	}
-	if id := left["lfb_channel"]; pings && id != "" && v.perms(v.channel(id), v.botID, v.botRoles...)&discordgo.PermissionMentionEveryone == 0 {
-		out = append(out, "battle pings don't work yet: give me **Mention @everyone, @here, and All Roles** in <#"+id+">.")
-	}
 	if id := left[nameKey]; id != "" {
 		if p := int64(discordgo.PermissionViewChannel | discordgo.PermissionManageChannels); v.perms(v.channel(id), v.botID, v.botRoles...)&p != p {
 			out = append(out, "I can't put the online count in <#"+id+">'s name: give me **View Channel** and **Manage Channels** there.")
 		}
 	}
+	return out
+}
+
+// channelNotes: the notes about the mod role and the channels in cur (none = all is well), one per line. pings: the server
+// uses battle pings. lost: the settings whose channel the bot has forgotten because it was gone (lost198.go).
+func (v *serverView) channelNotes(cur map[string]string, modRole string, pings bool, lost ...string) []string {
+	var out []string
+	if r := v.roles[modRole]; modRole != "" && r == nil {
+		out = append(out, "the mod role was deleted, so only Administrators are mods here. Set a new one with `/admin mod-role`.")
+	} else if r != nil && v.serverPerms(modRole)&discordgo.PermissionManageMessages == 0 {
+		out = append(out, "<@&"+modRole+"> may not see `/mod`: give that role **Manage Messages** (Server Settings > Roles).")
+	}
+	out = append(out, v.lostNotes(cur, lost)...)
+	left, _ := v.withoutDeleted(cur)
+	if id := left["lfb_channel"]; pings && id != "" && v.perms(v.channel(id), v.botID, v.botRoles...)&discordgo.PermissionMentionEveryone == 0 {
+		out = append(out, "battle pings don't work yet: give me **Mention @everyone, @here, and All Roles** in <#"+id+">.")
+	}
 	if left["tournament_channel"] != "" && v.serverPerms(v.botRoles...)&discordgo.PermissionManageEvents == 0 {
 		out = append(out, "I can't make Discord events for tournaments: give me **Manage Events** (Server Settings > Roles).")
 	}
-	seen = map[string]bool{"": true}
+	seen := map[string]bool{"": true}
 	for _, s := range createSlots {
 		id := left[s.Key]
 		if !s.Mod || seen[id] {

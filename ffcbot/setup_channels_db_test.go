@@ -267,7 +267,7 @@ func TestCreateChannelsMainPostgres(t *testing.T) {
 	waitMeta18(t, s, "dashboard_msg:"+testMain)
 	logs := 0
 	for _, c := range callsTo(calls, "POST", "/channels/modlog/messages") {
-		if strings.Contains(c.Body, "create_channels") {
+		if strings.Contains(c.Body, "create-channels") {
 			logs++
 		}
 	}
@@ -337,7 +337,7 @@ func TestCreateChannelsOffshootPostgres(t *testing.T) {
 		}
 	}
 	waitMeta18(t, s, "dashboard_msg:"+testOff)
-	if !strings.Contains(sentText(calls), "ran /mod setup create_channels") { // batch 54: a mod-log line (batch 43: the journal)
+	if !strings.Contains(sentText(calls), "ran /mod setup create-channels") { // batch 54: a mod-log line (batch 43: the journal)
 		t.Fatal(sentText(calls))
 	}
 }

@@ -20,6 +20,7 @@ const (
 	dashKeyScore   = "d"
 	dashKeySet     = "s"
 	dashKeyRestore = "r"
+	dashKeyLost    = "l" // the setup, whatever is wrong with it: one key, so it moves the dashboard once
 )
 
 const metaDashItems = "dashboard_items:"
@@ -38,6 +39,9 @@ func dashKeys(d DashData) []string {
 	}
 	for _, r := range d.Reviews {
 		out = append(out, fmt.Sprintf("%s%d", dashKeyRestore, r.ID))
+	}
+	if len(d.Lost) > 0 {
+		out = append(out, dashKeyLost)
 	}
 	return out
 }

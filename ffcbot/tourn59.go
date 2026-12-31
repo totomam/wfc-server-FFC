@@ -474,8 +474,8 @@ func ParseTimesForm(c TConfSnap, name, closeAt, starts string, now time.Time, lo
 
 // openDraft: a new draft shown as its card (deferred answer); refused when the server can't have one now.
 func (b *Bot) openDraft(i *discordgo.InteractionCreate, g *GuildConfig, d tDraft, note string) {
-	if d.TID == 0 && g.TournamentChannel == "" && g.BattleChannel == "" {
-		b.editReplyComps(i, NoTournamentChannelText, setupRow(CreateChannelsLabel))
+	if no, comps := noTournaments(g); d.TID == 0 && no != "" {
+		b.editReplyComps(i, no, comps)
 		return
 	}
 	if d.TID == 0 && b.store != nil {

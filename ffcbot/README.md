@@ -21,7 +21,7 @@ database. No privileged gateway intents; it cannot read chat.
   ffcbot`; 3. only then send the invite link (before step 2 the bot leaves again and names the id):
   `https://discord.com/oauth2/authorize?client_id=<app_id>&scope=bot+applications.commands&permissions=<bits>` with the permissions in `permNames`
   (setup_channels.go) and Manage Events; 4. their admin selects **Set up channels** on the bot's hello (`setup198.go`: once per server, in its system
-  channel, only while nothing is set) or runs `/mod setup create_channels`; 5. set the mod role with `/admin mod-role`: it also gets into #mod.
+  channel, only while nothing is set) or runs `/mod setup create-channels`; 5. set the mod role with `/admin mod-role`: it also gets into #mod.
 - **Mod tools with buttons** (batch 198, `modtools198.go`): two accounts on one console, a missed match, the proof for a lost friend code, **Move it
   back**, **Undo** under a given friend code and under a mod's own answer. `/help` has the menu too. A mod role that was deleted counts as none.
 - **Menus** (batch 198): players have one (`help_card.go`: on the panel, `/help` and every help page), mods have one (`features_guide.go`,
@@ -691,7 +691,7 @@ The three parts were built side by side and applied in the order 17a, 17b, 17c. 
   `b17cBot`) because 17a had the same names. `TestForgetMeRerendersPostsPostgres` uses a snowflake-sized id for the
   forgotten player (a tournament id 111 made `trn:111:0` and failed it now and then).
 
-## Batch 18: `/setup create_channels` (owner, 2026-12-12; REPLACED: three channels, `/mod setup create_channels`, see "Now")
+## Batch 18: `/setup create_channels` (owner, 2026-12-12; REPLACED: three channels, `/mod setup create-channels`, see "Now")
 Owner: "So I need to make each channel manually?" Now one command sets up a server (setup_channels.go).
 - `/setup create_channels:True` (Manage Server, the /setup gate; on its own, not mixed with other options) answers
   privately with a **preview**: every setting this server uses that is NOT set yet, the channel it would get, what
@@ -1137,7 +1137,7 @@ Owner: "I like all your suggestions, but keep code and tierlist". Code: zmod_gro
 setup_channels.go, panel.go, status.go, sticky.go, bot.go, profile_card.go, features.go, help_card.go, guilds.go.
 Owner rules hold: no DMs, no IPs or locations, self-hosted, no privileged intents; pings only in the home server and
 opt-in roles; no emoji in the new or changed texts; "Select" for buttons.
-- **Channels: 9 → 3** (`/mod setup create_channels`, every server alike, in the "FFC BOT" category):
+- **Channels: 9 → 3** (`/mod setup create-channels`, every server alike, in the "FFC BOT" category):
   - **#start-here** (public, read-only): the Get-started panel, the channel's one sticky message. It now shows the
     live line "N online · M battling" (edited when it changes; the separate status embed is optional and not
     created) and a **Leaderboard** button (the leaderboard, privately). The live leaderboard is optional and not
