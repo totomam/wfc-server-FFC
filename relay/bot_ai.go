@@ -42,9 +42,9 @@ const (
 	aiPick  // batch 87: counter-pick the fielded three from the host's lobby preview
 	aiTeam  // batch 105: build another team, for a rematch
 	aiLook  // batch 173: the battle as it stands, for the page
-	aiLevel // batch 201: another level and name, for a rematch
-	aiClose // batch 201: closeAfter
-	aiEnd   // batch 201: who won, for a knockout the AI was not told about
+	aiLevel // batch 202: another level and name, for a rematch
+	aiClose // batch 202: closeAfter
+	aiEnd   // batch 202: who won, for a knockout the AI was not told about
 )
 
 type aiOp struct {
@@ -487,7 +487,7 @@ func (d *aiDriver) do(op aiOp) error {
 		for try := 1; errors.Is(err, errAI) && try <= aiRetries; try++ {
 			again := "easy"
 			if (d.level == battlebot.SeerLevel || battlebot.LadderOf(d.level) > 1) && try == 1 {
-				again = battlebot.DefaultLevel // batch 200, 201: an ffc_replay before 1.22 or 1.23 does not know these levels
+				again = battlebot.DefaultLevel // batch 200, 202: an ffc_replay before 1.22 or 1.23 does not know these levels
 			}
 			logging.Warn("RELAY", "battle bot", err.Error()+"; asking again for level", again)
 			d.askedAgain()
@@ -581,7 +581,7 @@ func (d *aiDriver) keepClause(a *aiAnswer, lines []Line) (*aiAnswer, error) {
 		if !clauseOff {
 			why = battlebot.ClauseBreach(m, opp)
 		}
-		if weak := battlebot.LadderOf(d.level); weak == 0 || weak == battlebot.LadderLevels { // batch 201: a weaker level may waste a move
+		if weak := battlebot.LadderOf(d.level); weak == 0 || weak == battlebot.LadderLevels { // batch 202: a weaker level may waste a move
 			if why == "" {
 				why = battlebot.WastedBoost(m, own)
 			}

@@ -304,7 +304,7 @@ relay), `relay/bot.go` + `relay/bot_ai.go` (the bot itself, side 1). Everything 
   battle. Not a fair opponent, so never for everybody: `battle_bot_level` does not take "seer". Needs ffc_replay 1.22 (an older one plays
   "hard" instead, with a warning at each move). Records say `battle_bot_level: seer`: leave them out of win rates. A match that has
   started keeps its level. Never put a player's id into this public repository.
-- `battle_bot_ladder` (batch 201; false, read live): the bot has 20 levels and follows the player (`battlebot/ladder.go`): one up after two
+- `battle_bot_ladder` (batch 202; false, read live): the bot has 20 levels and follows the player (`battlebot/ladder.go`): one up after two
   wins in a row against it, one down after two losses in a row (then the count starts again), over friend battles and Battle with Anyone. It
   changes within a connection too: a rematch has the new level and name. Level 1 is the game's own AI, 20 is "hard";
   the steps between are about even (each level wins about 57 % against the one below, ffc_replay 1.23 `replay/BOT.md`). The level is AI

@@ -509,7 +509,7 @@ func (b *botSession) startBattle(out *[]outPacket, setup []byte) {
 		b.ai.reset()
 	}
 	if b.person == nil {
-		if b.battles > 1 { // batch 201: the team is built, so this battle's level is known
+		if b.battles > 1 { // batch 202: the team is built, so this battle's level is known
 			b.level = b.ai.levelNow()
 			if rc := b.p.rec; rc != nil && len(rc.botLevels) < 64 {
 				rc.botLevels = append(rc.botLevels, b.level)
@@ -680,7 +680,7 @@ func (b *botSession) endBattle(out *[]outPacket, body []byte) {
 	b.moveLevel(body)
 }
 
-// moveLevel (batch 201): the player's level follows the battle. A battle the player left, a draw and one the bot ended for a fault move nothing.
+// moveLevel (batch 202): the player's level follows the battle. A battle the player left, a draw and one the bot ended for a fault move nothing.
 func (b *botSession) moveLevel(body []byte) {
 	host, level := b.p.pidA, battlebot.LadderOf(b.level)
 	if level == 0 || b.person != nil {
@@ -779,7 +779,7 @@ func (b *botSession) nextTeam() {
 		return
 	}
 	b.team = team
-	if b.person == nil { // batch 201: the level may have moved, and the name with it
+	if b.person == nil { // batch 202: the level may have moved, and the name with it
 		b.ai.become(b.p.pidA, b.p.pidB)
 	}
 	b.ai.newTeam(team, extras)
@@ -969,7 +969,7 @@ func (b *botSession) finish(why string) {
 		b.showFinish()
 	}
 	if b.ai != nil {
-		if b.phase == bpBattle && b.ai.failed() == "" { // batch 201: after a knockout a player who does not want a rematch just leaves
+		if b.phase == bpBattle && b.ai.failed() == "" { // batch 202: after a knockout a player who does not want a rematch just leaves
 			b.moveLevel(nil)
 			host := b.p.pidA
 			b.ai.closeAfter(func() { battlebot.LevelShown(host) })

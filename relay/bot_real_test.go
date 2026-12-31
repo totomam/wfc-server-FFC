@@ -60,7 +60,7 @@ func TestBattleBotRealAI(t *testing.T) {
 	if os.Getenv("FFC_BOT_TEST_SEER") != "" { // batch 200: the host of this test meets the seer (ffc_replay 1.22)
 		seerHosts = []uint32{600000140}
 	}
-	ladder, _ := strconv.Atoi(os.Getenv("FFC_BOT_TEST_LADDER")) // batch 201: start at this level (ffc_replay 1.23)
+	ladder, _ := strconv.Atoi(os.Getenv("FFC_BOT_TEST_LADDER")) // batch 202: start at this level (ffc_replay 1.23)
 	setBotTimingForTest(t)
 	ffcmatch.SetConfigForTest(ffcmatch.Config{BattleBot: true, BattleBotLadder: ladder > 0, BattleBotLadderStart: ladder, BattleBotRememberDays: 30, BattleBotProfiles: []uint32{testBot}, BattleBotBattles: 2,
 		BattleBotAISocket: os.Getenv("FFC_BOT_TEST_SOCKET"), // batch 159: through the AI's own service

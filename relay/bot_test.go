@@ -90,7 +90,7 @@ const dsBundleHex = "" +
 
 // simDS is the host console: a GT2 connector plus the DWC/game layer, reading the bot's messages in order.
 type simDS struct {
-	named func(string) bool // batch 201: other names the bot may have
+	named func(string) bool // batch 202: other names the bot may have
 	shown [][]int           // the five vivosaurs of each 0x100b4 the bot sent
 	*simConsole
 	keepalives int

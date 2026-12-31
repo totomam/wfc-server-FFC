@@ -35,7 +35,7 @@ func twice(host uint32, won bool) int {
 	return LadderResult(host, LadderLevel(host), won)
 }
 
-// Batch 201: one up after two wins in a row, one down after two losses in a row, within 1 and 20, each player on their own.
+// Batch 202: one up after two wins in a row, one down after two losses in a row, within 1 and 20, each player on their own.
 func TestLadderMoves(t *testing.T) {
 	const a, b, bot = 1900000201, 1900000202, 999000001
 	ladderConfig(t, ffcmatch.Config{})

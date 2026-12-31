@@ -307,10 +307,10 @@ func ffcPrivacyPage(days int) string {
 	en["VIDEO"], en["VIDEO_SEEN"], ja["VIDEO"], ja["VIDEO_SEEN"] = privacyVideo()
 	en["VERSION"], en["VERSION_NEW"], ja["VERSION"], ja["VERSION_NEW"] = privacyVersion()
 	en["LADDER"], en["LADDER_WHY"], ja["LADDER"], ja["LADDER_WHY"] = "", "", "", ""
-	if ffcmatch.GetConfig().BattleBotLadder { // batch 201: battle_bot_ladder, one version more than without it
-		n := 4
+	if ffcmatch.GetConfig().BattleBotLadder { // batch 202: battle_bot_ladder, one version more than without it
+		n := 5
 		if videoStore.Settings().On {
-			n = 5
+			n = 6
 		}
 		en["LADDER"], en["LADDER_WHY"] = " Also the level (1 to 20) you have reached against it, and whether you won or lost since it last changed.", " and its strength"
 		ja["LADDER"], ja["LADDER_WHY"] = "ボットに対して到達したレベル（1 ～ 20）と、レベルが最後に変わってからの勝ち負けも含みます。", "と強さ"

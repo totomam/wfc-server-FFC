@@ -12,7 +12,7 @@ import (
 	"github.com/logrusorgru/aurora/v3"
 )
 
-// Batch 201 (owner): the ladder. The bot has 20 levels, from the game's own AI (1) to the strongest fair one (20), about as far apart as
+// Batch 202 (owner): the ladder. The bot has 20 levels, from the game's own AI (1) to the strongest fair one (20), about as far apart as
 // each other (ffc_replay 1.23, levels "l1" to "l20"). A player who beats the bot twice in a row meets the next level in the next
 // battle, a rematch in the same connection too; one who loses twice in a row the one below. The bot's name says which level it is. The level is kept with what the bot remembers of a player (memory.go):
 // battle_bot_remember_days, off = no ladder.

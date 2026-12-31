@@ -42,7 +42,7 @@ func LevelFor(host uint32) string {
 		return SeerLevel
 	}
 	if OnLadder(host) {
-		return "l" + strconv.Itoa(LadderLevel(host)) // batch 201
+		return "l" + strconv.Itoa(LadderLevel(host)) // batch 202
 	}
 	return Level()
 }

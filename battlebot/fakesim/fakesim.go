@@ -9,7 +9,7 @@
 // battle is a knockout; FAKE_KO_ATTACK=1: the first 0x100d7 is one. FAKE_MODE makes it misbehave: stalled, die_on_start, die_on_choose, hang_on_choose, garbage_on_choose,
 // bad_wire. FAKE_BUSY=N: the first N "choose" of a process answer an error, as ffc_replay on a busy host. FAKE_V12 makes "team" answer like ffc_replay 1.2: also a fifth message, its own 0x100b4 lobby body.
 // FAKE_LEGAL (batch 173): "choose" and "state" also answer the battle's state and the waiting side's legal commands.
-// FAKE_KO_EASY=<side> (batch 201): "choose" at level easy (the question who won) says that side has won by knockout.
+// FAKE_KO_EASY=<side> (batch 202): "choose" at level easy (the question who won) says that side has won by knockout.
 package fakesim
 
 import (

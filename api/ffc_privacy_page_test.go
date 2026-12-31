@@ -75,17 +75,17 @@ func TestPrivacyContents(t *testing.T) {
 	}
 }
 
-// Batch 201: the bot's level for a player is in the policy only while the ladder is on.
+// Batch 202: the bot's level for a player is in the policy only while the ladder is on.
 func TestPrivacyLadder(t *testing.T) {
 	setPrivacy(t, "", false)
 	off := ffcPrivacyPage(365)
 	ffcmatch.SetConfigForTest(ffcmatch.Config{BattleBotLadder: true})
 	t.Cleanup(func() { ffcmatch.SetConfigForTest(ffcmatch.Default) })
 	on := ffcPrivacyPage(365)
-	if strings.Contains(off, "you have reached") || strings.Contains(off, "Version 4") || strings.Contains(off, "{{") {
+	if strings.Contains(off, "you have reached") || strings.Contains(off, "Version 5") || strings.Contains(off, "{{") {
 		t.Error("in the policy while off")
 	}
-	if strings.Count(on, "the level (1 to 20) you have reached") != 1 || strings.Count(on, "Version 4") != 2 || strings.Count(on, "第 4 版") != 2 || !strings.Contains(on, "到達したレベル（1") || strings.Contains(on, "{{") {
+	if strings.Count(on, "the level (1 to 20) you have reached") != 1 || strings.Count(on, "Version 5") != 2 || strings.Count(on, "第 5 版") != 2 || !strings.Contains(on, "到達したレベル（1") || strings.Contains(on, "{{") {
 		t.Error("missing while on")
 	}
 }

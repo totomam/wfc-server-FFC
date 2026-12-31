@@ -70,7 +70,7 @@ func browserRoomChanged(pid uint32, here bool) {
 	}
 }
 
-// botNameChanged (batch 201): the bot has another level, so another name, for host: its friend list gets it.
+// botNameChanged (batch 202): the bot has another level, so another name, for host: its friend list gets it.
 func botNameChanged(host uint32) {
 	mutex.Lock()
 	defer mutex.Unlock()

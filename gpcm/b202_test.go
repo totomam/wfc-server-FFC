@@ -8,7 +8,7 @@ import (
 	"wwfc/ffcmatch"
 )
 
-// Batch 201: the friend list shows the name of the player's level, and the next one's after two wins.
+// Batch 202: the friend list shows the name of the player's level, and the next one's after two wins.
 func TestBotNameFollowsTheLadder(t *testing.T) {
 	botOn(t, true)
 	c := ffcmatch.GetConfig()

@@ -10,7 +10,7 @@ import (
 	"wwfc/relay/gt2"
 )
 
-// Batch 201: five battles in one connection, the host gives up each time: the bot goes down a level after every second one, with the name of
+// Batch 202: five battles in one connection, the host gives up each time: the bot goes down a level after every second one, with the name of
 // the new level, on the console and in the record.
 func TestBattleBotLadder(t *testing.T) {
 	setBotTimingForTest(t)
