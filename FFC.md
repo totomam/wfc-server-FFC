@@ -310,7 +310,7 @@ relay), `relay/bot.go` + `relay/bot_ai.go` (the bot itself, side 1). Everything 
   the steps between are about even (each level wins about 57 % against the one below, ffc_replay 1.23 `replay/BOT.md`). The level is AI
   strength only: teams still go by the player's tier. It goes before `battle_bot_level`, the seer's players keep the seer. A player without
   a level starts at `battle_bot_ladder_start` (0 = 10). A draw, a battle the player left and one the bot ended for a fault move nothing.
-  The bot's name is the level's: "1 Egg" to "20 Boss", in the friend list too, `battle_bot_ladder_names` = 20 others (ASCII, 8 characters at
+  The bot's name is the level's: "Bot Lv1" to "Bot Lv20", in the friend list too, `battle_bot_ladder_names` = 20 others (ASCII, 8 characters at
   most); the Japanese game holds 4 characters: "Lv1" to "Lv20". `battle_bot_ladder_hosts` ([] = everybody): only these profile ids, for a
   test. The level is kept in `state/bot_last_fives.json` and goes after `battle_bot_remember_days` without a battle; that setting at 0 = no
   ladder. While it is on the privacy page says so, with a version of its own. An ffc_replay before 1.23 plays "hard" instead (level 1:

@@ -16,14 +16,14 @@ func TestBotNameFollowsTheLadder(t *testing.T) {
 	ffcmatch.SetConfigForTest(c)
 	g := botPlayer(t, 800861, 600000861)
 	addBot(g)
-	if !strings.Contains(g.WriteBuffer, "NAME=4 Digger|") {
+	if !strings.Contains(g.WriteBuffer, "NAME=Bot Lv4|") {
 		t.Fatalf("at the start: %q", g.WriteBuffer)
 	}
 	takeSent(800861)
 	battlebot.LadderResult(600000861, 4, true)
 	battlebot.LadderResult(600000861, 4, true)
 	botNameChanged(600000861)
-	if sent := strings.Join(takeSent(800861), ""); !strings.Contains(sent, "NAME=5 Scout|") {
+	if sent := strings.Join(takeSent(800861), ""); !strings.Contains(sent, "NAME=Bot Lv5|") {
 		t.Fatalf("after two wins: %q", sent)
 	}
 	botNameChanged(600000862) // not online: nothing

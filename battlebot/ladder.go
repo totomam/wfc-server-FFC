@@ -22,10 +22,6 @@ const LadderLevels = 20
 
 const defaultLadderStart = 10
 
-// ladderNames: at most 8 characters, the game's name field. battle_bot_ladder_names replaces them.
-var ladderNames = [LadderLevels]string{"1 Egg", "2 Hatch", "3 Rookie", "4 Digger", "5 Scout", "6 Ranger", "7 Hunter", "8 Raider", "9 Knight", "10 Ace",
-	"11 Elite", "12 Pro", "13 Chief", "14 Baron", "15 Duke", "16 Hero", "17 Champ", "18 King", "19 Titan", "20 Boss"}
-
 // OnLadder reports whether the bot plays host by level.
 func OnLadder(host uint32) bool {
 	c := ffcmatch.GetConfig()
@@ -111,7 +107,7 @@ func ladderName(n int, jp bool) string {
 	if own := ffcmatch.GetConfig().BattleBotLadderNames; len(own) == LadderLevels && plainName(own[n-1]) {
 		return own[n-1]
 	}
-	return ladderNames[n-1]
+	return "Bot Lv" + strconv.Itoa(n) // 8 characters, the game's name field, at 10 and above
 }
 
 // plainName: a name the game's status line and name field can hold.

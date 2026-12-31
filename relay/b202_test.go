@@ -51,7 +51,7 @@ func TestBattleBotLadder(t *testing.T) {
 			ds.sendApp(dsf("rematch"))
 		}
 	}
-	if !slices.Equal(names, []string{"10 Ace", "10 Ace", "9 Knight", "9 Knight", "8 Raider"}) {
+	if !slices.Equal(names, []string{"Bot Lv10", "Bot Lv10", "Bot Lv9", "Bot Lv9", "Bot Lv8"}) {
 		t.Error("names", names)
 	}
 	ds.sendReliable(gt2.TypeClose, nil)

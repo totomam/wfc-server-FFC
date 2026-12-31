@@ -202,7 +202,7 @@ type Config struct {
 	BattleBotLadderStart int `json:"battle_bot_ladder_start"`
 	// BattleBotLadderHosts: only these host profile ids, for a test. Empty = everybody.
 	BattleBotLadderHosts []uint32 `json:"battle_bot_ladder_hosts"`
-	// BattleBotLadderNames: the bot's 20 names, level 1 first (ASCII, at most 8 characters each). Empty = the ones in battlebot/ladder.go.
+	// BattleBotLadderNames: the bot's 20 names, level 1 first (ASCII, at most 8 characters each). Empty = "Bot Lv1" to "Bot Lv20".
 	BattleBotLadderNames []string `json:"battle_bot_ladder_names"`
 	// BattleBotDecisionMs: the longest the AI may take for one answer before the bot gives up; the AI itself is told
 	// to answer in 5/8 of it (relay/bot_ai.go thinkTime). <= 0 = 8000.

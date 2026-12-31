@@ -39,7 +39,7 @@ func twice(host uint32, won bool) int {
 func TestLadderMoves(t *testing.T) {
 	const a, b, bot = 1900000201, 1900000202, 999000001
 	ladderConfig(t, ffcmatch.Config{})
-	if LevelFor(a) != "l10" || SeatNameFor(a, bot, false) != "10 Ace" || SeatNameFor(a, bot, true) != "Lv10" {
+	if LevelFor(a) != "l10" || SeatNameFor(a, bot, false) != "Bot Lv10" || SeatNameFor(a, bot, true) != "Lv10" {
 		t.Fatal("start", LevelFor(a), SeatNameFor(a, bot, false), SeatNameFor(a, bot, true))
 	}
 	for want := 11; want <= 25; want++ {
@@ -47,7 +47,7 @@ func TestLadderMoves(t *testing.T) {
 			t.Fatal("up", n, want)
 		}
 	}
-	if LevelFor(a) != "l20" || LevelFor(b) != "l10" || SeatNameFor(a, bot, false) != "20 Boss" {
+	if LevelFor(a) != "l20" || LevelFor(b) != "l10" || SeatNameFor(a, bot, false) != "Bot Lv20" {
 		t.Fatal("top", LevelFor(a), LevelFor(b))
 	}
 	for want := 19; want >= -3; want-- {
@@ -90,7 +90,7 @@ func TestLadderNames(t *testing.T) {
 	own[3] = "much too long"
 	own[4] = "a|b"
 	ladderConfig(t, ffcmatch.Config{BattleBotLadderNames: own})
-	if ladderName(3, false) != "B3" || ladderName(4, false) != "4 Digger" || ladderName(5, false) != "5 Scout" {
+	if ladderName(3, false) != "B3" || ladderName(4, false) != "Bot Lv4" || ladderName(5, false) != "Bot Lv5" {
 		t.Error(ladderName(3, false), ladderName(4, false), ladderName(5, false))
 	}
 }
