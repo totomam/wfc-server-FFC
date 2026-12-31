@@ -137,8 +137,8 @@ func SetupText(g GuildConfig, cur map[string]string) string {
 	for _, id := range order {
 		lines = append(lines, "<#"+id+">: "+strings.Join(in[id], ", "))
 	}
-	if g.ModRole != "" {
-		lines = append(lines, "Mod role: <@&"+g.ModRole+">")
+	if roles := g.AllModRoles(); len(roles) > 0 {
+		lines = append(lines, map[bool]string{true: "Mod role: ", false: "Mod roles: "}[len(roles) == 1]+roleMentions(roles, "and"))
 	}
 	if g.EffectiveWeeklyScope() == ScopeServer {
 		lines = append(lines, "Weekly leaderboard shows: only this server's members")
@@ -171,9 +171,7 @@ func (b *Bot) setupAnswer(g *GuildConfig) (string, []discordgo.MessageComponent)
 	left, shown := maps.Clone(cur), *g
 	if v != nil {
 		left, _ = v.withoutDeleted(cur)
-		if v.roles[g.ModRole] == nil {
-			shown.ModRole = ""
-		}
+		shown.setModRoles(slices.DeleteFunc(g.AllModRoles(), func(r string) bool { return v.roles[r] == nil }))
 	}
 	left = b.withOff(ctx, g.GuildID, left)
 	text := SetupText(shown, left) + SetupWarnings(*g) + b.setupNotesOf(ctx, g, v, cur)
@@ -218,7 +216,7 @@ func (b *Bot) openModChannels(ctx context.Context, g *GuildConfig, role string) 
 
 // ModRoleText: the answer after a new mod role.
 func ModRoleText(role string, sees []string) string {
-	text := "**<@&" + role + ">** are the mods now."
+	text := "**<@&" + role + ">** are mods now."
 	if len(sees) > 0 {
 		text += " They can see " + channelList(sees) + "."
 	}
@@ -248,7 +246,7 @@ func (b *Bot) setupNotesOf(ctx context.Context, g *GuildConfig, v *serverView, c
 	}
 	b.setupFound(g.GuildID, v, b.lostLines(ctx, g, v, cur))
 	b.pokeDashboard()
-	notes := v.channelNotes(cur, g.ModRole, b.cfg().LFBPings(g), b.metaList(ctx, metaSetupLost+g.GuildID)...)
+	notes := v.channelNotes(cur, g.AllModRoles(), b.cfg().LFBPings(g), b.metaList(ctx, metaSetupLost+g.GuildID)...)
 	if n := v.roleNote(b.givenRoles(ctx, g.GuildID)); n != "" {
 		notes = append(notes, n)
 	}

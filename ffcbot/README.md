@@ -1537,3 +1537,7 @@ edited move to the new text at the first use after an update (`UpdateWiFiTexts`)
 - `/help error` answers privately. `/code` and **My friend code** have a line for the US game and one for the Japanese game (`bothCodes`), only while
   battles between the versions are on. Your own `/profile` has **Ranked or Casual** while the modes are on.
 - A season ends with one post: the top 10 with level, XP and best moment (`SeasonEndText`, `BestMoments`). It pings nobody.
+
+## Batch 199: several mod roles
+- Config: `mod_role` as before, and `mod_roles` (a list) for more. `/admin mod-role` shows them; `add:` and `remove:` change them. Once changed there, the whole
+  list is in `guild_settings.mod_roles` and wins over the file; `mod_role` keeps the first one for an older version.

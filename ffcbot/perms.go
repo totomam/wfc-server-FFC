@@ -1,6 +1,10 @@
 package main
 
-import "github.com/bwmarrin/discordgo"
+import (
+	"slices"
+
+	"github.com/bwmarrin/discordgo"
+)
 
 // SideOf: which player of m userID is ("a"/"b"), "" for anyone else.
 func SideOf(m *Match, userID string) string {
@@ -13,7 +17,7 @@ func SideOf(m *Match, userID string) string {
 	return ""
 }
 
-// IsMod: the member has the configured mod role, or Administrator in that server.
+// IsMod: the member has one of the mod roles, or Administrator in that server.
 func IsMod(g *GuildConfig, member *discordgo.Member) bool {
 	if g == nil || member == nil {
 		return false
@@ -22,7 +26,7 @@ func IsMod(g *GuildConfig, member *discordgo.Member) bool {
 		return true
 	}
 	for _, r := range member.Roles {
-		if r == g.ModRole {
+		if r != "" && (r == g.ModRole || slices.Contains(g.ModRoles, r)) {
 			return true
 		}
 	}

@@ -265,7 +265,7 @@ func TestSetupWithButtonsPostgres(t *testing.T) {
 		t.Fatal(puts[0].Body)
 	}
 	out := sent17(calls)
-	if !strings.Contains(out, "**<@&new>** are the mods now. They can see <#hidden>.") || !strings.Contains(out, "That role can see <#hidden> now.") || strings.Contains(out, "settings for this server") {
+	if !strings.Contains(out, "**<@&new>** are mods now. They can see <#hidden>.") || !strings.Contains(out, "That role can see <#hidden> now.") || strings.Contains(out, "settings for this server") {
 		t.Fatal(out)
 	}
 }

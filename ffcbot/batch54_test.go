@@ -210,7 +210,7 @@ func TestBatch54ModSetupPostgres(t *testing.T) {
 	if out := sentText(fd.take()); strings.Contains(out, "Only") {
 		t.Fatal(out)
 	}
-	if set, _ := s.AllGuildSettings(ctx); set[testMain].ModRole != "333444555666777888" {
+	if set, _ := s.AllGuildSettings(ctx); !strings.HasSuffix(set[testMain].ModRoles, ",333444555666777888") {
 		t.Fatalf("%+v", set[testMain])
 	}
 	// An Administrator of another server chooses their own server's, never @everyone, and may not export.
@@ -219,10 +219,10 @@ func TestBatch54ModSetupPostgres(t *testing.T) {
 		t.Fatal(sentText(calls))
 	}
 	b.onInteraction(b.s, slash(testOff, adm, "admin", subOpt("mod-role", roleOpt("role", "444555666777888999"))))
-	if out := sent17(fd.take()); !strings.Contains(out, "changed the setup: `mod_role` → <@&444555666777888999>") {
+	if out := sent17(fd.take()); !strings.Contains(out, "changed the setup: mod role added: <@&444555666777888999>") {
 		t.Fatal(out)
 	}
-	if set, _ := s.AllGuildSettings(ctx); set[testOff].ModRole != "444555666777888999" || set[testMain].ModRole != "333444555666777888" {
+	if set, _ := s.AllGuildSettings(ctx); !strings.HasSuffix(set[testOff].ModRoles, ",444555666777888999") || !strings.HasSuffix(set[testMain].ModRoles, ",333444555666777888") {
 		t.Fatalf("%+v", set)
 	}
 	b.onInteraction(b.s, slash(testOff, adm, "admin", subOpt("export")))

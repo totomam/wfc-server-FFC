@@ -183,12 +183,16 @@ func (v *serverView) lostNotes(cur map[string]string, lost []string) []string {
 
 // channelNotes: the notes about the mod role and the channels in cur (none = all is well), one per line. pings: the server
 // uses battle pings. lost: the settings whose channel the bot has forgotten because it was gone (lost198.go).
-func (v *serverView) channelNotes(cur map[string]string, modRole string, pings bool, lost ...string) []string {
+func (v *serverView) channelNotes(cur map[string]string, modRoles []string, pings bool, lost ...string) []string {
 	var out []string
-	if r := v.roles[modRole]; modRole != "" && r == nil {
+	there := slices.DeleteFunc(slices.Clone(modRoles), func(r string) bool { return v.roles[r] == nil })
+	if len(modRoles) > 0 && len(there) == 0 {
 		out = append(out, "the mod role was deleted, so only Administrators are mods here. Set a new one with `/admin mod-role`.")
-	} else if r != nil && v.serverPerms(modRole)&discordgo.PermissionManageMessages == 0 {
-		out = append(out, "<@&"+modRole+"> may not see `/mod`: give that role **Manage Messages** (Server Settings > Roles).")
+	}
+	for _, r := range there {
+		if v.serverPerms(r)&discordgo.PermissionManageMessages == 0 {
+			out = append(out, "<@&"+r+"> may not see `/mod`: give that role **Manage Messages** (Server Settings > Roles).")
+		}
 	}
 	out = append(out, v.lostNotes(cur, lost)...)
 	left, _ := v.withoutDeleted(cur)
@@ -208,8 +212,12 @@ func (v *serverView) channelNotes(cur map[string]string, modRole string, pings b
 		c := v.channel(id)
 		if v.perms(c, "")&discordgo.PermissionViewChannel != 0 { // batch 168
 			out = append(out, "<#"+id+"> looks readable for everyone. Mod posts name players and accounts, so hide it from @\u200beveryone.")
-		} else if modRole != "" && v.roles[modRole] != nil && v.perms(c, "", modRole)&discordgo.PermissionViewChannel == 0 {
-			out = append(out, "<@&"+modRole+"> can't see <#"+id+">: give that role **View Channel** there.")
+		} else {
+			for _, r := range there {
+				if v.perms(c, "", r)&discordgo.PermissionViewChannel == 0 {
+					out = append(out, "<@&"+r+"> can't see <#"+id+">: give that role **View Channel** there.")
+				}
+			}
 		}
 	}
 	return out

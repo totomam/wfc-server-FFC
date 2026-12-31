@@ -492,7 +492,7 @@ func (b *Bot) createChannels(i *discordgo.InteractionCreate, g *GuildConfig) str
 	var failReason string
 	for k, c := range p.Create {
 		ch, err := b.s.GuildChannelCreateComplex(g.GuildID, discordgo.GuildChannelCreateData{Name: c.Name, Type: discordgo.ChannelTypeGuildText,
-			ParentID: category, PermissionOverwrites: ChannelOverwrites(c.Name, c.Mod, g.GuildID, botID, g.ModRole, lfbPings, perms)})
+			ParentID: category, PermissionOverwrites: withMoreModRoles(ChannelOverwrites(c.Name, c.Mod, g.GuildID, botID, g.ModRole, lfbPings, perms), c.Mod, g.ModRoles)})
 		if err != nil || ch == nil || ch.ID == "" {
 			log.Printf("create channels %s: #%s: %v", g.GuildID, c.Name, err)
 			failReason = discordReason(err)

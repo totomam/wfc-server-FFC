@@ -118,6 +118,8 @@ type GuildConfig struct {
 	ModQueueChannel    string `json:"modqueue_channel,omitempty"`
 	TournamentChannel  string `json:"tournament_channel,omitempty"`
 	ModRole            string `json:"mod_role,omitempty"`
+	// ModRoles (batch 199): more mod roles (modroles199.go).
+	ModRoles []string `json:"mod_roles,omitempty"`
 	// LogChannel: the mod log (every mod action of every server, season rollovers, bans; batch 43: no longer the bot's
 	// start or health alerts, which are journal-only). Optional; /mod setup can set it.
 	LogChannel string `json:"log_channel,omitempty"`
@@ -219,6 +221,11 @@ func (c *Config) Validate() error {
 			"tournament_channel": g.TournamentChannel, "mod_role": g.ModRole, "log_channel": g.LogChannel, "updates_channel": g.UpdatesChannel} { // batch 54: head_mod_role unchecked (unused)
 			if v != "" && !isSnowflake(v) {
 				errs = append(errs, fmt.Errorf("guilds[%d].%s is not a Discord id", i, name))
+			}
+		}
+		for _, r := range g.ModRoles {
+			if !isSnowflake(r) {
+				errs = append(errs, fmt.Errorf("guilds[%d].mod_roles: %q is not a Discord id", i, r))
 			}
 		}
 		if seen[g.GuildID] {
