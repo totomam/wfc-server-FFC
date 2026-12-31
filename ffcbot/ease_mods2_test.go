@@ -67,11 +67,15 @@ func TestDashboardMovesForNewsPostgres(t *testing.T) {
 		b.stickyDue()
 		return sd.take()
 	}
-	// It is the last message: edited, not moved.
+	// It is the last message already: posted again all the same (an edit doesn't make the channel unread), once.
 	dispute(t, s, 19901, clk.now())
-	if c := step(); posts(c) != 0 || len(callsTo(c, "PATCH", "/channels/dash/messages/"+old)) != 1 {
+	if c := step(); posts(c) != 1 || len(callsTo(c, "DELETE", "/channels/dash/messages/"+old)) != 1 {
 		t.Fatal(sentText(c))
 	}
+	if c := step(); posts(c) != 0 {
+		t.Fatal(sentText(c))
+	}
+	old, _ = s.Meta(ctx, "dashboard_msg:"+testMain)
 	// Members wrote below; two new things: one move.
 	sd.memberPosts("dash", "9999")
 	dispute(t, s, 19902, clk.now())

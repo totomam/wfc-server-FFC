@@ -13,7 +13,8 @@ import (
 
 // When something new needs a mod, the dashboard moves to the bottom of its channel (batch 198). What it has shown is kept in
 // meta (`dashboard_items:<guild>`), so a restart doesn't take old things for new. The move is the sticky one (sticky.go): a
-// minute after the last news or post, at most once a minute, not when it is the last message already, and silent.
+// minute after the last news or post, at most once a minute, and silent; also when it is the last message already, because an edit
+// doesn't make the channel unread.
 
 // The kinds of thing a mod has to do, as the first letters of dashKeys.
 const (
@@ -67,7 +68,7 @@ func (b *Bot) dashNews(ctx context.Context, guild, ch string, d DashData, posted
 		return
 	}
 	if news && was != "" && !posted {
-		b.stickyMark(ch, b.now())
+		b.stickyFresh(ch, b.now())
 	}
 	if err := b.store.SetMeta(ctx, metaDashItems+guild, is); err != nil {
 		log.Printf("mod dashboard items in %s: %v", guild, err)
