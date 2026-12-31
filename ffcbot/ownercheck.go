@@ -134,7 +134,7 @@ func OwnerCheckLine(o OwnerCheck) string {
 	case "connected":
 		old := ""
 		if o.PresentedOld {
-			old = "; its save asked for the typed friend code's profile"
+			old = "; its save asked for the friend code they typed"
 		}
 		return iconPrefix("ui_online") + fmt.Sprintf("check for %s: proof weak (their console only connected, %s%s)", who,
 			plural(o.LoginCount, "time", "times"), old)
@@ -171,14 +171,14 @@ func RestoreCheckPublicText(ref int64, player string, st OwnerCheckStart) string
 func RestoreCheckStatusText(ref int64, player string, st OwnerCheckStart, o OwnerCheck) string {
 	switch o.State {
 	case "verified":
-		return iconPrefix("ui_check") + fmt.Sprintf("%s: the code for restore %s was added in the game. A mod takes it from here.", mention(player), refText(ref))
+		return iconPrefix("ui_check") + fmt.Sprintf("%s: the code for request %s was added in the game. A mod takes it from here.", mention(player), refText(ref))
 	case "connected":
 		return RestoreCheckPublicText(ref, player, st) + "\n" + iconPrefix("ui_online") + "Your console connected. If you can, add the code too and go online again " +
 			"(a stronger check). A mod takes it from here."
 	case "pending":
 		return RestoreCheckPublicText(ref, player, st)
 	}
-	return iconPrefix("ui_timer") + fmt.Sprintf("%s: the check for restore %s ended without seeing your console. Ask the mod for a new one.", mention(player), refText(ref))
+	return iconPrefix("ui_timer") + fmt.Sprintf("%s: the check for request %s ended without seeing your console. Ask the mod for a new one.", mention(player), refText(ref))
 }
 
 // restoreCheck: /restore check (the mod gate is the caller's).
@@ -186,7 +186,7 @@ func (b *Bot) restoreCheck(i *discordgo.InteractionCreate, ref int64, opts []*di
 	pid := optInt(opts, "profile")
 	playerID := optUserID(opts, "player")
 	if pid <= 0 || pid > 0xFFFFFFFF || playerID == "" {
-		b.replyEphemeral(i, "Check needs `profile:` (the candidate's profile id from `/mod restore list`) and `player:` (who asked). "+
+		b.replyEphemeral(i, "Pick the save in `profile:` (`/mod restore list` shows them) and who asked in `player:`. "+
 			"Run it in a channel the player can see: the steps are posted there.")
 		return
 	}
@@ -216,7 +216,7 @@ func (b *Bot) restoreCheck(i *discordgo.InteractionCreate, ref int64, opts []*di
 		return
 	}
 	log.Printf("mod %s started ownership check %d for restore review %s", mod, st.CheckID, refText(ref))
-	b.modAct(ctx, true, ModAction{Mod: mod, Kind: ActRestore, Target: refText(ref), A: playerID}, fmt.Sprintf("%s started an ownership check for restore review `%s` (player %s).", mention(mod), refText(ref), mention(playerID)))
+	b.modAct(ctx, true, ModAction{Mod: mod, Kind: ActRestore, Target: refText(ref), A: playerID}, fmt.Sprintf("%s asked %s to prove that a save is theirs (restore request `%s`).", mention(mod), mention(playerID), refText(ref)))
 	b.editReply(i, fmt.Sprintf("Posted the steps for %s here (10 minutes). The post updates itself; `/mod restore list` shows the result.\n"+
 		"-# A check shows which console the player controls, not who owns the old friend code.", mention(playerID)))
 	channel, msgID := i.ChannelID, msg.ID
@@ -261,7 +261,7 @@ func restoreCheckSummary(cs []OwnerCheck, ref int64, pid uint32, offered bool) s
 	}
 	mine := checksFor(cs, refText(ref), pid)
 	if len(mine) == 0 {
-		return "\nNot proved yet: `/mod restore check` lets the player prove this save is theirs."
+		return "\nNot proved yet: `/mod restore check` lets the player prove that this save is theirs."
 	}
 	return "\nProof: " + PlainCheckLine(mine[0])
 }

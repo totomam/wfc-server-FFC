@@ -146,6 +146,26 @@ func (s *Store) ClaimRestoreDecision(ctx context.Context, ref int64, kind, actio
 	return d, false, err
 }
 
+// RestoresToUndo: the newest n requests whose friend code was given back and not taken back since.
+func (s *Store) RestoresToUndo(ctx context.Context, n int) ([]RestoreDecision, error) {
+	rows, err := s.pool.Query(ctx, `SELECT ref, kind, action, mod_id, guild_id, at FROM restore_decisions d
+		WHERE kind = $1 AND action = 'resolve' AND NOT EXISTS (SELECT 1 FROM restore_decisions u WHERE u.ref = d.ref AND u.kind = $2)
+		ORDER BY at DESC, ref DESC LIMIT $3`, RestoreKindClose, RestoreKindUndo, n)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []RestoreDecision
+	for rows.Next() {
+		var d RestoreDecision
+		if err := rows.Scan(&d.Ref, &d.Kind, &d.Action, &d.ModID, &d.GuildID, &d.At); err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
 // ReleaseRestoreDecision drops a claim whose game-server call failed (nothing was decided).
 func (s *Store) ReleaseRestoreDecision(ctx context.Context, ref int64, kind, mod string) error {
 	_, err := s.pool.Exec(ctx, `DELETE FROM restore_decisions WHERE ref = $1 AND kind = $2 AND mod_id = $3`, ref, kind, mod)

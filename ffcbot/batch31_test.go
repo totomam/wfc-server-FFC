@@ -296,7 +296,8 @@ func TestBatch31DroppedErrorsLogged(t *testing.T) {
 	fs.answers["/api/ffc/bot/results"] = answer(500, `{"error":"database_error"}`)
 	m := &Match{ID: 77, A: "1", B: "2", APID: 11, BPID: 12, StartedAt: time.Now().Add(-time.Hour), EndedAt: time.Now()}
 	m.Report = Report{EndedAt: m.EndedAt, State: StatePending}
-	b.applyModded(context.Background(), m)
+	rs, err := b.moddedResults(context.Background(), m)
+	b.applyModdedResults(context.Background(), m, rs, err)
 	if s := b.moddedSuggestion(m); s != "" {
 		t.Fatal(s)
 	}

@@ -108,7 +108,7 @@ func TestBatch36ResultCard(t *testing.T) {
 	m.Rated, m.TID, m.TRated = false, 3, false
 	m.Report.Outcome, m.Report.FinalBy, m.Report.FinalAt = sc(2, 0, 0), FinalByModded, t0
 	if _, card = BattlePost(m, "Nate", "Tyra"); card.Title != "Tournament" || !strings.Contains(card.Description, "Tournament set: no rating change.") ||
-		!strings.Contains(card.Description, "Select **Score is wrong** by") {
+		!strings.Contains(card.Description, "Select **That's wrong** by") {
 		t.Fatal(card.Title, card.Description)
 	}
 	// Batch 55 (U20): no mentions inside the card (a name that isn't known falls back to the mention).
@@ -158,7 +158,7 @@ func TestBatch36RestoreConfirmExpires(t *testing.T) {
 	old := restoreConfirmID("resolve", 12, 1900000001, testMod, time.Now().Add(-restoreConfirmTTL-time.Minute))
 	for _, id := range []string{old, "rrv:resolve:12:1900000001:" + testMod} {
 		b.onInteraction(b.s, button(testMain, mod, id))
-		if out := sentText(fd.take()); !strings.Contains(out, "This confirm has expired: nothing changed.") {
+		if out := sentText(fd.take()); !strings.Contains(out, "This question has expired: nothing changed.") {
 			t.Fatal(id, out)
 		}
 		if reqs := fs.take(); len(reqs) != 0 {
@@ -177,8 +177,8 @@ func TestBatch36LinkStepsScamWarning(t *testing.T) {
 	for _, announce := range []bool{true, false} {
 		s := LinkStepsText(main, "Nate", "999100000123", announce)
 		// Batch 53 (wording audit W4): 5 lines; the warning stays.
-		if !strings.Contains(s, "\n-# Only add a code `/link` gave you, never one someone sends you.") ||
-			strings.Count(s, "\n")+1 != 5 || len([]rune(s)) > 600 || !strings.Contains(s, HelpRef(HelpBattles)) || !strings.Contains(s, "Too late? Run `/link` again.") {
+		if !strings.Contains(s, "\n-# Never add a link code someone else sends you: it would link your game to them.") ||
+			strings.Count(s, "\n")+1 != 5 || len([]rune(s)) > 600 || !strings.Contains(s, HelpRef(HelpBattles)) || !strings.Contains(s, "Too late? Select **New code**.") {
 			t.Fatalf("%d lines, %d chars:\n%s", strings.Count(s, "\n")+1, len([]rune(s)), s)
 		}
 	}

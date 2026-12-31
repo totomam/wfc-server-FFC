@@ -17,7 +17,8 @@ func withoutCheckReads(reqs []string) []string {
 	var out []string
 	for _, r := range reqs {
 		// Batch 54: the own-restore check reads the mod's profiles too.
-		if !strings.HasPrefix(r, "GET /api/ffc/bot/owner_checks") && !strings.HasPrefix(r, "GET /api/ffc/bot/profiles") {
+		if !strings.HasPrefix(r, "GET /api/ffc/bot/owner_checks") && !strings.HasPrefix(r, "GET /api/ffc/bot/profiles") &&
+			!strings.HasPrefix(r, "GET /api/ffc/bot/restore_reviews") { // the prompt's reason (restoreReason)
 			out = append(out, r)
 		}
 	}
@@ -75,7 +76,7 @@ func TestRestoreCheck(t *testing.T) {
 	fd.take()
 	// Missing player.
 	check(mod, testMain, intOpt("profile", 1900000001))
-	if out := sentText(fd.take()); !strings.Contains(out, "needs `profile:`") {
+	if out := sentText(fd.take()); !strings.Contains(out, "Pick the save in `profile:`") {
 		t.Fatal(out)
 	}
 
@@ -122,7 +123,7 @@ func TestRestoreCheck(t *testing.T) {
 	// Server refusals map to the restore texts.
 	fs.answers["/api/ffc/bot/owner_check/start"] = answer(409, `{"error":"not_a_candidate"}`)
 	check(mod, testMain, intOpt("profile", 5), userOpt("player", "111"))
-	if out := sentText(fd.take()); !strings.Contains(out, "isn't one of R-12's candidates") {
+	if out := sentText(fd.take()); !strings.Contains(out, "isn't one of R-12's saves") {
 		t.Fatal(out)
 	}
 	fs.answers["/api/ffc/bot/owner_check/start"] = answer(409, `{"error":"too_many_checks"}`)
@@ -167,7 +168,7 @@ func TestRestoreReviewsShowChecks(t *testing.T) {
 	calls := fd.take()
 	checkPrivate(t, calls)
 	out := sentText(calls)
-	for _, want := range []string{"added the check code", "their console only connected, 2 times", "typed friend code's profile", "expired: nothing seen"} {
+	for _, want := range []string{"added the check code", "their console only connected, 2 times", "asked for the friend code they typed", "expired: nothing seen"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("list lacks %q: %s", want, out)
 		}

@@ -351,7 +351,7 @@ func TestBatch21RestoreFirstWinsPostgres(t *testing.T) {
 	if reqs := fs.take(); len(reqs) != 0 {
 		t.Fatal("the second decision reached the game server:", reqs)
 	}
-	if out := g.out21(); !strings.Contains(out, "Already decided by <@"+testMod+"> in **Offshoot**: R-12 was resolved") {
+	if out := g.out21(); !strings.Contains(out, "Already decided by <@"+testMod+"> in **Offshoot**: R-12 was given back") {
 		t.Fatal(out)
 	}
 	// A refused call releases the claim: the next mod can try.

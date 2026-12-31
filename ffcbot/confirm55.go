@@ -30,7 +30,7 @@ import (
 //	x17:cp:<a>:<b>:<mod>              "Cancel their recent matches" after /mod rating same-person (opens the cancel-pair preview)
 
 // ChangedMeanwhileText: a confirm whose subject changed after the prompt was shown.
-const ChangedMeanwhileText = "Someone changed that just now, so nothing happened. Run the command again."
+const ChangedMeanwhileText = "Someone changed that just now, so nothing happened. Open it again."
 
 // NotYourButtonText: a confirm pressed by someone else than who asked.
 const NotYourButtonText = "That button isn't yours."
@@ -235,7 +235,7 @@ func (b *Bot) settleConfirmed(i *discordgo.InteractionCreate, g *GuildConfig, id
 	}
 	ctx, cancel := b.ctx()
 	defer cancel()
-	b.editComponentMessage(i, ModQueueText(m), b.matchPostRow(ctx, m.ID, g.GuildID))
+	b.editComponentMessage(i, ModQueueText(m)+"\n"+UndoHint, b.matchPostRow(ctx, m.ID, g.GuildID))
 }
 
 // settleDispute decides disputed match id with pick for mod, acting in g (batch 21: the first decision wins in the

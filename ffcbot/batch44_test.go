@@ -100,7 +100,7 @@ func TestBatch44Prefill(t *testing.T) {
 		t.Fatal("tournament set")
 	}
 	none := &Match{ID: 13}
-	if text, comps := ResultPicker(none); !strings.Contains(text, "\nTier: none (pick one below if you played a tier)\n") ||
+	if text, comps := ResultPicker(none); !strings.Contains(text, "\nTier: none yet (the teams set it; no teams seen? Pick one below)\n") ||
 		comps[0].(discordgo.ActionsRow).Components[3].(discordgo.Button).CustomID != "ux:q:13:dnf:none" {
 		t.Fatal(text)
 	}
@@ -207,7 +207,7 @@ func TestBatch44TierMismatchDecide(t *testing.T) {
 	}
 	d := DashData{Disputes: []*Match{m}, Names: map[string]string{"1": "Nate", "2": "Tyra"}, Now: t0}
 	secs := dashSections(d)
-	if len(secs) != 1 || !strings.HasPrefix(secs[0].items[0].line, "Nate and Tyra reported different tiers") {
+	if len(secs) != 1 || !strings.HasPrefix(secs[0].items[0].line, "Nate and Tyra gave different tiers") {
 		t.Fatal(secs)
 	}
 	if DisagreeWhat(tc(3, 1, 0, "A"), tc(2, 1, 0, "B")) != "different scores and tiers" || DisagreeWhat(sc(3, 1, 0), sc(1, 3, 0)) != "different scores" ||
@@ -561,7 +561,7 @@ func TestBatch44FixScoreTier(t *testing.T) {
 
 func TestBatch44TextAndExport(t *testing.T) {
 	g := &GuildConfig{GuildID: "1"}
-	if h := HelpTopic(g, HelpRating); strings.Contains(strings.ToLower(h), "more battle wins") || !strings.Contains(h, "The teams set the tier (or you do). Each has its own leaderboard (`/leaderboard tier:A`).") || strings.Contains(h, "Combined counts") {
+	if h := HelpTopic(g, HelpRating); strings.Contains(strings.ToLower(h), "more battle wins") || !strings.Contains(h, "The teams you use set a match's tier") || strings.Contains(h, "Combined counts") {
 		t.Fatal(h)
 	}
 	if _, d, _ := HowToModAnswer("fix", ""); !strings.Contains(d, "Wrong tier: pick the tier, then the same winner.") { // batch 50; batch 58 (M24): the who-won card
@@ -584,7 +584,7 @@ func TestBatch44TextAndExport(t *testing.T) {
 	}
 	tr := ExportTierCSV(map[string]*PlayerRating{"1": {DiscordID: "1", Tiers: map[string]*PlayerRating{
 		"B": {Rating: 990, Rated: 1, Losses: 1}, "S+": {Rating: 1020.4, Rated: 1, Wins: 1, Opponents: 1}}}})
-	if got := strings.TrimSpace(string(tr)); got != "discord_id,tier,rating,rated_sessions,wins,losses,draws,opponents,last_rated_at\n1,S+,1020,1,1,0,0,1,\n1,B,990,1,0,1,0,0," {
+	if got := strings.TrimSpace(string(tr)); got != "discord_id,tier,rating,rated_matches,wins,losses,draws,opponents,last_rated_at\n1,S+,1020,1,1,0,0,1,\n1,B,990,1,0,1,0,0," {
 		t.Fatal(got)
 	}
 }

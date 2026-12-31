@@ -402,14 +402,14 @@ func ChallengeRefusedText(name string) string {
 	return "You can't challenge **" + escapeName(name) + "** right now. Players take challenges while they're on the Looking for a battle board or have battle pings on."
 }
 
-// LFBStayButtons: [30 min] [1 hour] [2 hours] after joining the board (P9); the current stay is greyed out.
+// LFBStayButtons: [30 min] [1 hour] [2 hours] [Stop looking] after joining the board (P9); the current stay is greyed out.
 func LFBStayButtons(user string, current int) []discordgo.MessageComponent {
 	var row []discordgo.MessageComponent
 	for _, m := range LFBStays {
 		row = append(row, discordgo.Button{Label: stayLabel(m), Style: discordgo.SecondaryButton, Disabled: m == current,
 			CustomID: fmt.Sprintf("%sst:%s:%d", b60Prefix, user, m)})
 	}
-	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: row}}
+	return append(buttonRow(row...), buttonRow(discordgo.Button{Label: "Stop looking", Style: discordgo.SecondaryButton, CustomID: lfbPrefix + "off:here"})...)
 }
 
 func stayLabel(m int) string {
@@ -431,7 +431,7 @@ func stayWords(m int) string {
 
 // LFBStayText: the answer after a stay was picked.
 func LFBStayText(minutes int, until time.Time) string {
-	return iconPrefix("ui_check") + fmt.Sprintf("You're on the board for %s, until %s.\nDone early? Select **Stop looking**. Your next battle also takes you off.",
+	return iconPrefix("ui_check") + fmt.Sprintf("You're on the board for %s, until %s.\nDone early? Select **Stop looking**. A battle with another linked player also takes you off.",
 		stayWords(minutes), ts(until, "t"))
 }
 
@@ -500,6 +500,12 @@ func (b *Bot) lfbView(ctx context.Context, g *GuildConfig, es []LFBEntry, online
 		if k < lfbMaxShown {
 			names[e.DiscordID] = b.displayName(g.GuildID, e.DiscordID)
 			ids = append(ids, e.DiscordID)
+		}
+	}
+	if b.cfg().RatingModes && b.store != nil {
+		es = append([]LFBEntry(nil), es...) // the caller shows the same list in every server
+		for k := range es[:min(len(es), lfbMaxShown)] {
+			es[k].Ranked = b.isRanked(ctx, es[k].DiscordID)
 		}
 	}
 	busy := ""
@@ -664,6 +670,25 @@ type challengePlace struct {
 	guild, channel string
 }
 
+// linkFirstChallenge: challengeCheck's answer to a challenger without a linked game (refusalButtons adds the button).
+var linkFirstChallenge = LinkFirstText("challenge someone")
+
+func refusalButtons(why string) []discordgo.MessageComponent {
+	if why == linkFirstChallenge {
+		return linkFirstButtons()
+	}
+	return nil
+}
+
+// challengeCard is ChallengeCard with, while the modes are on, when the match counts.
+func (b *Bot) challengeCard(from, to, toName, tier string) (string, []discordgo.MessageComponent) {
+	text, comps := ChallengeCard(from, to, toName, tier)
+	if b.cfg().RatingModes {
+		text += " It's rated only if you're both **Ranked**."
+	}
+	return text, comps
+}
+
 // challengeCheck: whether from may challenge to now (every rule but the timing limits); the refusal otherwise.
 func (b *Bot) challengeCheck(ctx context.Context, g *GuildConfig, from, to string) (challengePlace, string) {
 	toName := b.displayName(g.GuildID, to)
@@ -682,7 +707,7 @@ func (b *Bot) challengeCheck(ctx context.Context, g *GuildConfig, from, to strin
 		return challengePlace{}, "The game server didn't answer. Try again in a minute."
 	}
 	if len(mine) == 0 {
-		return challengePlace{}, "Link your game first (" + linkWhere(g) + "), then challenge someone."
+		return challengePlace{}, linkFirstChallenge
 	}
 	if banned[to] {
 		return challengePlace{}, ChallengeRefusedText(toName)
@@ -780,7 +805,7 @@ func (b *Bot) onChallengeOpen(i *discordgo.InteractionCreate, g *GuildConfig, to
 	defer cancel()
 	b.challengeTick(ctx)
 	if _, why := b.challengeCheck(ctx, g, from, to); why != "" {
-		b.editReplyComps(i, why, nil)
+		b.editReplyComps(i, why, refusalButtons(why))
 		return
 	}
 	if l, err := b.store.ChallengeLimitsFor(ctx, from, to, b.now()); err == nil {
@@ -789,7 +814,7 @@ func (b *Bot) onChallengeOpen(i *discordgo.InteractionCreate, g *GuildConfig, to
 			return
 		}
 	}
-	text, comps := ChallengeCard(from, to, b.displayName(g.GuildID, to), "")
+	text, comps := b.challengeCard(from, to, b.displayName(g.GuildID, to), "")
 	b.editReplyComps(i, text, comps)
 }
 
@@ -817,7 +842,7 @@ func (b *Bot) onChallengeSend(i *discordgo.InteractionCreate, g *GuildConfig, pa
 	b.challengeTick(ctx)
 	place, why := b.challengeCheck(ctx, g, from, to)
 	if why != "" {
-		b.editReplyComps(i, why, nil)
+		b.editReplyComps(i, why, refusalButtons(why))
 		return
 	}
 	toName := b.displayName(g.GuildID, to)
@@ -1035,7 +1060,7 @@ func (b *Bot) onB60Component(i *discordgo.InteractionCreate, g *GuildConfig, id 
 	case "st": // P9: x60:st:<player>:<minutes>
 		b.onLFBStay(i, args)
 	case "cp": // P46: [Challenge someone]: the member pick, privately
-		_ = b.respondPrivate(i, &discordgo.InteractionResponseData{Content: "Who do you want to challenge? Pick a member.",
+		_ = b.respondPrivate(i, &discordgo.InteractionResponseData{Content: "Who do you want to challenge? Pick a player who is on the Looking for a battle board or has battle pings on.",
 			Components: ChallengePickRow(user)})
 	case "cu": // the member pick: x60:cu:<player>
 		if len(parts) != 1 || parts[0] != user {
@@ -1079,7 +1104,7 @@ func (b *Bot) onB60Component(i *discordgo.InteractionCreate, g *GuildConfig, id 
 			b.replyEphemeral(i, StaleButtonText)
 			return
 		}
-		text, comps := ChallengeCard(parts[0], parts[1], b.displayName(g.GuildID, parts[1]), tier)
+		text, comps := b.challengeCard(parts[0], parts[1], b.displayName(g.GuildID, parts[1]), tier)
 		_ = b.respondPrivate(i, &discordgo.InteractionResponseData{Content: text, Components: comps})
 	case "cs":
 		b.onChallengeSend(i, g, parts)

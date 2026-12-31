@@ -38,11 +38,11 @@ func TestBatch25Blitzigon(t *testing.T) {
 		t.Fatal(az, own, d.RangeName, d.Crit)
 	}
 	e := VivoStatsEmbed(d, v, VivoState{Page: "stats", Row: 159, Rank: 20, Fossil: "gold"}, &VivoTier{Name: "Blitzigon", Tier: "B"}, nil)
-	want := "**B** tier · Air · Mid-Range / Large\n" +
+	want := "**B** tier · Air · Mid-Range / Large\n-# Tiers go from S+ (strongest) to F, set by the mods.\n" +
 		"**Rank 20** · Gold fossil · cleaning score 100\n" +
 		"LP **540** (440 + 100)\nAtk **86** (81 + 5)\nDef **41** (36 + 5)\nAcc **38** (33 + 5)\nSpd **12** (7 + 5)\nCrit chance **20%**\n" +
 		"**Support effects: Own AZ**\nAtk ↑20%\nDef ↓10%\nAcc ↑80%\nSpd ↓40%\n" +
-		"**Team groups:** 2, 6, 7, 8, 15, 17, 25, 26, 29"
+		"**Team groups:** 2, 6, 7, 8, 15, 17, 25, 26, 29" + teamGroupsHint
 	if e.Title != "#121 Blitzigon" || e.Description != want || e.Thumbnail.URL != "attachment://medal.png" || e.Footer.Text != vivoCredit {
 		t.Fatalf("%q\n%s", e.Title, e.Description)
 	}
@@ -78,7 +78,7 @@ func TestBatch25Blitzigon(t *testing.T) {
 	// T-Rex: four silver fossils, silver arms by default; the long name in the title.
 	d, v, _ = VivoByName("Tyrannosaurus")
 	e = VivoStatsEmbed(d, v, VivoState{Page: "stats", Row: 1, Rank: 20, Fossil: d.DefaultFossil}, nil, nil)
-	if e.Title != "#1 T-Rex (Tyrannosaurus)" || !strings.Contains(e.Description, "Not on the tier list · Fire · Close-Range / Large\n**Rank 20** · Silver fossil (arms≈) · cleaning score 100\nLP **620** (600 + 20)\nAtk **109** (99 + 10)\nDef **50**\n") {
+	if e.Title != "#1 T-Rex (Tyrannosaurus)" || !strings.Contains(e.Description, "Not on the tier list · Fire · Close-Range / Large\n**Rank 20** · Silver fossil (arms) · cleaning score 100\nLP **620** (600 + 20)\nAtk **109** (99 + 10)\nDef **50**\n") {
 		t.Fatal(e.Description)
 	}
 }
@@ -311,8 +311,8 @@ func TestBatch25Selects(t *testing.T) {
 	b.onInteraction(b.s, button(testMain, member("5"), "vivo:more:159:20:gold"))
 	out = sentText(fd.take())
 	for _, w := range []string{`"name":"Ability","value":"None"`, `"name":"Super evolution","value":"from Chasmo (gold fossil)"`,
-		`"name":"Growth","value":"Atk steady · Def early · Acc steady · Spd early"`, `"name":"Era · Diet · Length","value":"No time period · Herbivore · 46 ft."`,
-		`"name":"Found at","value":"Super revive"`, `"name":"Dex","value":"Blitzigon is a super evolver`} {
+		`"name":"Growth","value":"Atk steady · Def early · Acc steady · Spd early"`, `"name":"Diet · Length","value":"Herbivore · 46 ft."`,
+		`"name":"How to get","value":"Super revive"`, `"name":"Dex","value":"Blitzigon is a super evolver`} {
 		if !strings.Contains(out, w) {
 			t.Fatal(w, out)
 		}
@@ -580,7 +580,7 @@ func TestBatch26Pages(t *testing.T) {
 					}
 					vivoEmbedLimits(t, v.Short+" "+page, e)
 					if page != "stats" {
-						if e.Description != "" || e.Image != nil || len(e.Fields) == 0 || e.Thumbnail.URL != "attachment://medal.png" {
+						if e.Description != "" && (page != "skills" || !strings.HasPrefix(e.Description, "-# More skills at rank ")) || e.Image != nil || len(e.Fields) == 0 || e.Thumbnail.URL != "attachment://medal.png" {
 							t.Fatal(v.Short, page, e.Description, e.Image)
 						}
 						for _, f := range e.Fields {
@@ -614,7 +614,7 @@ func TestBatch26Pages(t *testing.T) {
 		t.Fatal(fossilShort("silver_arms"))
 	}
 	// Plain words for the game's skill text.
-	for in, want := range map[string]string{"Recover using ally LP": "heals from ally LP", "Scare: 40% (team)": "Scare 40%",
+	for in, want := range map[string]string{"Recover using ally LP": "takes LP from allies to heal itself", "Scare: 40% (team)": "Scare 40%",
 		"Poison: 30% Rotate: 80%": "Poison 30% · Rotate 80%", "Steal 100 FP: 50%": "steals 100 FP (50%)", "Evasion rate: 30%": "Quicken: evasion 30%",
 		"Counter: 50%": "Counter: 50%", "Attack AZ and SZ simultaneously": ""} {
 		if got := skillEffectText(VivoSkill{DescriptionPlain: in}); got != want {
@@ -805,7 +805,7 @@ func TestBatch26SkillPower(t *testing.T) {
 	}
 	b.onInteraction(b.s, button(testMain, member("5"), stats))
 	out = sentText(fd.take())
-	if !strings.Contains(out, "**Rank 5** · Silver fossil (legs≈)") || !strings.Contains(out, `"custom_id":"vivo:skills:1:5:silver_legs"`) ||
+	if !strings.Contains(out, "**Rank 5** · Silver fossil (legs)") || !strings.Contains(out, `"custom_id":"vivo:skills:1:5:silver_legs"`) ||
 		!strings.Contains(out, `"custom_id":"vivo:rank:1:5:silver_legs"`) {
 		t.Fatal(out)
 	}
@@ -884,7 +884,7 @@ func TestBatch26TeamSkills(t *testing.T) {
 		t.Fatal(TeamShownPower(100, 0, 2), TeamShownPower(100, 0, 1))
 	}
 	if d, v, _ := VivoByName("T-Rex"); !strings.HasSuffix(VivoStatsEmbed(d, v, VivoState{Page: "stats", Row: 1, Rank: 20, Fossil: "silver_arms"}, nil, nil).Description,
-		"\n**Team groups:** 1, 6") {
+		"\n**Team groups:** 1, 6"+teamGroupsHint) {
 		t.Fatal("T-Rex groups")
 	}
 	// The groups match the decomp's team_groups.tsv for every dex row; names never shown.
@@ -911,7 +911,7 @@ func TestBatch26TeamSkills(t *testing.T) {
 		// On the stats card, as numbers only; no line for a vivosaur in no group.
 		card := VivoStatsEmbed(d, v, VivoState{Page: "stats", Row: v.Row, Rank: 20, Fossil: d.DefaultFossil}, nil, nil).Description
 		if line := "\n**Team groups:** " + want[v.Row]; want[v.Row] == "" && strings.Contains(card, "Team groups") ||
-			want[v.Row] != "" && !strings.HasSuffix(card, line) {
+			want[v.Row] != "" && !strings.HasSuffix(card, line+teamGroupsHint) {
 			t.Fatalf("row %d: %q", v.Row, card)
 		}
 		if d.TeamSkill == nil {

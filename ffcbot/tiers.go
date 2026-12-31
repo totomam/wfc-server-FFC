@@ -34,7 +34,7 @@ func TierFor(tiers []Tier, p *PlayerRating, r RatingRules) int {
 }
 
 var tierSettingOption = &discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionString, Name: "rank_role",
-	Description: "A rank role for your rating (Bronze, Silver, Gold…) in servers that use them",
+	Description: "A role for your rating (Bronze, Silver, Gold…), only in servers that use them",
 	Choices:     []*discordgo.ApplicationCommandOptionChoice{{Name: "on", Value: "on"}, {Name: "off", Value: "off"}}}
 
 // saveRankRole: the /settings rank_role option, saved when given (batch 56: the answer is the settings card).
@@ -46,7 +46,7 @@ func (b *Bot) saveRankRole(ctx context.Context, user string, opts []*discordgo.A
 	}
 	if err := b.store.SetTierOptIn(ctx, user, v == "on"); err != nil {
 		log.Printf("tier opt-in: %v", err)
-		return false, "Couldn't save your rank role. Try again."
+		return false, "Couldn't save your rating role. Try again."
 	}
 	b.goTiers() // the role follows within seconds (and at every check)
 	return true, ""
@@ -164,8 +164,8 @@ func (b *Bot) ensureTierRoles(ctx context.Context, guildID string, tiers []Tier)
 			out[k] = id
 			continue
 		}
-		hoist, mentionable := false, false
-		r, err := b.s.GuildRoleCreate(guildID, &discordgo.RoleParams{Name: t.Name, Hoist: &hoist, Mentionable: &mentionable})
+		hoist, mentionable, none := false, false, int64(0) // none: else Discord copies those of @everyone
+		r, err := b.s.GuildRoleCreate(guildID, &discordgo.RoleParams{Name: t.Name, Hoist: &hoist, Mentionable: &mentionable, Permissions: &none})
 		if err != nil {
 			return nil, err
 		}

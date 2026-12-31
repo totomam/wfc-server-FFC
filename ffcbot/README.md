@@ -4,11 +4,14 @@ Separate Go module (own `go.mod`, so the game server never links discordgo). It 
 through the loopback bot API (`/api/ffc/bot/*`, FFC.md "Discord bot data") and keeps its state in its own Postgres
 database. No privileged gateway intents; it cannot read chat.
 
-## Now (batch 177); everything below is the history, oldest first
+## Now (batch 197); everything below is the history, oldest first
 - **Players**: `/link`, `/settings` (unlink, Ranked or Casual, delete my data), `/profile`, `/code`, `/leaderboard`, `/tournament`,
   `/help` and the buttons on the bot's posts. There is no `/unlink` or `/forget-me` command any more.
 - **Replay videos** (batch 178, `video.go`; only with `"replay_videos": true` in ffcbot.json, after a restart): `/video` lists the player's
   last battles and gives a link where the video of one appears. The game server has its own switch, the queue and the limits (FFC.md).
+- **Levels**: 6 (`MaxRank`, `rank_xp`), roles "FFC Level 1" to "FFC Level 6" that servers may rename.
+- Everybody starts as **Casual**. With `rating_modes` on, only matches of two **Ranked** players (and tournament sets) are posted.
+- **Connection help** is under `/help`: there is no `/dns` or `/error` command (batch 29), whatever the history below says.
 - **Mods** (the server's mod role, or Administrator): everything under `/mod`, also in the parts below that say "head mods" or
   "owner": transfers, unlinking, entering and correcting matches, restores, error texts, this server's channels. A mod never decides
   their own match, pair or tournament set, and can't unlink their own banned game.
@@ -62,15 +65,15 @@ database. No privileged gateway intents; it cannot read chat.
   or loss (batch 16, owner 2026-12-12: "give everyone the same amount"; was win 100, draw 30, loss 10. Sessions over a daily cap, voided, expired or didn't
   finish give none, so match XP has the same daily limits as rating, and a void takes it back). Levels by season XP
   (config `rank_xp`, one table so it can be retuned after real data; default `DefaultRankXP` in ranks.go): Level 1 = 0
-  (every linked player), 2 = 300, 3 = 1,500, 4 = 6,000, 5 = 21,500 (five levels since batch 195; ten before, with the same top). Basis
+  (every linked player), 2 = 300, 3 = 1,000, 4 = 3,000, 5 = 8,000, 6 = 21,500 (six levels since batch 196; ten before batch 195, with the same top). Basis
   (owner 2026-12-07) of the top level: "2 hours a day, every day, for the whole season" at the old match XP (≈ 237 XP a day x ~91 days
   ≈ 21,600 XP; with the match XP of batch 16 the same day is 222 XP, ≈ 20,200 a season, just short of it). They get
   retuned after Season 1. XP is recomputed from the stored sessions every time, so the new values apply to the whole
   current season at once (past seasons' saved final levels don't change). Roles
-  "FFC Level 1" .. "FFC Level 5" are created under the bot's role, ordered so Level 5 is highest; each linked member
+  "FFC Level 1" .. "FFC Level 6" are created under the bot's role, ordered so Level 6 is highest; each linked member
   holds exactly their current level's role (checked every 15 min). Servers can rename the roles: the bot
   knows them by their stored id and leaves the name (batch 195; only its own old "FFC Rank N" becomes "FFC Level N"). The bot's
-  messages still say "Level N". The bot only ever deletes roles of the first level system, and since batch 195 those of levels 6-10 it made itself
+  messages still say "Level N". The bot only ever deletes roles of the first level system, and since batch 195 those of the old levels (7-10) it made itself
   (still called "FFC Level N" and without staff permissions), by their stored id, never by name. (Batch 17a's themed level names and the `level_names` key were removed
   again, owner 2026-12-12.)
 - Seasons: quarters starting Jan 1, Apr 1, Jul 1, Oct 1 at the server day's reset (06:00 America/New_York),
@@ -1456,3 +1459,13 @@ The game is DSi-enhanced, so a DSi or 3DS can use WPA/WPA2 Wi-Fi; only a DS or D
 DSi = Advanced Setup, Connection 4, 5 or 6 (1-3 only do open or WEP); 3DS = Connection Settings (the big button), not Nintendo DS
 Connections. 003-xxxx = the 3DS's own connection test: recheck the DNS there. 52xxx and 53xxx point to the DNS. Error rows nobody
 edited move to the new text at the first use after an update (`UpdateWiFiTexts`). The server's `/ffc/errors` and `/ffc/crossplay` say the same.
+
+## Batch 197: texts checked against the code
+- Panel and `/help`: connect once, link, battle; what Casual and Ranked mean; the score the game server saw instead of "report who won".
+- `/help` Rating shows the configured limits. How to mod: the common situations first, what the roles mean.
+- **Error texts**: `UpdateErrorTexts` gives every row of `error_codes` without an editor the built-in title, text, DNS flag and source at
+  the first use after a start. A changed text in `errorcodes.go` needs nothing else. Rows a mod edited stay.
+- `/vivo`: what a tier and the team groups mean, the ranks of later skills. The name list also finds "trex".
+- `/vivo` buttons and menus: the person who used the command turns the public card itself; anybody else gets a private copy that turns in place.
+- Deleting your data takes the Battle pings role too. The transfer prompt has **Don't move it**.
+- `/admin export`: `ffc-matches.csv` (was `ffc-sessions.csv`), columns `match` and `rated_matches`.

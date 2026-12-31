@@ -56,12 +56,13 @@ func TestB172Post(t *testing.T) {
 		t.Error(s)
 	}
 	// No score to confirm: the post is as it always was.
-	if a, b := BattleText(saw172("3-2-0-1-0-0")), BattleText(saw172("")); a != b || !strings.Contains(a, "who won more battles?") {
-		t.Error(a)
+	if a, b := BattleText(saw172("3-2-0-1-0-0")), BattleText(saw172("")); !strings.Contains(a, "can't tell the whole score. Select **Report score**: who won more battles?") ||
+		!strings.Contains(b, "score shows here by itself, usually by <t:") || !strings.Contains(b, "who won more battles?") {
+		t.Error(a, b)
 	}
 	// One answer with the same score: Agree is the button. With another one: both, each saying whose it is.
 	m.Report.Answer(ClaimA, "s3-2-0", t0)
-	if l := strings.Join(labels172(m), "|"); strings.Contains(l, "Server") || strings.Contains(BattleText(m), "server") {
+	if l := strings.Join(labels172(m), "|"); strings.Contains(l, "Server") || !strings.Contains(BattleText(m), "The game server saw: <@111> 3–2 <@222>") {
 		t.Error(l, BattleText(m))
 	}
 	m = saw172("3-2-0-0-0-0")
@@ -70,9 +71,9 @@ func TestB172Post(t *testing.T) {
 	if btn.Label != "Server's score is right" || btn.CustomID != "rep:7:saws3-2-0/A" || !strings.Contains(BattleText(m), "The game server saw: <@111> 3–2 <@222>") {
 		t.Error(btn, BattleText(m))
 	}
-	// Both answered: nobody is pushed.
+	// Both answered: the score that settles it stays, with its button.
 	m.Report.Answer(ClaimB, "s1-4-0", t0)
-	if l := strings.Join(labels172(m), "|"); strings.Contains(l, "Server") || strings.Contains(BattleText(m), "The game server saw") {
+	if l := strings.Join(labels172(m), "|"); !strings.Contains(l, "Server's score is right") || !strings.Contains(BattleText(m), "The game server saw: <@111> 3–2 <@222>\nScores differ.") {
 		t.Error(l, BattleText(m))
 	}
 	// A tournament set: the same button, no tier, Didn't finish stays.
@@ -105,8 +106,9 @@ func TestB172Card(t *testing.T) {
 		first(comps)[1].(discordgo.Button).Label != "Server's score is right" {
 		t.Error(text, comps)
 	}
-	if text, _ := ResultPickerFor(m, ClaimA, "", "Tyra"); strings.Contains(text, "server") {
-		t.Error("a player who has answered is pushed:", text)
+	if text, comps := ResultPickerFor(m, ClaimA, "", "Tyra"); !strings.HasPrefix(text, "**The game server saw: you won 3–2.**") ||
+		first(comps)[0].(discordgo.Button).CustomID != "ux:q:7:saw:none:s3-2-0" {
+		t.Error("a player who has answered doesn't get the server's score:", text)
 	}
 }
 
@@ -204,22 +206,27 @@ func TestB172KeepsAnswersPostgres(t *testing.T) {
 	if r := state(); r.ClaimA != "s0-3-0" || r.ClaimB != ClaimNone || r.State != StateWaiting {
 		t.Fatalf("changed by the results: %+v", r)
 	}
-	for _, id := range []string{"rep:9003:saws1-0-0", "ux:q:9003:saw:none:s1-0-0"} {
-		b.onInteraction(b.s, button(testMain, member("111"), id))
-		if out := sent17(fd.take()); !strings.Contains(out, SawAnsweredText) || state().ClaimA != "s0-3-0" {
-			t.Fatal(id, out, state())
-		}
-	}
 	for _, id := range []string{"rep:9003:saw", "rep:9003:sawx", "rep:9003:sawdnf", "ux:q:9003:saw:none", "ux:q:9003:saw:none:s9-9-9"} {
 		b.onInteraction(b.s, button(testMain, member("222"), id))
 		if fd.take(); state().ClaimB != ClaimNone {
 			t.Fatal(id, state())
 		}
 	}
-	// The other player confirms the server: the answers differ, so the usual rules go on.
-	b.onInteraction(b.s, button(testMain, member("222"), "rep:9003:saws1-0-0"))
-	if r := state(); r.ClaimB != "s1-0-0" || r.State != StateWaiting || !r.Mismatch() {
-		t.Fatalf("%+v", r)
+	// The press takes the place of the player's own earlier answer; a second one changes nothing.
+	b.onInteraction(b.s, button(testMain, member("111"), "rep:9003:saws1-0-0"))
+	if r := state(); r.ClaimA != "s1-0-0" || r.State != StateWaiting {
+		t.Fatalf("%+v %s", r, sent17(fd.take()))
+	}
+	fd.take()
+	for _, id := range []string{"rep:9003:saws1-0-0", "ux:q:9003:saw:none:s1-0-0"} {
+		b.onInteraction(b.s, button(testMain, member("111"), id))
+		if out := sent17(fd.take()); !strings.Contains(out, SawAnsweredText) || state().ClaimA != "s1-0-0" {
+			t.Fatal(id, out, state())
+		}
+	}
+	b.onInteraction(b.s, button(testMain, member("222"), "rep:9003:score"))
+	if out := sent17(fd.take()); !strings.Contains(out, "The server's guess: you lost") {
+		t.Fatal(out)
 	}
 }
 
@@ -241,10 +248,11 @@ func TestB172SaidWinner(t *testing.T) {
 		m := saw172(c.saw)
 		m.TID = c.tid
 		m.Report.Answer(ClaimA, c.said, t0)
-		if got := strings.Contains(strings.Join(labels172(m), "|"), "Server's score"); got != c.offer || strings.Contains(BattleText(m), "server saw") != c.offer {
+		if got := strings.Contains(strings.Join(labels172(m), "|"), "Server's score"); got != c.offer || !strings.Contains(BattleText(m), "server saw") {
 			t.Errorf("%+v: %v %s", c, got, BattleText(m))
 		}
-		if text, _ := ResultPickerFor(m, ClaimB, "", "Nate"); c.tid == 0 && strings.Contains(text, "server saw") != c.offer {
+		if text, comps := ResultPickerFor(m, ClaimB, "", "Nate"); c.tid == 0 && (!strings.Contains(text, "server saw") ||
+			(len(comps[0].(discordgo.ActionsRow).Components) == 2) != c.offer) {
 			t.Errorf("%+v: %s", c, text)
 		}
 	}

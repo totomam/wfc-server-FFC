@@ -321,7 +321,10 @@ func undoMatchState(m *Match, r Report) string {
 	case StateVoid:
 		return "cancelled"
 	case StateDisputed:
-		return "a score disagreement"
+		if r.DisputedBy != "" {
+			return "a mod decides (a player says the score is wrong)"
+		}
+		return "a mod decides (the players' scores differ)"
 	case StateExpired:
 		return "dropped"
 	}
@@ -732,7 +735,7 @@ func (b *Bot) onB57Component(i *discordgo.InteractionCreate, g *GuildConfig, id 
 	}
 	// want: the number of parts; the last one is the mod who asked (except on public posts: u, mt).
 	want := map[string]int{"u": 2, "uy": 3, "uk": 2, "mt": 1, "lu": 2, "lf": 2, "lm": 2, "lk": 3, "mv": 3, "ms": 3, "gu": 3,
-		"pl": 4, "pr": 5, "bl": 2, "br": 3, "mf": 2, "mfm": 3, "mc": 2, "hp": 2, "hu": 3, "hc": 4, "ml": 2}
+		"pl": 4, "pr": 5, "br": 3, "mf": 2, "mc": 2, "hp": 2, "hu": 3, "hc": 4}
 	n, ok := want[parts[0]]
 	if !ok || len(parts) != n {
 		b.replyEphemeral(i, StaleButtonText)

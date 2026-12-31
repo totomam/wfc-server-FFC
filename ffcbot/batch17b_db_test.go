@@ -582,7 +582,7 @@ func TestRatingTiersPostgres(t *testing.T) {
 			t.Fatal("mentionable tier role", c.Body)
 		}
 	}
-	if len(callsTo(calls, "PUT", "/guilds/"+testMain+"/members/111/roles/tier3")) != 1 || !strings.Contains(sentText(calls), "Rank role: on") {
+	if len(callsTo(calls, "PUT", "/guilds/"+testMain+"/members/111/roles/tier3")) != 1 || !strings.Contains(sentText(calls), "Rating role: on") {
 		t.Fatal(sentText(calls)) // 1120 = Gold (the third)
 	}
 	// Turned off: the role goes; the roles are found again by id (no new ones).

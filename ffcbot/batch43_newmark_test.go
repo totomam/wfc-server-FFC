@@ -23,11 +23,11 @@ func TestBatch43NewMarkFollowsEstablished(t *testing.T) {
 	}
 	r := RatingRules{EstOpponents: 5}
 	for _, n := range []int{0, 4, 5, 9} {
-		if (NewPlayerLine(n, r.EstOpponents) != "") != !r.Established(n) {
+		if (NewPlayerLine(n, r.EstOpponents, 0) != "") != !r.Established(n) {
 			t.Fatal("profile line disagrees with Established at", n)
 		}
 	}
-	if l := NewPlayerLine(3, 5); !strings.HasPrefix(l, "New player: on the leaderboard after rated matches vs 5 different players (3 of 5 so far)") {
+	if l := NewPlayerLine(3, 5, 0); !strings.HasPrefix(l, "New player: on the leaderboard after rated matches vs 5 different players (3 of 5 so far)") {
 		t.Fatal(l)
 	}
 }

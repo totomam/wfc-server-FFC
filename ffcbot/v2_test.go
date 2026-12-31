@@ -11,18 +11,17 @@ import (
 
 // A Bo1 set where the players rematch inside one session (2–1) is decided by the player with more wins.
 func TestBo1SessionWithRematchDecides(t *testing.T) {
-	m := &TMatch{A: "1", B: "2", State: TMPlayable}
-	if !ApplySession(1, m, "1", Score{A: 2, B: 1}) || m.Winner != "1" || m.AWins != 2 || m.BWins != 1 {
-		t.Fatalf("Bo1 2-1 must decide for A: %+v", m)
+	one := func(id int64, a string, sc Score) SetSession { return SetSession{ID: id, A: a, Score: sc} }
+	if aw, bw, w, _, _ := RecomputeSet(1, "1", []SetSession{one(1, "1", Score{A: 2, B: 1})}); w != ClaimA || aw != 2 || bw != 1 {
+		t.Fatalf("Bo1 2-1 must decide for A: %d-%d %q", aw, bw, w)
 	}
-	// Bo3, one session 2–2: an exact tie at Need stays open (flagged to the mods by the bot).
-	m = &TMatch{A: "1", B: "2", State: TMPlayable}
-	if ApplySession(3, m, "1", Score{A: 2, B: 2}) || !SetTie(3, m.AWins, m.BWins) {
-		t.Fatalf("2-2 must stay open as a tie: %+v", m)
+	// Bo3, one session 2–2: an exact tie at Need stays open (flagged to the mods by the bot); the next session breaks it.
+	ss := []SetSession{one(1, "1", Score{A: 2, B: 2})}
+	if _, _, w, tie, _ := RecomputeSet(3, "1", ss); w != "" || !tie {
+		t.Fatalf("2-2 must stay open as a tie: %q %v", w, tie)
 	}
-	// The next session breaks the tie.
-	if !ApplySession(3, m, "2", Score{A: 0, B: 1}) || m.Winner != "1" {
-		t.Fatalf("tie broken by the next session: %+v", m)
+	if _, _, w, _, _ := RecomputeSet(3, "1", append(ss, one(2, "2", Score{A: 0, B: 1}))); w != ClaimA {
+		t.Fatalf("tie broken by the next session: %q", w)
 	}
 }
 

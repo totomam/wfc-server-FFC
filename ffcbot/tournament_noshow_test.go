@@ -75,7 +75,7 @@ func TestNoShowTick(t *testing.T) {
 	}
 	// The pairing posts' new text (edited by postPairings, which uses noMentions for edits).
 	txt := PairingText(tr, ms[0], nil)
-	if !strings.Contains(txt, "<@p04> advances") || !strings.Contains(txt, "within 15 minutes (no-show)") {
+	if !strings.Contains(txt, "<@p04> wins the set") || !strings.Contains(txt, "within 15 minutes (no-show)") {
 		t.Fatal(txt)
 	}
 	if txt := PairingText(tr, ms[1], nil); !strings.Contains(txt, "Neither player selected **Ready** within 15 minutes") {

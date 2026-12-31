@@ -326,7 +326,7 @@ func TestTournamentThreadsAndRolePostgres(t *testing.T) {
 			t.Fatal(p, out)
 		}
 	}
-	if !strings.Contains(out, `"mentionable":false`) || !strings.Contains(out, `"name":"In tournament"`) {
+	if !strings.Contains(out, `"mentionable":false`) || !strings.Contains(out, `"name":"In tournament"`) || !strings.Contains(out, `"permissions":"0"`) {
 		t.Fatal(out)
 	}
 	ms, _ := s.TMatches(ctx, tr.ID)
@@ -514,7 +514,7 @@ func TestTournamentEventPostgres(t *testing.T) {
 	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("create", strOpt("name", "Late Cup"), strOpt("format", FormatSwiss),
 		intOpt("best_of", 1), strOpt("starts_at", "in 3 hours"))))
 	out = sent17(rd.take())
-	if strings.Contains(out, "no Discord event was made") || !strings.Contains(out, "may not make events here") {
+	if strings.Contains(out, "no Discord event was made") || !strings.Contains(out, "**Create Events**") {
 		t.Fatal(out)
 	}
 	late, _ := s.ActiveTournament(ctx, testOff)
@@ -621,7 +621,7 @@ func TestModDashboardPostgres(t *testing.T) {
 	calls := rd.take()
 	out := sent17(calls)
 	if countCalls(calls, "POST", "/channels/dash/messages") != 1 || !strings.Contains(out, "Mod dashboard: <#dash>") ||
-		!strings.Contains(out, "**Score disagreements**") || !strings.Contains(out, "<@1001> and <@1002> reported different scores") || // batch 43
+		!strings.Contains(out, "**Scores to decide**") || !strings.Contains(out, "<@1001> and <@1002> gave different scores") || // batch 43
 		!strings.Contains(out, "**Neither player showed up**") || !strings.Contains(out, "**Friend-code restore requests**") ||
 		!strings.Contains(out, "A player lost their friend code (new save)") || !strings.Contains(out, `"allowed_mentions":{"parse":[]`) ||
 		strings.Contains(out, "R-12") || strings.Contains(out, "#31") || strings.Contains(out, "900001") || strings.Contains(out, "Updated") {
@@ -676,7 +676,7 @@ func TestModDashboardPostgres(t *testing.T) {
 	calls = rd.take()
 	ids = customIDs(calls)
 	bWins := fmt.Sprintf("x59:sr:%d:1:0:2:%s", tr.ID, testMod)
-	if len(ids) != 7 || ids[0] != fmt.Sprintf("x59:sr:%d:1:2:0:%s", tr.ID, testMod) || ids[2] != bWins || !strings.Contains(sent17(calls), "Who won the set? Pick the score.") {
+	if len(ids) != 6 || ids[0] != fmt.Sprintf("x59:sr:%d:1:2:0:%s", tr.ID, testMod) || ids[2] != bWins || !strings.Contains(sent17(calls), "Who won the set? Pick the score.") {
 		t.Fatal(ids, sent17(calls))
 	}
 	b.onInteraction(b.s, button(testMain, member("777", testModRole), bWins))
@@ -708,7 +708,7 @@ func TestModDashboardPostgres(t *testing.T) {
 	}
 	b.onInteraction(b.s, button(testMain, mod, "x17:rr:12:900001"))
 	calls = rd.take()
-	if ids := customIDs(calls); len(ids) != 1 || !strings.HasPrefix(ids[0], "rrv:resolve:12:900001:"+testMod+":") || !strings.Contains(sent17(calls), RestoreConfirmText) {
+	if ids := customIDs(calls); len(ids) != 2 || !strings.HasPrefix(ids[0], "rrv:resolve:12:900001:"+testMod+":") || ids[1] != "x17:mx:"+testMod || !strings.Contains(sent17(calls), RestoreConfirmText) {
 		t.Fatal(sent17(calls))
 	}
 	// The set decision went to the mod log, which asked for a debounced refresh; run it now: an edit, not a new post.

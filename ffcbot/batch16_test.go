@@ -87,15 +87,12 @@ func TestLinkStepsText(t *testing.T) {
 	if strings.Contains(s, "<#") || strings.Contains(s, "link message") || strings.Contains(strings.ToLower(s), "main") || !strings.Contains(s, "/profile") {
 		t.Fatal(s)
 	}
-	if linkWhere(off) != "/link" || linkWhere(main) != "/link in <#L>" {
-		t.Fatal(linkWhere(off))
-	}
 }
 
 // Batch 16: /setup warns when a server has no mod log or mod queue channel (batch 21: every server, not just main).
 func TestSetupWarnings(t *testing.T) {
 	for _, g := range []GuildConfig{{Main: true}, {}} {
-		if s := SetupWarnings(g); !strings.Contains(s, "Note: no mod queue channel") || !strings.Contains(s, "Note: no mod log channel") {
+		if s := SetupWarnings(g); !strings.Contains(s, "Note: no channel for notes to the mods") || !strings.Contains(s, "Note: no mod log channel") {
 			t.Fatal(s)
 		}
 	}
@@ -153,7 +150,7 @@ func TestIntegrityDisputes(t *testing.T) {
 		t.Fatal(rep.LostDisputes)
 	}
 	text := IntegrityText(rep, th, t0, t0)
-	if !strings.Contains(text, "In many score disagreements") || !strings.Contains(text, "<@x>: lost 2 of 3 disagreements") {
+	if !strings.Contains(text, "Several of their scores went to the mods") || !strings.Contains(text, "<@x>: 2 of 3 decided scores") {
 		t.Fatal(text)
 	}
 }

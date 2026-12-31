@@ -236,8 +236,8 @@ func TestBatch56MyMatchesCard(t *testing.T) {
 // P29: the season countdown on the /profile card.
 func TestBatch56ProfileSeasonLine(t *testing.T) {
 	end := time.Date(2027, 4, 1, 10, 0, 0, 0, time.UTC)
-	c := ProfileCard{Name: "Nate", Level: 3, XP: 4300, PlaytimeOK: true, Rating: 1032, Season: Season{N: 2, End: end}}
-	if h := c.Headline(); !strings.Contains(h, fmt.Sprintf("1700 XP to Level 4\n-# Season 2 ends <t:%d:R>", end.Unix())) {
+	c := ProfileCard{Name: "Nate", Level: 3, XP: 2250, PlaytimeOK: true, Rating: 1032, Season: Season{N: 2, End: end}}
+	if h := c.Headline(); !strings.Contains(h, fmt.Sprintf("750 XP to Level 4\n-# Season 2 ends <t:%d:R>", end.Unix())) {
 		t.Fatal(h)
 	}
 	c.Season = Season{}
@@ -252,7 +252,7 @@ func TestBatch56SettingsCard(t *testing.T) {
 		Servers: []*discordgo.ApplicationCommandOptionChoice{choice("FFC Main", "main"), choice("Offshoot", "off")},
 		Games:   []Profile{{ProfileID: 5, Name: "Nate", FriendCode: "123456789012"}, {ProfileID: 6, Name: "Alt", FriendCode: "210987654321"}}}
 	text, comps := SettingsCard(v)
-	if text != "**Your settings**\nLeaderboards: shown · Rank role: off\nHome server: FFC Main (battle posts ping you there)" {
+	if text != "**Your settings**\nLeaderboards: shown · Rating role: off\nHome server: FFC Main (battle posts ping you there)" {
 		t.Fatal(text)
 	}
 	b56Limits(t, "settings", comps)
@@ -261,7 +261,7 @@ func TestBatch56SettingsCard(t *testing.T) {
 	}
 	row := comps[0].(discordgo.ActionsRow).Components
 	if row[0].(discordgo.Button).Label != "Hide me from leaderboards" || row[0].(discordgo.Button).CustomID != "ux:st:hide:111" ||
-		row[1].(discordgo.Button).Label != "Turn rank role on" || row[1].(discordgo.Button).CustomID != "ux:st:rron:111" {
+		row[1].(discordgo.Button).Label != "Turn rating role on" || row[1].(discordgo.Button).CustomID != "ux:st:rron:111" {
 		t.Fatal(row)
 	}
 	home := comps[1].(discordgo.ActionsRow).Components[0].(discordgo.SelectMenu)
@@ -279,18 +279,18 @@ func TestBatch56SettingsCard(t *testing.T) {
 	// Hidden, rank role on, home server they left, games not loaded.
 	v = settingsView{User: "111", Hidden: true, RankOn: true, HomeName: "Offshoot", HomeID: "off", HomeAway: true, GamesErr: true}
 	text, comps = SettingsCard(v)
-	if strings.Count(text, "\n")+1 > 5 || !strings.Contains(text, "Leaderboards: hidden") || !strings.Contains(text, "Rank role: on") ||
+	if strings.Count(text, "\n")+1 > 5 || !strings.Contains(text, "Leaderboards: hidden") || !strings.Contains(text, "Rating role: on") ||
 		!strings.Contains(text, "You aren't in that server") || !strings.Contains(text, "unlinking is not shown") {
 		t.Fatal(text)
 	}
 	row = comps[0].(discordgo.ActionsRow).Components
 	if row[0].(discordgo.Button).Label != "Show me on leaderboards" || row[0].(discordgo.Button).CustomID != "ux:st:show:111" ||
-		row[1].(discordgo.Button).Label != "Turn rank role off" || len(comps) != 2 {
+		row[1].(discordgo.Button).Label != "Turn rating role off" || len(comps) != 2 {
 		t.Fatal(comps)
 	}
 	// No server uses rank roles and it's off: no rank button, no rank words; no home server.
 	text, comps = SettingsCard(settingsView{User: "111"})
-	if strings.Contains(text, "Rank") || len(comps[0].(discordgo.ActionsRow).Components) != 1 || !strings.Contains(text, "Home server: none") {
+	if strings.Contains(text, "Rating role") || len(comps[0].(discordgo.ActionsRow).Components) != 1 || !strings.Contains(text, "Home server: none") {
 		t.Fatal(text)
 	}
 }
@@ -324,12 +324,12 @@ func TestBatch56SettingsPermissions(t *testing.T) {
 
 // U28: the battle pings answer says on or off and offers the way back; only its player can use it.
 func TestBatch56BattlePingsReply(t *testing.T) {
-	text, comps := BattlePingsReply(true, "111")
+	text, comps := BattlePingsReply(true, "111", "77")
 	bt := comps[0].(discordgo.ActionsRow).Components[0].(discordgo.Button)
-	if text != "Battle pings are **on**: you get pinged here when someone starts looking." || bt.Label != "Turn off" || bt.CustomID != "lfb:ps:off:111" {
+	if text != "Battle pings are **on**: you get a ping in <#77> when someone starts looking, at most every 15 minutes." || bt.Label != "Turn off" || bt.CustomID != "lfb:ps:off:111" {
 		t.Fatal(text, bt)
 	}
-	text, comps = BattlePingsReply(false, "111")
+	text, comps = BattlePingsReply(false, "111", "77")
 	bt = comps[0].(discordgo.ActionsRow).Components[0].(discordgo.Button)
 	if text != "Battle pings are **off**." || bt.Label != "Turn on" || bt.CustomID != "lfb:ps:on:111" {
 		t.Fatal(text, bt)
@@ -444,7 +444,7 @@ func TestBatch56LinkPostNext(t *testing.T) {
 	}
 	// Anyone's press: their own private answer.
 	b.onInteraction(b.s, button(testMain, member("222"), "ux:ht:battles"))
-	if out := b55Calls(fd.take()); !strings.Contains(out, `"flags":64`) || !strings.Contains(out, "Battles and reports") {
+	if out := b55Calls(fd.take()); !strings.Contains(out, `"flags":64`) || !strings.Contains(out, helpLabel(HelpBattles)) {
 		t.Fatal(out)
 	}
 }

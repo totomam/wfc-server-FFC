@@ -278,23 +278,6 @@ func TestDecideSet(t *testing.T) {
 	}
 }
 
-func TestApplySessionAccumulatesAndOrients(t *testing.T) {
-	m := &TMatch{A: "x", B: "y", State: TMPlayable, SessionID: 9}
-	// Session with y as host: y won 1, x won 0, 2 draws (draws don't count).
-	if ApplySession(3, m, "y", Score{A: 1, B: 0, D: 2}) || m.AWins != 0 || m.BWins != 1 {
-		t.Fatalf("%+v", m)
-	}
-	// Next session, x hosts: x 2, y 0 -> x reaches 2 first: x wins 2-1.
-	if !ApplySession(3, m, "x", Score{A: 2, B: 0}) || m.Winner != "x" || m.AWins != 2 || m.BWins != 1 || m.State != TMDone {
-		t.Fatalf("%+v", m)
-	}
-	// Bo1 decided at once.
-	m = &TMatch{A: "x", B: "y", State: TMPlayable}
-	if !ApplySession(1, m, "x", Score{A: 0, B: 1}) || m.Winner != "y" {
-		t.Fatalf("%+v", m)
-	}
-}
-
 func TestDeadlineAction(t *testing.T) {
 	now := t0
 	open := func() *TMatch {
@@ -523,7 +506,7 @@ func TestTournamentTexts(t *testing.T) {
 	}
 	playDE(t, ms, seeds, nil, func(m *TMatch) string { return m.A })
 	tr.Champion = DoubleElimChampion(ms)
-	txt := TournamentGridText(tr, ms, nil, names) // batch 59 (U21): the grid is the export's now
+	txt := TournamentGrid(tr, ms, nil, names, 1890-len(tournamentHead(tr))) // batch 59 (U21): the grid is the export's now
 	if len(txt) > 2000 || !strings.Contains(txt, "Grand final") || !strings.Contains(txt, "Champion") || strings.Count(txt, "```") != 2 {
 		t.Fatal(len(txt), txt)
 	}

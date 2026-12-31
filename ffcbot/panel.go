@@ -41,11 +41,12 @@ func PanelMessage(statusLine string) *discordgo.MessageSend {
 // Tournaments, Vivosaurs and tier list, What the bot keeps, What else can I do?). The old buttons' ids (conn, how,
 // feat) still answer, for panels not edited yet.
 func PanelMessageSeason(statusLine string, s Season) *discordgo.MessageSend {
+	// Linking needs a friend code the server has seen, so connecting is step 1.
 	// Batch 53 (wording audit W1): step 2 names the key step (adding the bot's code); "friend" suggested they must
 	// already be friends.
-	desc := "1. Select **Link my game**\n" +
-		"2. Add the code it gives you in the game, then go online\n" +
-		"3. Battle a linked player and report who won"
+	desc := "1. Connect the game to our server once: **Help…** → **Connection help**\n" +
+		"2. Select **Link my game**. Add the code it gives you in the game, then go online\n" +
+		"3. Battle a linked player and confirm the score"
 	if statusLine != "" {
 		desc = "**" + statusLine + "**\n" + desc
 	}

@@ -179,7 +179,7 @@ func TestMissingCreatePerms(t *testing.T) {
 func TestCreatePreviewText(t *testing.T) {
 	p := PlanChannels(map[string]string{"battle_channel": "B", "log_channel": "LOG"})
 	txt := CreatePreviewText(p, "", false, true)
-	for _, want := range []string{"a new category **FFC BOT**", "#start-here: Get-started panel with the live status", "#mod: mod queue (score disagreements), mod dashboard",
+	for _, want := range []string{"a new category **FFC BOT**", "#start-here: Get-started panel with the live status", "#mod: notes for mods, mod dashboard",
 		"link announcements: uses the existing <#B>", "looking-for-battle board: uses the existing <#B>", "battle reports <#B>", "mod log <#LOG>",
 		"No mod role is set", "only admins", "15 minutes"} {
 		if !strings.Contains(txt, want) {

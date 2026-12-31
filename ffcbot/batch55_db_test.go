@@ -78,7 +78,7 @@ func TestBatch55TournamentConfirmsPostgres(t *testing.T) {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, button(testOff, member("1001"), fmt.Sprintf("x17:lv:%d:1001", tr.ID)))
-	if out := sent17(rd.take()); !strings.Contains(out, "You left **Winter Cup**. Your remaining sets are forfeited.") || !dropped("1001") {
+	if out := sent17(rd.take()); !strings.Contains(out, "You left **Winter Cup**. You lose your remaining sets.") || !dropped("1001") {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, slash(testOff, member("1001"), "tournament", subOpt("leave")))

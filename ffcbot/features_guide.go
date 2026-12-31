@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/bwmarrin/discordgo"
@@ -23,35 +24,25 @@ import (
 // howToModPick: the menu's custom id (mod_dashboard.go routes it with the dashboard's other components).
 const howToModPick = b17Prefix + "dh"
 
-// howToModTopics: the menu, in order. Answer lines use {DNS} for the configured DNS.
+// howToModTopics: the menu, the most common situations first. Answer lines use {DNS} for the configured DNS.
 var howToModTopics = []struct{ Value, Label, Answer string }{
-	{"scores", "Players reported different scores",
-		"On the **Mod dashboard** post in #mod, select **Decide score** and pick the right score.\n" +
-			"It shows what the server saw. **That's wrong** on a finished score comes here too."},
-	{"fix", "A score or tier is wrong",
-		// Batch 58 (U12, M20, M24): the who-won card, from the post itself.
-		"Battle post → **Apps → " + FixMatchMenu + "**, or `/mod match fix-score`.\nWrong tier: pick the tier, then the same winner."},
-	{"missing", "A match is missing",
-		"Both players linked, both **Ranked**, 2+ minutes? `/mod match enter`.\nNot linked? It can't be posted. A post pings a player only in their home server."},
-	{"cancel", "A match shouldn't count",
-		"`/mod match cancel` and pick it (type a player's name). Results up to 7 days old."},
-	{"tournament", "Tournament no-show or time ran out",
-		"It shows on the **Mod dashboard** post in #mod. Select **Decide set**."},
-	{"restore", "Someone lost their friend code",
-		"Send them `/help error:60000` (the restore page). When they've filled it in, select **Review** on the **Mod dashboard** post in #mod.\nNot sure the save is theirs? `/mod restore check`."},
-	{"pair", "Two accounts, one console or Wi-Fi",
-		"Siblings or housemates: `/mod rating allow-pair` so their matches are rated.\nOne person with two accounts: `/mod rating same-person`, then `/mod rating cancel-pair` to cancel their recent matches."},
-	// Batch 53 (wording audit M9): the missing situations.
-	{"cheat", "Cheating or alt accounts",
-		"On the **Mod dashboard** post in #mod, select **Suspicious matches: details** for the unusual matches.\nOne person with two accounts: `/mod rating same-person`."},
-	{"tset", "Tournament: a player leaves or a set is wrong",
-		"Mod tools → **Tournament**: sets, players.\nWrong set result: `/mod tournament set-result`. Over the tier limit: a note in #mod."}, // batch 59, 177
-	{"tiers", "Tier list changes",
-		"One vivosaur: `/mod tier-set` or `/mod tier-remove`.\nNew picture: `/mod tier-image`."},
 	{"connect", "Player can't connect or has an error code",
 		"`/help` → **Connection help** has the DNS ({DNS}) and the steps for each system.\nError code: `/help error:<code>`, or hold (phone) or right-click the message → **Apps → " + ExplainErrorMenu + "**."},
 	{"link", "Player can't link",
-		"They select **Link my game** (or `/link`) and type their own friend code. Then, within 15 minutes, they add the code the bot gives them in the game and go online.\n\"Linked to another account\"? See **Game linked to the wrong account**."},
+		"They must have been online on our server once. Then: **Link my game** (or `/link`), their own friend code, and within 15 minutes the code from the bot goes into the game.\n\"Linked to another account\"? See **Game linked to the wrong account**."},
+	{"missing", "A match is missing",
+		"Both linked, both **Ranked** when it started, 2+ minutes? `/mod match enter` (up to 7 days old).\nEverybody starts as Casual: those matches aren't posted. A post pings a player only in their home server."},
+	{"restore", "Someone lost their friend code",
+		"Send them `/help error:60000` (the restore page). It usually works by itself.\nIf not, their request shows on the **Mod dashboard** post in #mod: select **Review**. Not sure the save is theirs? `/mod restore check`."},
+	{"fix", "A score or tier is wrong",
+		// Batch 58 (U12, M20, M24): the who-won card, from the post itself.
+		"Battle post → **Apps → " + FixMatchMenu + "**, or `/mod match fix-score`.\nWrong tier: pick the tier, then the same winner."},
+	{"cancel", "A match shouldn't count",
+		"`/mod match cancel` and pick it (type a player's name). Results up to 7 days old."},
+	{"scores", "Two players don't agree on a score",
+		"This is rare: normally both confirm the score the game server saw.\nOn the **Mod dashboard** post in #mod, select **Decide score**. It shows the game server's score. **That's wrong** on a finished score comes here too."},
+	{"lookup", "Who is this player?",
+		"Hold or right-click the member → **Apps → " + LookupMenuName + "**, or `/mod player lookup` (also by name or friend code)."},
 	// Batch 54: mods move games (/mod bot transfer), so these no longer say "ask @totomam". Batch 57 (U18): from the
 	// player lookup.
 	{"wrong", "Game linked to the wrong account",
@@ -61,20 +52,32 @@ var howToModTopics = []struct{ Value, Label, Answer string }{
 			"Check first that both are the same person. It shows what moves; then select **Move it**."},
 	{"unlink", "Player wants to unlink",
 		"They can do it themselves: `/settings unlink`.\nLeft the server or lost the account? `/mod unlink-player`."},
+	{"pair", "Two accounts, one console or Wi-Fi",
+		"Siblings or housemates: `/mod rating allow-pair` so their matches are rated.\nOne person with two accounts: `/mod rating same-person`, then `/mod rating cancel-pair` to cancel their recent matches."},
+	{"pairs", "Which pairs are allowed or one player?",
+		"`/mod player pairs` or **Mod tools → Pairs**, then select **Remove**."},
+	// Batch 53 (wording audit M9): the missing situations.
+	{"cheat", "Cheating or alt accounts",
+		"Unusual matches show on the **Mod dashboard** post in #mod as **Suspicious matches: details**.\nOne person with two accounts: `/mod rating same-person`. Cheating: send @totomam the friend code and what happened."},
+	{"ban", "Someone should be banned",
+		"Mods can't ban from the game server. Send @totomam the friend code (**Who is this player?** says how to find it) and what happened.\n" +
+			"A player can look up their own ban: <" + bansURL(DefaultRestoreURL) + ">"},
+	{"board", "Someone shouldn't be on the board",
+		"**Mod tools → Looking for a battle board** on the **Mod dashboard** post in #mod, or `/mod player board`. Select **Remove**."},
+	{"tournament", "Tournament no-show or time ran out",
+		"It shows on the **Mod dashboard** post in #mod. Select **Decide set**."},
+	{"tset", "Tournament: a player leaves or a set is wrong",
+		"Mod tools → **Tournament**: sets, players.\nWrong set result: `/mod tournament set-result`. Over the tier limit: a note in #mod."}, // batch 59, 177
+	{"tiers", "Tier list changes",
+		"One vivosaur, as `/vivo` shows it: `/mod tier-set` or `/mod tier-remove`.\nThe `/tierlist` picture doesn't change by itself: upload a new one with `/mod tier-image`."},
+	{"roles", "What do the bot's roles mean?",
+		fmt.Sprintf("**Fighter**: linked a game. **Ranked**: chose Ranked. **FFC Level 1–%d**: XP this season; levels start again at 1 each season.\n", MaxRank) +
+			"You may rename the level roles. Keep all of them below the bot's own role."},
 	// Batch 57 (M69, U25): a topic for each new tool; "Post this help for a player" (M68) is under connect, link,
 	// restore and unlink.
 	{"undo", "A mod made a mistake",
-		"Select **Undo** under its mod log line (24 hours). It shows what changes back first.\n" +
-			"Or **Mod tools → Mod log** on the **Mod dashboard** post in #mod."},
-	{"lookup", "Who is this player?",
-		"Hold or right-click the member → **Apps → " + LookupMenuName + "**, or `/mod player lookup` (also by name or friend code)."},
-	{"board", "Someone shouldn't be on the board",
-		"**Mod tools → Looking for a battle board** on the **Mod dashboard** post in #mod, or `/mod player board`. Select **Remove**."},
-	{"ban", "Someone should be banned",
-		"Mods can't ban from the game server. Send @totomam the player's friend code and what happened; **Who is this player?** says how to find the code.\n" +
-			"A player can see their own ban and its reason on the ban lookup page."},
-	{"pairs", "Which pairs are allowed or one player?",
-		"`/mod player pairs` or **Mod tools → Pairs**, then select **Remove**."},
+		"Select **Undo** under its mod log line (24 hours; also **Mod tools → Mod log**). It shows what changes back first.\n" +
+			"No **Undo** there? Then the bot can't take it back, for example an unlinked game. An added match can be cancelled."},
 }
 
 // HowToModIntro: the guide's text above the menu.

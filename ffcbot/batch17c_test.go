@@ -166,7 +166,7 @@ func TestPickersRestoreAndUnlink(t *testing.T) {
 	mod := member(testMod, testModRole)
 	b.onInteraction(b.s, autocomplete(testMain, mod, "restore", subOpt("resolve", focused(strOpt("ref", "")))))
 	cs := choicesOf(t, fd.take())
-	if len(cs) != 2 || cs[0][1] != "R-12" || !strings.Contains(cs[0][0], "R-12 · Nate · 2 candidates · filed") {
+	if len(cs) != 2 || cs[0][1] != "R-12" || !strings.Contains(cs[0][0], "R-12 · Nate · 2 new saves · asked") {
 		t.Fatal(cs)
 	}
 	for _, c := range cs {
@@ -181,7 +181,7 @@ func TestPickersRestoreAndUnlink(t *testing.T) {
 	// Candidates of the R-code already typed; one game-server request for all of the above (cached 30 s).
 	b.onInteraction(b.s, autocomplete(testMain, mod, "restore", subOpt("resolve", strOpt("ref", "R-12"), focused(typedInt("profile", "")))))
 	cs = choicesOf(t, fd.take())
-	if len(cs) != 2 || cs[0][1] != "900001" || !strings.Contains(cs[0][0], "profile 900001 · NATE · created Dec 1") ||
+	if len(cs) != 2 || cs[0][1] != "900001" || !strings.Contains(cs[0][0], "save 900001 · NATE · created Dec 1") ||
 		!strings.Contains(cs[1][0], "has played: can't be picked") || !strings.Contains(cs[1][0], "2 battles") {
 		t.Fatal(cs)
 	}
@@ -506,10 +506,10 @@ func TestDashboardTexts(t *testing.T) {
 	}
 	d.Integrity = &IntegrityReport{Sessions: 40, Pairs: []IntegrityRow{{}, {}}, Bursts: []IntegrityRow{{}}}
 	text := DashboardText(d)
-	for _, want := range []string{"**Mod dashboard · 34 things need you**", "**Score disagreements**", "… and 20 more", "· waiting over 2 days",
+	for _, want := range []string{"**Mod dashboard · 34 things need you**", "**Scores to decide**", "… and 20 more", "· waiting over 2 days",
 		"**Tournament sets to decide**", "Cup: Nate vs Tyra · tied 2–2", "**Neither player showed up**",
-		"**Suspicious matches**", "2 pairs played each other unusually often", "1 player reported many matches within minutes",
-		"Nate says the modded ROM score vs Tyra is wrong · <t:1797084000:R>", "Nate and Tyra reported different scores · <t:1797105600:R>"} {
+		"**Suspicious matches**", "2 pairs played each other unusually often", "1 player gave many scores within minutes",
+		"Nate says the modded ROM score vs Tyra is wrong · <t:1797084000:R>", "Nate and Tyra gave different scores · <t:1797105600:R>"} {
 		if !strings.Contains(text, want) {
 			t.Fatal(want, "\n", text)
 		}
@@ -546,7 +546,7 @@ func TestDataPolicy(t *testing.T) {
 		}
 	}
 	// Only periods the code has: no invented ones.
-	for _, bad := range []string{"90 days", "6 months", "deleted after 7"} {
+	for _, bad := range []string{"6 months", "deleted after 7"} {
 		if strings.Contains(p, bad) {
 			t.Fatal(bad)
 		}

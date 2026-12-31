@@ -296,6 +296,7 @@ func TestLeaderboardPageOf(t *testing.T) {
 func sess(id int64, a, b, outcome string, at time.Time, reportedAt time.Time) *Match {
 	mt := &Match{ID: id, A: a, B: b, StartedAt: at}
 	mt.Report.State, mt.Report.Outcome, mt.Report.FirstAt = StateFinal, outcome, reportedAt
+	mt.Report.ClaimA, mt.Report.ClaimB = outcome, outcome
 	return mt
 }
 
@@ -336,7 +337,7 @@ func TestIntegrity(t *testing.T) {
 		t.Fatalf("focus %+v bursts %+v", r.Focus, r.Bursts)
 	}
 	text := IntegrityText(r, th, t0, t0.Add(7*24*time.Hour))
-	for _, want := range []string{"<@b> won 11 of 12 vs <@a>", "<@a> & <@b>: 12 matches", "<@c>: 6 matches", "counts only"} {
+	for _, want := range []string{"<@b> won 11 of 12 vs <@a>", "<@a> & <@b>: 12 matches", "<@c>: 6 matches", "for you to look at"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing %q:\n%s", want, text)
 		}
@@ -344,7 +345,7 @@ func TestIntegrity(t *testing.T) {
 	if len([]rune(text)) > 1900 {
 		t.Fatal("too long")
 	}
-	if s := IntegrityText(Integrity(nil, th), th, t0, t0); !strings.Contains(s, "Nothing over the thresholds") {
+	if s := IntegrityText(Integrity(nil, th), th, t0, t0); !strings.Contains(s, "Nothing unusual this week") {
 		t.Fatal(s)
 	}
 	// Worst case still fits one mod-log message.

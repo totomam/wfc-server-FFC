@@ -18,27 +18,72 @@ const (
 	linkFCField = "fc"
 )
 
-// fcDigits: the digits of a typed friend code.
+// fcDigits: the digits of a typed friend code. A Japanese keyboard types full-width ones ("１２３"): they count too.
 func fcDigits(s string) string {
 	return strings.Map(func(r rune) rune {
-		if r >= '0' && r <= '9' {
+		switch {
+		case r >= '0' && r <= '9':
 			return r
+		case r >= '０' && r <= '９':
+			return r - '０' + '0'
 		}
 		return -1
 	}, s)
 }
 
-// ReadBack: the read-back card for a typed friend code; ok=false when it isn't 12 digits (text = why, no buttons).
+// ReadBack: the read-back card for a typed friend code; ok=false when it isn't 12 digits (text = why, with Try again).
 func ReadBack(typed string) (string, []discordgo.MessageComponent, bool) {
 	d := fcDigits(typed)
 	if len(d) != 12 {
-		return linkErrors["bad_friend_code"], nil, false
+		return linkErrors["bad_friend_code"], buttonRow(linkGameButton("Try again")), false
 	}
 	return "**Is this your friend code?**\n# " + fmtFC(d) + "\nCheck it in your game, then select **Confirm**. Wrong? Select **Edit**.",
 		[]discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
 			discordgo.Button{Label: "Confirm", Style: discordgo.SuccessButton, CustomID: uxPrefix + "fc:ok:" + d},
 			discordgo.Button{Label: "Edit", Style: discordgo.SecondaryButton, CustomID: uxPrefix + "fc:edit:" + d},
 		}}}, true
+}
+
+// linkGameButton: opens the "Link my game" form, like the panel's button.
+func linkGameButton(text string) discordgo.MessageComponent {
+	return discordgo.Button{Label: text, Style: discordgo.PrimaryButton, CustomID: uxPrefix + "p:link"}
+}
+
+func buttonRow(bs ...discordgo.MessageComponent) []discordgo.MessageComponent {
+	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: bs}}
+}
+
+// LinkFirstText: the answer to a player without a linked game; then = what to do after linking. With linkFirstButtons.
+func LinkFirstText(then string) string {
+	return "Link your game first: select **Link my game**. Then " + then + "."
+}
+
+func linkFirstButtons() []discordgo.MessageComponent {
+	return buttonRow(linkGameButton("Link my game"))
+}
+
+// linkErrorButtons: the way on from a refused link start for friend code fc ("" = the game server didn't answer).
+func linkErrorButtons(code, fc string) []discordgo.MessageComponent {
+	switch code {
+	case "":
+		return buttonRow(discordgo.Button{Label: "Try again", Style: discordgo.PrimaryButton, CustomID: uxPrefix + "fc:ok:" + fc})
+	case "unknown_profile":
+		return buttonRow(discordgo.Button{Label: "Try again", Style: discordgo.PrimaryButton, CustomID: uxPrefix + "fc:edit:" + fc}, HelpButton(HelpConnection))
+	case "bad_friend_code":
+		return buttonRow(discordgo.Button{Label: "Try again", Style: discordgo.PrimaryButton, CustomID: uxPrefix + "fc:edit:" + fc})
+	}
+	return []discordgo.MessageComponent{}
+}
+
+const linkNoAnswerText = "The game server didn't answer. Try again in a minute."
+
+// withoutLinkError: a link card without the error an earlier New code put above it.
+func withoutLinkError(text string) string {
+	text = strings.TrimPrefix(text, linkNoAnswerText+"\n\n")
+	for _, e := range linkErrors {
+		text = strings.TrimPrefix(text, e+"\n\n")
+	}
+	return text
 }
 
 // LinkModal: the "Link my game" form (one box: the friend code), prefilled with prev.
@@ -50,7 +95,7 @@ func LinkModal(prev string) *discordgo.InteractionResponseData {
 	}
 	return &discordgo.InteractionResponseData{CustomID: linkModalID, Title: "Link my game",
 		Components: []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.TextInput{
-			CustomID: linkFCField, Label: "Your friend code (12 digits)", Style: discordgo.TextInputShort,
+			CustomID: linkFCField, Label: "Your own friend code in the game (12 digits)", Style: discordgo.TextInputShort,
 			Placeholder: "123456 789012", Value: prev, Required: true, MinLength: 12, MaxLength: 20,
 		}}}}}
 }
@@ -105,16 +150,23 @@ func (b *Bot) onFCButton(i *discordgo.InteractionCreate, g *GuildConfig, rest st
 		} else {
 			b.defer_(i, true)
 		}
-		b.startLink(i, g, code)
+		b.startLink(i, g, code, "", nil)
 	default:
 		b.replyEphemeral(i, StaleButtonText)
 	}
 }
 
 // startLink asks the game server for a link challenge for code and fills in the (deferred) private answer: the
-// three steps, or why not. The buttons of the read-back card go.
-func (b *Bot) startLink(i *discordgo.InteractionCreate, g *GuildConfig, code string) {
-	none := []discordgo.MessageComponent{}
+// three steps, or why not. The buttons of the read-back card go. card and buttons ("" = none): the link card New code was
+// on. When there is no new code it comes back under the error: its code may be the one being typed in right now.
+func (b *Bot) startLink(i *discordgo.InteractionCreate, g *GuildConfig, code, card string, buttons []discordgo.MessageComponent) {
+	refuse := func(text, reason string) {
+		if card == "" {
+			b.editReplyComps(i, text, linkErrorButtons(reason, code))
+			return
+		}
+		b.editReplyComps(i, truncRunes(text+"\n\n"+card, 1990), buttons)
+	}
 	user := i.Member.User.ID
 	ctx, cancel := b.ctx()
 	defer cancel()
@@ -122,11 +174,11 @@ func (b *Bot) startLink(i *discordgo.InteractionCreate, g *GuildConfig, code str
 	if err != nil {
 		var ae *APIError
 		if errors.As(err, &ae) && linkErrors[ae.Code] != "" {
-			b.editReplyComps(i, linkErrors[ae.Code], none)
+			refuse(linkErrors[ae.Code], ae.Code)
 			return
 		}
 		log.Printf("link start: %v", err)
-		b.editReplyComps(i, "The game server didn't answer. Try again in a minute.", none)
+		refuse(linkNoAnswerText, "")
 		return
 	}
 	if res.AlreadyYours {

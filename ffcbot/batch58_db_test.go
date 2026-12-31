@@ -241,7 +241,7 @@ func TestBatch58EnterCardPostgres(t *testing.T) {
 	}
 	b.onInteraction(b.s, button(testMain, mod, "x58:ny:"+key+":"+testMod))
 	out = sent17(fd.take())
-	if !strings.Contains(out, "Entered match `#") || !strings.Contains(out, "<@111> 3–2 <@222>, A tier. Ratings recalculated.") {
+	if !strings.Contains(out, "Added the match: ") || !strings.Contains(out, "<@111> 3–2 <@222>, A tier. Ratings recalculated.") {
 		t.Fatal(out)
 	}
 	a := lastAction(t, s)
@@ -363,7 +363,7 @@ func TestBatch58DashboardDecidePostgres(t *testing.T) {
 	ephemeral := button(testMain, mod, another)
 	ephemeral.Message = &discordgo.Message{Flags: discordgo.MessageFlagsEphemeral}
 	b.onInteraction(b.s, ephemeral)
-	if out := sent17(fd.take()); !strings.Contains(out, `"type":7`) || !strings.Contains(out, "Now: the players disagree.") {
+	if out := sent17(fd.take()); !strings.Contains(out, `"type":7`) || !strings.Contains(out, "Now: the players' scores differ.") {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, button(testMain, mod, "x58:w:5806:d:none:"+testMod))

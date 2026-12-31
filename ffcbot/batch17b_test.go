@@ -82,7 +82,7 @@ func TestComputeAchievements(t *testing.T) {
 	dnf.Report.Outcome = ClaimDNF
 	ms = append(ms, dnf)
 	next("kid", "forgotten-ab", 1, 0, start.Add(41*time.Hour), false, 0, 0)
-	season := Season{N: 2, Start: start, End: start.Add(15 * day)} // 3 weeks (the last one is 1 day)
+	season := Season{N: 2, Start: start, End: start.Add(15 * day)} // 2 weeks: the day left over belongs to the last one
 	weekly := []time.Time{start.Add(day), start.Add(8 * day), start.Add(14*day + time.Hour)}
 	for _, at := range weekly {
 		next("wk", "wk2", 1, 0, at, false, 0, 0)

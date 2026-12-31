@@ -38,11 +38,12 @@ func consolidateTargets() map[string]string {
 func ConsolidatePreviewText(cur map[string]string) string {
 	lines := []string{
 		"**Move this server to 3 channels?**",
-		"• links, status, leaderboard → **#start-here**: the Get-started panel with the live status line and a **Leaderboard** button",
-		"• battle-reports, looking-for-battle, tournaments → **#battles**: battle reports, link announcements, leaderboard posts, tournaments and set threads, the board at the bottom",
-		"• mod-queue, mod-log, mod-dashboard → **#mod**: score disagreements, the mod log, the dashboard at the bottom",
+		"• **#start-here**: the Get-started panel with the live status",
+		"• **#battles**: battle reports, link announcements, leaderboard posts, tournaments and set threads, the Looking for a battle board",
+		"• **#mod**: notes for mods, the mod log, the Mod dashboard",
 		"I reuse #start-here, #battles and #mod in **" + CreateCategoryName + "** if they exist, else I create them. Every setting then points there, " +
-			"and the panel, the board and the dashboard are posted again there. The separate status embed and the live leaderboard are turned off.",
+			"and the panel, the board and the dashboard are posted again there. The separate server status message and the live leaderboard are turned off." +
+			" Channels you chose yourself are replaced too, and it can't be undone.",
 	}
 	if old := oldChannels(cur, nil); len(old) > 0 {
 		lines = append(lines, "Afterwards you can delete the old channels ("+channelList(old)+"). I never delete channels.")
@@ -108,6 +109,7 @@ func (b *Bot) onConsolidateButton(i *discordgo.InteractionCreate, g *GuildConfig
 	}
 	at, err := strconv.ParseInt(parts[2], 10, 64)
 	if err != nil {
+		b.replyEphemeral(i, StaleButtonText)
 		return
 	}
 	if !b.requireBotMod(i, g) { // batch 54: every mod (was /admin, admin43.go)

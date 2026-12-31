@@ -190,10 +190,7 @@ func (b *Bot) syncThread(ctx context.Context, t *Tournament, m *TMatch) {
 	}
 }
 
-// SetDoneLine: the closing line of a set thread (no pings).
-func SetDoneLine(t *Tournament, m *TMatch) string { return SetDoneLineIn(t, m, "") }
-
-// SetDoneLineIn is SetDoneLine linking the bracket's channel (batch 53, wording audit W96; "" = not known).
+// SetDoneLineIn: the closing line of a set thread (no pings), linking the bracket's channel ("" = not known).
 func SetDoneLineIn(t *Tournament, m *TMatch, bracketCh string) string {
 	where := "the tournament channel"
 	if bracketCh != "" {
@@ -249,7 +246,7 @@ func (b *Bot) tournamentRole(ctx context.Context, t *Tournament, create bool) st
 	if name == "" {
 		return ""
 	}
-	key := "tournament_role:" + t.GuildID
+	key, nameKey := "tournament_role:"+t.GuildID, "tournament_role_name:"+t.GuildID
 	id, err := b.store.Meta(ctx, key)
 	if err != nil { // Batch 52 (bot audit T9): a failed read isn't "no role yet" (it made another role)
 		log.Printf("tournament role in %s: %v", t.GuildID, err)
@@ -262,10 +259,15 @@ func (b *Bot) tournamentRole(ctx context.Context, t *Tournament, create bool) st
 		}
 		for _, r := range roles {
 			if r.ID == id {
-				if r.Name != name { // the config's name changed: rename in place
-					if _, err := b.s.GuildRoleEdit(t.GuildID, id, &discordgo.RoleParams{Name: name}); err != nil {
-						log.Printf("tournament role rename in %s: %v", t.GuildID, err)
+				// As linkedRole: a name the server gave stays, until the name in the config changes.
+				if given, err := b.store.Meta(ctx, nameKey); err == nil && given != name {
+					if r.Name != name {
+						if _, err := b.s.GuildRoleEdit(t.GuildID, id, &discordgo.RoleParams{Name: name}); err != nil {
+							log.Printf("tournament role rename in %s: %v", t.GuildID, err)
+							return id
+						}
 					}
+					_ = b.store.SetMeta(ctx, nameKey, name)
 				}
 				return id
 			}
@@ -275,8 +277,8 @@ func (b *Bot) tournamentRole(ctx context.Context, t *Tournament, create bool) st
 	if !create {
 		return ""
 	}
-	hoist, mentionable := false, false
-	r, err := b.s.GuildRoleCreate(t.GuildID, &discordgo.RoleParams{Name: name, Hoist: &hoist, Mentionable: &mentionable})
+	hoist, mentionable, none := false, false, int64(0) // permissions left out would be those of @everyone
+	r, err := b.s.GuildRoleCreate(t.GuildID, &discordgo.RoleParams{Name: name, Hoist: &hoist, Mentionable: &mentionable, Permissions: &none})
 	if err != nil {
 		b.modLogOnce(ctx, t.GuildID, fmt.Sprintf("%d:role", t.ID), fmt.Sprintf("**%s**: couldn't create the \"%s\" role (%s). Give the bot **Manage Roles** (and keep its role above that one), or set `tournament_role` to \"off\".",
 			escapeName(t.Name), escapeName(name), discordReason(err)))
@@ -289,6 +291,7 @@ func (b *Bot) tournamentRole(ctx context.Context, t *Tournament, create bool) st
 		}
 		return ""
 	}
+	_ = b.store.SetMeta(ctx, nameKey, name)
 	return r.ID
 }
 

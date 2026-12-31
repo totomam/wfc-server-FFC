@@ -236,7 +236,7 @@ func TestRestoreReviewsList(t *testing.T) {
 	b, fd, fs := restoreTestBot(t)
 	fs.answers["/api/ffc/bot/restore_reviews"] = answer(200, reviewsJSON)
 	b.onInteraction(b.s, slash(testMain, member(testMod, testModRole), "restore", subOpt("list")))
-	if reqs := withoutCheckReads(fs.take()); len(reqs) != 1 || !strings.HasPrefix(reqs[0], "GET /api/ffc/bot/restore_reviews") {
+	if reqs := fs.take(); len(reqs) != 2 || !strings.HasPrefix(reqs[0], "GET /api/ffc/bot/restore_reviews") {
 		t.Fatal(reqs)
 	}
 	calls := fd.take()
@@ -300,7 +300,7 @@ func TestRestoreReviewResolveNeedsConfirm(t *testing.T) {
 	calls = fd.take()
 	checkPrivate(t, calls, "123456", "789012", "1234-5678", "1900000001", "Nate")
 	logs := modLogPosts(calls)
-	if len(logs) != 1 || !strings.Contains(logs[0], "R-12") || !strings.Contains(logs[0], "resolved") || !strings.Contains(logs[0], `"parse":[]`) {
+	if len(logs) != 1 || !strings.Contains(logs[0], "R-12") || !strings.Contains(logs[0], "gave the old friend code") || !strings.Contains(logs[0], `"parse":[]`) {
 		t.Fatalf("mod log: %v", logs)
 	}
 	if out := sentText(calls); !strings.Contains(out, "123456 789012") || !strings.Contains(out, `"components":[]`) {
@@ -344,7 +344,7 @@ func TestRestoreReviewDismissAndUndo(t *testing.T) {
 	}
 	calls := fd.take()
 	checkPrivate(t, calls)
-	if logs := modLogPosts(calls); len(logs) != 1 || !strings.Contains(logs[0], "dismissed") || !strings.Contains(logs[0], "R-14") {
+	if logs := modLogPosts(calls); len(logs) != 1 || !strings.Contains(logs[0], "closed restore request") || !strings.Contains(logs[0], "R-14") {
 		t.Fatal(logs)
 	}
 	if !strings.Contains(sentText(calls), "POST /api/v9/channels/offlog/messages") {
@@ -365,7 +365,7 @@ func TestRestoreReviewDismissAndUndo(t *testing.T) {
 	}
 	calls = fd.take()
 	checkPrivate(t, calls, "1900000001", "123456789")
-	if logs := modLogPosts(calls); len(logs) != 1 || !strings.Contains(logs[0], "undid") {
+	if logs := modLogPosts(calls); len(logs) != 1 || !strings.Contains(logs[0], "took back the friend code") {
 		t.Fatal(logs)
 	}
 	fs.answers["/api/ffc/bot/restore_review/undo"] = answer(409, `{"error":"restore_has_activity"}`)
@@ -396,7 +396,7 @@ func TestRestoreReviewTexts(t *testing.T) {
 			t.Fatal("accepted", bad)
 		}
 	}
-	if RestoreReviewsText(nil) != "No pending restore reviews." {
+	if RestoreReviewsText(nil) != "No restore requests are waiting." {
 		t.Fatal("empty list")
 	}
 	// A long queue stays one Discord message.

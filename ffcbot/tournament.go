@@ -406,6 +406,7 @@ type Standing struct {
 	Played    int
 	Buchholz  int // sum of the opponents' points (byes excluded)
 	Rating    float64
+	Seed      int // place in the list of players (seed order): settles a full tie
 	Byes      int
 	Opponents []string
 	// Round robin only (RoundRobinStandings).
@@ -414,11 +415,11 @@ type Standing struct {
 }
 
 // SwissStandings: every player's points, Buchholz and opponents from the decided matches. Sorted: points, Buchholz,
-// rating, id.
+// rating, seed.
 func SwissStandings(players []string, rating map[string]float64, ms []*TMatch) []Standing {
 	st := map[string]*Standing{}
-	for _, p := range players {
-		st[p] = &Standing{ID: p, Rating: rating[p]}
+	for k, p := range players {
+		st[p] = &Standing{ID: p, Rating: rating[p], Seed: k + 1}
 	}
 	for _, m := range ms {
 		if m.Bracket != BracketSwiss || m.State != TMDone {
@@ -467,6 +468,9 @@ func SwissStandings(players []string, rating map[string]float64, ms []*TMatch) [
 		if a.Rating != b.Rating {
 			return a.Rating > b.Rating
 		}
+		if a.Seed != b.Seed {
+			return a.Seed < b.Seed
+		}
 		return a.ID < b.ID
 	})
 	return out
@@ -500,7 +504,7 @@ func ForfeitDropped(ms []*TMatch, dropped map[string]bool) {
 	}
 }
 
-// SwissPair: the pairings of the next round for the active (not dropped) players, ordered by score then Elo. No
+// SwissPair: the pairings of the next round for the active (not dropped) players, ordered by score, rating, then seed. No
 // rematches when avoidable (backtracking); with an odd count the lowest-ranked player without a bye so far gets
 // the bye (returned as the pair {id, ByeID}).
 func SwissPair(standings []Standing, active map[string]bool) [][2]string {
@@ -516,6 +520,9 @@ func SwissPair(standings []Standing, active map[string]bool) [][2]string {
 		}
 		if pool[i].Rating != pool[j].Rating {
 			return pool[i].Rating > pool[j].Rating
+		}
+		if pool[i].Seed != pool[j].Seed {
+			return pool[i].Seed < pool[j].Seed
 		}
 		return pool[i].ID < pool[j].ID
 	})
@@ -659,6 +666,34 @@ func CanRollback(ms []*TMatch, key int, swiss bool, hasSessions func(int) bool) 
 		}
 	}
 	return len(blockers) == 0, blockers
+}
+
+// RollbackHelp: why set key's result can't change now (CanRollback refused) and what a mod can do. Cancelling a match
+// opens a set decided by play again; nothing opens one decided by a mod, a no-show or the deadline.
+func RollbackHelp(ms []*TMatch, key int, swiss bool, hasSessions func(int) bool) string {
+	if swiss {
+		return "The next round is already posted, so this set's result can't change any more."
+	}
+	var played, fixed []int
+	seen := map[int]bool{}
+	for queue := Dependents(ms, key); len(queue) > 0; queue = queue[1:] {
+		k := queue[0]
+		if seen[k] {
+			continue
+		}
+		seen[k] = true
+		queue = append(queue, Dependents(ms, k)...)
+		switch d := ms[k]; {
+		case d.State == TMDone && d.DecidedBy != "play" && !autoDecided(d):
+			fixed = append(fixed, k)
+		case d.State == TMDone && !autoDecided(d) || hasSessions != nil && hasSessions(k):
+			played = append(played, k)
+		}
+	}
+	if len(fixed) > 0 {
+		return "A later set (" + keyList(fixed) + ") was decided by a mod or because time ran out, so this set's result can't change any more."
+	}
+	return "Later sets were already played: " + keyList(played) + ". Cancel their matches first, the newest first (`/mod match cancel`), then use `/mod tournament set-result` for this set."
 }
 
 // PostRef is a pairing post that no longer matches its set.

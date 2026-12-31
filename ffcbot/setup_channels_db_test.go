@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -63,7 +64,15 @@ func (f *fakeGuild18) RoundTrip(r *http.Request) (*http.Response, error) {
 		if f.channels == "" {
 			return reply(200, `[]`)
 		}
-		return reply(200, f.channels)
+		var chs []*discordgo.Channel
+		_ = json.Unmarshal([]byte(f.channels), &chs)
+		for _, c := range f.created {
+			if !slices.ContainsFunc(chs, func(o *discordgo.Channel) bool { return o.ID == c.ID }) {
+				chs = append(chs, &discordgo.Channel{ID: c.ID, Name: c.Name, Type: discordgo.ChannelType(c.Type), ParentID: c.Parent, PermissionOverwrites: c.Overwrites})
+			}
+		}
+		out, _ := json.Marshal(chs)
+		return reply(200, string(out))
 	case r.Method == "POST" && len(parts) == 4 && parts[1] == "guilds" && parts[3] == "channels":
 		var d struct {
 			Name       string                           `json:"name"`
@@ -191,7 +200,7 @@ func TestCreateChannelsMainPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, goID := preview18(t, b, fg, testMain, admin("9"))
-	for _, want := range []string{"#start-here: Get-started panel with the live status", "#mod: mod queue (score disagreements), mod dashboard",
+	for _, want := range []string{"#start-here: Get-started panel with the live status", "#mod: notes for mods, mod dashboard",
 		"link announcements: uses the existing <#battles>", "tournaments and set threads: uses the existing <#battles>", "a new category", "<@&mods>",
 		"battle reports <#battles>", "mod log <#modlog>", "<#oldlfb>"} {
 		if !strings.Contains(out, want) {
@@ -291,12 +300,12 @@ func TestCreateChannelsMainPostgres(t *testing.T) {
 func TestCreateChannelsOffshootPostgres(t *testing.T) {
 	b, fg, _, s := bot18(t)
 	b.cfg().LFB.Pings = map[string]bool{testOff: false}
-	fg.channels = `[{"id":"cat1","name":"ffc bot","type":4},{"id":"x","name":"general","type":0}]`
+	fg.channels = `[{"id":"cat1","name":"ffc bot","type":4},{"id":"x","name":"general","type":0},{"id":"offlog","name":"log","type":0}]`
 	fg.perms = allCreatePerms &^ (discordgo.PermissionMentionEveryone | discordgo.PermissionManageMessages)
 	ownMain(t, b, "9") // batch 43: setup is /admin's: the owner, from the other server
 	out, goID := preview18(t, b, fg, testOff, admin("9"))
 	if !strings.Contains(out, "the existing category") || !strings.Contains(out, "#battles: battle reports, link announcements") ||
-		!strings.Contains(out, "#start-here") || !strings.Contains(out, "Manage Messages") || strings.Contains(out, "Battle pings") {
+		!strings.Contains(out, "#start-here") || strings.Contains(out, "Manage Messages") || strings.Contains(out, "Battle pings") {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, button(testOff, admin("9"), goID))
@@ -389,7 +398,7 @@ func TestCreateChannelsPartialFailurePostgres(t *testing.T) {
 		t.Fatal(names)
 	}
 	final := sentText(callsTo(calls, "PATCH", "/webhooks/app/tok2/messages/@original"))
-	for _, want := range []string{"Created 1 channel", "Not created", "Missing Permissions", "#mod (mod queue (score disagreements), mod dashboard)"} {
+	for _, want := range []string{"Created 1 channel", "Not created", "Missing Permissions", "#mod (notes for mods, mod dashboard)"} {
 		if !strings.Contains(final, want) {
 			t.Fatalf("%q missing: %s", want, final)
 		}
@@ -408,7 +417,7 @@ func TestCreateChannelsPartialFailurePostgres(t *testing.T) {
 		t.Fatal(sentText(calls))
 	}
 	delete(fg.fail, "mod")
-	fg.channels = fmt.Sprintf(`[{"id":"%s","name":"FFC BOT","type":4}]`, fg.byName("FFC BOT").ID)
+	fg.channels = fmt.Sprintf(`[{"id":"%s","name":"FFC BOT","type":4},{"id":"battles","type":0},{"id":"modlog","type":0}]`, fg.byName("FFC BOT").ID)
 	out, goID := preview18(t, b, fg, testMain, admin("9"))
 	if strings.Contains(out, "• #start-here") || !strings.Contains(out, "• #mod:") || !strings.Contains(out, "the existing category") {
 		t.Fatal(out)

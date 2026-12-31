@@ -26,9 +26,11 @@ import (
 // EventLocation: where the event is (external events need a location).
 const EventLocation = "FFC online / Discord"
 
-// eventLength: the event's planned end after its start (Discord needs an end for external events; ending the
-// tournament ends the event, whatever the time).
-const eventLength = 3 * time.Hour
+// eventLength: the event's planned end after its start. Discord ends an external event by itself then, for good, so it is
+// longer than a tournament takes; the end of the tournament ends the event earlier.
+func eventLength(t *Tournament) time.Duration {
+	return max(7*24*time.Hour, 10*time.Duration(t.RoundHours)*time.Hour)
+}
 
 // TEvent is a tournament_events row.
 type TEvent struct {
@@ -69,7 +71,7 @@ func EventStatusFor(state string, cur discordgo.GuildScheduledEventStatus) disco
 func EventDescription(t *Tournament, ms []*TMatch, channel string) string {
 	lines := []string{fmt.Sprintf("FFC tournament · %s · best of %d · tournament matches don't change ratings.", FormatLabel(t.Format), t.BestOf)}
 	if t.TierLimit != "" { // batch 177
-		lines = append(lines, "T"+tierLimitText(t.TierLimit)[1:]+" (/tierlist).")
+		lines = append(lines, "T"+tierLimitText(t.TierLimit)[1:]+" (a vivosaur's tier: /vivo).")
 	}
 	if t.State == TStateSignup && !t.SignupsOver {
 		where := "the tournament channel"
@@ -100,6 +102,12 @@ func permanentRefusal(err error) bool {
 	return re.Response != nil && (re.Response.StatusCode == http.StatusForbidden || re.Response.StatusCode == http.StatusBadRequest)
 }
 
+// finishedEvent: Discord refused the edit because the event is over (its planned end passed).
+func finishedEvent(err error) bool {
+	var re *discordgo.RESTError
+	return errors.As(err, &re) && re.Message != nil && re.Message.Code == discordgo.ErrCodeCannotUpdateAFinishedEvent
+}
+
 func isNotFound(err error) bool {
 	var re *discordgo.RESTError
 	return errors.As(err, &re) && re.Response != nil && re.Response.StatusCode == http.StatusNotFound
@@ -123,7 +131,7 @@ func (b *Bot) syncTournamentEvent(ctx context.Context, t *Tournament) {
 		if t.State != TStateSignup && t.State != TStateCheckIn || start.IsZero() || !start.After(b.now().Add(time.Minute)) {
 			return
 		}
-		end := start.Add(eventLength)
+		end := start.Add(eventLength(t))
 		ev, err := b.s.GuildScheduledEventCreate(t.GuildID, &discordgo.GuildScheduledEventParams{Name: name, Description: desc,
 			ScheduledStartTime: &start, ScheduledEndTime: &end, PrivacyLevel: discordgo.GuildScheduledEventPrivacyLevelGuildOnly,
 			EntityType: discordgo.GuildScheduledEventEntityTypeExternal, EntityMetadata: &discordgo.GuildScheduledEventEntityMetadata{Location: EventLocation}})
@@ -148,7 +156,13 @@ func (b *Bot) syncTournamentEvent(ctx context.Context, t *Tournament) {
 	if cur == discordgo.GuildScheduledEventStatusCompleted || cur == discordgo.GuildScheduledEventStatusCanceled {
 		return
 	}
+	if cur == discordgo.GuildScheduledEventStatusScheduled && !start.IsZero() && !start.After(b.now()) {
+		cur = discordgo.GuildScheduledEventStatusActive // Discord starts an external event by itself at its time
+	}
 	want := EventStatusFor(t.State, cur)
+	if cur == discordgo.GuildScheduledEventStatusActive && want == discordgo.GuildScheduledEventStatusScheduled {
+		want = cur // it can't go back
+	}
 	hash := eventHash(name, desc, start.String())
 	if want == cur && hash == e.Hash {
 		return
@@ -162,7 +176,7 @@ func (b *Bot) syncTournamentEvent(ctx context.Context, t *Tournament) {
 	p := &discordgo.GuildScheduledEventParams{Name: name, Description: desc}
 	if want == discordgo.GuildScheduledEventStatusScheduled && start.After(b.now().Add(time.Minute)) {
 		// Batch 59 (M40): a start moved by Edit before the tournament starts moves the event too.
-		end := start.Add(eventLength)
+		end := start.Add(eventLength(t))
 		p.ScheduledStartTime, p.ScheduledEndTime = &start, &end
 	}
 	if want != cur {
@@ -172,6 +186,8 @@ func (b *Bot) syncTournamentEvent(ctx context.Context, t *Tournament) {
 	switch {
 	case isNotFound(err):
 		e.EventID, e.Gone = "", true // deleted by hand: leave it
+	case finishedEvent(err):
+		e.Status = int(discordgo.GuildScheduledEventStatusCompleted)
 	case err != nil:
 		log.Printf("tournament %d event: %v", t.ID, err) // tried again at the next change
 		return
@@ -193,7 +209,7 @@ func (b *Bot) eventLine(ctx context.Context, t *Tournament) string {
 	case e.EventID != "":
 		return fmt.Sprintf("\nDiscord event made for %s: members can select **Interested** for Discord's reminders.", WhenConfirm(EventStart(t, e)))
 	case e.Gone:
-		return "\nNo Discord event: the bot may not make events here (see the mod log)."
+		return "\nNo Discord event: Discord refused it. Check that the bot has **Create Events** here."
 	case EventStart(t, e).IsZero():
 		return "\nNo Discord event: give `starts_at` (or a sign-up deadline) to get one."
 	}

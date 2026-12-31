@@ -86,7 +86,13 @@ func fieldValue(lines []string) string {
 func TournamentEmbed(t *Tournament, ms []*TMatch, standings []Standing, names map[string]string, signedUp []string) *discordgo.MessageEmbed {
 	state := map[string]string{TStateSignup: "sign-ups open", TStateCheckIn: "check-in", TStateRunning: "running",
 		TStateFinished: "finished", TStateCancelled: "cancelled"}[t.State]
+	if t.SignupsOver {
+		state = "sign-ups closed"
+	}
 	desc := fmt.Sprintf("%s · best of %d · %s", FormatLabel(t.Format), t.BestOf, state)
+	if t.TierLimit != "" {
+		desc += "\nT" + tierLimitText(t.TierLimit)[1:] + " (a vivosaur's tier: `/vivo`)"
+	}
 	if t.Champion != "" {
 		desc += "\n" + iconPrefix("ui_trophy") + "Champion: **" + bracketName(names, t.Champion) + "**"
 	}
@@ -105,7 +111,7 @@ func TournamentEmbed(t *Tournament, ms []*TMatch, standings []Standing, names ma
 		}
 	}
 	for _, m := range ms {
-		if m.NotNeeded || (m.Bracket == BracketRoundRobin && m.Round > t.Round) {
+		if hiddenSet(t, m) {
 			continue
 		}
 		if l := RoundLabel(m); l != label {
@@ -123,7 +129,7 @@ func TournamentEmbed(t *Tournament, ms []*TMatch, standings []Standing, names ma
 				sl = append(sl, fmt.Sprintf("… %d more", len(standings)-k))
 				break
 			}
-			extra := fmt.Sprintf("tiebreak %d", s.Buchholz)
+			extra := fmt.Sprintf("opponents' points %d", s.Buchholz)
 			if t.Format == FormatRoundRobin {
 				extra = fmt.Sprintf("battles %+d", s.GameDiff)
 			}
@@ -162,6 +168,7 @@ func TournamentEmbed(t *Tournament, ms []*TMatch, standings []Standing, names ma
 
 // tournamentEmbed loads t's players and sets and builds its embed.
 func (b *Bot) tournamentEmbed(ctx context.Context, t *Tournament) *discordgo.MessageEmbed {
+	t.noteSignups(b.now())
 	ps, _ := b.store.Players(ctx, t.ID)
 	ms, _ := b.store.TMatches(ctx, t.ID)
 	names := map[string]string{}
@@ -180,11 +187,13 @@ func (b *Bot) tournamentEmbed(ctx context.Context, t *Tournament) *discordgo.Mes
 		st = RoundRobinStandings(ids, rating, ms)
 	}
 	var signed []string
+	progress := ProgressLine(t, ms) // batch 17c: tournament_export.go
 	if t.State == TStateSignup || t.State == TStateCheckIn {
 		signed = ids
+		progress += "\n" + ScheduleLine(t, b.startsAt(ctx, t))
 	}
 	e := TournamentEmbed(t, ms, st, names, signed)
-	e.Description = truncRunes(ProgressLine(t, ms)+"\n"+e.Description, 4000) // batch 17c: tournament_export.go
+	e.Description = truncRunes(progress+"\n"+e.Description, 4000)
 	return e
 }
 

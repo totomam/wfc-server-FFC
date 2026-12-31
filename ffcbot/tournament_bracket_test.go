@@ -49,7 +49,7 @@ func TestTournamentEmbed(t *testing.T) {
 		all += "\n[" + f.Name + "]\n" + f.Value
 	}
 	for _, want := range []string{"Double elimination · best of 3 · running", "[Winners R1]", "**Ann\\_\\*** · bye", "**Di** 2–1 Eve",
-		"[Losers R1]", "[Grand final]", "TBD"} {
+		"[Losers R2]", "[Grand final]", "TBD"} {
 		if !strings.Contains(all, want) {
 			t.Fatalf("missing %q in\n%s", want, all)
 		}
@@ -118,7 +118,7 @@ func TestTournamentEmbed(t *testing.T) {
 	tr = &Tournament{Name: strings.Repeat("x", 60), Format: FormatSwiss, BestOf: 5, State: TStateRunning, Round: 12}
 	e = TournamentEmbed(tr, sw, standingsOf(ps, sw), long, nil)
 	checkEmbedLimits(t, e)
-	if e.Fields[len(e.Fields)-1].Name != "Standings" || !strings.Contains(e.Fields[len(e.Fields)-1].Value, "tiebreak") {
+	if e.Fields[len(e.Fields)-1].Name != "Standings" || !strings.Contains(e.Fields[len(e.Fields)-1].Value, "opponents' points") {
 		t.Fatal(fmt.Sprint(e.Fields[len(e.Fields)-1]))
 	}
 }

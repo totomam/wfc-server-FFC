@@ -188,7 +188,7 @@ func TestBatch57LookupCard(t *testing.T) {
 		OneWith: []string{"333"}, AllowedWith: []string{"444"}, OnBoard: true, Names: map[string]string{"222": "Tyra", "333": "Bo", "444": "Cy"}}
 	text := LookupText(d)
 	for _, want := range []string{"**Nate** · <@111> · home server **FFC Main**", "Games: **Toto** `123456 789012`, **Alt** `210987 654321` · game ban: yes",
-		"Rating 1032 · 12 rated matches (8–4–0) · open: 1 match waiting for a score, 1 score disagreement",
+		"Rating 1032 · 12 rated matches (8–4–0) · open: 1 match waiting for a score, 1 score for a mod to decide",
 		"Last matches: `#12` vs Tyra · final 3–1 · ", "Marks: one player with Bo · allowed pair with Cy · on the Looking for a battle board"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("%q missing in\n%s", want, text)
@@ -220,7 +220,7 @@ func TestBatch57LookupCard(t *testing.T) {
 		t.Fatal("own card")
 	}
 	empty := LookupText(LookupData{ID: "5", Name: "New"})
-	for _, want := range []string{"Games: none linked · game ban: no", "No rated match yet", "Last matches: none", "Marks: none"} {
+	for _, want := range []string{"Games: none linked (so the bot can't see a game ban)", "No rated match yet", "Last matches: none", "Marks: none"} {
 		if !strings.Contains(empty, want) {
 			t.Fatal(want, empty)
 		}
@@ -356,14 +356,6 @@ func TestBatch57FixForm(t *testing.T) {
 			t.Fatal(bad)
 		}
 	}
-	f := fixForm(&Match{ID: 12}, strings.Repeat("N", 60), "Tyra", "9")
-	if f.CustomID != "x57:mfm:12:9" || len(f.Components) != 3 || f.Title != "Match #12: the right score" {
-		t.Fatal(f.CustomID, f.Title)
-	}
-	in := f.Components[0].(discordgo.ActionsRow).Components[0].(discordgo.TextInput)
-	if len([]rune(in.Label)) > 45 || !in.Required || f.Components[2].(discordgo.ActionsRow).Components[0].(discordgo.TextInput).Required {
-		t.Fatal(in.Label)
-	}
 }
 
 // M0: the Mod tools menu is the dashboard's last row; with the busiest dashboard it still fits Discord's 5 rows.
@@ -433,6 +425,9 @@ func TestBatch57HelpPost(t *testing.T) {
 		if !strings.HasPrefix(m.Content, "<@555> ") || strings.Count(m.Content, "<@") != 1 || m.AllowedMentions == nil ||
 			len(m.AllowedMentions.Users) != 1 || m.AllowedMentions.Users[0] != "555" || len(m.AllowedMentions.Parse) != 0 {
 			t.Fatal(v, m.Content)
+		}
+		if (v == "connect") != (len(m.Components) == 1) { // the system menu its text names
+			t.Fatal(v, "menu")
 		}
 		if (v == "unlink") != (len(m.Embeds) == 0) {
 			t.Fatal(v, "embed")

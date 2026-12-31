@@ -274,6 +274,7 @@ type RestoreCandidate struct {
 type RestoreReview struct {
 	Ref        string             `json:"ref"` // "R-12"
 	ID         int64              `json:"id"`
+	Reason     string             `json:"reason"` // why the server didn't give the code back by itself (RestoreReasonLine)
 	InGameName string             `json:"ingame_name"`
 	FriendCode string             `json:"friend_code"` // as typed
 	CreatedAt  time.Time          `json:"created_at"`

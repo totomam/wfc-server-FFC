@@ -27,9 +27,9 @@ func TestBatch20ShortHelp(t *testing.T) {
 			case HelpMods: // mod-only: clarity over line counts
 				continue
 			case HelpPolicy:
-				check(tp.Value, s, 10, 920) // batch 171: with the address of the whole policy
+				check(tp.Value, s, 10, 1000) // batch 171: with the address of the whole policy
 			default:
-				check(tp.Value, s, 8, 600)
+				check(tp.Value, s, 9, 800)
 			}
 			if strings.Contains(strings.ToLower(s), "session") {
 				t.Errorf("%s says session: %s", tp.Value, s)
@@ -52,7 +52,7 @@ func TestBatch20OneHome(t *testing.T) {
 	homes := map[string]string{
 		"**24 h**":              HelpDeadlines,
 		"Nobody reports within": HelpDeadlines,
-		"**Score is wrong**":    HelpDeadlines,
+		"**That's wrong**":      HelpDeadlines,
 		"**2+ minute**":         HelpBattles,
 		"new day at <t:":        HelpRating, // batch 55 (U22): a Discord time
 		"36 XP":                 HelpLevels,
@@ -173,8 +173,5 @@ func TestBatch20Select(t *testing.T) {
 				t.Errorf("%q in %s", w, s)
 			}
 		}
-	}
-	if !strings.Contains(HelpIndex(false), "3. Select **Report score**") || !strings.Contains(HelpIndex(false), "selects ✓ **Agree**") {
-		t.Error(HelpIndex(false))
 	}
 }

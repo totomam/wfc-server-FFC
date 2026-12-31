@@ -147,7 +147,7 @@ func (b *Bot) isMember(guildID, userID string) bool {
 func (b *Bot) leaveWithNote(g *discordgo.GuildCreate) {
 	if g.SystemChannelID != "" {
 		_, _ = b.s.ChannelMessageSendComplex(g.SystemChannelID, &discordgo.MessageSend{
-			Content:         "FFC BOT only runs in servers the FFC server owner has approved, so it's leaving this one. Ask the FFC team if you'd like it here.",
+			Content:         "FFC BOT only runs in approved servers, so it's leaving. Questions: " + b.cfg().OwnerContact() + " on Discord.",
 			AllowedMentions: noMentions(),
 		})
 	}
@@ -191,7 +191,11 @@ func (b *Bot) cmdSetup(i *discordgo.InteractionCreate, g *GuildConfig, opts []*d
 		b.cmdCreateChannels(i, g)
 		return
 	}
-	b.defer_(i, true) // posting the rules and the status embed can take a while
+	b.defer_(i, true)   // posting the rules and the status embed can take a while
+	if len(opts) == 0 { // only looking
+		b.editReply(i, truncRunes(b.setupSummary(g), 1990))
+		return
+	}
 	set := GuildSettings{GuildID: g.GuildID}
 	for _, o := range opts {
 		switch o.Name {
@@ -255,46 +259,50 @@ func (b *Bot) cmdSetup(i *discordgo.InteractionCreate, g *GuildConfig, opts []*d
 	if text != "" {
 		text += "\n\n"
 	}
-	text += b.setupSummary(&cur)
-	text += b.setup17b(i, g, opts) // batch 17b: hooks17b.go
+	line17b := b.setup17b(i, g, opts) // batch 17b: hooks17b.go
+	summary := b.setupSummary(&cur)
+	for _, o := range opts { // its own line says more
+		switch o.Name {
+		case "lfb_channel":
+			summary = strings.Replace(summary, b.boardSetupLine(&cur), "", 1)
+		case "status_channel_name":
+			summary = strings.Replace(summary, b.countSetupLine(&cur), "", 1)
+		}
+	}
+	text += summary + line17b
 	if postRules {
 		text += "\n" + b.postRules(&cur)
 	}
-	b.modAct(ctx, false, ModAction{Mod: i.Member.User.ID, Guild: g.GuildID, Kind: ActSetup}, mention(i.Member.User.ID)+" changed this server's FFC BOT settings.") // batch 54: a mod action
-	b.editReply(i, text)
+	b.modAct(ctx, false, ModAction{Mod: i.Member.User.ID, Guild: g.GuildID, Kind: ActSetup}, mention(i.Member.User.ID)+" changed the setup: "+setupChanges(opts)+".") // batch 54: a mod action
+	b.editReply(i, truncRunes(text, 1990))
 }
 
-// openModChannels (batch 168): a warning for each mod channel that everybody seems to be able to read ("" = none, or it
-// can't be checked).
-func (b *Bot) openModChannels(g *GuildConfig) string {
-	ids := []string{g.ModQueueChannel, g.LogChannel}
-	if b.store != nil {
-		ctx, cancel := b.ctx()
-		defer cancel()
-		dash, _ := b.store.Meta(ctx, "dashboard_channel:"+g.GuildID)
-		ids = append(ids, dash)
-	}
-	out, seen := "", map[string]bool{"": true}
-	for _, id := range ids {
-		if seen[id] {
-			continue
+// setupChanges: the given options for the mod log: "`battle_channel` → #battles, …".
+func setupChanges(opts []*discordgo.ApplicationCommandInteractionDataOption) string {
+	var out []string
+	for _, o := range opts {
+		v := fmt.Sprint(o.Value)
+		switch o.Type {
+		case discordgo.ApplicationCommandOptionChannel:
+			v = "<#" + optID(o) + ">"
+		case discordgo.ApplicationCommandOptionRole:
+			v = "<@&" + optID(o) + ">"
 		}
-		seen[id] = true
-		if c, err := b.s.Channel(id); err == nil && c != nil && c.GuildID == g.GuildID && !hiddenFromEveryone(c, g.GuildID) {
-			out += "\n" + iconPrefix("ui_warn") + "Note: <#" + id + "> looks readable for everyone. Mod posts name players and accounts, so hide it from @\u200beveryone."
-		}
+		out = append(out, "`"+o.Name+"` → "+v)
 	}
-	return out
+	return strings.Join(out, ", ")
 }
 
 // setupSummary: /setup's settings summary (also after /setup create_channels).
 func (b *Bot) setupSummary(g *GuildConfig) string {
-	text := SetupText(*g) + SetupWarnings(*g) + b.openModChannels(g)
-	text += b.statusSetupLine(g)    // batch 14: status.go
+	text := SetupText(*g)
 	text += b.panelSetupLine(g)     // batch 17a: panel.go
-	text += b.liveSetupLine(g)      // batch 17a: livelb.go
+	text += b.boardSetupLine(g)     // status17b.go
 	text += b.dashboardSetupLine(g) // batch 17c: mod_dashboard.go
-	return text
+	text += b.statusSetupLine(g)    // batch 14: status.go
+	text += b.countSetupLine(g)     // status17b.go
+	text += b.liveSetupLine(g)      // batch 17a: livelb.go
+	return text + SetupWarnings(*g) + b.setupNotes(g)
 }
 
 // optID: a channel/role option's id.
@@ -323,10 +331,10 @@ func SetupText(g GuildConfig) string {
 	}
 	return strings.Join([]string{
 		"**FFC BOT settings for this server**",
-		"Link channel: " + ch(g.LinksChannel),
+		"Link announcements: " + ch(g.LinksChannel),
 		"Battle reports: " + ch(g.BattleChannel),
-		"Leaderboard: " + ch(g.LeaderboardChannel),
-		"Mod queue: " + ch(g.ModQueueChannel),
+		"Weekly leaderboard: " + ch(g.LeaderboardChannel),
+		"Notes for mods: " + ch(g.ModQueueChannel),
 		"Tournaments: " + ch(g.TournamentChannel),
 		"Mod log: " + ch(g.LogChannel),
 		"Mod role: " + role,
@@ -335,15 +343,14 @@ func SetupText(g GuildConfig) string {
 }
 
 // SetupWarnings: what a server still lacks (batch 16, owner; batch 21: every server): without a mod log channel mod
-// actions are only in the bot's journal; without a mod queue the disputes of players at home here go to the other
-// servers' queues. "" when nothing is missing.
+// actions are only in the bot's journal. "" when nothing is missing.
 func SetupWarnings(g GuildConfig) string {
 	var out []string
 	if g.ModQueueChannel == "" {
-		out = append(out, iconPrefix("ui_warn")+"Note: no mod queue channel: score disagreements of players at home here go to other servers. Set it with `/mod setup channels modqueue_channel:`.")
+		out = append(out, iconPrefix("ui_warn")+"Note: no channel for notes to the mods, so what needs a mod in tournaments and matches isn't posted here. Set it with `/mod setup channels modqueue_channel:`.")
 	}
 	if g.LogChannel == "" {
-		out = append(out, iconPrefix("ui_warn")+"Note: no mod log channel: mod actions and bot alerts only go to the bot's journal. Set it with `/mod setup channels log_channel:`.")
+		out = append(out, iconPrefix("ui_warn")+"Note: no mod log channel, so nobody here can see or undo what mods did. Set it with `/mod setup channels log_channel:`.")
 	}
 	if len(out) == 0 {
 		return ""

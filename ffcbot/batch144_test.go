@@ -161,7 +161,7 @@ func TestEnterCasualRefusedPostgres(t *testing.T) {
 	if got := b.enterCasual(ctx, "111", "222", past.Add(-time.Minute)); got != EnterCasualText {
 		t.Errorf("before they chose Ranked: %q", got)
 	}
-	if got := enter(); !strings.HasPrefix(got, "Entered match") || count() != before+1 {
+	if got := enter(); !strings.HasPrefix(got, "Added the match") || count() != before+1 {
 		t.Errorf("both Ranked: %q", got)
 	}
 	modesOn(b, false)
@@ -170,7 +170,7 @@ func TestEnterCasualRefusedPostgres(t *testing.T) {
 		t.Errorf("twice: %q", got)
 	}
 	_, _ = s.pool.Exec(ctx, `UPDATE matches SET started_at = started_at - interval '5 minutes'`)
-	if got := enter(); !strings.HasPrefix(got, "Entered match") {
+	if got := enter(); !strings.HasPrefix(got, "Added the match") {
 		t.Errorf("without the modes: %q", got)
 	}
 }

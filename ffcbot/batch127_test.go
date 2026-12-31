@@ -27,11 +27,14 @@ func TestLinkedSaysTheChoicePostgres(t *testing.T) {
 	}
 	check := func(when, want, not string) {
 		t.Helper()
-		for where, text := range map[string]string{"private answer": b.linkedText(ctx, "111", "Nate"), "post": post()} {
+		for where, text := range map[string]string{"private answer": b.linkedText(ctx, "111", "Nate")} {
 			if want != "" && !strings.Contains(text, want) || strings.Contains(text, not) {
 				t.Errorf("%s, %s: %s", when, where, text)
 			}
 		}
+	}
+	if out := post(); strings.Contains(out, "You're") { // everybody reads the post
+		t.Error(out)
 	}
 	check("never chose", "You're **Casual** now", "You're **Ranked**")
 	if err := s.SetMode(ctx, "111", true, time.Now().Add(-time.Minute)); err != nil {

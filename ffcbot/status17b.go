@@ -75,9 +75,29 @@ func (b *Bot) statusRenameIn(ctx context.Context, guildID string, n int) {
 	_ = b.store.SetMeta(ctx, "status_name_at:"+guildID, strconv.FormatInt(b.now().Unix(), 10))
 	if _, err := b.s.ChannelEdit(ch, &discordgo.ChannelEdit{Name: name}); err != nil {
 		log.Printf("status channel name in %s: %v", guildID, err)
+		b.forgetGoneChannel(ctx, "status_name_channel:"+guildID, err)
 		return
 	}
 	_ = b.store.SetMeta(ctx, "status_name_last:"+guildID, name)
+}
+
+// boardSetupLine and countSetupLine: the setup summary's lines about the Looking for a battle board and the online count.
+func (b *Bot) boardSetupLine(g *GuildConfig) string {
+	ctx, cancel := b.ctx()
+	defer cancel()
+	if ch, _ := b.store.Meta(ctx, "lfb_channel:"+g.GuildID); ch != "" {
+		return "\nLooking for a battle board: <#" + ch + ">"
+	}
+	return "\nLooking for a battle board: not set"
+}
+
+func (b *Bot) countSetupLine(g *GuildConfig) string {
+	ctx, cancel := b.ctx()
+	defer cancel()
+	if ch, _ := b.store.Meta(ctx, "status_name_channel:"+g.GuildID); ch != "" {
+		return "\nOnline count in a channel's name: <#" + ch + ">"
+	}
+	return ""
 }
 
 // statusNameSetup (/setup status_channel_name): stores the channel; the next status poll names it (within a minute,

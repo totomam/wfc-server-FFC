@@ -110,7 +110,7 @@ func CorrectionPreviewText(head string, changes []RatingChange, tournament bool)
 		b.WriteString(".")
 	}
 	if tournament {
-		b.WriteString("\nIt's a tournament battle: its set result is updated too (until 24 hours after the tournament ends).")
+		b.WriteString("\nIt's a tournament match: its set result is updated too (until 24 hours after the tournament ends).")
 	}
 	b.WriteString("\nNothing changes until you select **Yes**.") // batch 53: the button says "Yes, …" since batch 50
 	return truncRunes(b.String(), 1900)
@@ -249,7 +249,7 @@ func (b *Bot) onCorrectionButton(i *discordgo.InteractionCreate, g *GuildConfig,
 	}
 	b.ackUpdate(i)
 	if b.now().Sub(at) > correctionTTL {
-		b.replaceComponentMessage(i, "This preview has expired: nothing changed. Run the command again.")
+		b.replaceComponentMessage(i, "This preview has expired: nothing changed. Start again.")
 		return
 	}
 	var text string
@@ -265,7 +265,24 @@ func (b *Bot) onCorrectionButton(i *discordgo.InteractionCreate, g *GuildConfig,
 	case CorrVoid:
 		text = b.applyVoid(mod, g.GuildID, head, id)
 	default:
-		text = b.applySetScore(mod, g.GuildID, head, id, claim)
+		if text = b.decidedSince(id, mod, at); text == "" {
+			text = b.applySetScore(mod, g.GuildID, head, id, claim)
+		}
 	}
 	b.replaceComponentMessage(i, text)
+}
+
+// decidedSince: the refusal when another mod decided match id after mod's preview was made ("" = nobody did). Without it an old
+// "Yes" would replace that decision unseen.
+func (b *Bot) decidedSince(id int64, mod string, preview time.Time) string {
+	ctx, cancel := b.ctx()
+	defer cancel()
+	m, err := b.store.Match(ctx, id)
+	if err != nil {
+		return matchReadText(err)
+	}
+	if by := deciderOf(m); by == "" || by == mod || m.Report.FinalAt.Before(preview.Add(time.Second)) { // the button's time has no fractions
+		return ""
+	}
+	return AlreadyDecidedText(m, b.serverLabel(m.DecidedIn))
 }

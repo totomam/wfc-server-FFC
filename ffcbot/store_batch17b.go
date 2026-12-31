@@ -110,6 +110,7 @@ type LFBEntry struct {
 	Since      time.Time
 	ExpiresAt  time.Time
 	Tier       string // batch 22: what they want to battle ("" = any tier)
+	Ranked     bool   `json:"-"` // for the board line only (rankedAmong), not stored
 }
 
 // SetLFB adds or refreshes a member's entry (a refresh keeps "since", restarts the time and sets the tier; batch 60:

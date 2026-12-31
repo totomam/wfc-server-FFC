@@ -92,9 +92,9 @@ func TestBatch55BattlePostButtons(t *testing.T) {
 	if bt := RematchButton(7).(discordgo.ActionsRow).Components[0].(discordgo.Button); bt.Label != "Ask for a rematch" || bt.CustomID != "rematch:7" {
 		t.Fatal(bt)
 	}
-	// U9: the modded ROM's button stays "Score is wrong" (batch 53); its press now asks first (DisputePromptText).
+	// U9: the button on a result that finished by itself; its press asks first (DisputePromptText).
 	m.Report = Report{State: StateFinal, Outcome: sc(2, 0, 0), FinalBy: FinalByModded, FinalAt: t0}
-	if bt := BattleButtons(m, "Nate", "Tyra")[0].(discordgo.ActionsRow).Components[0].(discordgo.Button); bt.Label != "Score is wrong" || bt.CustomID != "rep:7:dispute" {
+	if bt := BattleButtons(m, "Nate", "Tyra")[0].(discordgo.ActionsRow).Components[0].(discordgo.Button); bt.Label != "That's wrong" || bt.CustomID != "rep:7:dispute" {
 		t.Fatal(bt)
 	}
 	if p := DisputePromptText(m); !strings.HasPrefix(p, "**Send match `#7` to the mods?**") || !strings.Contains(p, "modded ROM score stays") {

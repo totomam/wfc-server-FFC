@@ -48,6 +48,7 @@ const (
 	tierNoImage     = "No tier list image yet. Mods: `/mod tier-image`."
 	tierPickTimeout = 2 * time.Second // autocomplete and the public answer can't be deferred long
 	tierNotInGame   = "not in the game's list"
+	tierPictureHint = "The `/tierlist` picture doesn't change by itself: upload a new one with `/mod tier-image`."
 	// tierCredit: the community list the seed came from (batch 23, owner); on every /tierlist answer.
 	tierCredit = "Tiers: community list by HydraHQ, Sydekic, Charlie, SurrealDestroyer, boots, EchoSpace, Ponyboy · kept by the mods"
 )
@@ -55,14 +56,14 @@ const (
 var tierlistCommand = &discordgo.ApplicationCommand{Name: "tierlist", Description: "The mods' vivosaur tier list picture (one vivosaur: /vivo)"}
 
 var tierSubcommands = []*discordgo.ApplicationCommandOption{
-	{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "tier-set", Description: "Set a vivosaur's tier on /tierlist",
+	{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "tier-set", Description: "Set a vivosaur's tier",
 		Options: []*discordgo.ApplicationCommandOption{
 			{Type: discordgo.ApplicationCommandOptionString, Name: "vivosaur", Description: "The vivosaur", Required: true,
 				Autocomplete: true, MaxLength: vivoNameMax},
 			{Type: discordgo.ApplicationCommandOptionString, Name: "tier", Description: "The tier", Required: true, Autocomplete: true},
 			{Type: discordgo.ApplicationCommandOptionString, Name: "note", Description: "A short note (optional)", MaxLength: vivoNoteMax},
 		}},
-	{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "tier-remove", Description: "Remove a vivosaur from /tierlist",
+	{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "tier-remove", Description: "Take a vivosaur off the tier list",
 		Options: []*discordgo.ApplicationCommandOption{
 			{Type: discordgo.ApplicationCommandOptionString, Name: "vivosaur", Description: "The vivosaur", Required: true,
 				Autocomplete: true, MaxLength: vivoNameMax},
@@ -138,16 +139,6 @@ func (b *Bot) cmdTierList(i *discordgo.InteractionCreate) {
 	}
 }
 
-// replyEmbedPublic: a public answer with an embed (no pings); the channel's sticky messages follow (batch 19).
-func (b *Bot) replyEmbedPublic(i *discordgo.InteractionCreate, e *discordgo.MessageEmbed, comps []discordgo.MessageComponent) {
-	if err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{Type: discordgo.InteractionResponseChannelMessageWithSource,
-		Data: &discordgo.InteractionResponseData{Embeds: []*discordgo.MessageEmbed{e}, Components: comps, AllowedMentions: noMentions()}}); err != nil {
-		log.Printf("public reply: %v", err)
-		return
-	}
-	b.stickyPosted(i.ChannelID)
-}
-
 // onTierListButton: ◀ ▶ on a batch 22 text list still in a channel. The text list is gone (batch 23): a private
 // pointer to /tierlist instead of a failed interaction.
 func (b *Bot) onTierListButton(i *discordgo.InteractionCreate) {
@@ -186,7 +177,7 @@ func (b *Bot) cmdTierMod(i *discordgo.InteractionCreate, g *GuildConfig, sub str
 			b.modAct(ctx, true, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActTierRemove, Target: v.Name, Before: tierSnap(&was), After: tierSnap(nil)}, // batch 57
 				fmt.Sprintf("%s removed **%s** (tier %s) from the tier list (in %s).", mention(mod), escapeName(v.Name),
 					escapeName(v.Tier), b.serverLabel(g.GuildID)))
-			b.editReply(i, "Removed "+VivoHead(v.Name, roster)+" from the tier list.")
+			b.editReply(i, "Removed "+VivoHead(v.Name, roster)+" from the tier list.\n"+tierPictureHint)
 		}
 		return
 	}
@@ -221,12 +212,12 @@ func (b *Bot) cmdTierMod(i *discordgo.InteractionCreate, g *GuildConfig, sub str
 		line += " Note: " + escapeName(note)
 	}
 	b.modAct(ctx, true, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActTierSet, Target: name, Before: tierSnap(was), After: tierSnap(&now)}, line) // batch 57
-	reply := fmt.Sprintf("Saved: %s is tier **%s**. See `/tierlist`.", VivoHead(name, roster), escapeName(tier))
+	reply := fmt.Sprintf("Saved: %s is tier **%s**. `/vivo` shows it now.", VivoHead(name, roster), escapeName(tier))
 	if !known { // batch 23: saved anyway, so a typo never blocks a mod
 		reply = fmt.Sprintf("Saved: **%s** is tier **%s**. It's %s: check the spelling (`/mod tier-remove` takes it off).",
 			escapeName(name), escapeName(tier), tierNotInGame)
 	}
-	b.editReply(i, reply)
+	b.editReply(i, reply+"\n"+tierPictureHint)
 }
 
 // tierLabelChoices: the configured labels matching typed (autocomplete of /mod tier-set tier).
@@ -292,11 +283,15 @@ func (b *Bot) vivoChoices(ctx context.Context, typed string, known bool) []*disc
 	return VivoMatches(names, shown, alt, typed)
 }
 
+// bareName: a name without its hyphens and spaces.
+func bareName(s string) string { return strings.NewReplacer("-", "", " ", "").Replace(s) }
+
 // VivoMatches: the names matching typed, ignoring case, by the name or its alt (the long name): prefix matches
-// first, then the others containing it; at most 25; shown = a choice's label when it isn't the name itself.
+// first, then the others containing it, then those that match without hyphens and spaces ("trex"); at most 25; shown = a choice's label when it isn't the name itself.
 func VivoMatches(names []string, shown, alt map[string]string, typed string) []*discordgo.ApplicationCommandOptionChoice {
 	t := strings.ToLower(SanitizeVivoName(typed))
-	var first, rest []*discordgo.ApplicationCommandOptionChoice
+	bare := bareName(t)
+	var first, rest, loose []*discordgo.ApplicationCommandOptionChoice
 	for _, n := range names {
 		l, a := strings.ToLower(n), strings.ToLower(alt[n])
 		label := n
@@ -308,9 +303,11 @@ func VivoMatches(names []string, shown, alt map[string]string, typed string) []*
 			first = append(first, choice(label, n))
 		case strings.Contains(l, t) || (a != "" && strings.Contains(a, t)):
 			rest = append(rest, choice(label, n))
+		case bare != "" && (strings.Contains(bareName(l), bare) || strings.Contains(bareName(a), bare)):
+			loose = append(loose, choice(label, n))
 		}
 	}
-	out := append(first, rest...)
+	out := append(append(first, rest...), loose...)
 	if len(out) > 25 {
 		out = out[:25]
 	}

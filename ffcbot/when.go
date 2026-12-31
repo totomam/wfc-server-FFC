@@ -315,3 +315,9 @@ func PastWhenChoices(typed string, now time.Time, loc *time.Location) [][2]strin
 	}
 	return append(out, match...)
 }
+
+// whenExample: a time to type, a week ahead at 8 PM ("2027-01-07 20:00").
+func whenExample(now time.Time, loc *time.Location) string {
+	n := now.In(loc)
+	return time.Date(n.Year(), n.Month(), n.Day()+7, 20, 0, 0, 0, loc).Format(whenLayout)
+}

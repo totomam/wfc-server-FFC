@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"log"
 	"strconv"
 	"strings"
 
@@ -52,19 +51,11 @@ const (
 		"2. Connect again\n" +
 		"3. Search, check or remove your team within 2 minutes\n" +
 		"A Plaza battle takes longer than that, so do this after each one."
-	// plazaFix150: the text before batch 164 (UpdatePlazaTexts).
-	plazaFix150 = "Your team is safe. The game drops this connection when you haven't used it for about 2 minutes.\n" +
-		"1. Leave Nintendo Wi-Fi Connection\n" +
-		"2. Connect again\n" +
-		"3. Search or check your team within 2 minutes"
 	plazaSrc = "decomp: Sake result codes (x55 = connection error) and ov000/CPSi_SslPeriodical (119.8 s); ops notes 2026-12-25"
 )
 
 // openWiFiFix: codes starting with 5, but not 52 to 54 (there the console has joined the Wi-Fi).
 const openWiFiFix = "Your Wi-Fi. Check the password and stay close to the router. A DS or DS Lite needs an open or WEP network; a DSi or 3DS can also use WPA/WPA2."
-
-// openWiFiFix193: the text before batch 193 (UpdateWiFiTexts).
-const openWiFiFix193 = "Your Wi-Fi. Use an open or WEP network (not WPA), close to the router."
 
 // droppedWiFiFix (batch 185): the console was on the Wi-Fi and lost it, for example during a Team Plaza battle (54010).
 const droppedWiFiFix = "Your console lost its Wi-Fi while you were online.\n" +
@@ -247,7 +238,7 @@ func ErrorTextOwner(table []ErrorEntry, typed, dnsIP, restoreURL, owner string) 
 		if shown == "" {
 			shown = truncRunes(strings.TrimSpace(typed), 20)
 		}
-		return fmt.Sprintf("**Error %s**\n• No fix steps for this code yet.\n• Check your DNS (`/help` > **Connection help**) and run the connection test in Nintendo WFC Settings.\n"+
+		return fmt.Sprintf("**Error %s**\n• No fix steps for this code yet.\n• Check your DNS (`/help` > **Connection help**) and run the connection test.\n"+
 			"• Still stuck? Ask in this Discord with the code and what you were doing (%s).", escapeName(shown), discordInvite)
 	}
 	// Batch 20: the table's text is kept as it is (mods edit it); each of its lines becomes a bullet.
@@ -272,11 +263,6 @@ func ErrorTextOwner(table []ErrorEntry, typed, dnsIP, restoreURL, owner string) 
 	return truncRunes(sb.String(), 1900)
 }
 
-var errorCommand = &discordgo.ApplicationCommand{Name: "error", Description: "Fix steps for an error code the game shows (e.g. 60000)",
-	Options: []*discordgo.ApplicationCommandOption{
-		{Type: discordgo.ApplicationCommandOptionString, Name: "code", Description: "The error code, e.g. 60000 or 86420", Required: true, MaxLength: 12},
-	}}
-
 // cmdError answers publicly (help text, no pings). Batch 51 (bot audit R2): a public defer first, then ONE read of
 // the table (each read can wait 2 s on a slow database; two of them before the answer missed Discord's 3 s).
 func (b *Bot) cmdError(i *discordgo.InteractionCreate, opts []*discordgo.ApplicationCommandInteractionDataOption) {
@@ -284,16 +270,4 @@ func (b *Bot) cmdError(i *discordgo.InteractionCreate, opts []*discordgo.Applica
 	table := b.errorTable()
 	b.countUsage(UsageErrorCode, ErrorCodeUsageName(table, optString(opts, "code"))) // batch 38: code and count only
 	b.editReply(i, ErrorTextFor(b.cfg(), table, optString(opts, "code")))            // batch 17b: mods' table; batch 27: owner contact
-}
-
-// replyPublic: a public interaction answer with no pings.
-func (b *Bot) replyPublic(i *discordgo.InteractionCreate, text string) {
-	if err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
-		Type: discordgo.InteractionResponseChannelMessageWithSource,
-		Data: &discordgo.InteractionResponseData{Content: text, AllowedMentions: noMentions()},
-	}); err != nil {
-		log.Printf("public reply: %v", err)
-	} else {
-		b.stickyPosted(i.ChannelID) // batch 19: sticky.go
-	}
 }

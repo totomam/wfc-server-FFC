@@ -47,11 +47,11 @@ func init() {
 func RatingPairReply(a, b string, allow, changed bool) string {
 	switch {
 	case allow && changed:
-		return fmt.Sprintf("%s and %s can now play rated from one console or home Wi-Fi.\nThe daily and weekly limits still apply.", mention(a), mention(b))
+		return fmt.Sprintf("%s and %s can now play rated from one console or home Wi-Fi.\nThe daily and weekly limits still apply. "+UndoHint, mention(a), mention(b))
 	case allow:
 		return fmt.Sprintf("%s and %s were already allowed.", mention(a), mention(b))
 	case changed:
-		return fmt.Sprintf("Removed: matches of %s and %s from one console or home Wi-Fi won't be rated again.", mention(a), mention(b))
+		return fmt.Sprintf("Removed: matches of %s and %s from one console or home Wi-Fi won't be rated again.\n"+UndoHint, mention(a), mention(b))
 	}
 	return fmt.Sprintf("%s and %s weren't on the list.", mention(a), mention(b))
 }
@@ -118,7 +118,7 @@ func (b *Bot) cmdRatingPair(i *discordgo.InteractionCreate, g *GuildConfig, opts
 	if changed {
 		verb, kind := "allowed %s and %s to play rated from one console or home Wi-Fi", ActAllowPair
 		if !allow {
-			verb, kind = "removed %s and %s from the same console / connection allow-list", ActRemovePair
+			verb, kind = "took %s and %s off the allowed pairs", ActRemovePair
 		}
 		b.modAct(ctx, true, ModAction{Mod: mod, Guild: g.GuildID, Kind: kind, A: pa, B: pb, Before: onSnap(!allow), After: onSnap(allow)}, // batch 57
 			fmt.Sprintf("%s "+verb+" (in %s).", mention(mod), mention(pa), mention(pb), b.serverLabel(g.GuildID)))
