@@ -192,6 +192,9 @@ type Config struct {
 	// BattleBotHosts (batch 84 v2, builder review): when non-empty, the bot joins only these host profile ids (friend
 	// battles and Battle with Anyone), for a scoped live test. Empty = any eligible host.
 	BattleBotHosts []uint32 `json:"battle_bot_hosts"`
+	// BattleBotSeerHosts (batch 200, a test): only against these host profile ids the bot plays as the "seer" (battlebot/seer.go): the AI
+	// knows the battle's coming random numbers and always brings the same S+ team. Empty = nobody. Needs ffc_replay 1.22.
+	BattleBotSeerHosts []uint32 `json:"battle_bot_seer_hosts"`
 	// BattleBotDecisionMs: the longest the AI may take for one answer before the bot gives up; the AI itself is told
 	// to answer in 5/8 of it (relay/bot_ai.go thinkTime). <= 0 = 8000.
 	BattleBotDecisionMs int `json:"battle_bot_decision_ms"`

@@ -439,6 +439,10 @@ func strongTeam(rows, kaseki, trio []int) (t Team, ok bool) {
 // PickTeamFor is PickTeam for a battle with host: in a friend battle by the five it showed last time, when the bot knows it, else by the
 // tier it plays (batch 184, battle_bot_tier_teams).
 func PickTeamFor(host uint32, rng *rand.Rand, anyone bool) (Team, [2]Extra, error) {
+	if Seer(host) { // batch 200
+		t, extras := SeerTeam()
+		return t, extras, nil
+	}
 	if !anyone {
 		if t, ok := rememberedTeam(host, rng); ok {
 			extras := [2]Extra{t.Bench[0], t.Bench[1]}
