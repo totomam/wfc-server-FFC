@@ -657,7 +657,7 @@ func (b *Bot) onLFBTier(i *discordgo.InteractionCreate, user, pid string) {
 	switch v := vals[0]; {
 	case v == lfbTierOther:
 		if err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{Type: discordgo.InteractionResponseModal,
-			Data: LFBTierModal(pid)}); err != nil {
+			Data: b.sayData(i, LFBTierModal(pid))}); err != nil {
 			log.Printf("lfb tier form: %v", err)
 		}
 		return

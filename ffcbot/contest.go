@@ -268,7 +268,7 @@ func (b *Bot) onContest(i *discordgo.InteractionCreate, m *Match, side, answer s
 		if v[0] == contestOther {
 			form := ScoreModal(m.ID, side, m.Report.Outcome)
 			form.CustomID, form.Title = contestModalPrefix+strconv.FormatInt(m.ID, 10), "The right score"
-			if err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{Type: discordgo.InteractionResponseModal, Data: form}); err != nil {
+			if err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{Type: discordgo.InteractionResponseModal, Data: b.sayData(i, form)}); err != nil {
 				log.Printf("contest form %d: %v", m.ID, err)
 			}
 			return
@@ -378,7 +378,7 @@ func (b *Bot) contestPing(ctx context.Context, m *Match, me, other string) {
 		if p.Kind != "battle" || p.GuildID != home || p.MessageID == "" {
 			continue
 		}
-		if _, err := b.postMessage(p.ChannelID, &discordgo.MessageSend{Content: ContestPingText(m, other, escapeName(b.displayName(home, me))),
+		if _, err := b.postMessage(p.ChannelID, &discordgo.MessageSend{Content: ContestPingText(m, other, escapeName(b.displayName(home, me))) + b.jaLine(jaPostLines.asked, other),
 			AllowedMentions: &discordgo.MessageAllowedMentions{Users: []string{other}},
 			Reference:       &discordgo.MessageReference{MessageID: p.MessageID, ChannelID: p.ChannelID, GuildID: home, FailIfNotExists: boolPtr(false)}}); err != nil {
 			log.Printf("contest %d: ping: %v", m.ID, err)

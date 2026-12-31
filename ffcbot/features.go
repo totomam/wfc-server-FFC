@@ -745,6 +745,7 @@ func (b *Bot) onForgetConfirm(i *discordgo.InteractionCreate, customID string) {
 		b.mu.Lock()
 		defer b.mu.Unlock()
 		err = b.store.RewriteMember(ctx, user, tomb, true)
+		b.reloadLangs()
 		if err == nil {
 			changed = b.replay(ctx)
 		}
@@ -969,6 +970,7 @@ func (b *Bot) removeMemberRoles(ctx context.Context, user string) {
 	b.dropNewsRoles(ctx, user)       // batch 59: the Tournament news role (tourn59.go)
 	b.dropPingRoles(ctx, user)       // batch 197: else a deleted player is still pinged (lfb.go)
 	b.dropModeRoles(ctx, user)       // batch 126: modes.go
+	b.setJARole(ctx, user, false)    // batch 202: lang.go
 	b.reloadGuilds(ctx)
 }
 
@@ -1102,6 +1104,7 @@ func (b *Bot) onTransferConfirm(i *discordgo.InteractionCreate, g *GuildConfig, 
 	var changed []int64
 	b.mu.Lock()
 	err = b.store.RewriteMember(ctx, oldID, newID, false)
+	b.reloadLangs()
 	if err == nil {
 		changed = b.replay(ctx)
 	}
@@ -1128,6 +1131,7 @@ func (b *Bot) onTransferConfirm(i *discordgo.InteractionCreate, g *GuildConfig, 
 		_ = b.s.GuildMemberRoleAdd(guild, newID, role)
 	}
 	b.giveModeRoles(ctx, newID)                 // batch 126: the choice moved, so its role follows
+	b.giveJARole(ctx, newID)                    // batch 202: the same
 	b.memberGone17(ctx, newID, moved)           // batch 17: integration17.go
 	undo, back := "", MoveBackRow(newID, oldID) // the new account had nothing before, so moving it back restores it exactly
 	if !clean {

@@ -566,6 +566,7 @@ func (b *Bot) setupDashboard(g *GuildConfig, ch string) string {
 
 // replyEphemeralComps answers privately with buttons.
 func (b *Bot) replyEphemeralComps(i *discordgo.InteractionCreate, text string, comps []discordgo.MessageComponent) {
+	text, comps = b.say(i, text, comps)
 	if err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{Type: discordgo.InteractionResponseChannelMessageWithSource,
 		Data: &discordgo.InteractionResponseData{Content: text, Components: comps, Flags: discordgo.MessageFlagsEphemeral, AllowedMentions: noMentions()}}); err != nil {
 		log.Printf("dashboard answer: %v", err)

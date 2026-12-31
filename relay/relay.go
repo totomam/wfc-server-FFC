@@ -527,7 +527,7 @@ func (r *Relay) tickLocked(now time.Time) (out []outPacket) {
 		botDone := p.bot != nil && p.bot.finished && !p.bot.connected // batch 83: the host never came
 		if (p.rec != nil && p.rec.connected) || now.Sub(p.created) > pairTTL || botDone {
 			if p.bot != nil {
-				p.bot.finish(p.bot.endWhy("the host left"))
+				p.bot.finish(p.bot.endWhy(hostLeftWhy))
 			}
 			// A finished match takes no new connections: a new one needs a new registration.
 			for _, pid := range []uint32{p.pidA, p.pidB} {

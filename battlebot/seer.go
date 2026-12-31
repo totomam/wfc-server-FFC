@@ -2,6 +2,7 @@ package battlebot
 
 import (
 	"slices"
+	"strconv"
 
 	"wwfc/ffcmatch"
 )
@@ -40,13 +41,20 @@ func LevelFor(host uint32) string {
 	if Seer(host) {
 		return SeerLevel
 	}
+	if OnLadder(host) {
+		return "l" + strconv.Itoa(LadderLevel(host)) // batch 203
+	}
 	return Level()
 }
 
 // SeatNameFor is the bot's name in a battle with host.
 func SeatNameFor(host, bot uint32, jp bool) string {
 	switch {
-	case !Seer(host) || !Listed(bot):
+	case !Listed(bot):
+		return SeatName(bot, jp)
+	case OnLadder(host):
+		return ladderName(LadderLevel(host), jp)
+	case !Seer(host):
 		return SeatName(bot, jp)
 	case jp:
 		return seerNameJP

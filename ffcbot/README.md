@@ -1541,3 +1541,15 @@ edited move to the new text at the first use after an update (`UpdateWiFiTexts`)
 ## Batch 199: several mod roles
 - Config: `mod_role` as before, and `mod_roles` (a list) for more. `/admin mod-role` shows them; `add:` and `remove:` change them. Once changed there, the whole
   list is in `guild_settings.mod_roles` and wins over the file; `mod_role` keeps the first one for an older version.
+
+## Batch 202: Japanese
+- The bot writes English. A private answer to a player who reads Japanese is translated line by line on its way to Discord (`say`, `sayEdit`, `sayData` in
+  `lang.go`) from the one table in `ja.go`, which has the English next to the Japanese. A line that isn't in the table keeps the whole answer English.
+- Who: Discord's language is Japanese, or the button **日本語** on the panel (**English** takes it back). Table `member_lang` (`chosen` = the button;
+  otherwise the bot only saw that the player's Discord is Japanese). Delete my data removes it, a moved account takes it along.
+- The button also gives the role **日本語** in every server (`ja_role:<guild>` in meta; made for the first player, renamable, given again by the hourly sync).
+- Posts for everybody stay English; match posts, contests, challenges and `/code` get one small Japanese line when one of their players reads Japanese (`jaPostLines`).
+- New or reworded English text: change it in `ja.go` too. `TestJapaneseIsNotOutdated` and `TestJapaneseScreens` name what is missing.
+- Not translated: tournaments, `/profile`, `/settings`, My matches, leaderboards, `/vivo`, levels, everything for mods.
+- Off: `"japanese_off": true` in ffcbot.json, then SIGHUP. The button goes with the panel's next edit, the command descriptions with the reload.
+- For the checker: `FFCBOT_JA_REVIEW=<file>` with `TestJapaneseReview` writes every text as JSON.

@@ -610,7 +610,7 @@ func (b *Bot) scoreReminderPing(ctx context.Context, m *Match) {
 	if ok, err := b.store.ClaimScorePing(ctx, m.ID); err != nil || !ok {
 		return
 	}
-	_, err = b.postMessage(post.ChannelID, &discordgo.MessageSend{Content: ScoreReminderText(m, silent, b.displayName(home, other)),
+	_, err = b.postMessage(post.ChannelID, &discordgo.MessageSend{Content: ScoreReminderText(m, silent, b.displayName(home, other)) + b.jaLine(jaPostLines.waiting, silent),
 		AllowedMentions: &discordgo.MessageAllowedMentions{Users: []string{silent}},
 		Reference:       &discordgo.MessageReference{MessageID: post.MessageID, ChannelID: post.ChannelID, GuildID: home, FailIfNotExists: boolPtr(false)}})
 	if err != nil {
@@ -918,7 +918,7 @@ func (b *Bot) onChallengeSend(i *discordgo.InteractionCreate, g *GuildConfig, pa
 		return
 	}
 	msg, err := b.postMessage(place.channel, &discordgo.MessageSend{
-		Content:         ChallengePostText(b.displayName(place.guild, from), to, tier, c.ExpiresAt),
+		Content:         ChallengePostText(b.displayName(place.guild, from), to, tier, c.ExpiresAt) + b.jaLine(jaPostLines.challenge, to),
 		Components:      ChallengeButtons(c.ID),
 		AllowedMentions: &discordgo.MessageAllowedMentions{Users: []string{to}}})
 	if err != nil {
@@ -1031,7 +1031,7 @@ func (b *Bot) onChallengeAnswer(i *discordgo.InteractionCreate, idText string, a
 	fromName, toName := b.displayName(c.GuildID, c.From), b.displayName(c.GuildID, c.To)
 	b.editReply(i, FriendCodesText(fromName, theirs, profilesOf(mine, c.To)))
 	if _, err := b.postMessage(c.ChannelID, &discordgo.MessageSend{
-		Content:         fmt.Sprintf("%s **%s** accepted your challenge.", mention(c.From), escapeName(toName)),
+		Content:         fmt.Sprintf("%s **%s** accepted your challenge.", mention(c.From), escapeName(toName)) + b.jaLine(jaPostLines.accepted, c.From),
 		Components:      FriendCodesButton(c.ID),
 		AllowedMentions: &discordgo.MessageAllowedMentions{Users: []string{c.From}},
 		Reference:       &discordgo.MessageReference{MessageID: c.MessageID, ChannelID: c.ChannelID, GuildID: c.GuildID, FailIfNotExists: boolPtr(false)}}); err != nil {

@@ -301,7 +301,7 @@ func CreatePreviewText(p ChannelPlan, modRole string) string {
 		sb.WriteString("Members can read " + andList(pub) + "; only the bot posts there.\n")
 	}
 	if len(p.Kept) == 0 {
-		sb.WriteString("It also makes roles without any permissions: levels, Ranked, Casual and pings.\n")
+		sb.WriteString("It also makes roles without any permissions: levels, Ranked, Casual, 日本語 and pings.\n")
 	}
 	if mod && modRole == "" {
 		sb.WriteString("No mod role yet: only admins see #mod.\n")
