@@ -31,7 +31,7 @@ func TestExplainErrorMenu(t *testing.T) {
 		&discordgo.ApplicationCommandInteractionDataResolved{Messages: map[string]*discordgo.Message{"m8": {ID: "m8", Content: "gg 3-2"}}}))
 	calls = fd.take()
 	checkPrivate(t, calls)
-	if !strings.Contains(sentText(calls), "No error code found") {
+	if !strings.Contains(sentText(calls), "No error code in that message") || !strings.Contains(sentText(calls), `"ux:ec"`) {
 		t.Fatal(sentText(calls))
 	}
 	if len(contextMenus17b) != 2 || contextMenus17b[0].Type != discordgo.UserApplicationCommand || contextMenus17b[1].Type != discordgo.MessageApplicationCommand {

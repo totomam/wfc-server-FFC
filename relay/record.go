@@ -356,6 +356,7 @@ type Summary struct {
 	EndReason  string         `json:"end_reason"`                        // batch 81: close | closed | idle | stopped_acking | shutdown | left (batch 187: login closed and silent)
 	EndLeg     int            `json:"end_leg"`                           // batch 81: the leg whose console ended it (-1 none)
 	EndMs      float64        `json:"end_ms"`
+	Vanished   uint32         `json:"vanished_pid,omitempty"` // batch 198: the profile whose console vanished (vanished()); left out = none or not known
 	Events     int            `json:"events"`
 	Dropped    int            `json:"events_not_kept"`
 	RecordFile string         `json:"-"`
@@ -429,6 +430,7 @@ func (rc *recorder) summary(end time.Time) Summary {
 		s.OneWayMs = (s.Legs[0].PingP50Ms+s.Legs[1].PingP50Ms)/2 + s.ProcP50Us/1000
 	}
 	s.OneWayMin = (s.Legs[0].RTTMinMs+s.Legs[1].RTTMinMs)/2 + s.ProcP50Us/1000
+	s.Vanished = s.vanished()
 	return s
 }
 
@@ -476,7 +478,7 @@ func (rc *recorder) finish(end time.Time) {
 	// Batch 89: the battle record (ffc_battles.record_file) names the file, found by the session's NATNEG cookie. A
 	// battle bot match has no battle record.
 	if rc.bot == 0 {
-		recordWritten(rc.cookie, rc.pids[0], rc.pids[1], recordName(s), s.vanished())
+		recordWritten(rc.cookie, rc.pids[0], rc.pids[1], recordName(s), s.Vanished)
 	}
 }
 

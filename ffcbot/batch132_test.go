@@ -47,7 +47,7 @@ func TestSeasonWaitsForLastScoresPostgres(t *testing.T) {
 	fs.answers["/api/ffc/bot/banned"] = answer(200, `{"banned":[]}`)
 	fs.answers["/api/ffc/bot/profiles"] = answer(200, `{"profiles":[{"profile_id":5,"discord_id":"111"},{"profile_id":6,"discord_id":"222"}]}`)
 	fs.answers["/api/ffc/bot/playtime"] = answer(200, `{"days":{}}`)
-	for _, k := range []string{metaSeasonPosts, metaSeasonRecap, metaSeasonSettle, "season_posts_try", "season_recap_try", "season_post:" + testMain, "season_recap:" + testMain} {
+	for _, k := range []string{metaSeasonPosts, metaSeasonSettle, "season_posts_try", "season_post:" + testMain} {
 		_ = s.SetMeta(ctx, k, "")
 	}
 	_, _ = s.pool.Exec(ctx, `DELETE FROM season_results`)
@@ -76,7 +76,6 @@ func TestSeasonWaitsForLastScoresPostgres(t *testing.T) {
 	}
 	now = end.Add(21 * time.Hour)
 	b.seasonEndPosts(ctx)
-	b.seasonRecapPosts(ctx)
 	if posts() != 0 || xp() != 0 {
 		t.Fatal("posted or saved before the last scores were in")
 	}
@@ -91,13 +90,11 @@ func TestSeasonWaitsForLastScoresPostgres(t *testing.T) {
 	fs.answers["/api/ffc/bot/playtime"] = ok
 	now = now.Add(seasonPostRetry)
 	b.seasonEndPosts(ctx)
-	b.seasonRecapPosts(ctx)
-	if n := posts(); n != 2 || xp() != XPMatch {
-		t.Fatalf("after the last scores: %d posts (want the top 10 and the recap), XP %d, want %d", n, xp(), XPMatch)
+	if n := posts(); n != 1 || xp() != XPMatch {
+		t.Fatalf("after the last scores: %d posts (want one), XP %d, want %d", n, xp(), XPMatch)
 	}
 	now = now.Add(24 * time.Hour)
 	b.seasonEndPosts(ctx)
-	b.seasonRecapPosts(ctx)
 	if n := posts(); n != 0 {
 		t.Fatalf("%d posts again", n)
 	}
@@ -125,11 +122,5 @@ func TestSeasonSettleGivesUpPostgres(t *testing.T) {
 	// A post that fails right after that is tried again: the posts give up later than the results.
 	if left := seasonPostGiveUp - seasonSettleGiveUp; left < 10*seasonPostRetry {
 		t.Errorf("only %v left for the posts", left)
-	}
-}
-
-func TestCrosscodeInHelp(t *testing.T) {
-	if !strings.Contains(HelpTopic(nil, HelpLinking), "/crosscode") {
-		t.Error("the help on linking doesn't mention /crosscode")
 	}
 }

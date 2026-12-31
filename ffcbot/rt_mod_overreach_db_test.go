@@ -58,7 +58,7 @@ func rtServerCalls(fs *fakeServer, path string) []string {
 func TestRedteamPartnerModTransfersVictimToSelfPostgres(t *testing.T) {
 	b, fd, fs, _ := rtBot(t)
 	rogue := member(rtRogueMod, "partnermods")
-	b.onInteraction(b.s, slash(testOff, rogue, "mod", groupOpt("bot", subOpt("transfer", rtUser("old", rtVictim), rtUser("new", rtRogueMod)))))
+	b.onInteraction(b.s, moveAsk(testOff, rogue, rtVictim, rtRogueMod))
 	if out := sentText(fd.take()); !strings.Contains(out, OwnTransferText) || strings.Contains(out, transferPrefix) {
 		t.Errorf("FINDING: a mod got the confirm to move a player onto themselves: %s", out)
 	}
@@ -69,7 +69,7 @@ func TestRedteamPartnerModTransfersVictimToSelfPostgres(t *testing.T) {
 	if got := rtServerCalls(fs, "/api/ffc/bot/transfer"); len(got) > 0 {
 		t.Errorf("FINDING: a plain mod of a partner server moved another player's account to themselves: %v", got)
 	}
-	b.onInteraction(b.s, slash(testOff, rogue, "mod", groupOpt("bot", subOpt("transfer", rtUser("old", rtVictim), rtUser("new", rtAlt)))))
+	b.onInteraction(b.s, moveAsk(testOff, rogue, rtVictim, rtAlt))
 	if out := sentText(fd.take()); !strings.Contains(out, transferPrefix+rtVictim+":"+rtAlt+":"+rtRogueMod) {
 		t.Error("another player's transfer:", out)
 	}
@@ -80,28 +80,28 @@ func TestRedteamPartnerModTransfersVictimToSelfPostgres(t *testing.T) {
 func TestRedteamPartnerModUnlinksAnyonePostgres(t *testing.T) {
 	b, fd, fs, _ := rtBot(t)
 	fs.answers["/api/ffc/bot/profiles"] = answer(200, `{"profiles":[{"profile_id":5,"discord_id":"`+rtVictim+`","name":"Nate","friend_code":"123456789012"}]}`)
-	b.onInteraction(b.s, slash(testOff, member(rtAlt), "mod", subOpt("unlink-player", rtUser("user", rtVictim), strOpt("friend_code", "all"))))
+	b.onInteraction(b.s, unlinkAsk(testOff, member(rtAlt), rtVictim, "all"))
 	if got := rtServerCalls(fs, "/api/ffc/bot/unlink"); len(got) > 0 {
 		t.Errorf("FINDING: a player unlinked someone: %v", got)
 	}
-	if out := sentText(fd.take()); !strings.Contains(out, "Only mods") {
+	if out := sentText(fd.take()); !strings.Contains(out, "Only members with the") {
 		t.Error(out)
 	}
 	// Batch 55 (U5, U26): a game is picked ("all" here) and Yes selected on the prompt.
-	b55Do(t, b, fd.take, slash(testOff, member(rtRogueMod, "partnermods"), "mod", subOpt("unlink-player", rtUser("user", rtVictim), strOpt("friend_code", "all"))))
+	b55Do(t, b, fd.take, unlinkAsk(testOff, member(rtRogueMod, "partnermods"), rtVictim, "all"))
 	if got := rtServerCalls(fs, "/api/ffc/bot/unlink"); len(got) != 1 {
 		t.Errorf("batch 54: a partner-server mod unlinks: %v", got)
 	}
 	fd.take()
 	// Themselves: allowed.
 	fs.answers["/api/ffc/bot/profiles"] = answer(200, `{"profiles":[{"profile_id":6,"discord_id":"`+rtRogueMod+`","name":"Rog","friend_code":"123456789013"}]}`)
-	b55Do(t, b, fd.take, slash(testOff, member(rtRogueMod, "partnermods"), "mod", subOpt("unlink-player", rtUser("user", rtRogueMod), strOpt("friend_code", "all"))))
+	b55Do(t, b, fd.take, unlinkAsk(testOff, member(rtRogueMod, "partnermods"), rtRogueMod, "all"))
 	if got := rtServerCalls(fs, "/api/ffc/bot/unlink"); len(got) != 1 {
 		t.Errorf("a mod unlinking themselves: %v", got)
 	}
 	// A head mod: allowed.
 	fs.answers["/api/ffc/bot/profiles"] = answer(200, `{"profiles":[{"profile_id":5,"discord_id":"`+rtVictim+`","name":"Nate","friend_code":"123456789012"}]}`)
-	b55Do(t, b, fd.take, slash(testMain, member("4243", testModRole, "head"), "mod", subOpt("unlink-player", rtUser("user", rtVictim), strOpt("friend_code", "123456789012"))))
+	b55Do(t, b, fd.take, unlinkAsk(testMain, member("4243", testModRole, "head"), rtVictim, "123456789012"))
 	if got := rtServerCalls(fs, "/api/ffc/bot/unlink"); len(got) != 1 {
 		t.Errorf("a head mod: %v", got)
 	}
@@ -114,13 +114,13 @@ func TestRedteamPartnerModFabricatesRatedMatchPostgres(t *testing.T) {
 	ctx := context.Background()
 	before, _ := s.Ratings(ctx)
 	b.onInteraction(b.s, slash(testOff, member(rtRogueMod, "partnermods"), "match", subOpt("create",
-		rtUser("a", rtRogueMod), rtUser("b", rtVictim), intOpt("a_wins", 5), intOpt("b_wins", 0))))
+		rtUser("a", rtRogueMod), rtUser("b", rtVictim))))
 	if out := sentText(fd.take()); !strings.Contains(out, OwnMatchText) {
 		t.Error(out)
 	}
 	b.onInteraction(b.s, slash(testOff, member(rtAlt), "match", subOpt("create",
-		rtUser("a", rtAlt), rtUser("b", rtVictim), intOpt("a_wins", 5), intOpt("b_wins", 0))))
-	if out := sentText(fd.take()); !strings.Contains(out, "Only mods") {
+		rtUser("a", rtAlt), rtUser("b", rtVictim))))
+	if out := sentText(fd.take()); !strings.Contains(out, "Only members with the") {
 		t.Error(out)
 	}
 	after, _ := s.Ratings(ctx)
@@ -128,8 +128,8 @@ func TestRedteamPartnerModFabricatesRatedMatchPostgres(t *testing.T) {
 		t.Errorf("FINDING: a victim's rating changed with an invented match: %+v", *after[rtVictim])
 	}
 	b.onInteraction(b.s, slash(testOff, member(rtRogueMod, "partnermods"), "match", subOpt("create",
-		rtUser("a", rtAlt), rtUser("b", rtVictim), intOpt("a_wins", 5), intOpt("b_wins", 0))))
-	if out := sentText(fd.take()); strings.Contains(out, HeadModActionText) || strings.Contains(out, "Couldn't") {
+		rtUser("a", rtAlt), rtUser("b", rtVictim))))
+	if out := sentText(fd.take()); strings.Contains(out, "Only members with the") || strings.Contains(out, "Couldn't") {
 		t.Error("batch 54: a partner-server mod enters a match:", out)
 	}
 }
@@ -164,7 +164,7 @@ func TestRedteamPartnerModErrorEditPostgres(t *testing.T) {
 	b, fd, _, _ := rtBot(t)
 	player := member(rtAlt)
 	b.onInteraction(b.s, slash(testOff, player, "mod", groupOpt("bot", subOpt("error-edit", intOpt("code", 86420)))))
-	if out := sentText(fd.take()); strings.Contains(out, `"type":9`) || !strings.Contains(out, "Only mods") {
+	if out := sentText(fd.take()); strings.Contains(out, `"type":9`) || !strings.Contains(out, "Only members with the") {
 		t.Errorf("FINDING: a player opened the global error editor: %s", out)
 	}
 	sub := &discordgo.InteractionCreate{Interaction: &discordgo.Interaction{ID: "i4", AppID: "app", Token: "tok4", Type: discordgo.InteractionModalSubmit,
@@ -183,7 +183,7 @@ func TestRedteamPartnerModErrorEditPostgres(t *testing.T) {
 		}
 	}
 	b.onInteraction(b.s, slash(testOff, player, "mod", groupOpt("bot", subOpt("error-list"))))
-	if out := sentText(fd.take()); !strings.Contains(out, "Only mods") {
+	if out := sentText(fd.take()); !strings.Contains(out, "Only members with the") {
 		t.Error("error-list by a player:", out)
 	}
 	b.onInteraction(b.s, slash(testOff, member(rtRogueMod, "partnermods"), "mod", groupOpt("bot", subOpt("error-edit", intOpt("code", 86420)))))
@@ -202,10 +202,11 @@ func TestRedteamModResolvesOwnRestorePostgres(t *testing.T) {
 	fs.answers["/api/ffc/bot/owner_checks"] = answer(200, `{"checks":[]}`)
 	// The target profile is linked to the mod.
 	fs.answers["/api/ffc/bot/profiles"] = answer(200, `{"profiles":[{"profile_id":1900000009,"discord_id":"`+rtRogueMod+`","name":"Rog","friend_code":"123456789013"}]}`)
-	b.onInteraction(b.s, slash(testOff, rogue, "restore", subOpt("resolve", strOpt("ref", "R-12"), intOpt("profile", 1900000009))))
+	b.onInteraction(b.s, button(testOff, rogue, "x17:rr:12:1900000009"))
 	if out := sentText(fd.take()); strings.Contains(out, "rrv:resolve") || !strings.Contains(out, OwnRestoreText) {
 		t.Errorf("FINDING: a plain mod got the confirm for their own restore: %s", out)
 	}
+	fs.take() // the prompt reads the request
 	b.onInteraction(b.s, button(testOff, rogue, rrvNow("rrv:resolve:12:1900000009:"+rtRogueMod)))
 	if got := rtServerCalls(fs, "/api/ffc/bot/restore_review"); len(got) > 0 {
 		t.Errorf("FINDING: a plain mod resolved their own restore: %v", got)

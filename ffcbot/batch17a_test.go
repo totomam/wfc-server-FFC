@@ -170,13 +170,13 @@ func TestLinkedRole(t *testing.T) {
 	// /unlink of the last profile takes it away; with a profile left it stays.
 	fs.answers["/api/ffc/bot/profiles"] = answer(200, `{"profiles":[{"profile_id":5,"discord_id":"1","name":"Nate","friend_code":"123456789012"}]}`)
 	fs.answers["/api/ffc/bot/unlink"] = answer(200, `{"unlinked":true}`)
-	b.onInteraction(b.s, slash(testMain, member("1"), "unlink"))
+	b.unlinkOwn(ctx, "1", "5")
 	if out := sentText(rd.take()); !strings.Contains(out, "DELETE /api/v9/guilds/main/members/1/roles/r1") {
 		t.Fatal(out)
 	}
 	fs.answers["/api/ffc/bot/profiles"] = answer(200, `{"profiles":[{"profile_id":5,"discord_id":"1","name":"Nate","friend_code":"123456789012"},
 		{"profile_id":6,"discord_id":"1","name":"Nat2","friend_code":"123456789013"}]}`)
-	b.onInteraction(b.s, slash(testMain, member("1"), "unlink", strOpt("friend_code", "123456789013")))
+	b.unlinkOwn(ctx, "1", "6")
 	if out := sentText(rd.take()); strings.Contains(out, "/roles/r1") {
 		t.Fatal("removed with a profile left:", out)
 	}
@@ -209,10 +209,10 @@ func selectMenu(guild string, m *discordgo.Member, customID string, ephemeral bo
 }
 
 // Item 11: /help is one card with three numbered steps and a topic select; topics answer privately (the same card
-// turns); the mods topic is offered to and answered for mods only.
+// turns); the old mods topic opens the mods' menu, for mods only.
 func TestHelpCard(t *testing.T) {
-	idx := HelpIndex(false)
-	for _, step := range []string{"1. Connect the game", "2. Link your game: `/link`", "3. Battle", "4. Both of you confirm the score"} {
+	idx := HelpIndex()
+	for _, step := range []string{"1. Connect the game", "2. Select **Link my game**", "3. Battle", "4. The bot posts the score by itself"} {
 		if !strings.Contains(idx, step) {
 			t.Fatal(idx)
 		}
@@ -220,12 +220,12 @@ func TestHelpCard(t *testing.T) {
 	b, fd, _ := b17Bot(t)
 	b.onInteraction(b.s, slash(testMain, member("1"), "help"))
 	out := sentText(fd.take())
-	if !strings.Contains(out, helpSelectID) || strings.Contains(out, `"value":"mods"`) || !strings.Contains(out, `"flags":64`) ||
+	if !strings.Contains(out, helpSelectID) || !strings.Contains(out, `"flags":64`) ||
 		!strings.Contains(out, `"value":"battles"`) {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, slash(testMain, member("2", testModRole), "help"))
-	if out := sentText(fd.take()); !strings.Contains(out, `"value":"mods"`) {
+	if out := sentText(fd.take()); !strings.Contains(out, ModToolsMenuID) {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, selectMenu(testMain, member("1"), helpSelectID, true, HelpConnection))
@@ -233,11 +233,11 @@ func TestHelpCard(t *testing.T) {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, selectMenu(testMain, member("1"), helpSelectID, true, HelpMods))
-	if out := sentText(fd.take()); strings.Contains(out, "/mod unlink-player") || !strings.Contains(out, "Link your game: `/link`") || !strings.Contains(out, "Only mods can open that page.") {
+	if out := sentText(fd.take()); strings.Contains(out, ModToolsMenuID) || !strings.Contains(out, "2. Select **Link my game**") {
 		t.Fatal("mods topic for a member:", out)
 	}
 	b.onInteraction(b.s, selectMenu(testMain, member("2", testModRole), helpSelectID, true, HelpMods))
-	if out := sentText(fd.take()); !strings.Contains(out, "/mod unlink-player") {
+	if out := sentText(fd.take()); !strings.Contains(out, ModToolsMenuID) {
 		t.Fatal(out)
 	}
 }
@@ -261,7 +261,7 @@ func TestGetStartedPanel(t *testing.T) {
 		t.Fatal("batch 19: the panel isn't pinned", out)
 	}
 	for _, want := range []string{"POST /api/v9/channels/pc/messages", "ux:p:link", "ux:p:code", "ux:p:mm", "ux:p:lfb", "ux:p:set", "ux:p:lb", // batch 56
-		`"custom_id":"ux:ph"`, `"value":"connection"`, `"value":"how"`, `"value":"else"`,
+		`"custom_id":"ux:help"`, `"value":"connection"`, `"value":"how"`, `"value":"data"`,
 		`"allowed_mentions":{"parse":[]`} {
 		if !strings.Contains(out, want) {
 			t.Fatal(want, out)
@@ -337,15 +337,15 @@ func TestQuickClaim(t *testing.T) {
 	}
 	text, comps := ResultPicker(&Match{ID: 12})
 	row := comps[0].(discordgo.ActionsRow)
-	if !strings.HasPrefix(text, "**Who won?**") || len(row.Components) != 4 || row.Components[0].(discordgo.Button).CustomID != "ux:q:12:won:none" || len(comps) != 2 ||
+	if !strings.HasPrefix(text, "**Who won?**") || len(row.Components) != 4 || row.Components[0].(discordgo.Button).CustomID != "ux:q:12:won:none" || len(comps) != 1 ||
 		row.Components[3].(discordgo.Button).Label != "Didn't finish" {
 		t.Fatal(text, row)
 	}
 	// Same winner, different counts: the private note says so and points at Agree.
-	if s := MismatchText(ClaimA, sc(1, 0, 0), sc(3, 1, 0), "<@222>", t0); !strings.Contains(s, "Same winner") || !strings.Contains(s, "Agree") {
+	if s := MismatchText(ClaimA, sc(1, 0, 0), sc(3, 1, 0), "<@222>", t0, true); !strings.Contains(s, "Same winner") || !strings.Contains(s, "Agree") {
 		t.Fatal(s)
 	}
-	if s := MismatchText(ClaimA, sc(1, 0, 0), sc(0, 1, 0), "<@222>", t0); strings.Contains(s, "Same winner") {
+	if s := MismatchText(ClaimA, sc(1, 0, 0), sc(0, 1, 0), "<@222>", t0, true); strings.Contains(s, "Same winner") {
 		t.Fatal(s)
 	}
 }
@@ -412,9 +412,8 @@ func TestProfileCard(t *testing.T) {
 // Item 2: /reports, the /link steps and /profile say which battles show up; /profile counts the short ones.
 func TestShortNote(t *testing.T) {
 	main := &GuildConfig{GuildID: "m", Main: true, BattleChannel: "B"}
-	// Batch 20: the 2-minute rule lives in /help Battles and reports; the steps point there.
-	if s := LinkStepsText(main, "Nate", "999100000123", false); !strings.Contains(s, HelpRef(HelpBattles)) ||
-		!strings.Contains(HelpTopic(main, HelpBattles), "**2+ minute** battles between **linked** players") {
+	// Batch 20: the 2-minute rule lives in /help Battles and scores.
+	if s := HelpTopic(main, HelpBattles); !strings.Contains(s, "**2+ minute** battles between **linked** players") {
 		t.Fatal(s)
 	}
 	if ShortCountText(0) != "" || ShortCountText(1) != "1 short match (under 2 minutes) not posted in the last 30 days." ||
@@ -497,7 +496,7 @@ func TestBoardV2(t *testing.T) {
 	if s := BoardText(d, BoardQuery{Sort: SortActive, Page: 9}, ""); !strings.Contains(s, "page 3/3") || !strings.Contains(s, "41. Np40 · 0 matches · rating 1460") {
 		t.Fatal(s)
 	}
-	if s := BoardText(BoardData{Days: 30}, BoardQuery{Sort: SortRating}, ""); !strings.Contains(s, "No one on the board yet") {
+	if s := BoardText(BoardData{Days: 30}, BoardQuery{Sort: SortRating}, ""); !strings.Contains(s, "Nobody on the leaderboard yet") {
 		t.Fatal(s)
 	}
 	comps := BoardComponents(BoardQuery{Scope: scopeAll, Sort: SortLevel, Page: 1, Owner: "u1"}, 45)

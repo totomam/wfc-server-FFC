@@ -9,7 +9,7 @@ import (
 )
 
 func TestServerSaw(t *testing.T) {
-	for _, s := range []ServerSaw{{Score: Score{3, 2, 0}}, {Score: Score{0, 0, 1}, Unclear: 2, GA: 1}, {Unclear: 1}, {GB: 2}} {
+	for _, s := range []ServerSaw{{Score: Score{3, 2, 0}}, {Score: Score{0, 0, 1}, Unclear: 2}, {Unclear: 1}} {
 		if got, ok := ParseServerSaw(s.String()); !ok || got != s {
 			t.Errorf("%+v: %q %+v %v", s, s.String(), got, ok)
 		}
@@ -26,8 +26,9 @@ func TestServerSaw(t *testing.T) {
 	for saw, want := range map[string]string{
 		"":            "",
 		"3-2-0-0-0-0": "\n• The game server saw <@111> 3–2 <@222>",
-		"1-0-0-0-2-0": "\n• The game server saw <@111> 1–0 <@222>, and 2 battles that ended by giving up (a guess: <@111> 2–0 <@222>)",
-		"0-0-0-0-0-1": "\n• The game server saw 1 battle that ended by giving up (a guess: <@111> 0–1 <@222>)",
+		"1-0-0-0-2-0": "\n• The game server saw <@111> 3–0 <@222>",
+		"0-0-0-0-0-1": "\n• The game server saw <@111> 0–1 <@222>", // from before batch 198: a give-up
+		"0-0-0-0-0-0": "\n• The game server saw no battle",
 		"1-0-1-1-0-0": "\n• The game server saw <@111> 1–0 <@222>, 1 draw, and 1 battle without a clear result",
 		"0-0-0-2-0-0": "\n• The game server saw 2 battles without a clear result",
 	} {
@@ -38,7 +39,7 @@ func TestServerSaw(t *testing.T) {
 	}
 	for _, c := range [][3]string{
 		{"s3-2-0", "3-2-0-0-0-0", "agree"}, {"s2-3-0", "3-2-0-0-0-0", "differ"}, {"s3-1-0", "3-2-0-0-0-0", "differ"},
-		{"s3-2-0", "3-2-0-1-0-0", ""}, {"s3-2-0", "2-2-0-0-1-0", ""}, {"s3-2-0", "3-2-0-0-0-1", ""}, {"s3-2-0", "", ""},
+		{"s3-2-0", "3-2-0-1-0-0", ""}, {"s3-2-0", "2-2-0-0-1-0", "agree"}, {"s3-2-0", "3-2-0-0-0-1", "differ"}, {ClaimDNF, "0-0-0-0-0-0", ""}, {"s3-2-0", "", ""},
 		{ClaimDNF, "3-2-0-0-0-0", ""}, {"", "3-2-0-0-0-0", ""},
 	} {
 		if got := CompareServer(c[0], c[1]); got != c[2] {
@@ -58,6 +59,7 @@ func TestGameSide(t *testing.T) {
 	}{
 		{ServerGame{HostPID: 5, GuestPID: 6, WinnerPID: w(5), EndType: "ko", SimOK: true}, "a", true, true},
 		{ServerGame{HostPID: 6, GuestPID: 5, WinnerPID: w(6), EndType: "giveup", SimOK: true}, "b", false, true},
+		{ServerGame{HostPID: 5, GuestPID: 6, WinnerPID: w(6), EndType: "quit", SimOK: true}, "b", true, true},
 		{ServerGame{HostPID: 5, GuestPID: 6, EndType: "ko", Flags: []string{"draw"}, SimOK: true}, "d", true, true},
 		{ServerGame{HostPID: 5, GuestPID: 6, EndType: "ko", Flags: []string{"side_unknown"}, SimOK: true}, "", true, true},
 		{ServerGame{HostPID: 5, GuestPID: 6, EndType: "incomplete", SimOK: true}, "", true, true},
@@ -112,6 +114,7 @@ func serverResultsBot(t *testing.T) (b *Bot, fd *fakeDiscord, s *Store, serve fu
 		}
 		fs.answers["/api/ffc/bot/battle_results"] = answer(map[bool]int{true: 500, false: 200}[rs == nil], body)
 	}
+	finalsMode(b, ServerFinalsOff) // the answers and the comparison; the tests of batch 177 and 198 switch it on
 	fd.take()
 	return b, fd, s, serve, &clock
 }
@@ -168,11 +171,11 @@ func TestServerResultsPostgres(t *testing.T) {
 
 	m, err := s.Match(ctx, 9001)
 	must(err)
-	if m.ServerSaw != "2-0-0-0-0-1" {
+	if m.ServerSaw != "2-1-0-0-0-0" {
 		t.Fatalf("saw %q", m.ServerSaw)
 	}
 	out := strings.NewReplacer(`\u003c`, "<", `\u003e`, ">").Replace(sentText(fd.take()))
-	if strings.Count(out, "The game server saw <@111> 2–0 <@222>, and 1 battle that ended by giving up (a guess: <@111> 0–1 <@222>)") != 1 || strings.Count(out, "PATCH") != 1 {
+	if strings.Count(out, "The game server saw <@111> 2–1 <@222>") != 1 || strings.Count(out, "PATCH") != 1 {
 		t.Fatalf("disagreement post: %s", out)
 	}
 	var games int
@@ -216,13 +219,13 @@ func TestServerResultsPostgres(t *testing.T) {
 	}
 }
 
-// Review of v1, 1: a final score isn't measured against a guessed winner.
-func TestServerResultsGuessNotCountedPostgres(t *testing.T) {
+// Batch 198: a give-up counts like a knockout.
+func TestServerResultsGiveUpCountedPostgres(t *testing.T) {
 	b, _, s, serve, _ := serverResultsBot(t)
 	b.pollBattles()
 	serve(result(1, 9002, 1, 5, 6, 5, "ko", "02:15"), result(2, 9002, 2, 5, 6, 6, "giveup", "02:15"))
 	b.pollServerResults()
-	if n := counts(t, s); n != [2]int{} {
+	if n := counts(t, s); n != [2]int{0, 1} {
 		t.Fatalf("counts %v", n)
 	}
 }

@@ -40,7 +40,7 @@ func TestB178Text(t *testing.T) {
 	if text, _ := VideoText(VideoList{}, restore); !strings.Contains(text, "No online battles yet") {
 		t.Error(text)
 	}
-	if text, _ := VideoText(VideoList{JPSkipped: true}, restore); strings.Contains(text, "No online battles") || !strings.Contains(text, "Japanese version can't") {
+	if text, _ := VideoText(VideoList{JPSkipped: true}, restore); strings.Contains(text, "No online battles") || !strings.Contains(text, "Japanese game can't") {
 		t.Error(text)
 	}
 	many := VideoList{Left: 1, LeftAll: 1, Hours: 30}
@@ -108,7 +108,7 @@ func TestB178Flow(t *testing.T) {
 	if text := sentText(calls); !strings.Contains(text, "vid:pick") || !strings.Contains(text, "r.jsonl.gz|2") || !strings.Contains(calls[0].Body, `"flags":64`) {
 		t.Error(text)
 	}
-	if text := sentText(send("100000000000000777", slash)); !strings.Contains(text, "/link") {
+	if text := sentText(send("100000000000000777", slash)); !strings.Contains(text, "ux:p:link") {
 		t.Error(text)
 	}
 	const pick = `"type":3,"message":{"id":"m","flags":64},"data":{"custom_id":"vid:pick","component_type":3,"values":["r.jsonl.gz|2"]}`

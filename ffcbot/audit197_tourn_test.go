@@ -9,31 +9,6 @@ import (
 	"time"
 )
 
-// A result that can't change any more says so, or names what a mod can really do.
-func TestRollbackHelp(t *testing.T) {
-	none := func(int) bool { return false }
-	ms := NewDoubleElim(4, false)
-	ResolveDoubleElim(ms, []string{"1", "2", "3", "4"}, nil)
-	next := Dependents(ms, 0)
-	SetResult(ms[0], 2, 0, "play")
-	SetResult(ms[1], 2, 0, "play")
-	ResolveDoubleElim(ms, []string{"1", "2", "3", "4"}, nil)
-	SetResult(ms[next[0]], 2, 0, "play")
-	if ok, _ := CanRollback(ms, 0, false, none); ok {
-		t.Fatal("a later set was played")
-	}
-	if s := RollbackHelp(ms, 0, false, none); !strings.Contains(s, "`/mod match cancel`") || !strings.Contains(s, keyList(next[:1])) {
-		t.Error(s)
-	}
-	ms[next[0]].DecidedBy = DecidedNoShow
-	if s := RollbackHelp(ms, 0, false, none); strings.Contains(s, "cancel") || !strings.Contains(s, "can't change any more") {
-		t.Error(s)
-	}
-	if s := RollbackHelp(ms, 0, true, none); !strings.Contains(s, "The next round is already posted") {
-		t.Error(s)
-	}
-}
-
 // Players with the same rating are drawn, the same way each time for one tournament; the rating still goes first.
 func TestSeedTies(t *testing.T) {
 	var ps []TPlayer
@@ -70,7 +45,7 @@ func TestScheduleLine(t *testing.T) {
 		t.Error(s)
 	}
 	tr.SignupDeadline, tr.RoundHours, tr.CheckInMinutes = at, 48, 30
-	if s := ScheduleLine(tr, at.Add(time.Hour)); s != "Sign-ups close <t:2000000000:f> · starts <t:2000003600:f> · 30 minutes to check in before the start · 48 hours per set." {
+	if s := ScheduleLine(tr, at.Add(time.Hour)); s != "Sign-ups close <t:2000000000:f> · starts <t:2000003600:f> · 30 minutes to check in before the start · 2 days per set." {
 		t.Error(s)
 	}
 	tr.SignupsOver = true
@@ -194,7 +169,7 @@ func TestTournamentRoleNamePostgres(t *testing.T) {
 	b.cfgp.Store(&cfg)
 	b.reloadGuilds(ctx)
 	rd.take()
-	b.modQueueNote(ctx, testOff, "one note")
+	b.modQueueNote(ctx, testOff, "one note", nil)
 	if n := strings.Count(sent17(rd.take()), "one note"); n != 1 {
 		t.Error(n)
 	}

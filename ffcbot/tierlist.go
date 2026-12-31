@@ -174,10 +174,10 @@ func (b *Bot) cmdTierMod(i *discordgo.InteractionCreate, g *GuildConfig, sub str
 			b.editReply(i, "**"+escapeName(name)+"** isn't on the tier list.")
 		default:
 			was := v
-			b.modAct(ctx, true, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActTierRemove, Target: v.Name, Before: tierSnap(&was), After: tierSnap(nil)}, // batch 57
+			undo := b.modAct(ctx, true, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActTierRemove, Target: v.Name, Before: tierSnap(&was), After: tierSnap(nil)}, // batch 57
 				fmt.Sprintf("%s removed **%s** (tier %s) from the tier list (in %s).", mention(mod), escapeName(v.Name),
 					escapeName(v.Tier), b.serverLabel(g.GuildID)))
-			b.editReply(i, "Removed "+VivoHead(v.Name, roster)+" from the tier list.\n"+tierPictureHint)
+			b.editReplyComps(i, "Removed "+VivoHead(v.Name, roster)+" from the tier list.\n"+tierPictureHint, withModUndo(nil, undo))
 		}
 		return
 	}
@@ -211,13 +211,13 @@ func (b *Bot) cmdTierMod(i *discordgo.InteractionCreate, g *GuildConfig, sub str
 	if note != "" {
 		line += " Note: " + escapeName(note)
 	}
-	b.modAct(ctx, true, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActTierSet, Target: name, Before: tierSnap(was), After: tierSnap(&now)}, line) // batch 57
+	undo := b.modAct(ctx, true, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActTierSet, Target: name, Before: tierSnap(was), After: tierSnap(&now)}, line) // batch 57
 	reply := fmt.Sprintf("Saved: %s is tier **%s**. `/vivo` shows it now.", VivoHead(name, roster), escapeName(tier))
 	if !known { // batch 23: saved anyway, so a typo never blocks a mod
 		reply = fmt.Sprintf("Saved: **%s** is tier **%s**. It's %s: check the spelling (`/mod tier-remove` takes it off).",
 			escapeName(name), escapeName(tier), tierNotInGame)
 	}
-	b.editReply(i, reply+"\n"+tierPictureHint)
+	b.editReplyComps(i, reply+"\n"+tierPictureHint, withModUndo(nil, undo))
 }
 
 // tierLabelChoices: the configured labels matching typed (autocomplete of /mod tier-set tier).

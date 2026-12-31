@@ -35,6 +35,11 @@ func WaitsFor(m *Match, id string) bool {
 	return false
 }
 
+// ContestAsks: match m waits for player id's word on what the other player contests.
+func ContestAsks(m *Match, id string) bool {
+	return m.Report.ContestOpen() && id != m.Report.ContestBy && SideOf(m, id) != ""
+}
+
 // postLink: a Discord message link.
 func postLink(p Post) string {
 	return fmt.Sprintf("https://discord.com/channels/%s/%s/%s", p.GuildID, p.ChannelID, p.MessageID)
@@ -59,11 +64,11 @@ func WaitingText(ms []*Match, links map[int64]string) string {
 		}
 	}
 	// Batch 53 (wording audit W53): they are matches, not reports.
-	if len(ms) == 1 {
-		return "1 match needs your score: " + strings.Join(parts, " · ")
-	}
-	return fmt.Sprintf("%d matches need your score: %s", len(ms), strings.Join(parts, " · "))
+	return needsAnswer(len(ms)) + ": " + strings.Join(parts, " · ")
 }
+
+// needsAnswer: "1 match needs your answer", "2 matches need your answer" (a score, or a word on a contest).
+func needsAnswer(n int) string { return plural(n, "match needs", "matches need") + " your answer" }
 
 // waitingLine: WaitingText for player id, linking the posts in guildID (else their home server's, else any).
 func (b *Bot) waitingLine(ctx context.Context, guildID, id string) string {
@@ -71,8 +76,8 @@ func (b *Bot) waitingLine(ctx context.Context, guildID, id string) string {
 	return WaitingText(mine, links)
 }
 
-// waitingMatches: the open matches waiting for player id, with links to their posts in guildID (else their home
-// server's, else any copy).
+// waitingMatches: the matches waiting for player id: open ones, then those the other player contests. With links to their posts in
+// guildID (else their home server's, else any copy).
 func (b *Bot) waitingMatches(ctx context.Context, guildID, id string) ([]*Match, map[int64]string) {
 	if b.store == nil {
 		return nil, nil // tests without a database
@@ -83,20 +88,35 @@ func (b *Bot) waitingMatches(ctx context.Context, guildID, id string) ([]*Match,
 		return nil, nil
 	}
 	var mine []*Match
-	links := map[int64]string{}
-	home := ""
 	for _, m := range open {
-		if !WaitsFor(m, id) {
-			continue
+		if WaitsFor(m, id) && !b.holdPost(ctx, m) { // it may be over in a moment
+			mine = append(mine, m)
 		}
-		if len(mine) == 0 {
-			home = b.homeOf(ctx, id)
+	}
+	contests, err := b.store.OpenContests(ctx, b.now())
+	if err != nil {
+		log.Printf("waiting contests: %v", err)
+	}
+	for _, m := range contests {
+		if ContestAsks(m, id) {
+			mine = append(mine, m)
 		}
-		mine = append(mine, m)
+	}
+	return mine, b.matchLinks(ctx, guildID, id, mine)
+}
+
+// matchLinks: the posts of ms for player id: in guildID, else in their home server, else any copy.
+func (b *Bot) matchLinks(ctx context.Context, guildID, id string, ms []*Match) map[int64]string {
+	links := map[int64]string{}
+	if len(ms) == 0 {
+		return links
+	}
+	home := b.homeOf(ctx, id)
+	for _, m := range ms {
 		posts, _ := b.store.Posts(ctx, m.ID)
 		rank := 0 // 3 = this server, 2 = home server, 1 = any other copy
 		for _, p := range posts {
-			if p.Kind != "battle" || b.guild(p.GuildID) == nil {
+			if p.Kind != "battle" || p.MessageID == "" || b.guild(p.GuildID) == nil {
 				continue
 			}
 			r := 1
@@ -111,7 +131,21 @@ func (b *Bot) waitingMatches(ctx context.Context, guildID, id string) ([]*Match,
 			}
 		}
 	}
-	return mine, links
+	return links
+}
+
+// waitingButton: the button for a match waiting for viewer: its who-won card, or the other player's contest with Agree and No.
+// name = a display name; nil = the number only.
+func waitingButton(m *Match, viewer string, name func(id string) string) discordgo.MessageComponent {
+	what, id := "Report", fmt.Sprintf("%sq:%d:%s", uxPrefix, m.ID, pickCard)
+	if m.Report.ContestOpen() {
+		what, id = "Answer", fmt.Sprintf("%sans:%d", uxPrefix, m.ID)
+	}
+	lbl := fmt.Sprintf("%s #%d", what, m.ID)
+	if name != nil {
+		lbl = label(lbl + " vs " + truncRunes(name(OtherPlayer(m, SideOf(m, viewer))), 40))
+	}
+	return discordgo.Button{Label: lbl, Style: discordgo.PrimaryButton, CustomID: id}
 }
 
 // ReportButtons (batch 17a, owner): one "Report #n" button per waiting match (the first waitingShown), opening the
@@ -127,12 +161,7 @@ func ReportButtonsVs(ms []*Match, viewer string, name func(id string) string) []
 		if k == waitingShown {
 			break
 		}
-		lbl := fmt.Sprintf("Report #%d", m.ID)
-		if name != nil {
-			lbl = label(lbl + " vs " + truncRunes(name(OtherPlayer(m, SideOf(m, viewer))), 40))
-		}
-		row = append(row, discordgo.Button{Label: lbl, Style: discordgo.PrimaryButton,
-			CustomID: fmt.Sprintf("%sq:%d:%s", uxPrefix, m.ID, pickCard)})
+		row = append(row, waitingButton(m, viewer, name))
 		if len(row) == 3 { // batch 56: phone-width rows of three
 			rows = append(rows, discordgo.ActionsRow{Components: row})
 			row = nil
@@ -152,7 +181,7 @@ func (b *Bot) cmdReports(i *discordgo.InteractionCreate) {
 	mine, links := b.waitingMatches(ctx, i.GuildID, i.Member.User.ID)
 	t := WaitingText(mine, links)
 	if t == "" {
-		t = "Nothing is waiting for your score right now."
+		t = "**Nothing needs your answer right now.**"
 	}
 	t += "\n" + iconPrefix("ui_info") + ShortNote // batch 17a: shortnote.go
 	comps := ReportButtonsVs(mine, i.Member.User.ID, func(id string) string { return b.displayName(i.GuildID, id) })

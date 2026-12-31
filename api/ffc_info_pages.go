@@ -11,9 +11,10 @@ import (
 //
 // Error meanings and their sources (keep this list in step with the page):
 //   60000          save was online on another server: restore page (api/ffc_restore_fc.go, DWCi_GPConnectCallback)
-//   20100 / 20110  DNS wrong or still on auto (Nintendo support pages a_id 4279 / 4522: can't reach WFC / WFC ended)
+//   20100-20103 / 20110  DNS wrong or still on auto (Nintendo support pages a_id 4279 / 4522: can't reach WFC / WFC ended)
 //   23502          seen here only from DNS left on auto (ops notes 2026-11-28)
-//   other 23xxx    DSi manual: 023000-025999 = servers busy or under maintenance
+//   other 20xxx    DSi manual: 020100-020999 = could not connect
+//   other 23xxx    as in the bot's table (ffcbot/errorcodes.go); 24xxx/25xxx: DSi manual: 023000-025999 = servers busy or under maintenance
 //   51xxx/52xxx/53xxx  Wi-Fi: security key, connection test (DHCP/DNS/firewall) (DSi manual, Nintendo WFC booklet; 53000/53100/53200
 //                  are connection test results too, decomp: ov000/GetNotFoundInet)
 //   54xxx          the Wi-Fi was lost while online (decomp: ov000/DWC_UpdateConnection; ops notes 2026-12-29: 54010 in Plaza battles)
@@ -57,30 +58,37 @@ anything.</div></div>
 <div class="row" data-c="60 60001 60999"><div class="code">Other codes starting with 60</div>
 <div>A login problem, usually for the same reason as 60000. Try the <a href="/ffc/restore_fc">restore page</a>. If it doesn't
 help, message us on Discord with the exact code.</div></div>
-<div class="row" data-c="20100 20110"><div class="code">20100, 20110</div>
+<div class="row" data-c="20100 20101 20102 20103 20110"><div class="code">20100 to 20103, 20110</div>
 <div>The game reached Nintendo's old servers instead of ours. Your DNS is wrong or still on Auto. Set Auto-obtain
 DNS to No and both Primary and Secondary DNS to 066.042.113.101, then save and test again.</div></div>
+<div class="row" data-c="20 20000 20999"><div class="code">Other codes starting with 20</div>
+<div>The game couldn't connect to the online service. Usually the DNS: check that both Primary and Secondary DNS are
+066.042.113.101 (Auto-obtain DNS: No), then try again.</div></div>
 <div class="row" data-c="23502"><div class="code">23502</div>
 <div>Usually also the DNS. Recheck it first (Auto-obtain No, both DNS 066.042.113.101).</div></div>
-<div class="row" data-c="23 24 25 23000 25999"><div class="code">Other codes starting with 23, 24 or 25</div>
-<div>The server is busy or down for maintenance. Wait a few minutes and try again. If it keeps happening, message
-us on Discord with the code.</div></div>
+<div class="row" data-c="23 23000 23999"><div class="code">Other codes starting with 23</div>
+<div>A connection problem. Wait a few minutes and try again. Still there? Message us on Discord with the code.</div></div>
+<div class="row" data-c="24 25 24000 25999"><div class="code">Codes starting with 24 or 25</div>
+<div>The server is busy or down for maintenance. Wait a few minutes and try again. Still there? Message us on Discord
+with the code.</div></div>
 <div class="row" data-c="31 32 31000 32999"><div class="code">Codes starting with 31 or 32</div>
 <div>We don't know yet what these mean in this game. Check your Wi-Fi and DNS settings, run the connection test and try again.
 If it comes back, message us on Discord with the code and what you were doing.</div></div>
 <div class="row" data-c="51 51000 51099"><div class="code">Codes starting with 51</div>
 <div>The console couldn't join your Wi-Fi: wrong password, or a network type it can't use. A DS or DS Lite needs an
 open or WEP network. A DSi, 3DS or 2DS can also use WPA or WPA2 (DSi: Advanced Setup, Connection 4, 5 or 6).</div></div>
-<div class="row" data-c="52 53 52000 52099"><div class="code">Codes starting with 52 or 53</div>
+<div class="row" data-c="512 51200 51299"><div class="code">51200 to 51299</div>
+<div>The Wi-Fi is full. Disconnect another device from the Wi-Fi, then try again.</div></div>
+<div class="row" data-c="52 530 531 532 52000 52099"><div class="code">Codes starting with 52, and 53000 to 53299</div>
 <div>Joined the Wi-Fi, but the connection test failed: address (DHCP), DNS or a firewall. Recheck the DNS, and that
 your router lets the console out.</div></div>
-<div class="row" data-c="54"><div class="code">Codes starting with 54</div>
+<div class="row" data-c="54 533 534 535 536 537 538 539"><div class="code">Codes starting with 54, and 53300 to 53999</div>
 <div>The console lost its Wi-Fi while you were online, for example during a Team Plaza battle (54010). Connect again, play
 close to the router, and keep the console charged and its lid open. On a phone hotspot, keep the phone's screen on: some
 switch off when idle. If it keeps happening, try another network.</div></div>
 <div class="row" data-c="50 55 56 57 58 59"><div class="code">Other codes starting with 5</div>
 <div>A Wi-Fi or router problem: signal, security type or router settings. Move closer to the router. A DS or DS Lite
-needs an open or WEP network.</div></div>
+needs an open or WEP network. A DSi, 3DS or 2DS can also use WPA or WPA2 (DSi: Advanced Setup, Connection 4, 5 or 6).</div></div>
 <div class="row" data-c="40755 40455 41155"><div class="code">40755, 40455, 41155 (Team Plaza)</div>
 <div>Team Plaza lost its connection to the server. Your team is safe. The game drops that connection when you haven't
 used it for about 2 minutes. Leave Nintendo Wi-Fi Connection, connect again, and search, check or remove your team
@@ -121,7 +129,7 @@ teams: one is enough to stop every battle. Is the name harmless? Tell us on Disc
 <script>
 (function(){
 var q=document.getElementById("q"),rows=document.querySelectorAll("#list .row"),none=document.getElementById("none");
-function norm(s){return String(s).toLowerCase().replace(/[^0-9a-z]/g,"")}
+function norm(s){return String(s).normalize("NFKC").toLowerCase().replace(/[^0-9a-z]/g,"")}
 function prefixMatch(key,v){if(!v)return true;var ks=key.split(" ");for(var i=0;i<ks.length;i++){var k=norm(ks[i]);if(k.indexOf(v)===0||v.indexOf(k)===0)return true}return false}
 // A whole code shows only the entry that fits it best: 23502 its own, not the one for other codes starting with 23.
 function fit(key,v){var n=0;key.split(" ").forEach(function(k){k=norm(k);if(v.indexOf(k)===0)n=Math.max(n,k.length)});return n}

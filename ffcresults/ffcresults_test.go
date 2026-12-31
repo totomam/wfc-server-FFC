@@ -145,7 +145,7 @@ func TestImport(t *testing.T) {
 		t.Fatal(paths, err)
 	}
 	var out bytes.Buffer
-	n := Import(st, paths, &out, now)
+	n := Import(st, paths, &out, at(now))
 	if n != (Stats{Files: 5, Battles: 3, Changed: 3, Linked: 1, SkippedBot: 2, SkippedEmpty: 1, Failed: 1}) || !strings.Contains(out.String(), "broken.summary.json") {
 		t.Fatalf("%+v %s", n, out.String())
 	}
@@ -154,7 +154,7 @@ func TestImport(t *testing.T) {
 			t.Fatalf("%+v", r)
 		}
 	}
-	n = Import(st, paths[:2], &out, now.Add(time.Hour))
+	n = Import(st, paths[:2], &out, at(now.Add(time.Hour)))
 	if n.Battles != 3 || n.Changed != 0 || len(st.rows) != 3 {
 		t.Fatalf("re-import changed rows: %+v", n)
 	}
@@ -197,3 +197,5 @@ func TestBuildMapsSidesThroughLegs(t *testing.T) {
 		}
 	}
 }
+
+func at(t time.Time) func() time.Time { return func() time.Time { return t } }

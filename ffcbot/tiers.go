@@ -33,25 +33,6 @@ func TierFor(tiers []Tier, p *PlayerRating, r RatingRules) int {
 	return best
 }
 
-var tierSettingOption = &discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionString, Name: "rank_role",
-	Description: "A role for your rating (Bronze, Silver, Gold…), only in servers that use them",
-	Choices:     []*discordgo.ApplicationCommandOptionChoice{{Name: "on", Value: "on"}, {Name: "off", Value: "off"}}}
-
-// saveRankRole: the /settings rank_role option, saved when given (batch 56: the answer is the settings card).
-// saved = it was given and saved; refused = why it couldn't be saved ("" = fine).
-func (b *Bot) saveRankRole(ctx context.Context, user string, opts []*discordgo.ApplicationCommandInteractionDataOption) (saved bool, refused string) {
-	v := optString(opts, "rank_role")
-	if b.store == nil || (v != "on" && v != "off") {
-		return false, ""
-	}
-	if err := b.store.SetTierOptIn(ctx, user, v == "on"); err != nil {
-		log.Printf("tier opt-in: %v", err)
-		return false, "Couldn't save your rating role. Try again."
-	}
-	b.goTiers() // the role follows within seconds (and at every check)
-	return true, ""
-}
-
 // tierTick: start a tier check every tierSyncEvery (in the background: role changes are paced).
 func (b *Bot) tierTick() {
 	b.b17.mu.Lock()

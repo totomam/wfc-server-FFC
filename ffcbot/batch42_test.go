@@ -93,8 +93,7 @@ func TestBatch42SameOriginTexts(t *testing.T) {
 	if n != "**Won't be rated** for you two right now. A mod can tell you why and may allow it." { // batch 168: public, so no reason
 		t.Fatal(n)
 	}
-	for _, s := range []string{n, CapText(CapOrigin), RatingPairReply("1", "2", true, true), RatingPairReply("1", "2", false, true),
-		RatingPairReply("1", "2", true, false), RatingPairReply("1", "2", false, false)} {
+	for _, s := range []string{n, CapText(CapOrigin), RatingPairReply("1", "2", true), RatingPairReply("1", "2", false)} {
 		low := strings.ToLower(s)
 		for _, bad := range []string{" ip ", " ip.", "/24", "/64", "network", "address", "device"} {
 			if strings.Contains(" "+low+" ", bad) {
@@ -113,7 +112,7 @@ func TestBatch42SameOriginTexts(t *testing.T) {
 		{ID: 3, A: "x", B: "y", SameOrigin: true, Report: Report{State: StateSkipped}}}
 	r := Integrity(ms, IntegritySummary{}.Thresholds())
 	if len(r.SameOrigin) != 1 || r.SameOrigin[0] != (IntegrityRow{A: "x", B: "y", N: 1, Of: 1}) ||
-		!strings.Contains(IntegrityText(r, IntegritySummary{}.Thresholds(), t0, t0), "<@x> & <@y>: 1 match") {
+		!strings.Contains(IntegrityText(r, t0, t0), "<@x> & <@y>: 1 match") {
 		t.Fatalf("%+v", r)
 	}
 }

@@ -112,7 +112,7 @@ func TestBatch22TierListCommandsPostgres(t *testing.T) {
 	}
 	// The mod gate: a member is refused in either server, nothing stored.
 	b.onInteraction(b.s, slash(testOff, member("1"), "mod", subOpt("tier-set", strOpt("vivosaur", "Aeros"), strOpt("tier", "S"))))
-	if out := g.out21(); !strings.Contains(out, "Only mods") {
+	if out := g.out21(); !strings.Contains(out, "Only members with the") {
 		t.Fatal(out)
 	}
 	if rows, _ := s.VivoTiers(ctx); len(rows) != 0 {
@@ -135,7 +135,7 @@ func TestBatch22TierListCommandsPostgres(t *testing.T) {
 	}
 	// A tier that isn't a label is refused; a name is sanitised (no mentions).
 	b.onInteraction(b.s, slash(testMain, mod, "mod", subOpt("tier-set", strOpt("vivosaur", "Spinax"), strOpt("tier", "Q"))))
-	if out := g.out21(); !strings.Contains(out, `Pick a tier from the list: Nigo, S+, S, A, B, C, D, D\\*, E, F.`) {
+	if out := g.out21(); !strings.Contains(out, `Pick a tier from the list: S+, S, A, B, C, D, D\\*, E, F.`) {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, slash(testMain, mod, "mod", subOpt("tier-set", strOpt("vivosaur", "<@99>  Spi   nax"), strOpt("tier", "B"))))
@@ -185,7 +185,7 @@ func TestBatch22TierListCommandsPostgres(t *testing.T) {
 		t.Fatal(cs)
 	}
 	b.onInteraction(b.s, autocomplete22(testMain, mod, "mod", subOpt("tier-set", strOpt("vivosaur", "x"), focused(strOpt("tier", "")))))
-	if cs := choicesOf(t, g.calls21()); len(cs) != 10 || cs[0] != [2]string{"Nigo tier", "Nigo"} || cs[7] != [2]string{"D* tier", "D*"} {
+	if cs := choicesOf(t, g.calls21()); len(cs) != 9 || cs[0] != [2]string{"S+ tier", "S+"} || cs[6] != [2]string{"D* tier", "D*"} {
 		t.Fatal(cs)
 	}
 
@@ -256,7 +256,7 @@ func TestBatch22LFBTierPostgres(t *testing.T) {
 		t.Fatal(sentText(calls))
 	}
 	pings := callsTo(calls, "POST", "/channels/lfbch/messages")
-	if len(pings) != 1 || !strings.Contains(pings[0].Body, "wants to battle (Mono 222 fire)!") || strings.Contains(pings[0].Body, `<@2`) {
+	if len(pings) != 1 || !strings.Contains(pings[0].Body, "wants to battle (Mono 222 fire).") || !strings.Contains(pings[0].Body, `"x60:pc:111"`) || strings.Contains(pings[0].Body, `<@2`) {
 		t.Fatal(sentText(calls))
 	}
 	if parse, users, roles, ok := allowed(t, pings[0].Body); !ok || len(parse)+len(users) != 0 || len(roles) != 1 || roles[0] != "pingrole" {

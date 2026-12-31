@@ -52,7 +52,7 @@ func TestPastBattlesPostgres(t *testing.T) {
 		t.Error(r, err)
 	}
 	ms, n, err := s.HistoryPage(ctx, "222", 0, 5)
-	if err != nil || n != 1 || !strings.Contains(HistoryLine(ms[0], "222"), "casual · battles 0–1 · 1 without a sure winner") {
+	if err != nil || n != 1 || !strings.Contains(HistoryLine(ms[0], "222", ""), "casual · battles 0–1 · 1 without a sure winner") {
 		t.Error(n, err)
 	}
 	if rt, err := s.Ratings(ctx); err != nil || len(rt) != 0 {

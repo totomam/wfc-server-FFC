@@ -20,7 +20,11 @@ import (
 
 // Merge: the file's guild entry with a server's /setup overrides (non-empty values win).
 func Merge(g GuildConfig, s GuildSettings) GuildConfig {
+	g.TournamentsOff = s.TournamentChannel == offValue
 	pick := func(db, file string) string {
+		if db == offValue { // turnoff198.go
+			return ""
+		}
 		if db != "" {
 			return db
 		}
@@ -147,7 +151,7 @@ func (b *Bot) isMember(guildID, userID string) bool {
 func (b *Bot) leaveWithNote(g *discordgo.GuildCreate) {
 	if g.SystemChannelID != "" {
 		_, _ = b.s.ChannelMessageSendComplex(g.SystemChannelID, &discordgo.MessageSend{
-			Content:         "FFC BOT only runs in approved servers, so it's leaving. Questions: " + b.cfg().OwnerContact() + " on Discord.",
+			Content:         "FFC BOT needs an OK for each server, so it's leaving for now. Send " + b.cfg().OwnerContact() + " this number: `" + g.ID + "`. After the OK, invite it again.",
 			AllowedMentions: noMentions(),
 		})
 	}
@@ -170,30 +174,54 @@ func setupChangesMods(opts []*discordgo.ApplicationCommandInteractionDataOption)
 const notApprovedText = "This server isn't approved any more."
 
 // cmdSetup: /mod setup (batch 54: every mod; batch 43 had it /admin) sets this server's channels; stored in the bot
-// database. Who is a mod (mod_role, and the old head_mod_role) stays the owner's: /admin mod-role (admin43.go).
+// database. Who is a mod (mod_role, and the old head_mod_role) is for the server's Administrators: /admin mod-role (admin43.go).
 func (b *Bot) cmdSetup(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {
 	if !b.requireBotMod(i, g) {
 		return
 	}
-	if setupChangesMods(opts) && !b.isOwnerAdmin(g, i.Member) {
-		b.replyEphemeral(i, ModRoleOwnerText) // nothing else in the same command is applied
-		return
-	}
-	if c, _ := optBool(opts, "consolidate"); c { // batch 29: consolidate.go
-		b.cmdConsolidate(i, g)
-		return
+	if setupChangesMods(opts) { // refused: nothing else in the same command is applied
+		if !b.canSetModRole(g, i.Member) {
+			b.replyEphemeral(i, ModRoleOwnerText)
+			return
+		}
+		for _, o := range opts {
+			if o.Name == "mod_role" && optID(o) == g.GuildID { // the @everyone role has the server's id
+				b.replyEphemeral(i, EveryoneModText)
+				return
+			}
+			if o.Name == "mod_role" && managedRole(i, optID(o)) {
+				b.replyEphemeral(i, ManagedModText)
+				return
+			}
+		}
+		ctx, cancel := b.ctx()
+		bots := slices.ContainsFunc(opts, func(o *discordgo.ApplicationCommandInteractionDataOption) bool {
+			return o.Name == "mod_role" && b.isBotRole(ctx, g.GuildID, optID(o))
+		})
+		cancel()
+		if bots {
+			b.replyEphemeral(i, BotRoleModText)
+			return
+		}
 	}
 	if create, _ := optBool(opts, "create_channels"); create { // batch 18: setup_channels.go
 		if len(opts) > 1 {
-			b.replyEphemeral(i, "Run `create_channels` on its own (the new channels then get every setting that isn't set yet). Nothing was changed.")
+			b.replyEphemeral(i, "Run `create-channels` on its own (the new channels then get every setting that isn't set yet). Nothing was changed.")
 			return
 		}
 		b.cmdCreateChannels(i, g)
 		return
 	}
-	b.defer_(i, true)   // posting the rules and the status embed can take a while
+	if off, _ := optBool(opts, setupSubOff); off { // turnoff198.go
+		b.defer_(i, true)
+		text, comps := b.turnOffCard(g, i.Member.User.ID, "")
+		b.editReplyComps(i, text, comps)
+		return
+	}
+	b.defer_(i, true)   // posting the panel and the status embed can take a while
 	if len(opts) == 0 { // only looking
-		b.editReply(i, truncRunes(b.setupSummary(g), 1990))
+		text, comps := b.setupAnswer(g)
+		b.editReplyComps(i, truncRunes(text, 1990), comps)
 		return
 	}
 	set := GuildSettings{GuildID: g.GuildID}
@@ -219,7 +247,6 @@ func (b *Bot) cmdSetup(i *discordgo.InteractionCreate, g *GuildConfig, opts []*d
 			set.LogChannel = optID(o)
 		}
 	}
-	postRules, _ := optBool(opts, "post_rules")
 	ctx, cancel := b.ctx()
 	defer cancel()
 	// Batch 52 (bot audit UX-15): the channel settings are saved first, then the options kept in meta (status,
@@ -230,7 +257,7 @@ func (b *Bot) cmdSetup(i *discordgo.InteractionCreate, g *GuildConfig, opts []*d
 		b.editReply(i, "Couldn't save that. Try again.")
 		return
 	}
-	var refused []string
+	var refused, on []string
 	for _, o := range opts {
 		msg := ""
 		switch o.Name {
@@ -245,8 +272,11 @@ func (b *Bot) cmdSetup(i *discordgo.InteractionCreate, g *GuildConfig, opts []*d
 		}
 		if msg != "" {
 			refused = append(refused, msg)
+		} else {
+			on = append(on, o.Name)
 		}
 	}
+	b.setupIsOn(ctx, g.GuildID, on...)
 	b.reloadGuilds(ctx)
 	log.Printf("setup in %s by %s", g.GuildID, i.Member.User.ID)
 	cg := b.guild(g.GuildID) // Batch 52 (bot audit M13/UX-16): nil when a config reload dropped the server
@@ -260,21 +290,24 @@ func (b *Bot) cmdSetup(i *discordgo.InteractionCreate, g *GuildConfig, opts []*d
 		text += "\n\n"
 	}
 	line17b := b.setup17b(i, g, opts) // batch 17b: hooks17b.go
-	summary := b.setupSummary(&cur)
-	for _, o := range opts { // its own line says more
-		switch o.Name {
-		case "lfb_channel":
-			summary = strings.Replace(summary, b.boardSetupLine(&cur), "", 1)
-		case "status_channel_name":
-			summary = strings.Replace(summary, b.countSetupLine(&cur), "", 1)
+	var comps []discordgo.MessageComponent
+	seen := ""
+	if set.ModRole != "" {
+		sees, changed := b.openModChannels(ctx, &cur, set.ModRole)
+		text += ModRoleText(set.ModRole, sees)
+		if changed {
+			seen = " That role can see " + channelList(sees) + " now."
 		}
 	}
-	text += summary + line17b
-	if postRules {
-		text += "\n" + b.postRules(&cur)
+	if set.ModRole != "" && len(opts) == 1 { // /admin mod-role
+		text += SetupWarnings(cur) + b.setupNotes(&cur)
+	} else {
+		var summary string
+		summary, comps = b.setupAnswer(&cur)
+		text += summary + line17b
 	}
-	b.modAct(ctx, false, ModAction{Mod: i.Member.User.ID, Guild: g.GuildID, Kind: ActSetup}, mention(i.Member.User.ID)+" changed the setup: "+setupChanges(opts)+".") // batch 54: a mod action
-	b.editReply(i, truncRunes(text, 1990))
+	b.modAct(ctx, false, ModAction{Mod: i.Member.User.ID, Guild: g.GuildID, Kind: ActSetup}, mention(i.Member.User.ID)+" changed the setup: "+setupChanges(opts)+"."+seen) // batch 54: a mod action
+	b.editReplyComps(i, truncRunes(text, 1990), comps)
 }
 
 // setupChanges: the given options for the mod log: "`battle_channel` → #battles, …".
@@ -293,18 +326,6 @@ func setupChanges(opts []*discordgo.ApplicationCommandInteractionDataOption) str
 	return strings.Join(out, ", ")
 }
 
-// setupSummary: /setup's settings summary (also after /setup create_channels).
-func (b *Bot) setupSummary(g *GuildConfig) string {
-	text := SetupText(*g)
-	text += b.panelSetupLine(g)     // batch 17a: panel.go
-	text += b.boardSetupLine(g)     // status17b.go
-	text += b.dashboardSetupLine(g) // batch 17c: mod_dashboard.go
-	text += b.statusSetupLine(g)    // batch 14: status.go
-	text += b.countSetupLine(g)     // status17b.go
-	text += b.liveSetupLine(g)      // batch 17a: livelb.go
-	return text + SetupWarnings(*g) + b.setupNotes(g)
-}
-
 // optID: a channel/role option's id.
 func optID(o *discordgo.ApplicationCommandInteractionDataOption) string {
 	if v, ok := o.Value.(string); ok {
@@ -313,49 +334,21 @@ func optID(o *discordgo.ApplicationCommandInteractionDataOption) string {
 	return ""
 }
 
-// SetupText: the server's current settings, for /setup's reply.
-func SetupText(g GuildConfig) string {
-	ch := func(id string) string {
-		if id == "" {
-			return "not set"
-		}
-		return "<#" + id + ">"
-	}
-	role := "not set"
-	if g.ModRole != "" {
-		role = "<@&" + g.ModRole + ">"
-	}
-	weekly := "everyone"
-	if g.EffectiveWeeklyScope() == ScopeServer {
-		weekly = "only this server's members"
-	}
-	return strings.Join([]string{
-		"**FFC BOT settings for this server**",
-		"Link announcements: " + ch(g.LinksChannel),
-		"Battle reports: " + ch(g.BattleChannel),
-		"Weekly leaderboard: " + ch(g.LeaderboardChannel),
-		"Notes for mods: " + ch(g.ModQueueChannel),
-		"Tournaments: " + ch(g.TournamentChannel),
-		"Mod log: " + ch(g.LogChannel),
-		"Mod role: " + role,
-		"Weekly leaderboard shows: " + weekly,
-	}, "\n")
-}
-
 // SetupWarnings: what a server still lacks (batch 16, owner; batch 21: every server): without a mod log channel mod
 // actions are only in the bot's journal. "" when nothing is missing.
 func SetupWarnings(g GuildConfig) string {
-	var out []string
+	out := ""
+	note := func(text string) { out += "\n" + iconPrefix("ui_warn") + "Note: " + text }
+	if g.ModRole == "" {
+		note("no mod role, so only Administrators are mods here. Set one with `/admin mod-role`.")
+	}
 	if g.ModQueueChannel == "" {
-		out = append(out, iconPrefix("ui_warn")+"Note: no channel for notes to the mods, so what needs a mod in tournaments and matches isn't posted here. Set it with `/mod setup channels modqueue_channel:`.")
+		note("no channel for notes to the mods, so what needs a mod in tournaments and matches isn't posted here.")
 	}
 	if g.LogChannel == "" {
-		out = append(out, iconPrefix("ui_warn")+"Note: no mod log channel, so nobody here can see or undo what mods did. Set it with `/mod setup channels log_channel:`.")
+		note("no mod log channel, so nobody here can see what the mods did.")
 	}
-	if len(out) == 0 {
-		return ""
-	}
-	return "\n" + strings.Join(out, "\n")
+	return out
 }
 
 // cmdLeaderboardScoped: board_v2.go (batch 17a).

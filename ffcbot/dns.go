@@ -12,8 +12,7 @@ import (
 // /dns (batch 14; batch 27 rewritten to the owner's join instructions, owner: "The /dns command is slightly wrong.
 // Here are the join instructions for you to reference"). The owner's text is the source; the wording is theirs.
 //   - The public reply (DNSText): what every system needs, the DNS in the form the DS takes (066.042.113.101, from
-//     the config's dns_ip, zero-padded), and "Bonus Data: The original gifts are back." Under it a select "Which
-//     system?": DS / DS Lite, DSi, 3DS / 2DS, melonDS, "Played on Wiimmfi or Nintendo WFC before?" and "Other errors".
+//     the config's dns_ip, zero-padded). Under it a select "Which system?": DS / DS Lite, DSi, 3DS / 2DS, melonDS, "Played on Wiimmfi or Nintendo WFC before?" and "Other errors".
 //   - A choice answers privately with that section's numbered steps (DNSSection); the private answer keeps the select,
 //     so picking another system turns the same private message.
 //   - One home: /help "DNS and Wi-Fi" shows the same DNSText with the same select (help_card.go); "Connection help"
@@ -27,8 +26,6 @@ const (
 	DefaultDNSPadded = "066.042.113.101"
 	// dnsNeeds: the owner's first line.
 	dnsNeeds = "Needs: Multiplayer unlocked in story. DS and DS Lite need open or WEP Wi-Fi. DSi and 3DS can use normal WPA/WPA2 Wi-Fi. melonDS uses your computer's own connection."
-	// dnsBonus: the owner's news line.
-	dnsBonus = "Bonus Data: The original gifts are back."
 )
 
 // DNSPadded: an IPv4 address as the DS settings take it, each part three digits ("66.42.113.101" ->
@@ -54,7 +51,6 @@ func DNSText(dnsIP string) string {
 		dnsNeeds,
 		"DNS: `" + DNSPadded(dnsIP) + "` for Primary and Secondary DNS, with Auto-obtain DNS: No.",
 		"Select your system below for the steps.",
-		dnsBonus,
 	}, "\n")
 }
 
@@ -81,7 +77,8 @@ func DNSSelect(current string) discordgo.MessageComponent {
 // DNSSection: one section of the owner's join instructions ("" for an unknown one). dns = DNSPadded, restoreURL =
 // the restore page, owner = the owner's mention.
 func DNSSection(section, dns, restoreURL, owner string) string {
-	dnsSteps := []string{"3. Auto-obtain DNS: No", "   Primary and Secondary DNS: `" + dns + "`", "4. Save > Test Connection"}
+	dnsSteps := []string{"3. Auto-obtain DNS: No", "   Primary and Secondary DNS: `" + dns + "`", "4. Save > Test Connection",
+		"5. In the game, go online once. Then select **Link my game**."} // the test alone doesn't count as being online
 	var lines []string
 	switch section {
 	case "ds":
@@ -98,7 +95,7 @@ func DNSSection(section, dns, restoreURL, owner string) string {
 		lines = append([]string{"**3DS / 2DS**",
 			"Use the console's System Settings, not the game's:",
 			"1. System Settings > Internet Settings > Connection Settings (the big button, NOT Nintendo DS Connections) > Connection 1",
-			"2. Set up your network"}, dnsSteps...)
+			"2. Set up your network"}, append(dnsSteps, "Our DNS is only for the game: set Auto-obtain DNS back to Yes for other online use.")...)
 	case "melonds":
 		lines = append([]string{"**Emulator: melonDS**",
 			"1. In game: Multiplayer > Settings > Yes",
@@ -113,12 +110,13 @@ func DNSSection(section, dns, restoreURL, owner string) string {
 			"If the page says it didn't work, message " + owner}
 	case "errors":
 		lines = []string{"**Other errors**",
+			"Any other code: select **I have an error code**",
 			"20100 / 20110: DNS wrong or still on auto. Recheck the DNS.",
 			"23502: Usually DNS too. Recheck it first.",
 			"52xxx, 53xxx, 003-xxxx (3DS): Recheck the DNS first.",
-			"50xxx, 51xxx: Wi-Fi/router problem.",
-			"Other codes starting with 23: Verify you have read the directions carefully, then message " + owner + " directly",
-			"Any code: `/help error:<code>`"}
+			"50xxx, 51xxx: Wi-Fi/router problem. A DSi needs Advanced Setup, Connection 4, 5 or 6 for WPA/WPA2 Wi-Fi.",
+			"54xxx: the console lost its Wi-Fi.",
+			"Other codes starting with 23: Wait a few minutes and try again. Still there? Message " + owner + " with the code."}
 	default:
 		return ""
 	}
@@ -150,8 +148,14 @@ func (b *Bot) onDNSSelect(i *discordgo.InteractionCreate) {
 		return
 	}
 	comps := []discordgo.MessageComponent{DNSSelect(section)}
+	switch section {
+	case "ds", "dsi", "3ds", "melonds":
+		comps = append(comps, linkFirstButtons()...)
+	case "errors":
+		comps = append(comps, buttonRow(errorCodeButton())...)
+	}
 	if fromEphemeral(i) { // the help card: keep the way back to the other topics
-		comps = append(comps, HelpSelect(IsMod(b.guild(i.GuildID), i.Member) || CanSetup(i.Member), HelpConnection)...)
+		comps = append(comps, HelpMenu(HelpConnection))
 	}
 	if err := b.respondPrivate(i, &discordgo.InteractionResponseData{Content: text, Embeds: []*discordgo.MessageEmbed{},
 		Components: comps}); err != nil {

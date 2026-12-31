@@ -53,8 +53,7 @@ func b55Lines(s string) int { return strings.Count(s, "\n") + 1 }
 // WR-W82: the delete-my-data card has a grey "Keep my data" that deletes nothing; only its owner can press it.
 func TestBatch55KeepMyData(t *testing.T) {
 	b, fd, fs := restoreTestBot(t)
-	b.onInteraction(b.s, slash(testMain, member("3"), "settings", &discordgo.ApplicationCommandInteractionDataOption{
-		Name: "forget_me", Type: discordgo.ApplicationCommandOptionBoolean, Value: true}))
+	b.onInteraction(b.s, button(testMain, member("3"), "ux:st:del:3"))
 	out := b55Calls(fd.take())
 	if !strings.Contains(out, `"label":"Keep my data","style":2,"disabled":false,"custom_id":"forget:3:no"`) || !strings.Contains(out, "forget:3:yes") {
 		t.Fatal(out)
@@ -92,12 +91,12 @@ func TestBatch55BattlePostButtons(t *testing.T) {
 	if bt := RematchButton(7).(discordgo.ActionsRow).Components[0].(discordgo.Button); bt.Label != "Ask for a rematch" || bt.CustomID != "rematch:7" {
 		t.Fatal(bt)
 	}
-	// U9: the button on a result that finished by itself; its press asks first (DisputePromptText).
+	// U9: the button on a result that finished by itself; its press asks what is right (contest.go).
 	m.Report = Report{State: StateFinal, Outcome: sc(2, 0, 0), FinalBy: FinalByModded, FinalAt: t0}
-	if bt := BattleButtons(m, "Nate", "Tyra")[0].(discordgo.ActionsRow).Components[0].(discordgo.Button); bt.Label != "That's wrong" || bt.CustomID != "rep:7:dispute" {
+	if bt := BattleButtons(m, "Nate", "Tyra")[0].(discordgo.ActionsRow).Components[0].(discordgo.Button); bt.Label != "Contest" || bt.CustomID != "rep:7:dispute" {
 		t.Fatal(bt)
 	}
-	if p := DisputePromptText(m); !strings.HasPrefix(p, "**Send match `#7` to the mods?**") || !strings.Contains(p, "modded ROM score stays") {
+	if p, _ := ContestCard(m, ClaimB, "Nate"); !strings.HasPrefix(p, "**What's wrong with match `#7`?**\nThe game score: you lost 0–2.") {
 		t.Fatal(p)
 	}
 }
@@ -117,14 +116,14 @@ func TestBatch55ReportCardTheirAnswerFirst(t *testing.T) {
 		t.Fatal(text)
 	}
 	first := comps[0].(discordgo.ActionsRow).Components
-	if len(comps) != 3 || len(first) != 1 || first[0].(discordgo.Button).Label != "That's right" || first[0].(discordgo.Button).CustomID != "ux:q:7:agree:A:"+m.Report.ClaimB {
+	if len(comps) != 2 || len(first) != 1 || first[0].(discordgo.Button).Label != "That's right" || first[0].(discordgo.Button).CustomID != "ux:q:7:agree:A:"+m.Report.ClaimB {
 		t.Fatal(comps)
 	}
 	if n := len(comps[1].(discordgo.ActionsRow).Components); n != 4 {
 		t.Fatal("pick row", n)
 	}
 	// B's own card (their answer is theirs), a tournament set, and a draw / a loss / didn't finish as read by A.
-	if _, c := ResultPickerFor(m, ClaimB, "A", "Nate"); len(c) != 2 {
+	if _, c := ResultPickerFor(m, ClaimB, "A", "Nate"); len(c) != 1 {
 		t.Fatal("own answer: no That's right")
 	}
 	for claim, want := range map[string]string{sc(1, 3, 0): "you lost 1–3", sc(2, 2, 0): "a draw 2–2", ClaimDNF: "it didn't finish"} {
@@ -136,7 +135,7 @@ func TestBatch55ReportCardTheirAnswerFirst(t *testing.T) {
 		t.Fatal(got)
 	}
 	m.TID = 3
-	if _, c := ResultPickerFor(m, ClaimA, "", "Tyra"); len(c) != 2 {
+	if _, c := ResultPickerFor(m, ClaimA, "", "Tyra"); len(c) != 1 {
 		t.Fatal("tournament set")
 	}
 }
@@ -147,14 +146,14 @@ func TestBatch55SettlePrompt(t *testing.T) {
 	if h := SettlePromptHead(m, ClaimB); h != "**Is <@222>'s score right: <@111> 1–3 <@222>?** It becomes final." {
 		t.Fatal(h)
 	}
-	if h := SettlePromptHead(m, StateVoid); !strings.HasPrefix(h, "**Cancel match `#12` (<@111> vs <@222>)?**") {
+	if h := SettlePromptHead(m, StateVoid); !strings.HasPrefix(h, "**Match `#12` (<@111> vs <@222>) doesn't count?**") {
 		t.Fatal(h)
 	}
 	m.Report.DisputedBy = "222"
-	if h := SettlePromptHead(m, ClaimA); !strings.HasPrefix(h, "**Is the modded ROM score right: <@111> 3–1 <@222>?**") {
+	if h := SettlePromptHead(m, ClaimA); !strings.HasPrefix(h, "**Is the game score right: <@111> 3–1 <@222>?**") {
 		t.Fatal(h)
 	}
-	for pick, labels := range map[string][2]string{ClaimA: {"Yes, it's right", "Don't change it"}, StateVoid: {"Yes, cancel the match", "Keep the match"}} {
+	for pick, labels := range map[string][2]string{ClaimA: {"Yes, it's right", "Don't change it"}, StateVoid: {"Yes, it doesn't count", "Don't change it"}} {
 		row := SettleButtons(12, pick, "4242")[0].(discordgo.ActionsRow).Components
 		yes, keep := row[0].(discordgo.Button), row[1].(discordgo.Button)
 		if yes.Label != labels[0] || keep.Label != labels[1] || yes.CustomID != "x17:mq:12:"+pick+":4242" || keep.CustomID != "x17:mx:4242" ||
@@ -190,7 +189,7 @@ func TestBatch55TournamentPrompts(t *testing.T) {
 		t.Fatal(text)
 	}
 	tr.State = TStateRunning
-	if s := CancelPromptText(tr, 16); s != "**Cancel Winter \\*Cup\\*?** 16 players, round 2. This can't be undone." {
+	if s := CancelPromptText(tr, 16); s != "**Cancel Winter \\*Cup\\*?** 16 players, round 2. You can undo it." {
 		t.Fatal(s)
 	}
 	if s := LeavePromptText(tr); s != "**Leave Winter \\*Cup\\*?** You lose your remaining sets." {
@@ -200,15 +199,12 @@ func TestBatch55TournamentPrompts(t *testing.T) {
 	if s := LeavePromptText(tr); !strings.Contains(s, "can't join again") {
 		t.Fatal(s)
 	}
-	if msg := forfeitRefusal(ps, "2", "3"); !strings.Contains(msg, "another mod has to remove players") {
-		t.Fatal(msg)
-	}
-	if forfeitRefusal(ps, "9", "3") != "" || !strings.Contains(forfeitRefusal(ps, "9", "7"), "isn't in this tournament") {
+	if forfeitRefusal(ps, "3") != "" || !strings.Contains(forfeitRefusal(ps, "7"), "isn't in this tournament") {
 		t.Fatal("forfeit checks")
 	}
-	// U14: one Leave (drop stays as the same thing); the mod commands say they ask first.
+	// U14: one Leave; the mod commands say they ask first.
 	for _, o := range tournamentCommand.Options {
-		if (o.Name == "leave" && !strings.Contains(o.Description, "after the start")) || (o.Name == "drop" && o.Description != "Same as /tournament leave") {
+		if (o.Name == "leave" && !strings.Contains(o.Description, "after the start")) || o.Name == "drop" {
 			t.Fatal(o.Name, o.Description)
 		}
 	}
@@ -229,9 +225,9 @@ func TestBatch55ConfirmButtonsChecked(t *testing.T) {
 		id   string
 		want string
 	}{
-		{player, "x17:mq:31:a:1001", "Only mods"},
-		{player, "x17:tc:5:1001", "Only this server's mods"},
-		{player, "x17:ul:1001:0:1001", "Only mods"},
+		{player, "x17:mq:31:a:1001", "Only members with the"},
+		{player, "x17:tc:5:1001", "Only members with the"},
+		{player, "x17:ul:1001:0:1001", "Only members with the"},
 		{other, "x17:mq:31:a:" + testMod, "That button isn't yours."},
 		{other, "x17:tc:5:" + testMod, "That button isn't yours."},
 		{other, "x17:ts:5:signup:" + testMod, "That button isn't yours."},
@@ -239,14 +235,14 @@ func TestBatch55ConfirmButtonsChecked(t *testing.T) {
 		{other, "x17:ul:1001:5:" + testMod, "That button isn't yours."},
 		{other, "x17:cp:1:2:" + testMod, "That button isn't yours."},
 		{member("1002"), "x17:lv:5:1001", "That button isn't yours."},
-		{mod, "x17:tc:x:" + testMod, "This button is out of date."},
-		{mod, "x17:mq:31:zz:" + testMod, "This button is out of date."},
-		{mod, "x17:mq:31:a", "This button is out of date."},
+		{mod, "x17:tc:x:" + testMod, StaleButtonText},
+		{mod, "x17:mq:31:zz:" + testMod, StaleButtonText},
+		{mod, "x17:mq:31:a", StaleButtonText},
 		{mod, "x17:tk:" + testMod, "Nothing changed."},
 		{mod, "x17:mx:" + testMod, "Nothing changed."},
 		{mod, "x17:uk:" + testMod, "Nothing changed."},
 		{player, "x17:ls:1001", "You're still in."},
-		{player, "rep:7:disputekeep", "Nothing was sent. The score stays."},
+		{player, "rep:7:disputekeep", "Nothing was sent. The result stays."},
 	} {
 		b.onInteraction(b.s, button(testMain, c.m, c.id))
 		if out := b55Calls(fd.take()); !strings.Contains(out, c.want) {
@@ -261,22 +257,10 @@ func TestBatch55ConfirmButtonsChecked(t *testing.T) {
 // U5, U26 (wording audit M65): /mod unlink-player names a game (picked from that player's list, or "All their
 // games"), asks first, and only the asker's Yes unlinks.
 func TestBatch55UnlinkPlayerConfirm(t *testing.T) {
-	for _, c := range modCommand.Options {
-		if c.Name != "unlink-player" {
-			continue
-		}
-		if fc := c.Options[1]; fc.Name != "friend_code" || !fc.Required || !fc.Autocomplete {
-			t.Fatalf("%+v", fc)
-		}
-	}
 	api := &b31API{profiles: `{"profiles":[` + b31Profile("1900000004", "Toto", "123456789012") + `,` +
 		b31Profile("1900000007", "Second", "210987654321") + `]}`}
 	b, fd := b31Bot(t, api)
-	b.onInteraction(b.s, b31Slash(t, testMod, b31Owner, ""))
-	if out := b55Calls(fd.take()); !strings.Contains(out, "Pick the game from the list") || len(api.got()) != 0 {
-		t.Fatal(out)
-	}
-	b.onInteraction(b.s, b31Slash(t, testMod, b31Owner, "all"))
+	b.onInteraction(b.s, b31Ask(testMod, b31Owner, "all"))
 	calls := fd.take()
 	yes := b55YesID(calls)
 	if out := b55Calls(calls); !strings.Contains(out, "**Unlink all 2 games of <@"+b31Owner+">?**") || yes != "x17:ul:"+b31Owner+":0:"+testMod ||
@@ -292,7 +276,7 @@ func TestBatch55UnlinkPlayerConfirm(t *testing.T) {
 		t.Fatal(out)
 	}
 	// One game by its friend code: its prompt names it; Yes unlinks that one only.
-	b.onInteraction(b.s, b31Slash(t, testMod, b31Owner, "2109 8765 4321"))
+	b.onInteraction(b.s, b31Ask(testMod, b31Owner, "2109 8765 4321"))
 	calls = fd.take()
 	if out := b55Calls(calls); !strings.Contains(out, "**Unlink Second (210987 654321) from <@"+b31Owner+">?**") {
 		t.Fatal(out)
@@ -301,23 +285,15 @@ func TestBatch55UnlinkPlayerConfirm(t *testing.T) {
 	if r, u := b31Reply(t, fd.take()), api.got(); r != "Unlinked 1 game from <@"+b31Owner+">." || len(u) != 1 || u[0]["profile_id"] != float64(1900000007) {
 		t.Fatal(r, u)
 	}
-	// The list: the player's games, then "All their games (2)".
-	games := []*discordgo.ApplicationCommandOptionChoice{choice("Toto · 123456 789012", "123456789012"), choice("Second · 210987 654321", "210987654321")}
-	if out := UnlinkPlayerChoices(games, ""); len(out) != 3 || out[2].Name != "All their games (2)" || out[2].Value != unlinkAll {
-		t.Fatal(out)
-	}
-	if out := UnlinkPlayerChoices(games[:1], ""); len(out) != 1 {
-		t.Fatal(out)
-	}
 }
 
 // U16 (wording audit M43): after "same person", a button opens the cancel-pair preview (only for that mod).
 func TestBatch55SamePersonNextStep(t *testing.T) {
-	if r := SamePersonReply("1", "2", true, true); strings.Contains(r, "/mod rating cancel-pair") || !strings.Contains(r, "**Cancel their recent matches**") {
+	if r := SamePersonReply("1", "2", true); strings.Contains(r, "/mod rating cancel-pair") || !strings.Contains(r, "**Take out their recent matches**") {
 		t.Fatal(r)
 	}
 	bt := SamePersonButtons("1", "2", testMod)[0].(discordgo.ActionsRow).Components[0].(discordgo.Button)
-	if bt.Label != "Cancel their recent matches" || bt.CustomID != "x17:cp:1:2:"+testMod {
+	if bt.Label != "Take out their recent matches" || bt.CustomID != "x17:cp:1:2:"+testMod {
 		t.Fatal(bt)
 	}
 	b, fd, _ := restoreTestBot(t)

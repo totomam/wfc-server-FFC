@@ -89,7 +89,7 @@ func TestFFCErrorsPageContent(t *testing.T) {
 	rec := httptest.NewRecorder()
 	HandleFFCErrorsPage(rec, httptest.NewRequest("GET", "/ffc/errors", nil))
 	body := rec.Body.String()
-	for _, want := range []string{"60000", "/ffc/restore_fc", "20100", "23502", "80430", "80431", "86420", "the big button, not Nintendo DS Connections", "066.042.113.101", `id="q"`} {
+	for _, want := range []string{"60000", "/ffc/restore_fc", "20100", "20103", "Other codes starting with 20", "53300 to 53999", `normalize("NFKC")`, "23502", "80430", "80431", "86420", "the big button, not Nintendo DS Connections", "066.042.113.101", `id="q"`} {
 		if !strings.Contains(body, want) {
 			t.Error("errors page lacks", want)
 		}

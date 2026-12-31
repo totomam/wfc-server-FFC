@@ -15,7 +15,7 @@ import (
 // /setup create_channels (batch 18, owner: "So I need to make each channel manually?"): one command creates every
 // bot channel the server still lacks, with the right privacy, under one "FFC BOT" category (an existing category of
 // that name is reused).
-//   - Preview first: a private answer lists the settings that are NOT set and the channel each would get, with
+//   - Preview first: a private answer lists the channels that would be made and what goes there, with
 //     Create and Cancel buttons that only the asking admin can press, for createChannelsTTL. Settings that are
 //     already set are never touched; the plan is worked out again when Create is pressed.
 //   - Public, read-only channels: @everyone keeps the server's view permission but can't send messages or start
@@ -24,11 +24,11 @@ import (
 //   - Every approved server gets the same full set (batch 21: all servers are equal; before, the panel, the status
 //     embed and the mod dashboard were main-server only).
 //   - Each new channel is then assigned through the same code /setup x:#channel runs (SetGuildChannels, the
-//     panel, the live leaderboard, the status embed, the mod dashboard, the looking-for-battle board), and the
-//     normal settings summary follows.
+//     panel, the live leaderboard, the status embed, the mod dashboard, the looking-for-battle board), and what is still
+//     wrong follows (setup_check.go).
 //   - The bot needs Manage Channels and Manage Roles, and every permission it sets in an overwrite (Discord refuses
-//     an overwrite that grants or denies a permission the bot doesn't have). Anything missing: the answer names it
-//     and nothing is created. A failure halfway stops there: what was created is assigned and listed, the rest
+//     an overwrite that grants or denies a permission the bot doesn't have; botOptional: left out then). Anything missing:
+//     the answer names it and nothing is created. A failure halfway stops there: what was created is assigned and listed, the rest
 //     stays unset (no setting ever points at a channel that wasn't created).
 //   - No pings, no DMs; one mod-log line.
 
@@ -42,7 +42,6 @@ const (
 // createSlot: a setting create_channels can fill.
 type createSlot struct {
 	Key     string // the /setup option
-	Label   string // as the preview shows it
 	Channel string // the channel created for it
 	Share   string // a setting whose channel this one uses when that one is already set ("" = none)
 	Mod     bool   // mod-only channel
@@ -58,15 +57,15 @@ type createSlot struct {
 //
 // A setting that shares a channel uses the one already set for its group (Share).
 var createSlots = []createSlot{
-	{Key: "panel", Label: "Get-started panel with the live status", Channel: "start-here"},
-	{Key: "battle_channel", Label: "battle reports", Channel: "battles"},
-	{Key: "links_channel", Label: "link announcements", Channel: "battles", Share: "battle_channel"},
-	{Key: "leaderboard_channel", Label: "weekly leaderboard, highlights and season recap", Channel: "battles", Share: "battle_channel"},
-	{Key: "tournament_channel", Label: "tournaments and set threads", Channel: "battles", Share: "battle_channel"},
-	{Key: "lfb_channel", Label: "looking-for-battle board", Channel: "battles", Share: "battle_channel"},
-	{Key: "modqueue_channel", Label: "notes for mods", Channel: "mod", Mod: true},
-	{Key: "log_channel", Label: "mod log", Channel: "mod", Mod: true, Share: "modqueue_channel"},
-	{Key: "mod_dashboard", Label: "mod dashboard", Channel: "mod", Mod: true, Share: "modqueue_channel"},
+	{Key: "panel", Channel: "start-here"},
+	{Key: "battle_channel", Channel: "battles"},
+	{Key: "links_channel", Channel: "battles", Share: "battle_channel"},
+	{Key: "leaderboard_channel", Channel: "battles", Share: "battle_channel"},
+	{Key: "tournament_channel", Channel: "battles", Share: "battle_channel"},
+	{Key: "lfb_channel", Channel: "battles", Share: "battle_channel"},
+	{Key: "modqueue_channel", Channel: "mod", Mod: true},
+	{Key: "log_channel", Channel: "mod", Mod: true, Share: "modqueue_channel"},
+	{Key: "mod_dashboard", Channel: "mod", Mod: true, Share: "modqueue_channel"},
 }
 
 func slotByKey(key string) createSlot {
@@ -100,11 +99,14 @@ type ChannelPlan struct {
 // Empty: nothing to create or assign.
 func (p ChannelPlan) Empty() bool { return len(p.Create) == 0 && len(p.Reuse) == 0 }
 
-// PlanChannels: the plan for a server. cur maps each setting to its channel id ("" = not set).
+// PlanChannels: the plan for a server. cur maps each setting to its channel id ("" = not set, offValue = turned off).
 func PlanChannels(cur map[string]string) ChannelPlan {
 	var p ChannelPlan
 	idx := map[string]int{}
 	for _, s := range createSlots {
+		if cur[s.Key] == offValue {
+			continue
+		}
 		if id := cur[s.Key]; id != "" {
 			p.Kept = append(p.Kept, ChannelAssign{s.Key, id})
 			continue
@@ -133,8 +135,10 @@ const (
 		discordgo.PermissionReadMessageHistory
 	// botThreads: the bot in #tournaments (private set threads; public ones as the fallback).
 	botThreads = discordgo.PermissionCreatePrivateThreads | discordgo.PermissionCreatePublicThreads | discordgo.PermissionSendMessagesInThreads
-	// botOptional: given to the bot only when it has it in the server (the rules post is pinned).
+	// botOptional: given to the bot only when it has it in the server.
 	botOptional = discordgo.PermissionManageMessages
+	// pingAllow: battle pings in #battles, also only when it has it: without it the channels work, the pings don't.
+	pingAllow = discordgo.PermissionMentionEveryone
 	// modAllow: the mod role in a mod-only channel.
 	modAllow = discordgo.PermissionViewChannel | discordgo.PermissionSendMessages | discordgo.PermissionReadMessageHistory
 	// createNeeds: what creating channels with overwrites needs besides the overwrites' own bits.
@@ -158,7 +162,7 @@ func ChannelOverwrites(name string, mod bool, guildID, botID, modRole string, lf
 	if name == "battles" { // batch 29: tournaments (set threads) and the looking-for-battle board live here
 		bot |= botThreads | discordgo.PermissionManageThreads&effectivePerms(botPerms)
 		if lfbPings {
-			bot |= discordgo.PermissionMentionEveryone
+			bot |= pingAllow & effectivePerms(botPerms)
 		}
 	}
 	return []*discordgo.PermissionOverwrite{
@@ -212,10 +216,13 @@ func MissingCreatePerms(p ChannelPlan, botPerms int64, guildID, botID, modRole s
 	return out
 }
 
+// tryAgainLabel: the button under MissingPermsText (the preview again).
+const tryAgainLabel = "Try again"
+
 // MissingPermsText: the refusal when the bot lacks permissions.
 func MissingPermsText(missing []string) string {
 	return "I can't create the channels yet: give my role **" + strings.Join(missing, "**, **") + "** in Server Settings > Roles, " +
-		"then run `/mod setup create_channels` again. Nothing was created."
+		"then select **" + tryAgainLabel + "**. Nothing was created."
 }
 
 // ---------------------------------------------------------------- the current state and the preview
@@ -233,81 +240,73 @@ func (b *Bot) createState(ctx context.Context, g *GuildConfig) map[string]string
 	}
 	cur["mod_dashboard"], _ = b.store.Meta(ctx, "dashboard_channel:"+g.GuildID)
 	cur["lfb_channel"], _ = b.store.Meta(ctx, "lfb_channel:"+g.GuildID)
+	cur[nameKey], _ = b.store.Meta(ctx, "status_name_channel:"+g.GuildID)
 	return cur
 }
 
 func slotLabels(keys []string) string {
 	var out []string
 	for _, k := range keys {
-		out = append(out, slotByKey(k).Label)
+		out = append(out, setupLabel(k))
 	}
 	return strings.Join(out, ", ")
 }
 
-// CreatePreviewText: the private preview. categoryExists: a category named CreateCategoryName is already there.
-func CreatePreviewText(p ChannelPlan, modRole string, categoryExists, lfbPings bool) string {
+// CreatePreviewText: the private preview: a line per channel, who sees it, and what else happens.
+func CreatePreviewText(p ChannelPlan, modRole string) string {
 	var sb strings.Builder
 	if len(p.Create) == 0 {
-		sb.WriteString("**Use the channels you have for these settings?**\n")
+		sb.WriteString("**Use the channels you have for these too?**\n")
 	} else {
-		var names []string
-		for _, c := range p.Create {
-			names = append(names, "#"+c.Name)
-		}
-		fmt.Fprintf(&sb, "**Create %s?**\n", strings.Join(names, ", "))
+		fmt.Fprintf(&sb, "**Create %s?**\n", plural(len(p.Create), "channel", "channels"))
 	}
-	where := "a new category **" + CreateCategoryName + "**"
-	if categoryExists {
-		where = "the existing category **" + CreateCategoryName + "**"
+	whole := map[string]string{ // a channel with everything it can have
+		"start-here": "how to join, with buttons",
+		"battles":    "matches, leaderboard, tournaments, looking for a battle",
+		"mod":        "what needs a mod, and what mods did",
 	}
-	if len(p.Create) > 0 {
-		fmt.Fprintf(&sb, "They go in %s.\n", where)
-	}
-	var pub, mod []PlannedChannel
+	var pub []string
+	mod := false
 	for _, c := range p.Create {
-		if c.Mod {
-			mod = append(mod, c)
-		} else {
-			pub = append(pub, c)
+		n := 0
+		for _, s := range createSlots {
+			if s.Channel == c.Name {
+				n++
+			}
 		}
+		what := whole[c.Name]
+		if len(c.Keys) != n || what == "" {
+			what = slotLabels(c.Keys)
+		}
+		if c.Mod {
+			mod = true
+			what += ". Only mods and admins see it"
+		} else {
+			pub = append(pub, "#"+c.Name)
+		}
+		fmt.Fprintf(&sb, "• #%s: %s\n", c.Name, what)
+	}
+	var reuse []string // channel ids, in order
+	also := map[string][]string{}
+	for _, r := range p.Reuse {
+		if also[r.ChannelID] == nil {
+			reuse = append(reuse, r.ChannelID)
+		}
+		also[r.ChannelID] = append(also[r.ChannelID], r.Key)
+	}
+	for _, id := range reuse {
+		fmt.Fprintf(&sb, "• <#%s> as it is, now also: %s\n", id, slotLabels(also[id]))
 	}
 	if len(pub) > 0 {
-		sb.WriteString("**Public, read-only** (members can read and use the buttons; only the bot posts):\n")
-		for _, c := range pub {
-			extra := ""
-			if c.Name == "battles" {
-				extra = " · I can open private set threads here"
-				if lfbPings {
-					extra += " and ping the role of players who turned **Battle pings** on"
-				}
-			}
-			fmt.Fprintf(&sb, "• #%s: %s%s\n", c.Name, slotLabels(c.Keys), extra)
-		}
+		sb.WriteString("Members can read " + andList(pub) + "; only the bot posts there.\n")
 	}
-	if len(mod) > 0 {
-		who := "<@&" + modRole + ">, the bot and admins"
-		if modRole == "" {
-			who = "only admins (Administrator) and the bot"
-		}
-		fmt.Fprintf(&sb, "**Mods only** (@everyone can't see them; %s can):\n", who)
-		for _, c := range mod {
-			fmt.Fprintf(&sb, "• #%s: %s\n", c.Name, slotLabels(c.Keys))
-		}
-		if modRole == "" {
-			sb.WriteString("No mod role is set, so only admins will see them. Ask " + DefaultOwnerContactName + " to set it (`/admin mod-role`) first.\n")
-		}
+	if len(p.Kept) == 0 {
+		sb.WriteString("It also makes roles without any permissions: levels, Ranked, Casual and pings.\n")
 	}
-	for _, r := range p.Reuse {
-		fmt.Fprintf(&sb, "• %s: uses the existing <#%s> (no new channel)\n", slotByKey(r.Key).Label, r.ChannelID)
+	if mod && modRole == "" {
+		sb.WriteString("No mod role yet: only admins see #mod.\n")
 	}
-	if len(p.Kept) > 0 {
-		var kept []string
-		for _, k := range p.Kept {
-			kept = append(kept, fmt.Sprintf("%s <#%s>", slotByKey(k.Key).Label, k.ChannelID))
-		}
-		sb.WriteString("Already set, left as they are: " + strings.Join(kept, ", ") + "\n")
-	}
-	fmt.Fprintf(&sb, "Select **%s** within %d minutes. Nobody is pinged.", createLabel(p), int(createChannelsTTL/time.Minute))
+	sb.WriteString("Nobody is pinged.")
 	return sb.String()
 }
 
@@ -383,9 +382,10 @@ func (b *Bot) createPrep(i *discordgo.InteractionCreate, g *GuildConfig) (p Chan
 	if v := b.viewServer(g.GuildID, b.botUserID(i)); v != nil {
 		cur, _ = v.withoutDeleted(cur) // a deleted channel is made again
 	}
-	p = PlanChannels(cur)
+	p = PlanChannels(b.withOff(ctx, g.GuildID, cur))
 	if p.Empty() {
-		return p, "", 0, "", "Every FFC BOT channel this server uses is already set; nothing to create.\n\n" + b.setupSummary(g)
+		all, _ := b.setupAnswer(g)
+		return p, "", 0, "", "Every channel the bot needs is there already; nothing to create.\n\n" + all
 	}
 	botID = b.botUserID(i)
 	perms, err := b.botGuildPerms(g.GuildID, botID)
@@ -405,15 +405,15 @@ func (b *Bot) createPrep(i *discordgo.InteractionCreate, g *GuildConfig) (p Chan
 	return p, botID, perms, category, ""
 }
 
-// cmdCreateChannels: /setup create_channels:True (the mod check already done): the preview.
+// cmdCreateChannels: /setup create_channels:True and the buttons that open it (the mod check already done): the preview.
 func (b *Bot) cmdCreateChannels(i *discordgo.InteractionCreate, g *GuildConfig) {
-	b.defer_(i, true)
-	p, _, _, category, text := b.createPrep(i, g)
+	b.deferPrivate(i)
+	p, _, _, _, text := b.createPrep(i, g)
 	if text != "" {
-		b.editReply(i, truncRunes(text, 1990))
+		b.editReplyComps(i, truncRunes(text, 1990), createAgain(text))
 		return
 	}
-	preview := CreatePreviewText(p, g.ModRole, category != "", b.cfg().LFBPings(g))
+	preview := CreatePreviewText(p, g.ModRole)
 	stamp := strconv.FormatInt(b.now().Unix(), 10)
 	id := func(what string) string { return createChannelsPrefix + what + ":" + i.Member.User.ID + ":" + stamp }
 	b.editReplyComps(i, truncRunes(preview, 1990),
@@ -421,6 +421,14 @@ func (b *Bot) cmdCreateChannels(i *discordgo.InteractionCreate, g *GuildConfig) 
 			discordgo.Button{Label: createLabel(p), Style: discordgo.SuccessButton, CustomID: id("go")},
 			discordgo.Button{Label: "Cancel", Style: discordgo.SecondaryButton, CustomID: id("no")},
 		}}})
+}
+
+// createAgain: Try again under a refusal that names it.
+func createAgain(text string) []discordgo.MessageComponent {
+	if strings.Contains(text, "select **"+tryAgainLabel+"**") {
+		return setupRow(tryAgainLabel)
+	}
+	return nil
 }
 
 // onCreateChannelsButton: "cch:<go|no>:<admin>:<unix>".
@@ -448,7 +456,7 @@ func (b *Bot) onCreateChannelsButton(i *discordgo.InteractionCreate, g *GuildCon
 		return
 	}
 	if b.now().Sub(time.Unix(at, 0)) > createChannelsTTL {
-		b.replaceComponentMessage(i, "This preview has expired. Run `/mod setup create_channels` again. Nothing was created.")
+		b.editComponentMessage(i, "This preview has expired. Nothing was created.", setupRow(tryAgainLabel))
 		return
 	}
 	if _, busy := createBusy.LoadOrStore(g.GuildID, true); busy {
@@ -456,7 +464,8 @@ func (b *Bot) onCreateChannelsButton(i *discordgo.InteractionCreate, g *GuildCon
 		return
 	}
 	defer createBusy.Delete(g.GuildID)
-	b.replaceComponentMessage(i, truncRunes(b.createChannels(i, g), 1990))
+	text := truncRunes(b.createChannels(i, g), 1990)
+	b.editComponentMessage(i, text, createAgain(text))
 }
 
 // createChannels does the work after Create: checks again, creates, assigns, logs. Returns the answer.
@@ -507,7 +516,7 @@ func (b *Bot) createChannels(i *discordgo.InteractionCreate, g *GuildConfig) str
 			assign[r.Key] = r.ChannelID
 		}
 	}
-	notSet, lfbLine := b.assignCreated(ctx, i, g, assign)
+	notSet := b.assignCreated(ctx, i, g, assign)
 	cg := b.guild(g.GuildID) // Batch 52 (bot audit UX-16): nil when a config reload dropped the server
 	if cg == nil {
 		return notApprovedText
@@ -515,28 +524,34 @@ func (b *Bot) createChannels(i *discordgo.InteractionCreate, g *GuildConfig) str
 	cur := *cg
 
 	var out []string
-	if len(created) > 0 {
-		out = append(out, fmt.Sprintf("Created %s in **%s**: %s", plural(len(created), "channel", "channels"), CreateCategoryName, strings.Join(created, ", ")))
+	done := "**Done.**"
+	if len(failed) > 0 {
+		done = "Created " + plural(len(created), "channel", "channels") + "."
 	}
-	for _, r := range p.Reuse {
-		if notSet[r.Key] == "" {
-			out = append(out, fmt.Sprintf("%s: <#%s>", slotByKey(r.Key).Label, r.ChannelID))
-		}
+	if ch := assign["panel"]; ch != "" && notSet["panel"] == "" {
+		done += " Players start in <#" + ch + ">."
 	}
+	if ch := assign["mod_dashboard"]; ch != "" && notSet["mod_dashboard"] == "" {
+		done += " Mods look in <#" + ch + ">."
+	}
+	if done == "**Done.**" { // only settings that say nothing by themselves
+		done += " `/mod setup channels` shows what is where."
+	}
+	out = append(out, done)
 	if len(failed) > 0 {
 		out = append(out, "Not created (Discord said: "+failReason+"): "+strings.Join(failed, ", ")+
-			". Their settings stay unset; run `/mod setup create_channels` again to create the rest.")
+			". For the rest, select **"+tryAgainLabel+"**.")
 	}
 	var bad []string
 	for _, s := range createSlots {
 		if why := notSet[s.Key]; why != "" {
-			bad = append(bad, s.Label+": "+why)
+			bad = append(bad, setupLabel(s.Key)+": "+why)
 		}
 	}
 	if len(bad) > 0 {
 		out = append(out, "Created but not set up (set them with `/mod setup channels` or remove the channels): "+strings.Join(bad, "; "))
 	}
-	logLine := mention(i.Member.User.ID) + " ran /mod setup create_channels"
+	logLine := mention(i.Member.User.ID) + " ran /mod setup create-channels"
 	if len(created) > 0 {
 		logLine += ": created " + strings.Join(created, ", ")
 	}
@@ -545,17 +560,12 @@ func (b *Bot) createChannels(i *discordgo.InteractionCreate, g *GuildConfig) str
 	}
 	b.modAct(ctx, false, ModAction{Mod: i.Member.User.ID, Guild: g.GuildID, Kind: ActSetup}, logLine+".") // batch 54: a mod action (batch 43: the journal)
 	log.Printf("create channels in %s by %s: %d created, %d failed", g.GuildID, i.Member.User.ID, len(created), len(failed))
-	summary := b.setupSummary(&cur)
-	if lfbLine != "" {
-		summary = strings.Replace(summary, b.boardSetupLine(&cur), "\n"+lfbLine, 1)
-	}
-	return strings.Join(out, "\n") + "\n\n" + summary
+	return strings.Join(out, "\n") + SetupWarnings(cur) + b.setupNotes(&cur)
 }
 
 // assignCreated sets each setting to its channel through the same code /setup x:#channel runs. Returns the settings
-// that couldn't be set, with why, and the looking-for-battle board's /setup line ("" = not set here).
-func (b *Bot) assignCreated(ctx context.Context, i *discordgo.InteractionCreate, g *GuildConfig, assign map[string]string) (map[string]string, string) {
-	lfbLine := ""
+// that couldn't be set, with why.
+func (b *Bot) assignCreated(ctx context.Context, i *discordgo.InteractionCreate, g *GuildConfig, assign map[string]string) map[string]string {
 	bad := map[string]string{}
 	set := GuildSettings{GuildID: g.GuildID, LinksChannel: assign["links_channel"], BattleChannel: assign["battle_channel"],
 		LeaderboardChannel: assign["leaderboard_channel"], TournamentChannel: assign["tournament_channel"],
@@ -588,10 +598,23 @@ func (b *Bot) assignCreated(ctx context.Context, i *discordgo.InteractionCreate,
 		line := b.setup17b(i, &cur, []*discordgo.ApplicationCommandInteractionDataOption{
 			{Name: "lfb_channel", Type: discordgo.ApplicationCommandOptionChannel, Value: ch}})
 		if strings.Contains(line, "couldn't save") {
-			return line
+			return "couldn't save it"
 		}
-		lfbLine = strings.TrimPrefix(line, "\n")
 		return ""
 	})
-	return bad, lfbLine
+	var on []string
+	for key := range assign {
+		if bad[key] == "" {
+			on = append(on, key)
+		}
+	}
+	b.setupIsOn(ctx, g.GuildID, on...)
+	return bad
+}
+
+// consolidatePrefix: the buttons of /mod setup consolidate, gone since batch 198 (it moved a server from nine channels to three).
+const consolidatePrefix = "ccx:"
+
+func (b *Bot) onConsolidateButton(i *discordgo.InteractionCreate, _ *GuildConfig, _ string) {
+	b.replyEphemeral(i, StaleButtonText)
 }

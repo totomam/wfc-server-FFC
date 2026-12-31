@@ -8,7 +8,7 @@ import (
 )
 
 // "I won" with a clear server score of the same winner is that score: when it is said, when the results come later, and in a
-// match both have finished with it. Not with a guess, another winner, or in a set.
+// match both have finished with it. Not with another winner, or in a set.
 func TestFitExact(t *testing.T) {
 	for _, c := range []struct {
 		saw, said, want string
@@ -19,7 +19,7 @@ func TestFitExact(t *testing.T) {
 		{"2-2-1-0-0-0", "s0-0-1", "s2-2-1", 0},
 		{"3-2-0-0-0-0", "s0-1-0", "s0-1-0", 0},
 		{"3-2-0-0-0-0", "s2-1-0", "s2-1-0", 0},
-		{"3-2-0-0-1-0", "s1-0-0", "s1-0-0", 0}, // a give-up
+		{"3-2-0-0-1-0", "s1-0-0", "s4-2-0", 0}, // a give-up, from before batch 198
 		{"3-2-0-1-0-0", "s1-0-0", "s1-0-0", 0},
 		{"3-2-0-0-0-0", ClaimDNF, ClaimDNF, 0},
 		{"3-2-0-0-0-0", "", "", 0},

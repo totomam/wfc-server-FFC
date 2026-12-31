@@ -16,7 +16,7 @@ func TestBatch55TournamentConfirmsPostgres(t *testing.T) {
 	b, rd, _, s := b17cBot(t)
 	ctx := context.Background()
 	omod, other := member("9", testModRole), member("10", testModRole)
-	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("create", strOpt("name", "Winter Cup"), strOpt("format", FormatSwiss), intOpt("best_of", 3))))
+	b.onInteraction(b.s, tCreate(b, testOff, omod, tConf("Winter Cup", FormatSwiss, 3)))
 	out := sent17(rd.take())
 	if !strings.Contains(out, `"label":"Open sign-up post","style":5`) || !strings.Contains(out, `"url":"https://discord.com/channels/off/`) ||
 		strings.Contains(out, "[the post]") {
@@ -28,7 +28,7 @@ func TestBatch55TournamentConfirmsPostgres(t *testing.T) {
 	}
 	state := func() string { cur, _ := s.Tournament(ctx, tr.ID); return cur.State }
 	// Start: the prompt; Not yet; someone else's Yes; then Yes.
-	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("start")))
+	b.onInteraction(b.s, tPress(b, testOff, omod, "st"))
 	calls := rd.take()
 	yes := b55YesID(calls)
 	if out := sent17(calls); yes != fmt.Sprintf("x17:ts:%d:signup:9", tr.ID) || !strings.Contains(out, "**Start Winter Cup with 4 players?**") ||
@@ -60,8 +60,8 @@ func TestBatch55TournamentConfirmsPostgres(t *testing.T) {
 		}
 		return false
 	}
-	// A player leaves after the start (U14: leave works any time; drop is the same): asked first; Stay keeps them in.
-	for _, sub := range []string{"leave", "drop"} {
+	// A player leaves after the start (U14: leave works any time): asked first; Stay keeps them in.
+	for _, sub := range []string{"leave"} {
 		b.onInteraction(b.s, slash(testOff, member("1001"), "tournament", subOpt(sub)))
 		calls = rd.take()
 		if out := sent17(calls); b55YesID(calls) != fmt.Sprintf("x17:lv:%d:1001", tr.ID) || !strings.Contains(out, "**Leave Winter Cup?** You lose your remaining sets.") ||
@@ -86,7 +86,7 @@ func TestBatch55TournamentConfirmsPostgres(t *testing.T) {
 		t.Fatal(out)
 	}
 	// Forfeit: the prompt names the player; Yes removes them.
-	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("forfeit", strOpt("player", "1002"))))
+	b.onInteraction(b.s, tRemove(b, testOff, omod, "1002"))
 	calls = rd.take()
 	if out := sent17(calls); b55YesID(calls) != fmt.Sprintf("x17:tf:%d:1002:9", tr.ID) || !strings.Contains(out, "**Remove <@1002> from Winter Cup?**") || dropped("1002") {
 		t.Fatal(out)
@@ -96,9 +96,9 @@ func TestBatch55TournamentConfirmsPostgres(t *testing.T) {
 		t.Fatal(out)
 	}
 	// Cancel: Keep it changes nothing; Yes cancels.
-	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("cancel")))
+	b.onInteraction(b.s, tPress(b, testOff, omod, "cx"))
 	calls = rd.take()
-	if out := sent17(calls); b55YesID(calls) != fmt.Sprintf("x17:tc:%d:9", tr.ID) || !strings.Contains(out, "**Cancel Winter Cup?** 4 players, round 1. This can't be undone.") ||
+	if out := sent17(calls); b55YesID(calls) != fmt.Sprintf("x17:tc:%d:9", tr.ID) || !strings.Contains(out, "**Cancel Winter Cup?** 4 players, round 1. You can undo it.") ||
 		!strings.Contains(out, `"label":"Keep it"`) || strings.Contains(out, `"label":"Cancel"`) {
 		t.Fatal(out)
 	}
@@ -108,39 +108,8 @@ func TestBatch55TournamentConfirmsPostgres(t *testing.T) {
 		t.Fatal(state())
 	}
 	b.onInteraction(b.s, button(testOff, omod, fmt.Sprintf("x17:tc:%d:9", tr.ID)))
-	if out := sent17(rd.take()); !strings.Contains(out, "**Winter Cup** cancelled.") || state() != TStateCancelled {
+	if out := sent17(rd.take()); !strings.Contains(out, "**Winter Cup** is cancelled.") || state() != TStateCancelled {
 		t.Fatal(out)
-	}
-}
-
-// U5: Score is wrong asks first (Send to mods / Never mind); only a player of the match; Send to mods disputes.
-func TestBatch55ScoreIsWrongConfirmPostgres(t *testing.T) {
-	b, fd, _, s := dbBot(t)
-	ctx := context.Background()
-	m := b51Match(t, s, 5501, "111", "222", 11, 12)
-	m.Report = Report{EndedAt: m.EndedAt, State: StateFinal, Outcome: sc(2, 0, 0), FinalBy: FinalByModded, FinalAt: time.Now().Add(-time.Hour)}
-	if err := s.SaveReport(ctx, m); err != nil {
-		t.Fatal(err)
-	}
-	b.onInteraction(b.s, button(testMain, member("333"), "rep:5501:dispute"))
-	if out := sent17(fd.take()); !strings.Contains(out, "This isn't your match") {
-		t.Fatal(out)
-	}
-	b.onInteraction(b.s, button(testMain, member("222"), "rep:5501:dispute"))
-	calls := fd.take()
-	if out := sent17(calls); b55YesID(calls) != "rep:5501:disputeok" || !strings.Contains(out, "**Send match `#5501` to the mods?**") ||
-		!strings.Contains(out, `"label":"Never mind"`) || !strings.Contains(out, `"flags":64`) {
-		t.Fatal(out)
-	}
-	if got, _ := s.Match(ctx, 5501); got.Report.State != StateFinal {
-		t.Fatal("sent before Yes")
-	}
-	b.onInteraction(b.s, b31Prompt(testMain, member("222"), "rep:5501:disputeok"))
-	if out := sent17(fd.take()); !strings.Contains(out, "Sent to the mods.") {
-		t.Fatal(out)
-	}
-	if got, _ := s.Match(ctx, 5501); got.Report.State != StateDisputed || got.Report.DisputedBy != "222" {
-		t.Fatalf("%+v", got.Report)
 	}
 }
 
@@ -235,12 +204,13 @@ func TestBatch55SamePersonButtonPostgres(t *testing.T) {
 		}
 		ids = append(ids, id)
 	}
-	if undo != 2 || len(ids) != 1 || ids[0] != "x17:cp:111:222:"+testMod {
+	if undo != 3 || // both mod logs and the answer
+		len(ids) != 1 || ids[0] != "x17:cp:111:222:"+testMod {
 		t.Fatal(sent17(calls))
 	}
 	b.onInteraction(b.s, button(testMain, mod, ids[0]))
 	calls = fd.take()
-	if out := sent17(calls); !strings.Contains(out, "**Cancel 1 match of <@111> and <@222>?**") || !strings.Contains(out, "x17:cf:p:"+testMod) {
+	if out := sent17(calls); !strings.Contains(out, "**Take out 1 match of <@111> and <@222>?**") || !strings.Contains(out, "x17:cf:p:"+testMod) {
 		t.Fatal(out)
 	}
 }

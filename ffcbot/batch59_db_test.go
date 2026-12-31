@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -27,10 +28,10 @@ func TestBatch59CreateCardPostgres(t *testing.T) {
 	b, rd, _, s := b17cBot(t)
 	ctx := context.Background()
 	omod := member("9", testModRole)
-	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("create", strOpt("name", "Winter Cup"), intOpt("round_hours", 12))))
+	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("create", strOpt("name", "Winter Cup"))))
 	calls := rd.take()
 	key := b59Key(t, calls)
-	if out := sent17(calls); !strings.Contains(out, "**New tournament: Winter Cup**") || !strings.Contains(out, "Sets: 12 hours each") ||
+	if out := sent17(calls); !strings.Contains(out, "**New tournament: Winter Cup**") || !strings.Contains(out, "Sets: 5 days each") ||
 		!strings.Contains(out, `"flags":64`) {
 		t.Fatal(out)
 	}
@@ -40,7 +41,7 @@ func TestBatch59CreateCardPostgres(t *testing.T) {
 	id := func(kind string) string { return "x59:" + kind + ":" + key + ":9" }
 	// A player, and another mod, can't use it.
 	b.onInteraction(b.s, button(testOff, member("1001"), id("dc")))
-	if out := sent17(rd.take()); !strings.Contains(out, "Only this server's mods can do that.") {
+	if out := sent17(rd.take()); !strings.Contains(out, "Only members with the") {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, button(testOff, member("10", testModRole), id("dc")))
@@ -68,12 +69,45 @@ func TestBatch59CreateCardPostgres(t *testing.T) {
 	if out := sent17(rd.take()); !strings.Contains(out, "**New tournament: Spring Cup**") || !strings.Contains(out, fmt.Sprintf("sign-ups close <t:%d:f>", at.Unix())) {
 		t.Fatal(out)
 	}
-	b.onInteraction(b.s, modal(testOff, omod, id("dmm"), map[string]string{"h": "999", "c": "0", "r": "0", "w": "", "g": "yes"}))
-	if out := sent17(rd.take()); !strings.Contains(out, "Hours to play each set: a number from 0 to 720.") || !strings.Contains(out, "Sets: 12 hours each") {
+	// More options: a group, a setting, its value; a typed one; Back to the card.
+	set := func(label, v, typed string) string {
+		t.Helper()
+		n := -1
+		for k, o := range tOptions {
+			if o.label == label {
+				n = k
+			}
+		}
+		b.onInteraction(b.s, button(testOff, omod, id("dm")))
+		b.onInteraction(b.s, selectMenu(testOff, omod, id("m"+strconv.Itoa(tOptions[n].group)), true, strconv.Itoa(n)))
+		if out := sent17(rd.take()); !strings.Contains(out, "**More options: Spring Cup**") || !strings.Contains(out, "**"+label+"**") {
+			t.Fatal(out)
+		}
+		b.onInteraction(b.s, selectMenu(testOff, omod, "x59:mv:"+key+":"+strconv.Itoa(n)+":9", true, v))
+		if v == "type" {
+			if out := sent17(rd.take()); !strings.Contains(out, `"type":9`) {
+				t.Fatal(out)
+			}
+			b.onInteraction(b.s, modal(testOff, omod, "x59:mf:"+key+":"+strconv.Itoa(n)+":9", map[string]string{"v": typed}))
+		}
+		return sent17(rd.take())
+	}
+	if out := set("Time for each set", "type", "99 days"); !strings.Contains(out, "that can't be read") || !strings.Contains(out, "Time for each set: 5 days") {
 		t.Fatal(out)
 	}
-	b.onInteraction(b.s, modal(testOff, omod, id("dmm"), map[string]string{"h": "24", "c": "0", "r": "15", "w": "3", "g": "no"}))
-	if out := sent17(rd.take()); !strings.Contains(out, "Sets: 24 hours each · check-in: none · Ready time: 15 minutes") || !strings.Contains(out, "3 Swiss rounds") {
+	if out := set("Time for each set", "type", "3 days"); !strings.Contains(out, "-# Time for each set: 3 days.") {
+		t.Fatal(out)
+	}
+	set("Ready time", "v15", "")
+	set("Swiss rounds", "v3", "")
+	set("Equal points", "vbattles", "")
+	b.onInteraction(b.s, selectMenu(testOff, omod, "x59:mv:"+key+":0:9", true, "v-5"))
+	if out := sent17(rd.take()); !strings.Contains(out, StaleButtonText) {
+		t.Fatal(out)
+	}
+	b.onInteraction(b.s, button(testOff, omod, id("bk")))
+	if out := sent17(rd.take()); !strings.Contains(out, "Sets: 3 days each · check-in: none · Ready time: 15 minutes") || !strings.Contains(out, "3 Swiss rounds") ||
+		!strings.Contains(out, "equal points: battles first") {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, button(testOff, omod, id("dc")))
@@ -82,8 +116,8 @@ func TestBatch59CreateCardPostgres(t *testing.T) {
 		t.Fatal(out)
 	}
 	tr, _ := s.ActiveTournament(ctx, testOff)
-	if tr == nil || tr.Name != "Spring Cup" || tr.Format != FormatSwiss || tr.BestOf != 5 || tr.RoundHours != 24 || tr.NoShowMinutes != 15 ||
-		tr.SwissRounds != 3 || tr.TierLimit != "B" || tr.BracketReset || tr.Rated || !sameTime(tr.SignupDeadline, at) {
+	if tr == nil || tr.Name != "Spring Cup" || tr.Format != FormatSwiss || tr.BestOf != 5 || tr.RoundHours != 72 || tr.NoShowMinutes != 15 || tr.Rules != (TRules{Ties: TiesBattles}) ||
+		tr.SwissRounds != 3 || tr.TierLimit != "B" || !tr.BracketReset || tr.Rated || !sameTime(tr.SignupDeadline, at) {
 		t.Fatalf("%+v", tr)
 	}
 	if a := lastAction(t, s); a.Kind != ActTournament || a.Target != fmt.Sprint(tr.ID) || !strings.Contains(a.Summary, "created the tournament **Spring Cup**") {
@@ -101,7 +135,7 @@ func TestBatch59CreateCardPostgres(t *testing.T) {
 	// Mod tools → Tournament → New tournament: the name form, then the card.
 	b.onInteraction(b.s, button(testOff, omod, fmt.Sprintf("x17:tc:%d:9", tr.ID)))
 	rd.take()
-	b.onInteraction(b.s, selectMenu(testOff, omod, ModToolsMenuID, false, "tournament"))
+	b.onInteraction(b.s, selectMenu(testOff, omod, "x57:go:tournament", true))
 	if out := sent17(rd.take()); !strings.Contains(out, "No tournament here right now.") || !strings.Contains(out, `"custom_id":"x59:new:9"`) {
 		t.Fatal(out)
 	}
@@ -121,7 +155,7 @@ func TestBatch59EditPostgres(t *testing.T) {
 	b, rd, _, s := b17cBot(t)
 	ctx := context.Background()
 	omod := member("9", testModRole)
-	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("create", strOpt("name", "Winter Cup"), strOpt("format", FormatDoubleElim), intOpt("best_of", 3))))
+	b.onInteraction(b.s, tCreate(b, testOff, omod, tConf("Winter Cup", FormatDoubleElim, 3)))
 	tr, _ := s.ActiveTournament(ctx, testOff)
 	for _, p := range []string{"1001", "1002"} {
 		_, _ = s.AddPlayer(ctx, tr.ID, p, 1000)
@@ -141,7 +175,7 @@ func TestBatch59EditPostgres(t *testing.T) {
 	rd.take()
 	b.onInteraction(b.s, button(testOff, omod, "x59:dc:"+key+":9"))
 	calls = rd.take()
-	if out := sent17(calls); !strings.Contains(out, "Saved **Winter Cup**: best of 3 → 5.") || !strings.Contains(out, UndoHint) ||
+	if out := sent17(calls); !strings.Contains(out, "Saved **Winter Cup**: best of 3 → 5.") || len(undoIDs(calls)) == 0 ||
 		countCalls(calls, "PATCH", "/channels/tch/messages/") == 0 {
 		t.Fatal(out)
 	}
@@ -152,7 +186,7 @@ func TestBatch59EditPostgres(t *testing.T) {
 		t.Fatal("players lost", ps)
 	}
 	a := lastAction(t, s)
-	if a.Kind != ActTEdit || len(undoIDs(calls)) != 1 || undoIDs(calls)[0] != fmt.Sprintf("x57:u:%d", a.ID) {
+	if a.Kind != ActTEdit || len(undoIDs(calls)) != 2 || undoIDs(calls)[0] != fmt.Sprintf("x57:u:%d", a.ID) {
 		t.Fatalf("%+v %v", a, undoIDs(calls))
 	}
 	b.onInteraction(b.s, button(testOff, omod, fmt.Sprintf("x57:u:%d", a.ID)))
@@ -171,17 +205,17 @@ func TestBatch59EditPostgres(t *testing.T) {
 	key = b59Key(t, rd.take())
 	b.onInteraction(b.s, selectMenu(testOff, omod, "x59:db:"+key+":9", true, "1"))
 	rd.take()
-	b55Do(t, b, rd.take, slash(testOff, omod, "tournament-admin", subOpt("start")))
+	b55Do(t, b, rd.take, tPress(b, testOff, omod, "st"))
 	rd.take()
 	b.onInteraction(b.s, button(testOff, omod, "x59:dc:"+key+":9"))
-	if out := sent17(rd.take()); !strings.Contains(out, "has started (or ended), so it can't be edited any more.") {
+	if out := sent17(rd.take()); !strings.Contains(out, "The tournament has started meanwhile") {
 		t.Fatal(out)
 	}
 	if cur, _ := s.Tournament(ctx, tr.ID); cur.BestOf != 3 {
 		t.Fatal(cur.BestOf)
 	}
 	b.onInteraction(b.s, button(testOff, omod, fmt.Sprintf("x59:ed:%d:9", tr.ID)))
-	if out := sent17(rd.take()); !strings.Contains(out, "**Winter Cup** has started.") {
+	if out := sent17(rd.take()); !strings.Contains(out, "(it has started: the format stays)") {
 		t.Fatal(out)
 	}
 }
@@ -206,8 +240,7 @@ func TestBatch59PlayersPostgres(t *testing.T) {
 	ctx := context.Background()
 	fs.answers["/api/ffc/bot/banned"] = answer(200, `{"banned":[]}`)
 	omod := member("9", testModRole)
-	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("create", strOpt("name", "Winter Cup"), strOpt("format", FormatSwiss),
-		intOpt("best_of", 3), intOpt("check_in_minutes", 30))))
+	b.onInteraction(b.s, tCreate(b, testOff, omod, tConf("Winter Cup", FormatSwiss, 3, func(c *TConfSnap) { c.CheckIn = 30 })))
 	tr, _ := s.ActiveTournament(ctx, testOff)
 	rd.take()
 	b.onInteraction(b.s, button(testOff, omod, fmt.Sprintf("x59:pl:%d:9", tr.ID)))
@@ -217,7 +250,7 @@ func TestBatch59PlayersPostgres(t *testing.T) {
 	add := fmt.Sprintf("x59:pa:%d:9", tr.ID)
 	b.onInteraction(b.s, selectMenu(testOff, omod, add, true, "1001"))
 	calls := rd.take()
-	if out := sent17(calls); !strings.Contains(out, "Added **") || !strings.Contains(out, "To undo it") || len(undoIDs(calls)) != 1 {
+	if out := sent17(calls); !strings.Contains(out, "Added **") || len(undoIDs(calls)) != 2 {
 		t.Fatal(out)
 	}
 	if ps := b59Players(t, s, tr.ID); len(ps) != 1 || ps["1001"].CheckedIn {
@@ -226,10 +259,6 @@ func TestBatch59PlayersPostgres(t *testing.T) {
 	addAct := lastAction(t, s)
 	b.onInteraction(b.s, selectMenu(testOff, omod, add, true, "1001"))
 	if out := sent17(rd.take()); !strings.Contains(out, "is already in.") {
-		t.Fatal(out)
-	}
-	b.onInteraction(b.s, selectMenu(testOff, omod, add, true, "9"))
-	if out := sent17(rd.take()); !strings.Contains(out, "That's you") {
 		t.Fatal(out)
 	}
 	fs.answers["/api/ffc/bot/profiles"] = answer(200, `{"profiles":[]}`)
@@ -310,13 +339,9 @@ func TestBatch59PlayersPostgres(t *testing.T) {
 	if ps := b59Players(t, s, tr.ID); !ps["1004"].CheckedIn {
 		t.Fatal(ps)
 	}
-	// A mod who plays in it, and a player, are refused.
-	b.onInteraction(b.s, selectMenu(testOff, member("1002", testModRole), fmt.Sprintf("x59:pd:%d:1002", tr.ID), true, "1003"))
-	if out := sent17(rd.take()); !strings.Contains(out, "You play in this tournament") {
-		t.Fatal(out)
-	}
+	// A player is refused.
 	b.onInteraction(b.s, selectMenu(testOff, member("1003"), fmt.Sprintf("x59:pd:%d:1003", tr.ID), true, "1002"))
-	if out := sent17(rd.take()); !strings.Contains(out, "Only this server's mods can do that.") {
+	if out := sent17(rd.take()); !strings.Contains(out, "Only members with the") {
 		t.Fatal(out)
 	}
 	if ps := b59Players(t, s, tr.ID); len(ps) != 3 {
@@ -338,7 +363,7 @@ func TestBatch59SetCardPostgres(t *testing.T) {
 			t.Fatal("the bracket post is a code block:", c.Body)
 		}
 	}
-	b.onInteraction(b.s, selectMenu(testOff, omod, ModToolsMenuID, false, "tournament"))
+	b.onInteraction(b.s, selectMenu(testOff, omod, "x57:go:tournament", true))
 	if out := sent17(rd.take()); !strings.Contains(out, "**Winter Cup** · running") || !strings.Contains(out, fmt.Sprintf(`"custom_id":"x59:sp:%d:9"`, tr.ID)) {
 		t.Fatal(out)
 	}
@@ -360,7 +385,7 @@ func TestBatch59SetCardPostgres(t *testing.T) {
 	}
 	b.onInteraction(b.s, button(testOff, omod, fmt.Sprintf("x59:sx:%d:0:9", tr.ID)))
 	calls = rd.take()
-	if out := sent17(calls); !strings.Contains(out, "Done: 24 more hours.") || !strings.Contains(out, "A mod gave set 1 24 more hours") || len(undoIDs(calls)) != 1 {
+	if out := sent17(calls); !strings.Contains(out, "Done: 24 hours more.") || !strings.Contains(out, "A mod gave set 1 24 hours more") || len(undoIDs(calls)) != 2 {
 		t.Fatal(out)
 	}
 	ms, _ = s.TMatches(ctx, tr.ID)
@@ -371,13 +396,13 @@ func TestBatch59SetCardPostgres(t *testing.T) {
 	if ext.Kind != ActTMoreTime || ext.A != ms[0].A || ext.B != ms[0].B {
 		t.Fatalf("%+v", ext)
 	}
-	// A mod who plays the set can't undo it, or open its card.
+	// A mod who plays the set can undo it too, and open its card (batch 198).
 	b.onInteraction(b.s, button(testOff, member(ms[0].A, testModRole), fmt.Sprintf("x57:u:%d", ext.ID)))
-	if out := sent17(rd.take()); !strings.Contains(out, UndoOwnText) {
+	if out := sent17(rd.take()); strings.Contains(out, UndoOwnText) || !strings.Contains(out, fmt.Sprintf("x57:uy:%d:%s", ext.ID, ms[0].A)) {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, selectMenu(testOff, member(ms[0].A, testModRole), fmt.Sprintf("x59:sp:%d:%s", tr.ID, ms[0].A), true, "0"))
-	if out := sent17(rd.take()); !strings.Contains(out, OwnMatchText) {
+	if out := sent17(rd.take()); strings.Contains(out, OwnMatchText) || !strings.Contains(out, "x59:sn:") {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, button(testOff, omod, fmt.Sprintf("x57:uy:%d:9", ext.ID)))
@@ -389,7 +414,7 @@ func TestBatch59SetCardPostgres(t *testing.T) {
 	}
 	// Nudge: asks; Yes posts once, pinging only the two players.
 	b.onInteraction(b.s, button(testOff, omod, fmt.Sprintf("x59:sn:%d:0:9", tr.ID)))
-	if out := sent17(rd.take()); !strings.Contains(out, "**Nudge set 1?**") || !strings.Contains(out, fmt.Sprintf(`"custom_id":"x59:sny:%d:0:9"`, tr.ID)) {
+	if out := sent17(rd.take()); !strings.Contains(out, "**Send a reminder for set 1?**") || !strings.Contains(out, fmt.Sprintf(`"custom_id":"x59:sny:%d:0:9"`, tr.ID)) {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, button(testOff, omod, fmt.Sprintf("x59:sny:%d:0:9", tr.ID)))
@@ -401,14 +426,14 @@ func TestBatch59SetCardPostgres(t *testing.T) {
 		}
 	}
 	if !strings.Contains(posted, fmt.Sprintf(`"users":["%s","%s"]`, ms[0].A, ms[0].B)) || strings.Contains(posted, `"roles"`) || strings.Contains(posted, "everyone") ||
-		!strings.Contains(sent17(calls), "Nudged: the reminder is in <#") {
+		!strings.Contains(sent17(calls), "The reminder is in <#") {
 		t.Fatal(sent17(calls))
 	}
-	if a := lastAction(t, s); a.Kind != ActTournament || !strings.Contains(a.Summary, "nudged **Winter Cup** set 1") {
+	if a := lastAction(t, s); a.Kind != ActTournament || !strings.Contains(a.Summary, "sent a reminder for **Winter Cup** set 1") {
 		t.Fatalf("%+v", a)
 	}
 	b.onInteraction(b.s, button(testOff, omod, fmt.Sprintf("x59:sny:%d:0:9", tr.ID)))
-	if out := sent17(rd.take()); !strings.Contains(out, "was nudged") || !strings.Contains(out, "One nudge per 30 minutes.") {
+	if out := sent17(rd.take()); !strings.Contains(out, "Set 1 got a reminder") || !strings.Contains(out, "One every 30 minutes.") {
 		t.Fatal(out)
 	}
 	// A score: asks; Don't change it; Yes decides it 2–1.
@@ -428,21 +453,21 @@ func TestBatch59SetCardPostgres(t *testing.T) {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, button(testOff, omod, fmt.Sprintf("x59:sy:%d:0:2:1:9", tr.ID)))
-	if out := sent17(rd.take()); !strings.Contains(out, "Set #1 is now") {
+	if out := sent17(rd.take()); !strings.Contains(out, "Set 1 is now") {
 		t.Fatal(out)
 	}
 	if ms, _ := s.TMatches(ctx, tr.ID); ms[0].State != TMDone || ms[0].AWins != 2 || ms[0].BWins != 1 || ms[0].DecidedBy != "mod:9" {
 		t.Fatalf("%+v", ms[0])
 	}
 	b.onInteraction(b.s, button(testOff, omod, fmt.Sprintf("x59:sy:%d:0:2:1:9", tr.ID))) // pressed again
-	if out := sent17(rd.take()); !strings.Contains(out, "Set 1 is already decided.") {
+	if out := sent17(rd.take()); !strings.Contains(out, "already") {
 		t.Fatal(out)
 	}
 	// Remove a player…: the batch 55 forfeit confirm for either player.
 	ms, _ = s.TMatches(ctx, tr.ID)
 	b.onInteraction(b.s, button(testOff, omod, fmt.Sprintf("x59:sf:%d:1:9", tr.ID)))
 	if out := sent17(rd.take()); !strings.Contains(out, "**Who leaves Winter Cup?**") ||
-		!strings.Contains(out, fmt.Sprintf(`"custom_id":"x17:tf:%d:%s:9"`, tr.ID, ms[1].A)) || !strings.Contains(out, `"custom_id":"x17:tk:9"`) {
+		!strings.Contains(out, fmt.Sprintf(`"custom_id":"x17:tf:%d:%s:9"`, tr.ID, ms[1].A)) || !strings.Contains(out, fmt.Sprintf(`"custom_id":"x59:kt:%d:9"`, tr.ID)) {
 		t.Fatal(out)
 	}
 	// A dashboard button of an old kind says so.
@@ -501,7 +526,7 @@ func TestBatch59NextSetNewsPostgres(t *testing.T) {
 	// A new tournament's sign-ups ping only the role.
 	b.onInteraction(b.s, button(testOff, omod, fmt.Sprintf("x17:tc:%d:9", tr.ID)))
 	rd.take()
-	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("create", strOpt("name", "Spring Cup"), strOpt("format", FormatSwiss), intOpt("best_of", 1))))
+	b.onInteraction(b.s, tCreate(b, testOff, omod, tConf("Spring Cup", FormatSwiss, 1)))
 	ping := ""
 	for _, c := range rd.take() {
 		if c.Method == "POST" && strings.HasSuffix(c.Path, "/channels/tch/messages") && strings.Contains(c.Body, "Sign-ups are open") {

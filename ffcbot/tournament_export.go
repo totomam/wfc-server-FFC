@@ -135,6 +135,8 @@ type TExport struct {
 		FinishedAt  *time.Time `json:"finished_at,omitempty"`
 		Champion    string     `json:"champion,omitempty"`
 		Progress    string     `json:"progress"`
+		RoundHours  int        `json:"hours_per_set,omitempty"`
+		Rules       TRules     `json:"rules"` // what isn't the usual rule
 	} `json:"tournament"`
 	Players   []TExportPlayer   `json:"players"`
 	Sets      []TExportSet      `json:"sets"`
@@ -170,7 +172,8 @@ type TExportStanding struct {
 	DiscordID string `json:"discord_id"`
 	Name      string `json:"name"`
 	Points    int    `json:"points"`
-	Buchholz  int    `json:"buchholz,omitempty"`
+	Battles   int    `json:"battles_won,omitempty"`
+	Buchholz  int    `json:"buchholz,omitempty"` // the opponents' points (decides nothing since batch 198)
 	GameDiff  int    `json:"game_diff,omitempty"`
 }
 
@@ -187,6 +190,7 @@ func optTime(t time.Time) *time.Time {
 func BuildExport(t *Tournament, ps []TPlayer, ms []*TMatch, st []Standing, names map[string]string) TExport {
 	var e TExport
 	e.Tournament.ID, e.Tournament.Name, e.Tournament.Format, e.Tournament.BestOf = t.ID, t.Name, t.Format, t.BestOf
+	e.Tournament.RoundHours, e.Tournament.Rules = t.RoundHours, t.Rules
 	e.Tournament.State, e.Tournament.Round, e.Tournament.CreatedAt = t.State, t.Round, t.CreatedAt.UTC()
 	if t.Format == FormatSwiss {
 		e.Tournament.SwissRounds = t.SwissRounds
@@ -207,15 +211,15 @@ func BuildExport(t *Tournament, ps []TPlayer, ms []*TMatch, st []Standing, names
 	for _, p := range ps {
 		e.Players = append(e.Players, TExportPlayer{DiscordID: p.ID, Name: name(p.ID), Seed: p.Seed, Rating: Shown(p.Rating), Dropped: p.Dropped, CheckedIn: p.CheckedIn})
 	}
-	for _, m := range ms {
-		if m.NotNeeded || m.A == ByeID || m.B == ByeID || m.DecidedBy == "bye" {
+	for _, m := range shownOrder(ms) {
+		if hiddenSet(t, m) && m.Bracket == BracketSwiss || m.NotNeeded || m.A == ByeID || m.B == ByeID || m.DecidedBy == "bye" {
 			continue
 		}
 		e.Sets = append(e.Sets, TExportSet{Number: m.Key + 1, Round: RoundLabel(m), A: m.A, B: m.B, AName: name(m.A), BName: name(m.B),
 			State: m.State, AWins: m.AWins, BWins: m.BWins, Winner: m.Winner, Forfeit: m.Forfeit, DecidedBy: m.DecidedBy})
 	}
 	for k, s := range st {
-		e.Standings = append(e.Standings, TExportStanding{Place: k + 1, DiscordID: s.ID, Name: name(s.ID), Points: s.Points, Buchholz: s.Buchholz, GameDiff: s.GameDiff})
+		e.Standings = append(e.Standings, TExportStanding{Place: k + 1, DiscordID: s.ID, Name: name(s.ID), Points: s.Points, Battles: s.Battles, Buchholz: s.Buchholz, GameDiff: s.GameDiff})
 	}
 	return e
 }
@@ -313,26 +317,16 @@ func (b *Bot) buildExport(ctx context.Context, t *Tournament) (TExport, string, 
 		return TExport{}, "", err
 	}
 	names := map[string]string{}
-	ids := make([]string, 0, len(ps))
-	rating := map[string]float64{}
 	for _, p := range ps {
 		names[p.ID] = b.displayName(t.GuildID, p.ID)
-		ids = append(ids, p.ID)
-		rating[p.ID] = p.Rating
 	}
-	var st []Standing
-	switch t.Format {
-	case FormatSwiss:
-		st = SwissStandings(ids, rating, ms)
-	case FormatRoundRobin:
-		st = RoundRobinStandings(ids, rating, ms)
-	}
+	st := StandingsOf(t, ps, ms)
 	return BuildExport(t, ps, ms, st, names), exportGrid(t, ms, st, names), nil
 }
 
 // exportGrid: the text file of the export: a plain first line (no markdown, names instead of mentions), then the grid.
 func exportGrid(t *Tournament, ms []*TMatch, st []Standing, names map[string]string) string {
-	head := fmt.Sprintf("%s · %s · best of %d · %s", t.Name, FormatLabel(t.Format), t.BestOf, strings.ReplaceAll(ProgressLine(t, ms), "**", ""))
+	head := fmt.Sprintf("%s · %s · %s · %s", t.Name, FormatLabel(t.Format), bestOfText(t.Format, t.BestOf, t.Rules), strings.ReplaceAll(ProgressLine(t, ms), "**", ""))
 	if t.TierLimit != "" {
 		head += "\nT" + tierLimitText(t.TierLimit)[1:]
 	}

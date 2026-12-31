@@ -67,7 +67,7 @@ func TestBatch58FixCard(t *testing.T) {
 	}
 	// No tier; the other states' Now line.
 	for st, now := range map[string]string{StatePending: "Now: not final yet.", StateDisputed: "Now: the players' scores differ.",
-		StateExpired: "Now: dropped (nobody reported a score)."} {
+		StateExpired: "Now: dropped: nobody answered."} {
 		m := &Match{ID: 13, Report: Report{State: st}}
 		text, comps := ModFixCard(m, "Nate", "Tyra", "", "9")
 		if !strings.Contains(text, now) || !strings.Contains(text, "Tier: none (pick one below if they played a tier)") {
@@ -195,39 +195,16 @@ func TestBatch58PastWords(t *testing.T) {
 	}
 }
 
-// U12: fix-score's and enter's numbers are optional (left out = the card); the rest of the command is unchanged.
+// The score and the tier are the card's: enter keeps who and when, fix-score the match.
 func TestBatch58CommandOptions(t *testing.T) {
 	for _, sub := range matchCommand.Options {
-		if sub.Name != "fix-score" && sub.Name != "enter" {
-			continue
-		}
+		var names []string
 		for _, o := range sub.Options {
-			switch o.Name {
-			case "a_wins", "b_wins":
-				if o.Required || !strings.Contains(o.Description, "leave out to pick who won with buttons") || len(o.Description) > 100 {
-					t.Fatal(sub.Name, o.Name, o.Description)
-				}
-			case "match", "a", "b":
-				if !o.Required {
-					t.Fatal(sub.Name, o.Name)
-				}
-			}
+			names = append(names, o.Name)
 		}
-		// Discord: required options first.
-		seenOptional := false
-		for _, o := range sub.Options {
-			if !o.Required {
-				seenOptional = true
-			} else if seenOptional {
-				t.Fatal(sub.Name, "required after optional")
-			}
+		if want := map[string]string{"enter": "a,b,time", "fix-score": "match", "cancel": "match"}[sub.Name]; strings.Join(names, ",") != want {
+			t.Fatal(sub.Name, names)
 		}
-	}
-	if _, d, _ := HowToModAnswer("fix", ""); !strings.Contains(d, "**Apps → "+FixMatchMenu+"**") {
-		t.Fatal(d)
-	}
-	if h := HelpTopic(&GuildConfig{GuildID: "1"}, HelpMods); !strings.Contains(h, "On a battle post: **Apps → Fix this match**.") {
-		t.Fatal(h)
 	}
 }
 
@@ -237,7 +214,7 @@ func TestBatch58ReminderText(t *testing.T) {
 	if s := DisputeReminderText(m, false); !strings.HasSuffix(s, "the score has waited over 48 hours for a mod.") {
 		t.Fatal(s)
 	}
-	if s := DisputeReminderText(m, true); !strings.HasSuffix(s, "48 hours for a mod. Decide it on the Mod dashboard post in #mod.") {
+	if s := DisputeReminderText(m, true); !strings.HasSuffix(s, "48 hours for a mod. Select **Decide score** on the **Mod dashboard**.") {
 		t.Fatal(s)
 	}
 	_, ids := b58Rows([]discordgo.MessageComponent{AnotherScoreRow(12, "9")})
@@ -253,7 +230,7 @@ func TestBatch58Permissions(t *testing.T) {
 	mod, other, player := member(testMod, testModRole), member("777", testModRole), member("111")
 	for _, id := range []string{"x58:w:12:a:none:" + testMod, "x58:o:12:" + testMod, "x58:n:1:a:none:" + testMod, "x58:ny:1:" + testMod} {
 		b.onInteraction(b.s, button(testMain, player, id))
-		if out := sentText(fd.take()); !strings.Contains(out, "Only mods can do that.") {
+		if out := sentText(fd.take()); !strings.Contains(out, "Only members with the") {
 			t.Fatal(id, out)
 		}
 		b.onInteraction(b.s, button(testMain, other, id))
@@ -273,7 +250,7 @@ func TestBatch58Permissions(t *testing.T) {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, menu(testMain, player, FixMatchMenu, discordgo.MessageApplicationCommand, "m1", nil))
-	if out := sentText(fd.take()); !strings.Contains(out, "Only mods can do that.") {
+	if out := sentText(fd.take()); !strings.Contains(out, "Only members with the") {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, menu(testMain, mod, FixMatchMenu, discordgo.MessageApplicationCommand, "m1", nil))

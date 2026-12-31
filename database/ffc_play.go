@@ -189,7 +189,10 @@ func (c *Connection) InsertBattle(b Battle) (int64, error) {
 		int64(b.HostPID), int64(b.GuestPID), b.MType, b.ReservedAt.UTC(), b.NatnegResult, utcPtr(b.NatnegAt), b.Connected, utcPtr(b.EndedAt), truncate(b.EndReason, 32),
 		truncate(b.WhoLeft, 8), b.SameConsole, b.SameNetwork, relayStateOrNil(b.RelayState), nullStr(truncate(b.FallbackWhy, 64)), cookieOrNil(b.NatnegCookie),
 		nullStr(truncate(b.RecordFile, 128))).Scan(&id)
-	return id, err
+	if err != nil {
+		return id, err
+	}
+	return id, c.linkBattleResults(id, truncate(b.RecordFile, 128))
 }
 
 // relayStateOrNil: a known relay state, else NULL (the column's CHECK refuses anything else).
@@ -225,12 +228,19 @@ func (c *Connection) SetBattleRecordFile(cookie, a, b uint32, file string, vanis
 	}
 	ctx, cancel := c.callCtx()
 	defer cancel()
-	tag, err := c.pool.Exec(ctx, `UPDATE ffc_battles SET record_file = $1,
+	var id int64
+	err := c.pool.QueryRow(ctx, `UPDATE ffc_battles SET record_file = $1,
 		who_left = CASE WHEN who_left = '' THEN '' WHEN $5 = host_pid THEN 'host' WHEN $5 = guest_pid THEN 'guest' ELSE who_left END
 		WHERE id = (SELECT id FROM ffc_battles
 		WHERE natneg_cookie = $2 AND record_file IS NULL AND ((host_pid = $3 AND guest_pid = $4) OR (host_pid = $4 AND guest_pid = $3))
-		ORDER BY id DESC LIMIT 1)`, truncate(file, 128), int64(cookie), int64(a), int64(b), int64(vanished))
-	return tag.RowsAffected(), err
+		ORDER BY id DESC LIMIT 1) RETURNING id`, truncate(file, 128), int64(cookie), int64(a), int64(b), int64(vanished)).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	return 1, c.linkBattleResults(id, truncate(file, 128))
 }
 
 // SetBattleNatnegFailed: the pair's NATNEG session failed, reported after its ffc_battles row was written without a
@@ -644,6 +654,8 @@ type BotBattle struct {
 	// Batch 42: booleans only (no address, prefix or device id is ever served).
 	SameConsole bool `json:"same_console"`
 	SameNetwork bool `json:"same_network"`
+	// NoRecord (batch 198): the consoles were connected directly, so there is no recording and no result of the server.
+	NoRecord bool `json:"no_record,omitempty"`
 }
 
 // BattlesSince: connected, ended battles with id > after (oldest first), with the players' Discord ids when
@@ -660,7 +672,8 @@ func (c *Connection) BattlesSince(after int64, limit int) ([]BotBattle, error) {
 		b.mtype, COALESCE(b.natneg_at, b.reserved_at), b.ended_at, b.end_reason,
 		COALESCE(uh.has_ban, false) AND (uh.ban_expires IS NULL OR uh.ban_expires > (now() AT TIME ZONE 'UTC')),
 		COALESCE(ug.has_ban, false) AND (ug.ban_expires IS NULL OR ug.ban_expires > (now() AT TIME ZONE 'UTC')),
-		b.same_console, b.same_network
+		b.same_console, b.same_network,
+		b.record_file IS NULL AND COALESCE(b.relay_state IN ('fallback', 'not_selected', 'none'), false)
 		FROM ffc_battles b
 		LEFT JOIN ffc_discord_links lh ON lh.profile_id = b.host_pid LEFT JOIN ffc_discord_links lg ON lg.profile_id = b.guest_pid
 		LEFT JOIN users uh ON uh.profile_id = b.host_pid LEFT JOIN users ug ON ug.profile_id = b.guest_pid
@@ -676,7 +689,7 @@ func (c *Connection) BattlesSince(after int64, limit int) ([]BotBattle, error) {
 		var h, g int64
 		var hb, gb *bool
 		if err := rows.Scan(&b.ID, &h, &g, &b.HostDiscord, &b.GuestDiscord, &b.HostName, &b.GuestName, &b.MType, &b.StartedAt, &b.EndedAt, &b.EndReason,
-			&hb, &gb, &b.SameConsole, &b.SameNetwork); err != nil {
+			&hb, &gb, &b.SameConsole, &b.SameNetwork, &b.NoRecord); err != nil {
 			return nil, err
 		}
 		b.HostBanned, b.GuestBanned = hb != nil && *hb, gb != nil && *gb

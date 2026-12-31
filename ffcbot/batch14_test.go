@@ -30,7 +30,7 @@ func TestErrorLookup(t *testing.T) {
 		{"20102", "20102", "Recheck the DNS"},
 		{"20500", "20500", "DNS"},
 		{"23502", "23502", "Usually DNS too"},
-		{"23400", "23400", "read the directions carefully"},
+		{"23400", "23400", "Wait a few minutes and try again"},
 		{"24100", "24100", "busy"},
 		{"51100", "51100", "open or WEP network"},
 		{"51330", "51330", "open or WEP network"},
@@ -95,12 +95,12 @@ func TestErrorText(t *testing.T) {
 	}
 }
 
-// publicAnswer: the one interaction answer must be public (no ephemeral flag) and allow no mentions.
-func publicAnswer(t *testing.T, calls []discordCall) string {
+// helpAnswer: the interaction answer: at once in public (/dns), or deferred in private (error codes); no pings.
+func helpAnswer(t *testing.T, calls []discordCall) string {
 	t.Helper()
 	if len(calls) == 2 && strings.HasPrefix(calls[0].Path, "/api/v9/interactions/") && calls[1].Method == "PATCH" &&
 		strings.HasSuffix(calls[1].Path, "/messages/@original") {
-		return publicDeferredAnswer(t, calls)
+		return privateDeferredAnswer(t, calls)
 	}
 	if len(calls) != 1 || !strings.HasPrefix(calls[0].Path, "/api/v9/interactions/") {
 		t.Fatalf("calls: %s", sentText(calls))
@@ -123,9 +123,8 @@ func publicAnswer(t *testing.T, calls []discordCall) string {
 	return resp.Data.Content
 }
 
-// publicDeferredAnswer: a public defer, then the answer as the edit of it (batch 51: /error and /help error), with
-// no pings.
-func publicDeferredAnswer(t *testing.T, calls []discordCall) string {
+// privateDeferredAnswer: a private defer, then the answer as the edit of it (/error and /help error), with no pings.
+func privateDeferredAnswer(t *testing.T, calls []discordCall) string {
 	t.Helper()
 	var d struct {
 		Type discordgo.InteractionResponseType `json:"type"`
@@ -136,8 +135,8 @@ func publicDeferredAnswer(t *testing.T, calls []discordCall) string {
 	if err := json.Unmarshal([]byte(calls[0].Body), &d); err != nil {
 		t.Fatal(err)
 	}
-	if d.Type != discordgo.InteractionResponseDeferredChannelMessageWithSource || d.Data.Flags&discordgo.MessageFlagsEphemeral != 0 {
-		t.Fatalf("not a public defer: %s", calls[0].Body)
+	if d.Type != discordgo.InteractionResponseDeferredChannelMessageWithSource || d.Data.Flags&discordgo.MessageFlagsEphemeral == 0 {
+		t.Fatalf("not a private defer: %s", calls[0].Body)
 	}
 	var e struct {
 		Content         string                            `json:"content"`
@@ -159,7 +158,7 @@ func TestErrorAndDNSCommands(t *testing.T) {
 	b.cfgp.Store(&cfg)
 	b.cool.Reset()
 	b.onInteraction(b.s, slash(testOff, member("1"), "error", strOpt("code", "60000")))
-	if s := publicAnswer(t, fd.take()); !strings.Contains(s, DefaultRestoreURL) || strings.Contains(s, restorePage) {
+	if s := helpAnswer(t, fd.take()); !strings.Contains(s, DefaultRestoreURL) || strings.Contains(s, restorePage) {
 		t.Fatal(s)
 	}
 	// Batch 16: restore_url replaces the restore page everywhere in the reply.
@@ -167,20 +166,20 @@ func TestErrorAndDNSCommands(t *testing.T) {
 	b.cfgp.Store(&cfg)
 	b.cool.Reset()
 	b.onInteraction(b.s, slash(testOff, member("1"), "error", strOpt("code", "60123")))
-	if s := publicAnswer(t, fd.take()); !strings.Contains(s, "https://ffc.example/restore") || strings.Contains(s, DefaultRestoreURL) {
+	if s := helpAnswer(t, fd.take()); !strings.Contains(s, "https://ffc.example/restore") || strings.Contains(s, DefaultRestoreURL) {
 		t.Fatal(s)
 	}
 	cfg.RestoreURL = ""
 	b.cool.Reset()
 	b.onInteraction(b.s, slash(testMain, member("1"), "dns"))
-	if s := publicAnswer(t, fd.take()); !strings.Contains(s, "`066.042.113.101`") || !strings.Contains(s, "WEP") {
+	if s := helpAnswer(t, fd.take()); !strings.Contains(s, "`066.042.113.101`") || !strings.Contains(s, "WEP") {
 		t.Fatal(s)
 	}
 	cfg.DNSIP = ""
 	b.cfgp.Store(&cfg)
 	b.cool.Reset()
 	b.onInteraction(b.s, slash(testMain, member("1"), "dns"))
-	if s := publicAnswer(t, fd.take()); !strings.Contains(s, "`066.042.113.101`") || strings.Contains(s, "ask a mod") { // batch 27: the owner's DNS
+	if s := helpAnswer(t, fd.take()); !strings.Contains(s, "`066.042.113.101`") || strings.Contains(s, "ask a mod") { // batch 27: the owner's DNS
 		t.Fatal(s)
 	}
 	found := map[string]bool{}
@@ -194,8 +193,7 @@ func TestErrorAndDNSCommands(t *testing.T) {
 
 func TestDNSText(t *testing.T) {
 	s := DNSText("66.42.113.101") // batch 27: the owner's join instructions
-	for _, want := range []string{"`066.042.113.101`", "Primary and Secondary DNS", "open or WEP", "DSi and 3DS can use normal WPA/WPA2", "Auto-obtain DNS: No",
-		"Bonus Data: The original gifts are back."} {
+	for _, want := range []string{"`066.042.113.101`", "Primary and Secondary DNS", "open or WEP", "DSi and 3DS can use normal WPA/WPA2", "Auto-obtain DNS: No"} {
 		if !strings.Contains(s, want) {
 			t.Fatalf("missing %q: %s", want, s)
 		}
@@ -276,7 +274,7 @@ func TestLeaderboardPageOf(t *testing.T) {
 	if strings.Contains(s, "Season") || !strings.Contains(s, HelpRef(HelpRating)) || !strings.Contains(s, "1. Tyra · 1043") {
 		t.Fatal(s)
 	}
-	if s := LeaderboardPage(nil, nil, nil, 1, 20, "", 0); !strings.Contains(s, "No one on the board yet") || !strings.Contains(s, HelpRef(HelpRating)) {
+	if s := LeaderboardPage(nil, nil, nil, 1, 20, "", 0); !strings.Contains(s, "Nobody on the leaderboard yet") || !strings.Contains(s, HelpRef(HelpRating)) {
 		t.Fatal(s)
 	}
 	// Batch 16: the season rating is gone; the Elo is the single rating.
@@ -336,7 +334,7 @@ func TestIntegrity(t *testing.T) {
 	if len(r.Focus) != 2 || len(r.Bursts) != 1 || r.Bursts[0].A != "c" || r.Bursts[0].N != 6 {
 		t.Fatalf("focus %+v bursts %+v", r.Focus, r.Bursts)
 	}
-	text := IntegrityText(r, th, t0, t0.Add(7*24*time.Hour))
+	text := IntegrityText(r, t0, t0.Add(7*24*time.Hour))
 	for _, want := range []string{"<@b> won 11 of 12 vs <@a>", "<@a> & <@b>: 12 matches", "<@c>: 6 matches", "for you to look at"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing %q:\n%s", want, text)
@@ -345,7 +343,7 @@ func TestIntegrity(t *testing.T) {
 	if len([]rune(text)) > 1900 {
 		t.Fatal("too long")
 	}
-	if s := IntegrityText(Integrity(nil, th), th, t0, t0); !strings.Contains(s, "Nothing unusual this week") {
+	if s := IntegrityText(Integrity(nil, th), t0, t0); !strings.Contains(s, "Nothing unusual this week") {
 		t.Fatal(s)
 	}
 	// Worst case still fits one mod-log message.
@@ -356,7 +354,7 @@ func TestIntegrity(t *testing.T) {
 		big.Disputes, big.LostDisputes = append(big.Disputes, row), append(big.LostDisputes, row) // batch 16
 	}
 	// Batch 16: six sections can be longer than one message: the post is split at line ends.
-	s := IntegrityText(big, th, t0, t0)
+	s := IntegrityText(big, t0, t0)
 	parts := SplitLines(s, 1900)
 	if len(parts) < 2 || strings.Join(parts, "\n") != s || !strings.Contains(s, "and 35 more") {
 		t.Fatal(len(parts), s)

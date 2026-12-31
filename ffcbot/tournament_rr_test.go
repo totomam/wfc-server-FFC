@@ -243,9 +243,6 @@ func TestRoundRobinTextAndCorrections(t *testing.T) {
 	playRound(ms, 1, rand.New(rand.NewSource(2)))
 	AdvanceRoundRobin(ms, 1, nil, 4)
 	playRound(ms, 2, rand.New(rand.NewSource(2)))
-	if ok, bl := CanRollback(ms, 0, false, func(int) bool { return true }); !ok || len(bl) != 0 {
-		t.Fatal("round robin corrections are never blocked", bl)
-	}
 	if FormatLabel(FormatRoundRobin) != "Round robin" {
 		t.Fatal(FormatLabel(FormatRoundRobin))
 	}

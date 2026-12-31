@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"log"
+	"slices"
 	"strconv"
 	"time"
 )
@@ -46,7 +47,7 @@ func (b *Bot) pastBattles() (n int, err error) {
 			return 0, err
 		}
 		for _, g := range gs {
-			if g.SessionID != nil && want[*g.SessionID] != nil {
+			if g.SessionID != nil && want[*g.SessionID] != nil && !slices.Contains(g.Flags, noBattle) {
 				games[*g.SessionID] = append(games[*g.SessionID], g)
 			}
 			after = max(after, g.Seq)

@@ -46,19 +46,10 @@ var vivoCommand = &discordgo.ApplicationCommand{Name: "vivo", Description: "Stat
 	Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionString, Name: "name", Description: "The vivosaur (short or long name)",
 			Required: true, Autocomplete: true, MaxLength: vivoNameMax},
-		{Type: discordgo.ApplicationCommandOptionString, Name: "page", Description: "The page everyone sees first (Stats if you leave it out)",
-			Choices: vivoPageChoices()},
 	}}
 
 // vivoPages: the card's pages, in the order of its buttons.
 var vivoPages = []struct{ page, label string }{{"stats", "Stats"}, {"skills", "Skills"}, {"more", "More"}}
-
-func vivoPageChoices() (c []*discordgo.ApplicationCommandOptionChoice) {
-	for _, p := range vivoPages {
-		c = append(c, &discordgo.ApplicationCommandOptionChoice{Name: p.label, Value: p.page})
-	}
-	return c
-}
 
 func init() { commands = append(commands, vivoCommand) }
 
@@ -273,10 +264,7 @@ func VivoStatsEmbed(d *VivoData, v Vivosaur, st VivoState, tier *VivoTier, icons
 
 // tierMeaning: what a tier on the card says, for somebody who doesn't know the list.
 func tierMeaning(tier string) string {
-	switch tier {
-	case "Nigo":
-		return "Nigo: a tier of its own, above S+."
-	case "D*":
+	if tier == "D*" {
 		return "D\\*: rated without its Infection skill. Tiers go from S+ (strongest) to F."
 	}
 	return "Tiers go from S+ (strongest) to F, set by the mods."
@@ -715,18 +703,23 @@ func (b *Bot) vivoTier(short string) *VivoTier {
 	return &t
 }
 
-// cmdVivo: /vivo name:<vivosaur> [page:<page>], the public card, on the page asked for.
+// cmdVivo: /vivo name:<vivosaur>, the public card; its buttons turn it to the other pages.
 func (b *Bot) cmdVivo(i *discordgo.InteractionCreate, opts []*discordgo.ApplicationCommandInteractionDataOption) {
 	raw := SanitizeVivoName(optString(opts, "name"))
 	d, v, ok := VivoByName(raw)
+	if !ok || d == nil { // a part of a name that fits only one
+		ctx, cancel := context.WithTimeout(context.Background(), tierPickTimeout)
+		if one := b.vivoNameChoices(ctx, raw); len(one) == 1 {
+			d, v, ok = VivoByName(fmt.Sprint(one[0].Value))
+		}
+		cancel()
+	}
 	if !ok || d == nil {
 		b.replyEphemeral(i, "No vivosaur called **"+escapeName(raw)+"**. Start typing its short or long name and pick one from the list.")
 		return
 	}
 	st := VivoState{Page: "stats", Row: v.Row, Rank: 20, Fossil: d.DefaultFossil}
-	if page := optString(opts, "page"); slices.ContainsFunc(vivoPages, func(p struct{ page, label string }) bool { return p.page == page }) {
-		st.Page = page
-	}
+
 	e, comps, files, err := VivoCard(d, v, st, b.vivoTier(v.Short), b.vivoIcons())
 	if err != nil {
 		log.Printf("vivo card: %v", err)

@@ -71,11 +71,11 @@ func TestStorePostgres(t *testing.T) {
 	}
 	// Void match 1: match 2's numbers change, ratings drop the void.
 	m1, _ := s.Match(ctx, 1)
-	if !m1.Report.Void("mod", t0.Add(3*time.Hour)) {
+	if !m1.Report.SetScore(ClaimDNF, "mod", t0.Add(3*time.Hour)) {
 		t.Fatal("void")
 	}
 	s.SaveReport(ctx, m1) //nolint:errcheck
-	if ch := replay(); len(ch) != 1 || ch[0] != 2 {
+	if ch := replay(); len(ch) != 2 || ch[1] != 2 {
 		t.Fatal(ch)
 	}
 	m1, _ = s.Match(ctx, 1)
@@ -194,7 +194,7 @@ func TestStorePostgres(t *testing.T) {
 		t.Fatal(late)
 	}
 	m3, _ = s.Match(ctx, 3)
-	if !m3.Report.Void("mod", m3.Report.FinalAt.Add(time.Hour)) {
+	if !m3.Report.SetScore(ClaimDNF, "mod", m3.Report.FinalAt.Add(time.Hour)) {
 		t.Fatal("void 3")
 	}
 	s.SaveReport(ctx, m3) //nolint:errcheck

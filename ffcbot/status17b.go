@@ -26,7 +26,7 @@ const StatusRenameEvery = 10 * time.Minute
 func StatusChannelName(n int) string { return fmt.Sprintf("%d online", n) }
 
 var statusNameOption = &discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionChannel, Name: "status_channel_name",
-	Description:  "A channel renamed to \"N online\" (at most every 10 minutes)",
+	Description:  "Online count as a channel's name, like \"5 online\"",
 	ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildVoice, discordgo.ChannelTypeGuildText}}
 
 // statusEmbed17b adds "Looking to battle: N" to the status embed (not when the game server isn't answering).
@@ -81,25 +81,6 @@ func (b *Bot) statusRenameIn(ctx context.Context, guildID string, n int) {
 	_ = b.store.SetMeta(ctx, "status_name_last:"+guildID, name)
 }
 
-// boardSetupLine and countSetupLine: the setup summary's lines about the Looking for a battle board and the online count.
-func (b *Bot) boardSetupLine(g *GuildConfig) string {
-	ctx, cancel := b.ctx()
-	defer cancel()
-	if ch, _ := b.store.Meta(ctx, "lfb_channel:"+g.GuildID); ch != "" {
-		return "\nLooking for a battle board: <#" + ch + ">"
-	}
-	return "\nLooking for a battle board: not set"
-}
-
-func (b *Bot) countSetupLine(g *GuildConfig) string {
-	ctx, cancel := b.ctx()
-	defer cancel()
-	if ch, _ := b.store.Meta(ctx, "status_name_channel:"+g.GuildID); ch != "" {
-		return "\nOnline count in a channel's name: <#" + ch + ">"
-	}
-	return ""
-}
-
 // statusNameSetup (/setup status_channel_name): stores the channel; the next status poll names it (within a minute,
 // or once StatusRenameEvery after the last rename). Returns the /setup reply line.
 func (b *Bot) statusNameSetup(g *GuildConfig, ch string) string {
@@ -112,6 +93,5 @@ func (b *Bot) statusNameSetup(g *GuildConfig, ch string) string {
 		return "Online-count channel: couldn't save that. Try again."
 	}
 	_ = b.store.SetMeta(ctx, "status_name_last:"+g.GuildID, "") // name the new channel at the next chance
-	return "Online-count channel: <#" + ch + "> is renamed to \"N online\" at most every 10 minutes, when the number changes " +
-		"(I need Manage Channels there)."
+	return "Online-count channel: <#" + ch + "> is renamed to \"N online\" at most every 10 minutes, when the number changes."
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 	"strings"
 	"testing"
@@ -37,13 +38,13 @@ func TestRTTournCrossServerMatchCreateDecidesSetPostgres(t *testing.T) {
 	rd.take()
 	xmod := member("555", testModRole) // a plain mod in testMain only
 	// The intended gate holds: set-result in X sees no tournament.
-	b.onInteraction(b.s, slash(testMain, xmod, "tournament-admin", subOpt("set-result", intOpt("match", 1), intOpt("a_wins", 2), intOpt("b_wins", 0))))
-	if out := sent17(rd.take()); !strings.Contains(out, "no running tournament") {
+	b.onInteraction(b.s, button(testMain, xmod, fmt.Sprintf("x59:sy:%d:0:2:0:555", tr.ID)))
+	if out := sent17(rd.take()); !strings.Contains(out, "That tournament can't be found.") {
 		t.Fatal("set-result from X:", out)
 	}
 	// The bypass: /match create in X with Y's two players.
-	b.onInteraction(b.s, slash(testMain, xmod, "match", subOpt("create", userOpt("a", m0.A), userOpt("b", m0.B), intOpt("a_wins", 0), intOpt("b_wins", 2))))
-	if out := sent17(rd.take()); strings.Contains(out, HeadModActionText) {
+	out := b.enterMatch(xmod.User.ID, b.guild(testMain), m0.A, m0.B, Score{B: 2}, "", b.now())
+	if out += sent17(rd.take()); strings.Contains(out, "Only members with the") {
 		t.Error(out)
 	}
 	if ms, _ = s.TMatches(ctx, tr.ID); ms[0].State != TMDone {
@@ -70,31 +71,35 @@ func TestRTTournCrossServerSetScorePostgres(t *testing.T) {
 	}
 	rd.take()
 	xmod, ymod := member("555", testModRole), member("9", testModRole)
-	for _, sub := range []*discordgo.ApplicationCommandInteractionDataOption{
-		subOpt("set-score", intOpt("match", 961), intOpt("a_wins", 2), intOpt("b_wins", 0)),
-		subOpt("void", intOpt("match", 961)),
+	for name, ask := range map[string]func(m *discordgo.Member) *discordgo.InteractionCreate{
+		"the score form": func(m *discordgo.Member) *discordgo.InteractionCreate {
+			return fixScoreForm(testMain, m, "961", "2", "0")
+		},
+		"cancel": func(m *discordgo.Member) *discordgo.InteractionCreate {
+			return slash(testMain, m, "match", subOpt("void", intOpt("match", 961)))
+		},
 	} {
-		b.onInteraction(b.s, slash(testMain, member("557"), "match", sub))
-		if out := sent17(rd.take()); !strings.Contains(out, "Only mods") || strings.Contains(out, b17Prefix+"cf:") {
-			t.Errorf("FINDING: %s by a player: %s", sub.Name, out)
+		b.onInteraction(b.s, ask(member("557")))
+		if out := sent17(rd.take()); !strings.Contains(out, "Only members with the") || strings.Contains(out, b17Prefix+"cf:") {
+			t.Errorf("FINDING: %s by a player: %s", name, out)
 		}
-		b.onInteraction(b.s, slash(testMain, xmod, "match", sub))
-		if out := sent17(rd.take()); strings.Contains(out, HeadModActionText) || !strings.Contains(out, b17Prefix+"cf:") {
-			t.Errorf("batch 54: %s from another server's mod: %s", sub.Name, out)
+		b.onInteraction(b.s, ask(xmod))
+		if out := sent17(rd.take()); strings.Contains(out, "Only members with the") || !strings.Contains(out, b17Prefix+"cf:") {
+			t.Errorf("batch 54: %s from another server's mod: %s", name, out)
 		}
 	}
 	// A Confirm made up by hand by a player: refused.
 	id := CorrectionButtons(CorrSetScore, "557", 961, sc(2, 0, 0), time.Now())[0].(discordgo.ActionsRow).Components[0].(discordgo.Button).CustomID
 	b.onInteraction(b.s, button(testMain, member("557"), id))
-	if out := sent17(rd.take()); !strings.Contains(out, "Only mods") {
+	if out := sent17(rd.take()); !strings.Contains(out, "Only members with the") {
 		t.Error("the Confirm:", out)
 	}
 	if m, _ := s.Match(ctx, 961); m.Report.State == StateFinal {
 		t.Fatal("FINDING: a player decided a tournament set's session")
 	}
 	// The tournament's own server: the preview.
-	b.onInteraction(b.s, slash(testOff, ymod, "match", subOpt("set-score", intOpt("match", 961), intOpt("a_wins", 2), intOpt("b_wins", 0))))
-	if out := sent17(rd.take()); strings.Contains(out, HeadModActionText) || !strings.Contains(out, b17Prefix+"cf:") {
+	b.onInteraction(b.s, fixScoreForm(testOff, ymod, "961", "2", "0"))
+	if out := sent17(rd.take()); strings.Contains(out, "Only members with the") || !strings.Contains(out, b17Prefix+"cf:") {
 		t.Error("the tournament's own mod:", out)
 	}
 	// A head mod of X: the preview.
@@ -116,7 +121,7 @@ func TestRTTournReadyAfterCancelPostgres(t *testing.T) {
 	tr := b17Start(t, b, rd, s, FormatDoubleElim)
 	ms, _ := s.TMatches(ctx, tr.ID)
 	th, a := ms[0].MsgChannel, ms[0].A
-	b55Do(t, b, rd.take, slash(testOff, member("9", testModRole), "tournament-admin", subOpt("cancel"))) // batch 55: Yes on the prompt
+	b55Do(t, b, rd.take, tPress(b, testOff, member("9", testModRole), "cx")) // batch 55: Yes on the prompt
 	if got, ok, _ := s.TournamentThread(ctx, th); !ok || !got.Archived {
 		t.Fatal("setup: thread not archived on cancel")
 	}

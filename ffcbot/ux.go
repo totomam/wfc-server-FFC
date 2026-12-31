@@ -25,6 +25,10 @@ func (b *Bot) onUXComponent(i *discordgo.InteractionCreate, g *GuildConfig, id s
 		b.onHelpSelect(i, g)
 	case helpBtnKind: // batch 20: a help topic button (help_card.go)
 		b.onHelpButton(i, g, rest)
+	case "ec": // batch 198: errorcodes.go
+		b.openErrorForm(i)
+	case "ans": // batch 198: contest.go
+		b.openContestAnswer(i, rest)
 	case "p":
 		b.onPanelButton(i, g, rest)
 	case "q":
@@ -55,6 +59,8 @@ func (b *Bot) onUXModal(i *discordgo.InteractionCreate, g *GuildConfig, d discor
 	switch d.CustomID {
 	case linkModalID:
 		b.onLinkModal(i, g, d)
+	case errorFormID:
+		b.onErrorForm(i, d)
 	}
 }
 
@@ -141,5 +147,8 @@ func (b *Bot) uxTick() {
 	lcancel()
 	if due {
 		b.syncLinkedRoles(full)
+		if full {
+			b.syncModeRoles()
+		}
 	}
 }

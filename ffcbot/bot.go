@@ -29,7 +29,10 @@ type Bot struct {
 	now     func() time.Time
 
 	battlesRead atomic.Pointer[time.Time] // batch 124: battlesReadAt (serverresults.go)
+	resultsRead atomic.Pointer[time.Time] // batch 198: when the server's results were last read, nil = not yet (holdPost)
 	pastDue     atomic.Bool               // batch 177: older battles to add (pastbattles.go)
+	resultsDown atomic.Bool               // … and the last read failed
+	started     time.Time                 // batch 198: when the bot started, zero in tests (holdPost)
 
 	mu     sync.Mutex // match state changes (buttons, mod actions, ticker) one at a time
 	postMu sync.Mutex // battle posts one at a time (the poll loop and the retry in tick)
@@ -64,6 +67,8 @@ type Bot struct {
 	rankAbsent map[string]bool
 
 	noPace bool // tests: no pause between the edits of a bulk re-render (features.go pace)
+
+	linkCards linkCards // batch 198: the cards with a link code (linkcard.go)
 
 	cool   cooldowns   // batch 16: per-user cooldowns on public answers (cooldown.go)
 	ux     uxState     // batch 17a: player UX (ux.go)
@@ -113,8 +118,8 @@ func (b *Bot) ctx() (context.Context, context.CancelFunc) {
 // Batch 31: /mod (with the setup group since batch 29) stays at Manage Messages. Discord's default_member_permissions
 // needs ALL of its bits and is per command, not per subcommand, so "Manage Messages or Manage Server" can't be said:
 // Manage Server would hide /mod from mods who only have Manage Messages (the many), no default would show it to every
-// player. Administrators and the owner always see it; an admin with Manage Server but not Manage Messages (the few)
-// is told how to get it in /help mods (allow /mod under Server Settings > Integrations, or Manage Messages).
+// player. Administrators and the owner always see it; a mod role without Manage Messages gets a note in the setup answer
+// (setup_check.go; a server can also allow /mod under Server Settings > Integrations).
 var (
 	permModOnly   int64 = discordgo.PermissionManageMessages
 	permSetupOnly int64 = discordgo.PermissionManageGuild
@@ -124,10 +129,10 @@ var commands = []*discordgo.ApplicationCommand{
 	{Name: "link", Description: "Link your game to Discord (asks for your friend code)", Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionString, Name: "friend_code", Description: "Your in-game friend code (12 digits), e.g. 123456 789012", Required: true},
 	}},
-	{Name: "code", Description: "Show your in-game friend code(s)", Options: []*discordgo.ApplicationCommandOption{
+	{Name: "code", Description: "Show your friend code, for friends with the US and the Japanese game", Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionString, Name: "name", Description: "Which in-game name (if you linked more than one)", Autocomplete: true},
 	}},
-	{Name: "crosscode", Description: "Your friend code for a friend with the other version (US or Japanese)"},
+
 	// Batch 29: /profile absorbs /h2h (player, versus) and /reports (your waiting matches with Report buttons).
 	{Name: "profile", Description: "Your card, or a player's (with your record vs them)", Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionUser, Name: "player", Description: "A player: their card and your record against them"},
@@ -136,17 +141,12 @@ var commands = []*discordgo.ApplicationCommand{
 	{Name: "leaderboard", Description: "The rating leaderboard", Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionString, Name: "scope", Description: "Everyone (default) or only this server's members",
 			Choices: []*discordgo.ApplicationCommandOptionChoice{{Name: "Everyone", Value: "global"}, {Name: "This server", Value: "here"}}},
-		{Type: discordgo.ApplicationCommandOptionInteger, Name: "page", Description: "Page (20 players each)", MinValue: ptrF(1)},
-		{Type: discordgo.ApplicationCommandOptionString, Name: "tier", Description: "Combined (default) or one tier's board",
+
+		{Type: discordgo.ApplicationCommandOptionString, Name: "tier", Description: "All tiers, or only one",
 			Choices: leaderboardTierChoices()}, // batch 44
 	}},
 	helpCommand,
-	{Name: "settings", Description: "Ranked or Casual, leaderboards, home server; unlink a game or delete your data", Options: []*discordgo.ApplicationCommandOption{
-		{Type: discordgo.ApplicationCommandOptionBoolean, Name: "hide_from_leaderboard", Description: "Hide you from the leaderboards (your rating is kept)"},
-		// Batch 29: /unlink and /forget-me folded in (their confirm steps unchanged).
-		{Type: discordgo.ApplicationCommandOptionString, Name: "unlink", Description: "Unlink one of your games (pick its friend code)", Autocomplete: true},
-		{Type: discordgo.ApplicationCommandOptionBoolean, Name: "forget_me", Description: "Delete your FFC BOT data and unlink your games (asks first)"},
-	}},
+	{Name: "settings", Description: "Ranked or Casual, leaderboards, home server; unlink a game or delete your data"}, // no options since batch 198: the card has it all
 	tournamentCommand,
 	// Mods: one command (batch 29): /mod with the groups match, restore, tournament and rating (zmod_groups.go).
 	modCommand,
@@ -158,16 +158,15 @@ var commands = []*discordgo.ApplicationCommand{
 // /admin mod-role; zmod_groups.go builds the group). Kept as a command value so the batches that add options (hooks17b.go) still append here.
 var setupCommand = &discordgo.ApplicationCommand{Name: "setup", Description: "Server admins: set this server's FFC BOT channels and mod role", DefaultMemberPermissions: &permSetupOnly,
 	Options: []*discordgo.ApplicationCommandOption{
-		{Type: discordgo.ApplicationCommandOptionChannel, Name: "links_channel", Description: "Link announcements", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
-		{Type: discordgo.ApplicationCommandOptionChannel, Name: "battle_channel", Description: "Battle reports", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
-		{Type: discordgo.ApplicationCommandOptionChannel, Name: "leaderboard_channel", Description: "Weekly leaderboard", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
+		{Type: discordgo.ApplicationCommandOptionChannel, Name: "links_channel", Description: "Link posts: who linked a game", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
+		{Type: discordgo.ApplicationCommandOptionChannel, Name: "battle_channel", Description: "Match posts: every match with its score", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
+		{Type: discordgo.ApplicationCommandOptionChannel, Name: "leaderboard_channel", Description: "Monday leaderboard and highlights", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
 		{Type: discordgo.ApplicationCommandOptionChannel, Name: "modqueue_channel", Description: "Notes for mods: tournaments, and matches that wait for a mod", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
-		{Type: discordgo.ApplicationCommandOptionChannel, Name: "tournament_channel", Description: "Tournament brackets and pairings", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
+		{Type: discordgo.ApplicationCommandOptionChannel, Name: "tournament_channel", Description: "Tournaments: sign-ups, brackets and sets", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
 		{Type: discordgo.ApplicationCommandOptionRole, Name: "mod_role", Description: "The mod role"},
 		{Type: discordgo.ApplicationCommandOptionString, Name: "weekly_scope", Description: "Weekly leaderboard: everyone, or only this server's members",
 			Choices: []*discordgo.ApplicationCommandOptionChoice{{Name: "Everyone", Value: ScopeGlobal}, {Name: "This server only", Value: ScopeServer}}},
 		{Type: discordgo.ApplicationCommandOptionChannel, Name: "log_channel", Description: "Mod log: what the mods did, with Undo", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
-		{Type: discordgo.ApplicationCommandOptionBoolean, Name: "post_rules", Description: "Post the rules in the link and battle channels (and pin them if allowed)"},
 		statusChannelOption, // batch 14: status.go
 		panelOption,         // batch 17a: panel.go
 		liveBoardOption,     // batch 17a: livelb.go
@@ -179,14 +178,6 @@ var setupCommand = &discordgo.ApplicationCommand{Name: "setup", Description: "Se
 // tools (/mod bot) and this server's setup (/mod setup), which batch 43 had moved to /admin (zmod_groups.go).
 var modCommand = &discordgo.ApplicationCommand{
 	Name: "mod", Description: "Mods: matches, restores, tournaments, tier list, bot and setup", DefaultMemberPermissions: &permModOnly,
-	Options: []*discordgo.ApplicationCommandOption{
-		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "unlink-player", Description: "Unlink a player's game (they can also do it themselves: /settings unlink)",
-			Options: []*discordgo.ApplicationCommandOption{
-				{Type: discordgo.ApplicationCommandOptionUser, Name: "user", Description: "The player", Required: true},
-				// Batch 55 (U26, wording audit M65): pick one of their games from the list (or "All their games"); no silent "all".
-				{Type: discordgo.ApplicationCommandOptionString, Name: "friend_code", Description: "Which game: pick from the list", Required: true, Autocomplete: true},
-			}},
-	},
 }
 
 // cmdMod: /mod <sub>, /mod bot <sub> and /admin export (zmod_groups.go and admin43.go unwrap them into this shape).
@@ -194,14 +185,9 @@ var modCommand = &discordgo.ApplicationCommand{
 func (b *Bot) cmdMod(i *discordgo.InteractionCreate, g *GuildConfig, d discordgo.ApplicationCommandInteractionData) {
 	sub, opts := subOpts(d)
 	switch sub {
-	case "unlink-player":
-		b.cmdUnlinkPlayer(i, g, opts)
-	case "transfer": // batch 54: /mod bot transfer (batch 43: /admin)
-		b.cmdTransfer(i, g, opts)
 	case "export": // batch 43: /admin export (the owner's)
 		b.cmdExport(i, g)
-	case "stats": // batch 54: /mod bot stats (batch 43: /admin)
-		b.cmdStats(i, g)
+
 	case "regulars": // batch 38: batch38_regulars.go; batch 54: /mod bot regulars
 		b.cmdRegulars(i, g)
 	case "tier-set", "tier-remove": // batch 22: tierlist.go
@@ -229,6 +215,7 @@ func (b *Bot) onGuildCreate(s *discordgo.Session, g *discordgo.GuildCreate) {
 	if _, err := s.ApplicationCommandBulkOverwrite(b.cfg().AppID, g.ID, commands); err != nil {
 		log.Printf("register commands in %s: %v", g.ID, err)
 	}
+	b.hello(g.ID, g.SystemChannelID)
 }
 
 func optString(opts []*discordgo.ApplicationCommandInteractionDataOption, name string) string {
@@ -303,13 +290,17 @@ func (b *Bot) editReply(i *discordgo.InteractionCreate, text string) {
 	}
 }
 
-// editReplyComps is editReply with buttons (a deferred confirm prompt).
+// editReplyComps is editReply with buttons (a deferred confirm prompt). A Mod tools pick on the help card takes the help's
+// embed away.
 func (b *Bot) editReplyComps(i *discordgo.InteractionCreate, text string, comps []discordgo.MessageComponent) {
 	if comps == nil {
 		comps = []discordgo.MessageComponent{} // none: removed (never "components": null)
 	}
-	if _, err := b.s.InteractionResponseEdit(i.Interaction, &discordgo.WebhookEdit{Content: &text, Components: &comps,
-		AllowedMentions: noMentions()}); err != nil {
+	edit := &discordgo.WebhookEdit{Content: &text, Components: &comps, AllowedMentions: noMentions()}
+	if i.Type == discordgo.InteractionMessageComponent && fromEphemeral(i) && strings.HasPrefix(i.MessageComponentData().CustomID, b57Prefix) {
+		edit.Embeds = &[]*discordgo.MessageEmbed{}
+	}
+	if _, err := b.s.InteractionResponseEdit(i.Interaction, edit); err != nil {
 		log.Printf("edit reply: %v", err)
 	}
 }
@@ -317,10 +308,18 @@ func (b *Bot) editReplyComps(i *discordgo.InteractionCreate, text string, comps 
 // replyPrivateAfterPublicDefer: a command deferred publicly (its normal answer is public) but has to answer privately
 // (an error): the public "thinking" answer is deleted and the text goes in an ephemeral followup.
 func (b *Bot) replyPrivateAfterPublicDefer(i *discordgo.InteractionCreate, text string) {
+	b.replyPrivateAfterPublicDeferComps(i, text, nil)
+}
+
+func (b *Bot) replyPrivateAfterPublicDeferComps(i *discordgo.InteractionCreate, text string, comps []discordgo.MessageComponent) {
 	if err := b.s.InteractionResponseDelete(i.Interaction); err != nil {
 		log.Printf("delete deferred answer: %v", err)
 	}
-	b.followup(i, text)
+	if comps == nil {
+		b.followup(i, text)
+		return
+	}
+	b.followupComps(i, text, comps)
 }
 
 // Commands that call the game API answer within Discord's 3 s by deferring FIRST (ephemeral when the answer is
@@ -340,13 +339,19 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 		}
 		return
 	}
+	own := *g // before the settings are loaded, g is the config's own
+	g = &own
+	b.dropDeletedModRole(g)
 	defer func() {
 		if r := recover(); r != nil {
 			log.Printf("panic in interaction: %v", r)
 			b.answerAfterPanic(i) // Batch 52 (bot audit B14): was left unanswered
 		}
 	}()
-	b.countInteraction(i)  // batch 38: counts only (batch38_usage.go)
+	b.countInteraction(i)   // batch 38: counts only (batch38_usage.go)
+	if b.removedMod(i, g) { // removed198.go
+		return
+	}
 	if b.adminGate(i, g) { // batch 43: /admin only for the owner (admin43.go); batch 54: moved paths answered there
 		return
 	}
@@ -366,12 +371,9 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 		switch d.Name {
 		case "link":
 			b.cmdLink(i, g, d.Options)
-		case "code":
+		case "code", "crosscode": // crosscode is gone since batch 198 (Discord may still show it for a while)
 			b.cmdCode(i, d.Options)
-		case "crosscode":
-			b.cmdCrossCode(i)
-		case "unlink":
-			b.cmdUnlink(i, d.Options)
+
 		case "profile": // batch 29: with versus, the head-to-head (was /h2h)
 			if optUserID(d.Options, "versus") != "" {
 				b.cmdH2H(i, g, d.Options)
@@ -379,13 +381,9 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 				b.cmdProfile(i, g, d.Options)
 			}
 		case "leaderboard":
-			b.cmdLeaderboardTier(i, g, optString(d.Options, "scope"), int(optInt(d.Options, "page")), optString(d.Options, "tier"))
+			b.cmdLeaderboardTier(i, g, optString(d.Options, "scope"), optString(d.Options, "tier"))
 		case "help":
-			if code := optString(d.Options, "error"); code != "" { // batch 29: was /error (public, its own cooldown)
-				if wait := b.cool.Allow(i.Member.User.ID, "error", b.now()); wait > 0 {
-					b.replyEphemeral(i, CooldownText("help error", wait))
-					return
-				}
+			if code := optString(d.Options, "error"); code != "" { // batch 29: was /error
 				b.cmdError(i, []*discordgo.ApplicationCommandInteractionDataOption{{Name: "code", Type: discordgo.ApplicationCommandOptionString, Value: code}})
 				return
 			}
@@ -396,30 +394,8 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 			b.cmdDNS(i)
 		case "h2h":
 			b.cmdH2H(i, g, d.Options)
-		case "settings": // batch 29: unlink (was /unlink) and forget_me (was /forget-me), each on its own
-			// batch 31: forget_me:False is the same as not giving it (it isn't a second option next to unlink)
-			opts := make([]*discordgo.ApplicationCommandInteractionDataOption, 0, len(d.Options))
-			for _, o := range d.Options {
-				if !(o.Name == "forget_me" && o.Type == discordgo.ApplicationCommandOptionBoolean && !o.BoolValue()) {
-					opts = append(opts, o)
-				}
-			}
-			unlink, forget := optString(opts, "unlink"), false
-			if v, ok := optBool(opts, "forget_me"); ok {
-				forget = v
-			}
-			switch {
-			case (unlink != "" || forget) && len(opts) > 1:
-				b.replyEphemeral(i, "Use `unlink` or `forget_me` on its own.")
-			case unlink != "":
-				b.cmdUnlink(i, []*discordgo.ApplicationCommandInteractionDataOption{{Name: "friend_code", Type: discordgo.ApplicationCommandOptionString, Value: unlink}})
-			case forget:
-				b.cmdForgetMe(i)
-			default:
-				b.cmdSettings(i, opts)
-			}
-		case "forget-me":
-			b.cmdForgetMe(i)
+		case "settings", "unlink", "forget-me": // the last two are gone since batch 29
+			b.cmdSettings(i, d.Options)
 		case "reports":
 			b.cmdReports(i)
 		case "match":
@@ -495,6 +471,8 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 		d := i.ModalSubmitData()
 		if strings.HasPrefix(d.CustomID, scoreModalPrefix) {
 			b.onScoreSubmit(i, d)
+		} else if strings.HasPrefix(d.CustomID, contestModalPrefix) { // batch 198: contest.go
+			b.onContestForm(i, d)
 		} else if strings.HasPrefix(d.CustomID, uxPrefix) { // batch 17a: ux.go
 			b.onUXModal(i, g, d)
 		} else if strings.HasPrefix(d.CustomID, b57Prefix) { // batch 57: tools57.go forms
@@ -530,31 +508,21 @@ func (b *Bot) answerAfterPanic(i *discordgo.InteractionCreate) {
 
 var linkErrors = map[string]string{
 	"bad_friend_code":         "That isn't a valid friend code. Type your own 12 digits from the game, like 123456 789012.",
-	"unknown_profile":         "This server hasn't seen that friend code online yet. Connect once (`/help` → **Connection help**), then try again.",
+	"unknown_profile":         "Our game server hasn't seen this code yet. Is it right? Then go online in the game once and select **Try again**.",
 	"linked_to_other_account": "That game is already linked to another Discord account. If it's yours, ask a mod: they can move it.", // batch 54: /mod bot transfer
 	"too_many_requests":       "That's too many link codes for now. Add one you already have, or try again in 15 minutes. Still not working? Try tomorrow, or ask a mod.",
 	"no_free_challenge":       "Linking is down right now. Please tell @totomam.",
 	"bad_discord_id":          "Linking is down right now. Please tell @totomam.",
 }
 
-// LinkStepsText: the private /link answer. Step 3 matches the configuration (batch 16): the link post only exists when
-// announce_links is on and this server has a links channel; otherwise the player checks /profile. The battle channel
-// named is this server's when it has one (never a broken "<#>"). Batch 21: no main-server line; the server where a
-// player links becomes their home server (where reports ping them).
-func LinkStepsText(g *GuildConfig, name, code string, announce bool) string {
-	// Batch 53 (wording audit W4, W5): 5 lines; the old step 3 is folded into step 2. Which battles count is in
-	// /help Battles and reports (the battle post's channel there too).
-	done := "check `/profile`: it shows your game."
-	if announce && g.LinksChannel != "" {
-		done = "watch for the link message in <#" + g.LinksChannel + ">."
-	}
+// LinkStepsText: the private card with the link code. It turns into the "linked" answer by itself (linkcard.go).
+func LinkStepsText(name, code string) string {
 	return fmt.Sprintf("**Link %s: do this within 15 minutes**\n"+
 		"1. In the game, add this friend code to your friend roster:\n"+
 		"# %s\n"+
-		"2. Go online from the Wi-Fi menu (no need to battle). In about a minute, %s\n"+
-		"-# Never add a link code someone else sends you: it would link your game to them. Too late? Select **New code**. "+ // batch 36 (red team)
-		"You can delete this friend afterwards. Battles: %s.",
-		escapeName(name), fmtFC(code), done, HelpRef(HelpBattles))
+		"2. Go online from the Wi-Fi menu (no need to battle). This card then says you're linked. If not, select **Check again**.\n"+
+		"-# Never add a link code from somebody else: it links your game to them. You can delete this friend afterwards.", // batch 36 (red team)
+		escapeName(name), fmtFC(code))
 }
 
 // pickProfile: the profile matching friendCode, or the only one when friendCode is empty.
@@ -580,67 +548,8 @@ func pickProfile(ps []Profile, friendCode string) (*Profile, string) {
 	return nil, "None of your linked games has that friend code."
 }
 
-func (b *Bot) cmdUnlink(i *discordgo.InteractionCreate, opts []*discordgo.ApplicationCommandInteractionDataOption) {
-	user := i.Member.User.ID
-	b.defer_(i, true)
-	ctx, cancel := b.ctx()
-	defer cancel()
-	ps, err := b.api.Profiles(ctx, user)
-	if err != nil {
-		log.Printf("unlink %s: profiles: %v", user, err)
-		b.editReply(i, "The game server didn't answer. Try again in a minute.")
-		return
-	}
-	p, msg := pickProfile(ps, optString(opts, "friend_code"))
-	if p == nil {
-		b.editReply(i, msg)
-		return
-	}
-	b.editReply(i, b.unlinkProfile(ctx, user, p, len(ps))) // batch 56: shared with the settings card (players56.go)
-}
-
-// unlinkAll: the friend_code value of "All their games" in the /mod unlink-player list (batch 55, U26).
+// unlinkAll: the value of "All their games" in the lookup card's Unlink menu (batch 55, U26).
 const unlinkAll = "all"
-
-// cmdUnlinkPlayer: /mod unlink-player user friend_code asks first (batch 55, U5): "Unlink Toto (123456 789012) from
-// @Nate?" with Yes, unlink and Don't unlink; unlinkPlayerDo runs it.
-func (b *Bot) cmdUnlinkPlayer(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {
-	if !CanModerate(g, i.Member) {
-		b.replyEphemeral(i, onlyModsText(g))
-		return
-	}
-	u := optUser(b.s, opts, "user")
-	if u == nil {
-		b.replyEphemeral(i, "Pick a player.")
-		return
-	}
-	fc := optString(opts, "friend_code")
-	if fc == "" {
-		b.replyEphemeral(i, "Pick the game from the list (or **All their games**).")
-		return
-	}
-	// Batch 52 (bot audit B17): deferred before the head-mod check (REST lookups in the other servers).
-	b.defer_(i, true)
-	if u.ID != i.Member.User.ID && !b.headModDeferred(i, g) { // batch 36 (red team): unlinking anyone else is a head mod's
-		return
-	}
-	ctx, cancel := b.ctx()
-	defer cancel()
-	ps, err := b.api.Profiles(ctx, u.ID)
-	if err != nil {
-		log.Printf("mod unlink-player %s: profiles: %v", u.ID, err)
-		b.editReply(i, "The game server didn't answer.")
-		return
-	}
-	if len(ps) == 0 {
-		// Nothing linked, nothing changed: no role change and no mod-log line.
-		log.Printf("mod %s unlink-player %s: no linked profile", i.Member.User.ID, u.ID)
-		b.editReply(i, fmt.Sprintf("%s has no linked game.", mention(u.ID)))
-		return
-	}
-	text, comps := UnlinkPrompt(ps, u.ID, fc, i.Member.User.ID) // batch 57: shared with the player lookup (tools57.go)
-	b.editReplyComps(i, text, comps)
-}
 
 // unlinkPlayerDo: the unlink after Yes on the prompt: player's game pid (0 = every game they have now).
 func (b *Bot) unlinkPlayerDo(i *discordgo.InteractionCreate, g *GuildConfig, player string, pid uint32) {
@@ -698,6 +607,7 @@ func (b *Bot) unlinkPlayerDo(i *discordgo.InteractionCreate, g *GuildConfig, pla
 	all := n == len(ps) // nothing linked any more
 	if all {
 		b.dropLinkedRole(ctx, player) // batch 17a
+		b.dropModeRoles(ctx, player)  // batch 198: modes.go
 	}
 	if n > 0 {
 		b.lfbUnlinked(ctx, player, gone, all) // batch 17: integration17.go
@@ -768,14 +678,14 @@ func (b *Bot) displayName(guildID, userID string) string {
 
 // cmdProfile: profile_card.go (batch 17a).
 
-// boardTextScope: the board for a server's weekly post: global, or only that server's members (ScopeServer).
+// boardTextScope: the board for a server's weekly post: global, or only that server's members (ScopeServer). "" = nobody on it.
 func (b *Bot) boardTextScope(ctx context.Context, guildID, scope string, limit int) (string, error) {
 	board, err := b.visibleBoard(ctx, guildID, scope == ScopeServer)
 	if err != nil {
 		return "", err
 	}
 	if len(board) == 0 {
-		return LeaderboardPageOf(nil, nil, nil, 1, limit, "", 0, BoardView{}), nil
+		return "", nil
 	}
 	tops, err := b.weeklyTierTops(ctx, guildID, scope == ScopeServer)
 	if err != nil {
@@ -875,21 +785,6 @@ func (b *Bot) boardNames(ctx context.Context, guildID string, board []*PlayerRat
 	return names, igns
 }
 
-// cmdStats: /mod bot stats: mods of any approved server (the counts cover every server); each bot event in the last 7 days.
-func (b *Bot) cmdStats(i *discordgo.InteractionCreate, g *GuildConfig) {
-	if !b.requireBotMod(i, g) { // batch 54: every mod (was /admin, admin43.go)
-		return
-	}
-	ctx, cancel := b.ctx()
-	defer cancel()
-	counts, err := b.store.EventCounts(ctx, b.now().Add(-7*24*time.Hour))
-	if err != nil {
-		b.replyEphemeral(i, "Couldn't read the stats.")
-		return
-	}
-	b.replyEphemeral(i, StatsText(counts))
-}
-
 // ---------------------------------------------------------------- match posts
 
 // render edits every post of match m.
@@ -916,7 +811,7 @@ func (b *Bot) render(ctx context.Context, m *Match) {
 			es := postEmbeds(card) // none: removes a card shown before
 			embeds = &es
 		} else {
-			text, comps = modQueuePost(m, b.serverLabel(m.DecidedIn), b.displayName(p.GuildID, m.A), b.displayName(p.GuildID, m.B)) // batch 21: which server decided it
+			text, comps = modQueuePost(m, b.serverLabel(m.DecidedIn), b.contestNote(ctx, m), b.displayName(p.GuildID, m.A), b.displayName(p.GuildID, m.B)) // batch 21: which server decided it
 		}
 		if _, err := b.s.ChannelMessageEditComplex(&discordgo.MessageEdit{
 			ID: p.MessageID, Channel: p.ChannelID, Content: &text, Components: &comps, Embeds: embeds, AllowedMentions: noMentions(),
@@ -999,7 +894,8 @@ func LinkedCount(sb ServerBattle) int {
 // NewMatch turns a server battle into the bot's session row: pending, or skipped (too short, or a banned player).
 func NewMatch(sb ServerBattle) *Match {
 	m := &Match{ID: sb.ID, A: sb.HostDiscord, B: sb.GuestDiscord, APID: sb.HostPID, BPID: sb.GuestPID, MType: sb.MType,
-		StartedAt: sb.StartedAt, EndedAt: sb.EndedAt, DurationS: int(sb.DurationS), SameOrigin: sb.SameConsole || sb.SameNetwork}
+		StartedAt: sb.StartedAt, EndedAt: sb.EndedAt, DurationS: int(sb.DurationS), SameOrigin: sb.SameConsole || sb.SameNetwork,
+		NoRecord: sb.NoRecord}
 	m.Report = Report{EndedAt: sb.EndedAt, State: StatePending}
 	switch {
 	case sb.HostBanned || sb.GuestBanned:
@@ -1035,7 +931,13 @@ func (b *Bot) recordBattle(ctx context.Context, sb ServerBattle) error {
 	if m.Report.State == StateSkipped {
 		return nil
 	}
+	// Batch 198: the set first: the server's result can be there before the post.
+	b.mu.Lock()
 	stored, err := b.store.Match(ctx, m.ID)
+	if err == nil && stored.TID == 0 && !stored.Posted {
+		b.tournamentForSession(ctx, stored)
+	}
+	b.mu.Unlock()
 	if err != nil {
 		return err
 	}
@@ -1058,15 +960,25 @@ func (b *Bot) retryPosts(ctx context.Context) {
 
 // postMatch attaches a new session to a tournament set, applies a modded-ROM result, then posts it to every target
 // server that doesn't have it yet. Posted (no more retries) once every copy that pings someone exists, and at least
-// one copy (batch 21; was: the main server's). One at a time (postMu).
+// one copy (batch 21; was: the main server's). One at a time (postMu). Batch 198: it waits a little for the server's result
+// (holdPost), so the post is the result; a session in which no battle was played gets none.
 func (b *Bot) postMatch(ctx context.Context, m *Match) {
 	b.postMu.Lock()
 	defer b.postMu.Unlock()
 	if fresh, err := b.store.Match(ctx, m.ID); err == nil {
 		*m = *fresh
 	}
-	if m.Posted || m.Report.State == StateSkipped {
+	if m.Posted || m.Report.State == StateSkipped || b.holdPost(ctx, m) {
 		return
+	}
+	if noBattlePlayed(m) {
+		if posts, err := b.store.Posts(ctx, m.ID); err == nil && len(posts) == 0 {
+			m.Posted = true
+			if err := b.store.SetMatchFlags(ctx, m); err != nil {
+				log.Printf("posted flag %d: %v", m.ID, err)
+			}
+			return
+		}
 	}
 	// Batch 51 (bot audit B3): the game API call (Results, up to 10 s) runs before b.mu; under the lock the session
 	// is read again, then the result is applied and saved.
@@ -1267,8 +1179,12 @@ func (b *Bot) onReportButton(i *discordgo.InteractionCreate, customID string) {
 	if _, score := ParseClaim(shown); saw && score {
 		answer = sawAnswer
 	}
+	contest := 0 // which contest an answer belongs to (contest.go)
+	if act, nr, isAnswer := parseContestAnswer(answer); isAnswer {
+		answer, contest = act, nr
+	}
 	switch answer {
-	case sawAnswer, "score", "dnf", "dispute", "disputeok", "disputekeep", "agreea", "agreeb", "fix", "mods":
+	case sawAnswer, "score", "dnf", "dispute", "disputeok", "disputekeep", "cpick", "cvoid", "cyes", "cno", "agreea", "agreeb", "fix", "mods":
 	default:
 		ok = false
 	}
@@ -1276,8 +1192,11 @@ func (b *Bot) onReportButton(i *discordgo.InteractionCreate, customID string) {
 		b.replyEphemeral(i, StaleButtonText) // Batch 52 (bot audit B13): was no answer
 		return
 	}
-	if answer == "disputekeep" { // batch 55 (U5): "Never mind" on the That's wrong prompt
-		b.updateComponentMessage(i, "Nothing was sent. The score stays.", nil)
+	if answer == "disputeok" { // the prompt of before batch 198
+		answer = "dispute"
+	}
+	if answer == "disputekeep" { // "Never mind" on the contest card
+		b.updateComponentMessage(i, "Nothing was sent. The result stays.", nil)
 		return
 	}
 	// Batch 52 (bot audit B9): the read must fit in Discord's 3 s (a modal can't be deferred), and a DB error is
@@ -1295,22 +1214,8 @@ func (b *Bot) onReportButton(i *discordgo.InteractionCreate, customID string) {
 		return
 	}
 	switch answer {
-	case "dispute": // batch 55 (U5): asks first
-		if m.Report.Contested() {
-			b.replyEphemeral(i, ContestedText)
-			return
-		}
-		if cp := m.Report; !cp.DisputeAuto(i.Member.User.ID, b.now()) {
-			b.replyEphemeral(i, disputeRefusedText(m.Report))
-			return
-		}
-		ids := strconv.FormatInt(id, 10)
-		b.replyEphemeralComps(i, DisputePromptText(m), confirmRow("Send to mods", discordgo.DangerButton, "rep:"+ids+":disputeok",
-			"Never mind", "rep:"+ids+":disputekeep"))
-		return
-	case "disputeok":
-		b.updateComponentMessage(i, "Sending it to the mods…", nil) // the buttons go at once
-		b.editComponentMessage(i, b.disputeModded(i, id), nil)
+	case "dispute", "cpick", "cvoid", "cyes", "cno": // batch 198: contest.go
+		b.onContest(i, m, side, answer, contest)
 		return
 	}
 	if !m.Report.Open() {
@@ -1350,7 +1255,7 @@ func (b *Bot) onReportButton(i *discordgo.InteractionCreate, customID string) {
 			}
 			return claim
 		}) {
-			b.followup(i, "Thanks! It's final now.")
+			b.followup(i, "It's final now.")
 		} else if changed {
 			b.followup(i, "Their answer changed in the meantime. Nothing was saved for you. Look at the post again.")
 		}
@@ -1387,12 +1292,12 @@ func (b *Bot) onReportButton(i *discordgo.InteractionCreate, customID string) {
 
 // NotYourMatchText (batch 53, wording audit W44): says who can report it.
 func NotYourMatchText(m *Match) string {
-	return "This isn't your match: only " + mention(m.A) + " and " + mention(m.B) + " can report it."
+	return "This isn't your match: only " + mention(m.A) + " and " + mention(m.B) + " can do that."
 }
 
 // StaleButtonText (batch 52, bot audit B13/M14): the answer to a button or form whose id the bot can't read (an old
 // message, or a forged id); it was no answer at all ("This interaction failed").
-const StaleButtonText = "This button is out of date."
+const StaleButtonText = "This button is too old. Use a newer post, or open it again."
 
 // StaleCardText (batch 52, bot audit M14): a who-won card whose tier isn't offered any more.
 const StaleCardText = "This card is out of date. Select **Report score** again."
@@ -1444,13 +1349,9 @@ func (b *Bot) answerReply(ctx context.Context, id int64, side, saved string) (st
 		discordgo.Button{Label: "Fix mine", Style: discordgo.PrimaryButton, CustomID: "rep:" + ids + ":fix"},
 		discordgo.Button{Label: "Send to mods", Style: discordgo.DangerButton, CustomID: "rep:" + ids + ":mods"},
 	}
-	text := MismatchText(side, mine, theirs, mention(other), r.FirstAt.Add(r.Window()))
-	if claim, guess, ok := ServerClaim(m, ClaimTier(mine)); ok {
-		saw := "**The game server saw: " + saysText(side, claim) + ".**"
-		if guess {
-			saw = "The server's guess: " + saysText(side, claim) + ". " + guessNote
-		}
-		text = saw + "\n" + text
+	text := MismatchText(side, mine, theirs, mention(other), r.FirstAt.Add(r.Window()), m.TID == 0)
+	if claim, ok := ServerClaim(m, ClaimTier(mine)); ok {
+		text = "**The game server saw: " + saysText(side, claim) + ".**\n" + text
 		if offered(m, claim) {
 			row = append([]discordgo.MessageComponent{sawCardButton(id, "Server's score is right", ClaimTier(claim), claim)}, row...)
 		}
@@ -1458,8 +1359,9 @@ func (b *Bot) answerReply(ctx context.Context, id int64, side, saved string) (st
 	return text, []discordgo.MessageComponent{discordgo.ActionsRow{Components: row}}
 }
 
-// MismatchText: the private note to a player whose answer doesn't match the other's (scores from their side).
-func MismatchText(side, mine, theirs, otherName string, decideAt time.Time) string {
+// MismatchText: the private note to a player whose answer doesn't match the other's (scores from their side). winnerOnly: an answer
+// can say only who won (onlyWinner; not in a tournament set).
+func MismatchText(side, mine, theirs, otherName string, decideAt time.Time, winnerOnly bool) string {
 	// Batch 20: the action first; the deadline last. Batch 53 (wording audit W37): "Sure?" and "No change" were
 	// ambiguous; each choice says when to use it.
 	head, act := "**Your answer doesn't match "+otherName+"'s.**", "Yours is wrong? Select **Fix mine**."
@@ -1472,13 +1374,16 @@ func MismatchText(side, mine, theirs, otherName string, decideAt time.Time) stri
 		act = "Theirs is right? Select " + iconText("ui_check", "**Agree**") + " on the post. Yours is wrong? Select **Fix mine**."
 	}
 	return fmt.Sprintf("%s\n• Yours: %s · %s: %s\n%s\nSure you're right? Select **Send to mods**.\n-# If nothing changes, a mod decides %s.",
-		head, claimFromSideVs(side, mine, theirs), otherName, claimFromSideVs(side, theirs, mine), act, ts(decideAt, "R"))
+		head, claimFromSideVs(side, mine, theirs, winnerOnly), otherName, claimFromSideVs(side, theirs, mine, winnerOnly), act, ts(decideAt, "R"))
 }
 
 // claimFromSideVs is claimFromSide with the tier (batch 44): "you 3, them 1 (A tier)"; "(no tier)" when only the
 // other claim has one.
-func claimFromSideVs(side, claim, other string) string {
+func claimFromSideVs(side, claim, other string, winnerOnly bool) string {
 	t := claimFromSide(side, claim)
+	if sc, ok := ParseClaim(claim); ok && winnerOnly && sc.Total() == 1 {
+		t = answerSays(side, ClaimWithTier(claim, ""))
+	}
 	if _, ok := ParseClaim(claim); ok {
 		t += tierNote(claim, other)
 	}
@@ -1576,48 +1481,6 @@ func (b *Bot) onScoreSubmit(i *discordgo.InteractionCreate, d discordgo.ModalSub
 	}
 }
 
-// DisputeTooLateText: That's wrong after the 24 hours (batch 53, wording audit W41).
-const DisputeTooLateText = "The 24 hours to flag this score are over. A mod can still fix it: ask one in the server."
-
-// disputeRefusedText: why That's wrong does nothing.
-func disputeRefusedText(r Report) string {
-	if r.State == StateFinal && !strings.HasPrefix(r.FinalBy, "mod:") {
-		return DisputeTooLateText
-	}
-	return ClosedText(r)
-}
-
-// DisputePromptText: the That's wrong prompt (batch 55, U5).
-func DisputePromptText(m *Match) string {
-	return fmt.Sprintf("**Send match `#%d` to the mods?** The %s score stays until they decide: keep it, correct it, or cancel the match.", m.ID, autoScoreBy(m))
-}
-
-// disputeModded: a player disputes a modded-ROM result within its 24 h window (after Send to mods on the prompt); it
-// goes to the mod queues of the players' home servers. Returns the answer for the player.
-func (b *Bot) disputeModded(i *discordgo.InteractionCreate, id int64) string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	ctx, cancel := b.ctx() // Batch 51 (bot audit B2): after b.mu, so the wait for the lock doesn't use it up
-	defer cancel()
-	m, err := b.store.Match(ctx, id)
-	if err != nil {
-		log.Printf("dispute %d: %v", id, err)
-		return "Couldn't save that. Try again." // batch 51 (bot audit B2): was no answer after the ack
-	}
-	prev := m.Report.State
-	if m.Report.Contested() { // the other player was first
-		return ContestedText
-	}
-	if !m.Report.DisputeAuto(i.Member.User.ID, b.now()) {
-		return disputeRefusedText(m.Report)
-	}
-	if err := b.store.SaveReport(ctx, m); err != nil {
-		return "Couldn't save that. Try again."
-	}
-	b.afterChange(ctx, m, prev)
-	return "Sent to the mods. Until they decide, the score stays. You'll see their decision on the post."
-}
-
 // claimKeep: claimOf's answer for "save nothing"; the caller answers the player.
 const claimKeep = "keep"
 
@@ -1688,23 +1551,36 @@ func (b *Bot) afterChangeLater(ctx context.Context, m *Match, prev string, force
 	if m.Report.State != prev {
 		switch m.Report.State {
 		case StateFinal:
-			b.event(ctx, EventFinal, m.ID, "")
+			if m.Report.Outcome == ClaimDNF && strings.HasPrefix(m.Report.FinalBy, "mod:") {
+				b.event(ctx, EventVoided, m.ID, "")
+			} else {
+				b.event(ctx, EventFinal, m.ID, "")
+			}
 		case StateDisputed:
 			b.event(ctx, EventDisputed, m.ID, "")
 		case StateExpired:
 			b.event(ctx, EventExpired, m.ID, "")
-		case StateVoid:
-			b.event(ctx, EventVoided, m.ID, "")
 		}
 	}
 	if m.Report.State == StateFinal && (m.Report.State != prev || force) {
 		b.calibEvent(ctx, m) // batch 38 item 5: (games, duration) of a final session
 	}
-	if force || m.Report.State == StateFinal || m.Report.State == StateVoid || prev == StateFinal {
-		changed := b.replay(ctx)
+	replayed := force || m.Report.State == StateFinal || prev == StateFinal
+	var changed []int64
+	if replayed {
+		changed = b.replay(ctx)
 		if fresh, err := b.store.Match(ctx, m.ID); err == nil {
 			*m = *fresh
 		}
+	}
+	// The set before any post is edited: the edits can take a while, and a restart in between would lose the set's result
+	// (recountOpenSets finds what is lost all the same).
+	if m.TID != 0 && (force || m.Report.State != prev) && !m.Report.Contested() { // a contest changes nothing until it is decided
+		// Batch 198: true = a result that was there already has changed (a mod, both players, or newer results of the server).
+		was := strings.HasPrefix(m.Report.FinalBy, "mod:") || m.Report.FinalBy == FinalByAgreed || prev == StateFinal
+		b.onTournamentSession(ctx, m, was)
+	}
+	if replayed {
 		var others []int64
 		for _, id := range changed {
 			if id == m.ID {
@@ -1724,9 +1600,6 @@ func (b *Bot) afterChangeLater(ctx context.Context, m *Match, prev string, force
 		b.postModQueue(ctx, m)
 	}
 	b.render(ctx, m)
-	if m.TID != 0 && (force || m.Report.State != prev) && !m.Report.Contested() { // batch 177: the set waits for the mods
-		b.onTournamentSession(ctx, m, m.Report.State == StateVoid || strings.HasPrefix(m.Report.FinalBy, "mod:"))
-	}
 }
 
 // replay recomputes every rating; returns matches whose numbers changed.
@@ -1764,7 +1637,7 @@ func (b *Bot) postModQueue(ctx context.Context, m *Match) {
 		if g == nil || have[gid] || b.hasDashboard(ctx, gid) { // batch 58 (U7): decided on the Mod dashboard post there
 			continue
 		}
-		text, comps := modQueuePost(m, "", b.displayName(gid, m.A), b.displayName(gid, m.B))
+		text, comps := modQueuePost(m, "", b.contestNote(ctx, m), b.displayName(gid, m.A), b.displayName(gid, m.B))
 		msg, err := b.postMessage(g.ModQueueChannel, &discordgo.MessageSend{Content: text, Components: comps, AllowedMentions: noMentions()})
 		if err != nil {
 			log.Printf("mod queue post %d: %v", m.ID, err)
@@ -1817,8 +1690,8 @@ func (b *Bot) promptServerScore(i *discordgo.InteractionCreate, g *GuildConfig, 
 		b.editReplyComps(i, matchReadText(err), nil)
 		return
 	}
-	claim, guess, ok := ServerClaim(m, "")
-	if m.Report.State != StateDisputed || !ok || guess {
+	claim, ok := ServerClaim(m, "")
+	if m.Report.State != StateDisputed || !ok {
 		b.editReplyComps(i, "That changed in the meantime. Nothing was saved. Look at the match again.", nil)
 		return
 	}
@@ -1832,56 +1705,8 @@ func (b *Bot) cmdVoid(i *discordgo.InteractionCreate, g *GuildConfig, opts []*di
 	}
 	id := optInt(opts, "match")
 	b.defer_(i, true)
-	b.previewCorrection(i, g, CorrVoid, id, "") // batch 17c: the effect first, Confirm applies it (correction.go)
+	b.previewCorrection(i, g, CorrSetScore, id, ClaimDNF) // batch 17c: the effect first, Confirm applies it (correction.go)
 }
-
-// applyVoid voids match id for mod, acting in guildID (after the preview's Confirm), and returns the answer for the
-// mod. head: the mod is a head mod (batch 21: needed for a match that is already final). The write only lands while
-// the match is still in the state read here (first decision wins).
-func (b *Bot) applyVoid(mod, guildID string, head bool, id int64) string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	ctx, cancel := b.ctx()
-	defer cancel()
-	m, err := b.store.Match(ctx, id)
-	if err != nil {
-		return "No match with that number."
-	}
-	if PlayedIn(mod, m.A, m.B) {
-		return OwnMatchText
-	}
-	prev := m.Report.State
-	if prev == StateFinal && !head {
-		return HeadModOnlyText
-	}
-	if !head && b.otherServersSet(ctx, m, guildID) { // batch 36 (red team)
-		return HeadModActionText
-	}
-	before := snapOf(m) // batch 57 (M29): what Undo puts back
-	if !m.Report.Void(mod, b.now()) {
-		return VoidRefusedText
-	}
-	m.DecidedIn = guildID
-	won, err := b.store.SaveReportIf(ctx, m, prev)
-	if err != nil {
-		return "Couldn't save that. Try again."
-	}
-	if !won {
-		if cur, err := b.store.Match(ctx, id); err == nil && deciderOf(cur) != "" {
-			return AlreadyDecidedText(cur, b.serverLabel(cur.DecidedIn))
-		}
-		return "Someone changed that match just now, so nothing happened. Look at it again." // batch 53 (wording audit M37)
-	}
-	log.Printf("mod %s voided match %d in %s", mod, id, guildID)
-	b.afterChangeLater(ctx, m, prev, false, fmt.Sprintf("void of #%d", id)) // Batch 52 (bot audit UX-2/M5 follow-up): other posts in the background
-	b.modAct(ctx, true, ModAction{Mod: mod, Guild: guildID, Kind: ActCancel, Target: strconv.FormatInt(id, 10), A: m.A, B: m.B,
-		Before: before, After: snapOf(m)}, // batch 57 (M29, M25: Undo un-cancels)
-		iconPrefix("ui_cross")+fmt.Sprintf("%s cancelled match `#%d` (%s vs %s) in %s.", mention(mod), id, mention(m.A), mention(m.B), b.serverLabel(guildID)))
-	return fmt.Sprintf("Match `#%d` cancelled; ratings recalculated. "+UndoHint, id)
-}
-
-// VoidRefusedText: why /match void can't void a match.
-const VoidRefusedText = "That match can't be cancelled: it's already cancelled or dropped, or its result is over 7 days old." // batch 53 (wording audit M36)
 
 // tick applies the 24 h / 7 day rules, reminders, the dispute reminder, the end of modded-result dispute windows,
 // retries missing posts and failed replays, runs tournament deadlines and check-ins, then the weekly post and the
@@ -1897,6 +1722,7 @@ func (b *Bot) tick() {
 	for _, m := range ms {
 		b.tickMatch(m.ID, now)
 	}
+	b.tickContests(now) // batch 198: contest.go
 	b.tickDisputes(now)
 	b.tickAutoWindows(now)
 	rctx, rcancel := context.WithTimeout(context.Background(), 2*time.Minute)
@@ -2107,24 +1933,33 @@ func (b *Bot) pollLinks() {
 				log.Printf("home server of %s: %v", r.DiscordID, err)
 			}
 			b.giveLinkedRole(ctx, r.DiscordID) // batch 17a: linkedrole.go
+			b.giveModeRoles(ctx, r.DiscordID)  // batch 198: modes.go
+			post := linkPostNone
 			if b.cfg().AnnounceLinks {
-				b.announceLink(ctx, r)
+				post = b.announceLink(ctx, r)
 			}
+			if err := b.store.SetLinkPost(ctx, r.RequestID, post); err != nil {
+				log.Printf("link request %d: save post: %v", r.RequestID, err)
+			}
+			b.turnLinkCard(ctx, r, true)
 		default:
 			b.event(ctx, EventLinkExpired, 0, r.GuildID)
+			b.turnLinkCard(ctx, r, false)
 		}
 	}
 }
 
-func (b *Bot) announceLink(ctx context.Context, r LinkRequest) {
+// announceLink posts the link and returns the post ("channel/message", linkPostNone, "" = it may be there).
+func (b *Bot) announceLink(ctx context.Context, r LinkRequest) (post string) {
 	g := b.guild(r.GuildID)
+	post = linkPostNone
 	if g == nil || g.LinksChannel == "" {
-		return
+		return post
 	}
 	ps, err := b.api.Profiles(ctx, r.DiscordID)
 	if err != nil {
 		log.Printf("link announce of %s (request %d): profiles: %v; not posted", r.DiscordID, r.RequestID, err) // batch 31
-		return
+		return post
 	}
 	found := false
 	for _, p := range ps {
@@ -2139,16 +1974,20 @@ func (b *Bot) announceLink(ctx context.Context, r LinkRequest) {
 				text += " Find a battle on the board in <#" + lfb + ">."
 			}
 		}
-		if _, err := b.postMessage(g.LinksChannel, &discordgo.MessageSend{
+		msg, err := b.postMessage(g.LinksChannel, &discordgo.MessageSend{
 			Content: text, AllowedMentions: &discordgo.MessageAllowedMentions{Users: []string{r.DiscordID}},
 			Components: LinkedNextButtons(b.cfg().RatingModes), // batch 56 (P46): what next, for the new player (anyone's press is private)
-		}); err != nil {
+		})
+		if post = ""; err != nil {
 			log.Printf("link announce: %v", err)
+		} else if msg != nil && msg.ID != "" {
+			post = g.LinksChannel + "/" + msg.ID
 		}
 	}
 	if !found {
 		log.Printf("link announce of %s (request %d): profile %d isn't linked to them any more; not posted", r.DiscordID, r.RequestID, r.ProfileID)
 	}
+	return post
 }
 
 // linkedPlayers: every Discord account with a linked profile.
@@ -2322,6 +2161,12 @@ func (b *Bot) ensureRankRoles(ctx context.Context, guildID string) (map[int]stri
 	}
 	for rank := 1; rank <= MaxRank; rank++ {
 		if id, ok := roles[rank]; ok && present[id] {
+			// Until batch 196 the bot named no permissions, so Discord gave these roles a copy of those of @everyone.
+			if none, r := int64(0), roleByID(existing, id); r != nil && r.Permissions != 0 && r.Permissions&^everyone == 0 {
+				if _, err := b.s.GuildRoleEdit(guildID, id, &discordgo.RoleParams{Permissions: &none}); err != nil {
+					log.Printf("level role permissions in %s: %v", guildID, err)
+				}
+			}
 			if want := RankRoleName(rank); names[id] == "FFC Rank "+strconv.Itoa(rank) { // the bot's own old name; a name the server gave stays (batch 195)
 				if _, err := b.s.GuildRoleEdit(guildID, id, &discordgo.RoleParams{Name: want}); err != nil {
 					log.Printf("rename role %s to %q in %s: %v", id, want, guildID, err)
@@ -2447,10 +2292,9 @@ func (b *Bot) seasonRollover() {
 		_ = b.store.SetMeta(ctx, metaSeasonSettle, SeasonPostsPending{Season: ended.N, Since: since}.String())
 	}
 	_ = b.store.SetMeta(ctx, metaSeasonPosts, SeasonPostsPending{Season: ended.N, Since: since}.String())
-	b.queueSeasonRecap(ctx, ended.N, since) // batch 17b: recap.go (posted by tick17b, after the top 10)
+
 	b.seasonEndPosts(ctx)
-	log.Printf("season %d ended, season %d started", ended.N, cur.N)
-	b.modLogAll(ctx, fmt.Sprintf("Season %d ended and Season %d started: levels reset to 1, %s.", ended.N, cur.N, saved))
+	log.Printf("season %d ended and season %d started: levels reset to 1, %s", ended.N, cur.N, saved)
 	b.syncRanks()
 }
 
@@ -2481,10 +2325,11 @@ func fmtFC(code string) string {
 }
 
 // CodeText: the /code reply for a member's linked profiles. ign "" = all of them; otherwise the profiles whose
-// in-game name matches ign (case-insensitive). ok=false means nothing matched (text explains, shown privately).
-func CodeText(ps []Profile, ign string) (string, bool) {
+// in-game name matches ign (case-insensitive). ok=false means nothing matched (text explains, shown privately). both: also
+// the code for the other version of the game (bothCodes).
+func CodeText(ps []Profile, ign string, both bool) (string, bool) {
 	if len(ps) == 0 {
-		return "No game linked yet. Use `/link` with your friend code first.", false
+		return LinkFirstText("use `/code` again"), false // with linkFirstButtons
 	}
 	sel := ps
 	if q := strings.TrimSpace(ign); q != "" {
@@ -2504,9 +2349,26 @@ func CodeText(ps []Profile, ign string) (string, bool) {
 	}
 	var lines []string
 	for _, p := range sel {
+		if us, jp, ok := bothCodes(p.FriendCode); both && ok {
+			lines = append(lines, fmt.Sprintf("**%s**\nUS game: `%s`\nJapanese game: `%s`", escapeName(p.Name), fmtFC(us), fmtFC(jp)))
+			continue
+		}
 		lines = append(lines, fmt.Sprintf("**%s**: `%s`", escapeName(p.Name), fmtFC(p.FriendCode)))
 	}
+	if both {
+		lines = append(lines, "-# You must add each other.")
+	}
 	return strings.Join(lines, "\n"), true
+}
+
+// bothCodesOn: battles between the two versions of the game work now, so a friend with the other one can use a code. When they are off
+// (or that can't be read) nobody is handed one: the battle would connect directly and crash.
+func (b *Bot) bothCodesOn(ctx context.Context) bool {
+	on, err := b.api.CrossRegionOn(ctx)
+	if err != nil {
+		log.Printf("friend codes: battles between the versions: %v", err)
+	}
+	return err == nil && on
 }
 
 // cmdCode: /code [ign] posts the member's friend code(s) so they can share them (no pings).
@@ -2521,16 +2383,20 @@ func (b *Bot) cmdCode(i *discordgo.InteractionCreate, opts []*discordgo.Applicat
 		b.replyPrivateAfterPublicDefer(i, "The game server didn't answer. Try again in a minute.")
 		return
 	}
-	text, ok := CodeText(ps, optString(opts, "name"))
+	text, ok := CodeText(ps, optString(opts, "name"), len(ps) > 0 && b.bothCodesOn(ctx))
 	w := b.waitingLine(ctx, i.GuildID, user) // batch 16: privately, never in the public answer
 	if !ok {
 		if w != "" {
 			text += "\n" + w
 		}
+		if len(ps) == 0 {
+			b.replyPrivateAfterPublicDeferComps(i, text, linkFirstButtons())
+			return
+		}
 		b.replyPrivateAfterPublicDefer(i, text)
 		return
 	}
-	b.editReply(i, text+"\n-# Friend has the other version (US or Japanese)? `/crosscode`")
+	b.editReply(i, text)
 	if w != "" {
 		b.followup(i, w)
 	}
@@ -2562,9 +2428,27 @@ func (b *Bot) autocompleteCode(i *discordgo.InteractionCreate, typed string) {
 	b.respondChoices(i, choices) // batch 52 (bot audit B16): always sends a choices field
 }
 
-// onlyModsText: why a mod action was refused (batch 21: mods of every approved server can act).
-func onlyModsText(_ *GuildConfig) string {
-	return "Only mods can do that."
+// onlyModsText: why a mod action was refused, and who can help (batch 21: mods of every approved server can act). A mod role
+// that was deleted counts as none (dropDeletedModRole).
+func onlyModsText(g *GuildConfig) string {
+	if g == nil || g.ModRole == "" {
+		return "This server has no mod role yet, so only its Administrators can do that. They can set one with `/admin mod-role`."
+	}
+	return "Only members with the <@&" + g.ModRole + "> role can do that. Ask an admin of this server for it."
+}
+
+// dropDeletedModRole: g (a copy) without a mod role that isn't in the server any more, as far as the gateway knows.
+func (b *Bot) dropDeletedModRole(g *GuildConfig) {
+	if g == nil || g.ModRole == "" || b.s == nil || b.s.State == nil {
+		return
+	}
+	if sg, err := b.s.State.Guild(g.GuildID); err == nil {
+		b.s.State.RLock()
+		defer b.s.State.RUnlock()
+		if len(sg.Roles) > 0 && roleByID(sg.Roles, g.ModRole) == nil {
+			g.ModRole = ""
+		}
+	}
 }
 
 // metaSeasonPosts: the season-end posts still to make ("<season>:<unix time of the rollover>"; "" = none).
@@ -2647,7 +2531,7 @@ func ParseSeasonPosts(v string) (SeasonPostsPending, bool) {
 	return SeasonPostsPending{Season: s, Since: time.Unix(u, 0)}, true
 }
 
-// seasonEndPosts posts the ended season's top 10 in every server with a leaderboard channel that doesn't have it
+// seasonEndPosts posts the ended season's top 10, with everybody's best moment (recap.go), in every server with a leaderboard channel that doesn't have it
 // yet (meta season_post:<guild> = the season posted). Servers without a leaderboard channel are skipped. A failed
 // post is retried every seasonPostRetry (tick) until seasonPostGiveUp after the rollover; then the pending mark is
 // cleared with a log line. The top 10 leaves out banned and hidden players and deleted accounts (boardShown), like
@@ -2675,6 +2559,15 @@ func (b *Bot) seasonEndPosts(ctx context.Context) {
 	if err != nil {
 		return // batch 51 (bot audit R1): who is hidden is unknown; retried after seasonPostRetry
 	}
+	var best map[string]string
+	if in, err := b.recapInputs(ctx, pend.Season); err == nil {
+		best = BestMoments(in)
+	} else if b.now().Sub(pend.Since) < seasonSettleGiveUp {
+		log.Printf("season %d best moments: %v (retried)", pend.Season, err)
+		return
+	} else {
+		log.Printf("season %d best moments: %v; posted without them", pend.Season, err)
+	}
 	var rs []SeasonResult
 	for _, r := range all {
 		if shown(r.DiscordID) {
@@ -2701,7 +2594,7 @@ func (b *Bot) seasonEndPosts(ctx context.Context) {
 			names[r.DiscordID] = b.displayName(g.GuildID, r.DiscordID)
 		}
 		if _, err := b.postMessage(g.LeaderboardChannel, &discordgo.MessageSend{
-			Content: SeasonEndText(pend.Season, rs, names), AllowedMentions: noMentions(),
+			Content: SeasonEndText(pend.Season, rs, names, best), AllowedMentions: noMentions(),
 		}); err != nil {
 			log.Printf("season post in %s: %v (retried)", g.GuildID, err)
 			missing++

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"log"
+	"slices"
 	"time"
 
 	"github.com/bwmarrin/discordgo"
@@ -70,7 +71,7 @@ func (b *Bot) ensureLinkedRole(ctx context.Context, g GuildConfig) (string, erro
 		}
 		return r.ID, nil
 	}
-	if r := adoptableLinkedRole(roles, g.LinkedRole, name); r != nil {
+	if r := adoptableLinkedRole(withoutRole(roles, g.ModRole), g.LinkedRole, name); r != nil {
 		if r.Name != name || r.Mentionable {
 			if _, err := b.s.GuildRoleEdit(g.GuildID, r.ID, &discordgo.RoleParams{Name: name, Mentionable: &off}); err != nil {
 				log.Printf("linked role %s in %s: %v", r.ID, g.GuildID, err)
@@ -98,6 +99,11 @@ func (b *Bot) ensureLinkedRole(ctx context.Context, g GuildConfig) (string, erro
 
 // linkedRoleName: the linked role's name in guild g, without emoji ("Linked ✅" -> "Linked"; "" = none).
 func linkedRoleName(g GuildConfig) string { return stripEmoji(g.LinkedRole) }
+
+// withoutRole: roles without id. The bot never takes over the mod role for something it gives to players.
+func withoutRole(roles []*discordgo.Role, id string) []*discordgo.Role {
+	return slices.DeleteFunc(slices.Clone(roles), func(r *discordgo.Role) bool { return r != nil && id != "" && r.ID == id })
+}
 
 // adoptableLinkedRole: a role the bot has no id for but that is the linked role under the configured name, the
 // emoji-free name or the old emoji one ("Linked ✅"), preferring the emoji-free name; only a plain role (no

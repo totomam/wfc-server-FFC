@@ -79,9 +79,9 @@ func TestBatch52EnterMatchRemovedOnFailedScorePostgres(t *testing.T) {
 	b, fd, _, s := dbBot(t)
 	ctx := context.Background()
 	failUpdates(t, s, "matches")
-	mod := member(testMod, testModRole)
-	b.onInteraction(b.s, slash(testMain, mod, "match", subOpt("enter", userOpt("a", "111"), userOpt("b", "222"), intOpt("a_wins", 2), intOpt("b_wins", 1))))
-	if out := sentText(fd.take()); !strings.Contains(out, "Couldn't save the score") {
+	out := b.enterMatch(testMod, b.guild(testMain), "111", "222", Score{A: 2, B: 1}, "", b.now())
+	fd.take()
+	if !strings.Contains(out, "Couldn't save the score") {
 		t.Fatal(out)
 	}
 	var n int

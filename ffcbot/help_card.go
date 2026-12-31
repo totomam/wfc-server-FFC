@@ -2,58 +2,59 @@ package main
 
 import (
 	"log"
+	"slices"
 	"strings"
 
 	"github.com/bwmarrin/discordgo"
 )
 
-// The /help card (batch 17a, owner): the steps (HelpIndex) and a topic select under it. Every answer is ephemeral;
-// picking a topic turns the same private card to that topic. The mods topic is offered to mods only (and refused to
-// anyone else who sends it).
-//
-// Batch 20 (owner: short and scannable): the topic is an embed with its title and short lines; a row of buttons
-// ("ux:ht:<topic>") opens the related topics in one press (the index: the owner's example, Rating & levels,
-// Tournaments, and connection help). The same buttons work under public posts: the answer is then a new private card.
+// The players' one help menu (batch 198): the same select on the Get started panel, on /help and under every help page, and /help's
+// topic choices. Every answer is private; picking a topic turns the private card. A topic is an embed with its title and short lines.
+// The menus and buttons before batch 198 (the panel's own Help menu, "What else can I do?", topic buttons on old posts) open the
+// same card: helpAlias.
 
 const (
 	helpSelectID = uxPrefix + "help"
 	helpBtnKind  = "ht"
+	helpStart    = "how" // the menu value of the first page; HelpTopic's "" is the same page
 )
 
-// helpTopics: the select's entries, in order (the mods one last, for mods only). /help's choices are the same list.
+// helpTopics: the menu, in order.
 var helpTopics = []struct{ Value, Label, Desc string }{
-	{HelpLinking, "Linking your game", "/link, /code, /crosscode"},
-	{HelpBattles, "Battles: Ranked or Casual", "Which battles count, the score"},
-	{HelpDeadlines, "Report deadlines", "No answer in 24 h, wrong scores"},
-	{HelpRating, "Rating", "Your rating, daily limits, leaderboard"},
+	{helpStart, "How it works", "Connect, link, battle"},
+	{HelpConnection, "Connection help", "DNS, steps for each system, error codes"},
+	{HelpLinking, "Linking and friend codes", "/link, /code"},
+	{HelpFinding, "Finding a battle", "The board, battle pings, the computer"},
+	{HelpBattles, "Battles and scores", "Ranked or Casual, wrong scores"},
+	{HelpRating, "Rating and leaderboards", "How rating works, daily limits"},
 	{HelpLevels, "Levels and seasons", "XP, levels, seasons, badges"},
-	{HelpFinding, "Finding a battle", "The board, battle pings, rematch"},
-	{HelpTierList, "Vivosaurs and tier list", "/vivo, /tierlist"}, // batch 22; batch 25: /vivo
 	{HelpTournaments, "Tournaments", "Join, play your sets"},
-	{HelpConnection, "Connection help", "DNS, steps for each system, error codes"}, // batch 29: with the DNS topic
-	{HelpData, "Your data", "Profile, settings, delete"},
-	{HelpPolicy, "What the bot keeps", "And for how long"},
-	{HelpMods, "For mods", "Only mods can open it"},
+	{HelpTierList, "Vivosaurs and tier list", "/vivo, /tierlist"},
+	{HelpData, "Your profile, settings and data", "/profile, /settings, what the bot keeps"},
 }
 
-// helpRelated: the buttons under a topic ("" = the index).
-var helpRelated = map[string][]string{
-	"":              {HelpRating, HelpLevels, HelpTournaments, HelpConnection},
-	HelpLinking:     {HelpBattles, HelpConnection},
-	HelpBattles:     {HelpDeadlines, HelpFinding},
-	HelpDeadlines:   {HelpBattles},
-	HelpRating:      {HelpLevels},
-	HelpLevels:      {HelpRating},
-	HelpFinding:     {HelpBattles, HelpTierList},
-	HelpTierList:    {HelpFinding},
-	HelpTournaments: {HelpBattles},
-	HelpConnection:  {HelpLinking},
-	HelpData:        {HelpPolicy},
-	HelpPolicy:      {HelpData},
+// helpAlias: the menu values and topic buttons of older posts, and the page that has their content now.
+var helpAlias = map[string]string{
+	helpStart: "", "else": "", // the old panel's "What else can I do?"
+	"deadlines": HelpBattles, HelpDNS: HelpConnection,
+	// the old "What else can I do?" menu ("rating" is the same page)
+	"report": HelpBattles, "board": HelpRating, "find": HelpFinding, "tournament": HelpTournaments, "vivo": HelpTierList,
+	"tiers": HelpTierList, "code": HelpLinking, "player": HelpData, "error": HelpConnection, "settings": HelpData,
+}
+
+// helpTopicOf: the page a menu value or an old button stands for ("" = How it works).
+func helpTopicOf(v string) string {
+	if t, ok := helpAlias[v]; ok {
+		return t
+	}
+	return v
 }
 
 // helpLabel: a topic's label ("" when unknown).
 func helpLabel(topic string) string {
+	if topic == HelpPolicy { // behind the button on Your profile, settings and data
+		return "What the bot keeps"
+	}
 	for _, t := range helpTopics {
 		if t.Value == topic {
 			return t.Label
@@ -67,27 +68,15 @@ func HelpButton(topic string) discordgo.MessageComponent {
 	return discordgo.Button{Label: helpLabel(topic), Style: discordgo.SecondaryButton, CustomID: uxPrefix + helpBtnKind + ":" + topic}
 }
 
-// HelpSelect: the topic select (mods = include the mods topic); current = the topic shown (marked as default). The
-// related topics' buttons come first.
-func HelpSelect(mods bool, current string) []discordgo.MessageComponent {
-	var out []discordgo.MessageComponent
-	var btns []discordgo.MessageComponent
-	for _, t := range helpRelated[current] {
-		btns = append(btns, HelpButton(t))
-	}
-	if len(btns) > 0 {
-		out = append(out, discordgo.ActionsRow{Components: btns})
-	}
+// HelpMenu: the menu; current = the page shown (marked as picked), "" = none (the panel).
+func HelpMenu(current string) discordgo.MessageComponent {
 	var opts []discordgo.SelectMenuOption
 	for _, t := range helpTopics {
-		if t.Value == HelpMods && !mods {
-			continue
-		}
 		opts = append(opts, discordgo.SelectMenuOption{Label: t.Label, Value: t.Value, Description: t.Desc, Default: t.Value == current})
 	}
-	return append(out, discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.SelectMenu{
-		MenuType: discordgo.StringSelectMenu, CustomID: helpSelectID, Placeholder: "More help…", Options: opts,
-	}}})
+	return discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.SelectMenu{
+		MenuType: discordgo.StringSelectMenu, CustomID: helpSelectID, Placeholder: "Help…", Options: opts,
+	}}}
 }
 
 // topicEmbed: a help text as an embed: a first line "**Title**" becomes the embed's title.
@@ -100,56 +89,73 @@ func topicEmbed(text string) *discordgo.MessageEmbed {
 	return e
 }
 
-// helpText: a topic's text; HelpDNS needs the configured DNS value.
+// helpText: a topic's text with the configured DNS and limits.
 func (b *Bot) helpText(g *GuildConfig, topic string) string {
-	if topic == HelpConnection || topic == HelpDNS { // batch 29: one topic; the configured DNS
-		return "**Connection help**\n" + DNSText(b.cfg().DNSIP) + "\n" +
-			"Error code? `/help error:<code>` (or hold / right-click the message > Apps > **Explain FFC error**)."
-	}
-	if topic == HelpRating {
+	switch topic {
+	case HelpConnection:
+		return connectionHelp(b.cfg().DNSIP)
+	case HelpRating:
 		return b.modesText(ratingHelp(b.cfg()))
 	}
 	return b.modesText(HelpTopic(g, topic))
 }
 
-// helpCard: the private help card for member: the steps (topic ""), or one topic, with its buttons and the select.
+// helpCard: the private help card for member: the page topic stands for (an unknown one: How it works) and the menu; for mods
+// also the Mod tools menu, and Set up channels while the server has no dashboard. The mods' page of older posts is the mods'
+// menu now.
 func (b *Bot) helpCard(g *GuildConfig, member *discordgo.Member, topic string) *discordgo.InteractionResponseData {
-	mods := IsMod(g, member) || CanSetup(member)
-	text := b.modesText(HelpIndex(mods))
+	mods := CanModerate(g, member)
+	if topic == HelpMods && mods {
+		return ModMenuPage("", b.cfg().DNSIP)
+	}
+	topic = helpTopicOf(topic)
+	text := ""
 	if topic != "" {
-		if t := b.helpText(g, topic); t != "" && (topic != HelpMods || mods) {
-			text = t
-		} else {
-			if topic == HelpMods {
-				text += "\n-# Only mods can open that page."
+		text = b.helpText(g, topic)
+	}
+	current := topic
+	if text == "" {
+		text, current = b.modesText(HelpIndex()), helpStart
+	}
+	var comps []discordgo.MessageComponent
+	switch current {
+	case helpStart, HelpLinking:
+		comps = append(comps, linkFirstButtons()...)
+	case HelpConnection:
+		comps = append(append(comps, DNSSelect("")), buttonRow(errorCodeButton())...)
+	case HelpData:
+		comps = append(comps, discordgo.ActionsRow{Components: []discordgo.MessageComponent{HelpButton(HelpPolicy)}})
+	case HelpPolicy:
+		current = HelpData
+		comps = append(comps, discordgo.ActionsRow{Components: []discordgo.MessageComponent{HelpButton(HelpData)}}) // picking the marked entry again does nothing
+	}
+	comps = append(comps, HelpMenu(current))
+	if mods {
+		if current == helpStart && b.store != nil {
+			ctx, cancel := b.ctx()
+			defer cancel()
+			if !b.hasDashboard(ctx, g.GuildID) && !slices.Contains(b.metaList(ctx, metaSetupOff+g.GuildID), "mod_dashboard") {
+				comps = append(comps, discordgo.ActionsRow{Components: []discordgo.MessageComponent{setupButton("Set up channels")}})
 			}
-			topic = ""
 		}
-	}
-	if topic == HelpDNS { // old "DNS and Wi-Fi" buttons: the connection topic (batch 29)
-		topic = HelpConnection
-	}
-	comps := HelpSelect(mods, topic)
-	if topic == HelpConnection { // batch 27/29: the system select (one home)
-		comps = append([]discordgo.MessageComponent{DNSSelect("")}, comps...)
+		comps = withModMenu(comps, "")
 	}
 	return &discordgo.InteractionResponseData{Embeds: []*discordgo.MessageEmbed{topicEmbed(text)}, Content: "", Components: comps}
 }
 
-// onHelpSelect: a topic picked on a help card.
-func (b *Bot) onHelpSelect(i *discordgo.InteractionCreate, g *GuildConfig) {
-	topic := ""
-	if v := i.MessageComponentData().Values; len(v) > 0 {
-		topic = v[0]
-	}
+// openHelp answers a component with the help card.
+func (b *Bot) openHelp(i *discordgo.InteractionCreate, g *GuildConfig, topic string) {
 	if err := b.respondPrivate(i, b.helpCard(g, i.Member, topic)); err != nil {
-		log.Printf("help topic: %v", err)
+		log.Printf("help: %v", err)
 	}
+}
+
+// onHelpSelect: a topic picked in the help menu, or in one of the menus it replaced.
+func (b *Bot) onHelpSelect(i *discordgo.InteractionCreate, g *GuildConfig) {
+	b.openHelp(i, g, pickedValue(i))
 }
 
 // onHelpButton: "ux:ht:<topic>", a topic button (on a help card, or under a public post: then a new private card).
 func (b *Bot) onHelpButton(i *discordgo.InteractionCreate, g *GuildConfig, topic string) {
-	if err := b.respondPrivate(i, b.helpCard(g, i.Member, topic)); err != nil {
-		log.Printf("help button: %v", err)
-	}
+	b.openHelp(i, g, topic)
 }

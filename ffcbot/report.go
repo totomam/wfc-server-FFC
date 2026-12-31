@@ -7,6 +7,9 @@ import (
 
 // Session report state machine (owner decisions 2026-12-06/07). Pure: no I/O; store.go persists, render.go renders.
 //
+// Batch 198: normally the game server's score makes the match final by itself (serverfinal.go) and a player who doesn't agree
+// with it contests it (contest.go). The answers below are only asked for when the server can't tell the score.
+//
 // One report covers a whole session (everything two friends played between connecting and leaving, see score.go).
 //   - Each of the two players may submit a score (my wins / their wins / draws) or press Didn't finish. That is the
 //     player's CLAIM, stored in the A/B frame (score.go). A player may change it until the session is final.
@@ -35,8 +38,7 @@ import (
 //     24 h window of a one-sided report (or after the expiry), before the minute tick ran or while the bot was
 //     down, is refused and the rule that already applied wins.
 //   - Modded ROM (both consoles reported every battle, match_results "confirmed"): the bot finalizes the session with
-//     that score itself (FinalBy "modded"); either player can still press Dispute for AutoDisputeWindow (24 h), which
-//     sends it to the mods.
+//     that score itself (FinalBy "modded"); either player can contest it for AutoDisputeWindow (24 h).
 //   - Reminders (the post is edited; the one-sided one also pings the silent player once, find60.go): RemindBeforeWindow (6 h) before a one-sided report counts, and
 //     RemindBeforeWindow before an unreported session expires (batch 20: was after 3 days). A dispute still open after DisputeReminderAfter (48 h) is
 //     reminded once in the mod queues the dispute went to (batch 21: the players' home servers).
@@ -54,6 +56,7 @@ const (
 	DisputeReminderAfter = 48 * time.Hour
 
 	FinalByModded = "modded" // the modded ROM's confirmed per-battle reports decided the score
+	FinalByAgreed = "agreed" // batch 198: both players agreed on a contest (contest.go)
 )
 
 // Reminder kinds (Match.Reminder).
@@ -78,7 +81,7 @@ const (
 	StateDisputed = "disputed" // answers disagree, waiting for a mod
 	StateFinal    = "final"    // outcome decided (Outcome: a, b or dnf)
 	StateExpired  = "expired"  // nobody answered within the report window (ExpiresAt)
-	StateVoid     = "void"     // a mod voided it
+	StateVoid     = "void"     // a mod voided it (before batch 198; now: final with ClaimDNF by "mod:…")
 	StateSkipped  = "skipped"  // session shorter than MinSessionS: stored, never posted
 )
 
@@ -91,7 +94,7 @@ type Report struct {
 	State     string
 	Outcome   string // the final claim: a score claim ("s3-2-1") or ClaimDNF
 	FinalAt   time.Time
-	FinalBy   string // "players", "timeout", "mod:<discord id>", FinalByModded
+	FinalBy   string // "players", "timeout", "mod:<discord id>", FinalByModded, FinalByServer, FinalByAgreed
 	VoidedBy  string
 	CreatedAt time.Time
 	// DisputedAt: when the answers first disagreed (or a modded result was disputed); DisputedBy: the player who
@@ -104,6 +107,12 @@ type Report struct {
 	// LongWindow (batch 16): the one-sided window is ReportWindowLong, set at the first answer (the bot checks the
 	// silent player's main-server membership then). Batch 21: no longer set; honoured for sessions that have it.
 	LongWindow bool
+	// Batch 198 (contest.go): the player who contests the result, what they say instead (a score claim, or ClaimDNF = it
+	// doesn't count), when, and how it went (Contest*; "" = never contested).
+	ContestBy, ContestClaim string
+	ContestAt               time.Time
+	ContestState            string
+	ContestBacks            string // who took a contest back, one side (a | b) each time
 }
 
 // Window: how long after the first answer the one-sided rule (or the mismatch dispute) applies.
@@ -235,7 +244,8 @@ func (r *Report) finish(outcome, by string, at time.Time) {
 	r.FinalAt = at
 }
 
-// ModResolve: a mod settles a disputed session: pick ClaimA = use A's claim, ClaimB = use B's claim, or "void".
+// ModResolve: a mod settles a disputed session: pick ClaimA = use A's claim, ClaimB = use B's claim, or "void" = it doesn't
+// count (batch 198: final with ClaimDNF, like the same choice anywhere else; StateVoid is left from before).
 func (r *Report) ModResolve(pick, modID string, now time.Time) bool {
 	if r.State != StateDisputed {
 		return false
@@ -251,29 +261,11 @@ func (r *Report) ModResolve(pick, modID string, now time.Time) bool {
 		}
 		r.finish(claim, "mod:"+modID, now)
 	case StateVoid:
-		r.State = StateVoid
-		r.VoidedBy = modID
-		r.FinalAt = now
+		r.finish(ClaimDNF, "mod:"+modID, now)
 	default:
 		return false
 	}
-	return true
-}
-
-// Void: a mod voids a final match within VoidWindow of it becoming final (also a disputed or open one).
-func (r *Report) Void(modID string, now time.Time) bool {
-	switch r.State {
-	case StateFinal:
-		if now.Sub(r.FinalAt) > VoidWindow {
-			return false
-		}
-	case StatePending, StateWaiting, StateDisputed:
-	default:
-		return false
-	}
-	r.State = StateVoid
-	r.VoidedBy = modID
-	r.FinalAt = now
+	r.closeContest()
 	return true
 }
 
@@ -290,35 +282,40 @@ func (r *Report) AutoFinal(claim string, now time.Time) bool {
 	return true
 }
 
-// ServerFinal (batch 177, serverfinal.go): the score the game server saw becomes final. The time rules come first.
+// ServerFinal (batch 177, serverfinal.go): what the game server saw becomes final: a score, or ClaimDNF when no battle was
+// played. The time rules come first. Batch 198: whatever the players answered, also when their answers went to the mods.
 func (r *Report) ServerFinal(claim string, now time.Time) bool {
 	r.evaluate(now)
-	if _, ok := ParseClaim(claim); !ok || !r.Open() {
+	if _, ok := ParseClaim(claim); !ok && claim != ClaimDNF || !r.Open() && (r.State != StateDisputed || r.DisputedBy != "") {
 		return false
 	}
 	r.finish(claim, FinalByServer, now)
+	r.DisputedAt = time.Time{}
 	return true
 }
 
-// Contested (batch 177): a player says a result that finished by itself is wrong and the mods haven't decided. Until they do it
-// still counts, with the score in ClaimA (DisputeAuto).
+// Result (batch 198): the result of the match that counts now; ok=false = none yet. It is a score claim, or ClaimDNF when the
+// match doesn't count. A contested result counts until the contest is decided.
+func (m *Match) Result() (claim string, ok bool) { return m.Report.Result() }
+
+// Result is Match.Result, also for a report from the mod log (Undo).
+func (r *Report) Result() (claim string, ok bool) {
+	switch {
+	case r.State == StateFinal:
+		return r.Outcome, true
+	case r.Contested():
+		return r.ClaimA, true
+	}
+	return "", false
+}
+
+// Contested (batch 177): a contest is with the mods. Until they decide the result still counts, with the score in ClaimA
+// (ContestToMods).
 func (r *Report) Contested() bool { return r.State == StateDisputed && r.DisputedBy != "" }
 
-// CanDisputeAuto: a result that finished by itself (the modded ROM's or the game server's score) can still be disputed by a player at now.
+// CanDisputeAuto: a result that finished by itself (the modded ROM's or the game server's score) is young enough to be contested at now.
 func (r *Report) CanDisputeAuto(now time.Time) bool {
 	return r.State == StateFinal && (r.FinalBy == FinalByModded || r.FinalBy == FinalByServer) && now.Before(r.FinalAt.Add(AutoDisputeWindow))
-}
-
-// DisputeAuto: player userID disputes a modded result: it goes to the mods, with the modded score as claim A (the
-// mods keep it or void the session).
-func (r *Report) DisputeAuto(userID string, now time.Time) bool {
-	if !r.CanDisputeAuto(now) {
-		return false
-	}
-	r.ClaimA, r.ClaimB = r.Outcome, ClaimNone
-	r.State, r.DisputedAt, r.DisputedBy = StateDisputed, now, userID
-	r.Outcome, r.FinalBy, r.FinalAt = "", "", time.Time{}
-	return true
 }
 
 // ReminderDue: the reminder this report should show at now (ReminderWindow, ReminderStale or none).
@@ -349,10 +346,13 @@ func ClosedText(r Report) string {
 	case StateExpired:
 		return "This match was dropped: nobody answered in time. A mod can still set the score, up to 7 days later: ask one."
 	case StateVoid:
-		return "A mod cancelled this match."
+		return "A mod decided that this match doesn't count."
 	case StateFinal:
 		if strings.HasPrefix(r.FinalBy, "mod:") {
 			return "A mod already decided this match."
+		}
+		if (r.FinalBy == FinalByServer || r.FinalBy == FinalByModded) && r.contestLeft() {
+			return "This match already has its result. Is it wrong? Select **" + contestLabel + "** on its post, or ask a mod."
 		}
 	}
 	return "This match is already final. Is the score wrong? Ask a mod."
@@ -385,5 +385,6 @@ func (r *Report) SetScore(claim, modID string, now time.Time) bool {
 		at = r.FinalAt // batch 162: a correction does not make an old match new (weekly highlights, the 7 days to cancel it)
 	}
 	r.finish(claim, "mod:"+modID, at)
+	r.closeContest()
 	return true
 }

@@ -32,7 +32,7 @@ func tierLimitOptions(current string) []discordgo.SelectMenuOption {
 }
 
 // OverLimit: the vivosaurs of rows above limit, as "Name (S tier)", or not in list ("Name (not in the tier list)"), each once.
-// Nigo and other labels outside the format tiers are above every limit.
+// Labels outside the format tiers are above every limit.
 func OverLimit(rows []int32, r *Roster, list map[string]string, limit string) []string {
 	max := slices.Index(FormatTiers, limit)
 	if max < 0 {
@@ -96,6 +96,6 @@ func (b *Bot) checkTierLimit(ctx context.Context, m *Match) {
 	if err != nil || tag.RowsAffected() == 0 {
 		return
 	}
-	b.modQueueNote(ctx, t.GuildID, iconPrefix("ui_warn")+fmt.Sprintf("**%s** set %d (%s vs %s), match `#%d`: T%s, but the game server saw:\n%s\nNothing was changed. You decide (`/mod tournament set-result`).",
-		escapeName(t.Name), m.TKey+1, mention(m.A), mention(m.B), m.ID, tierLimitText(t.TierLimit)[1:], strings.Join(lines, "\n")))
+	b.modQueueNote(ctx, t.GuildID, iconPrefix("ui_warn")+fmt.Sprintf("**%s** set %d (%s vs %s), match `#%d`: T%s, but the game server saw:\n%s\nNothing was changed. You decide.",
+		escapeName(t.Name), m.TKey+1, mention(m.A), mention(m.B), m.ID, tierLimitText(t.TierLimit)[1:], strings.Join(lines, "\n")), decideSetRow(t.ID, m.TKey))
 }

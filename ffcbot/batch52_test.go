@@ -179,7 +179,7 @@ func TestBatch52DashboardButtonsShared(t *testing.T) {
 			}
 		}
 	}
-	if n != dashButtons || dd != 7 || dt != 6 || dr != 6 { // batch 57: 20 places (the 5th row is the Mod tools menu)
+	if n != dashButtons || dd != 7 || dt != 7 || dr != 6 { // batch 57: 20 places (the 5th row is the Mod tools menu)
 		t.Fatalf("%d buttons: %d disputes, %d sets, %d reviews", n, dd, dt, dr)
 	}
 }
@@ -192,9 +192,12 @@ func TestBatch52RestoreListCut(t *testing.T) {
 			Candidates: []RestoreCandidate{{ThrowawayProfileID: 1}, {ThrowawayProfileID: 2}, {ThrowawayProfileID: 3}}})
 	}
 	s := RestoreReviewsText(many)
-	if utf8.RuneCountInString(s) > 1900 || !strings.Contains(s, "• Give the code back:") || !strings.Contains(s, "more (decide the newest first)") ||
+	if utf8.RuneCountInString(s) > 1900 || strings.Contains(s, "/mod restore") || !strings.Contains(s, "more (decide the newest first)") ||
 		!strings.Contains(s, "**R-1**") || strings.Contains(s, "**R-25**") {
 		t.Fatal(utf8.RuneCountInString(s), s)
+	}
+	if n := len(RestoreListButtons(many)[0].(discordgo.ActionsRow).Components); n != 5 || RestoreListButtons(nil) != nil {
+		t.Fatal(n)
 	}
 	if s := RestoreReviewsText(many[:1]); strings.Contains(s, "more (") || !strings.Contains(s, "**R-1**") {
 		t.Fatal(s)
@@ -237,18 +240,6 @@ func TestBatch52DiscordErrorKinds(t *testing.T) {
 	if !permanentRefusal(rest(403, 50001)) || !permanentRefusal(rest(400, 50035)) || !permanentRefusal(rest(0, discordgo.ErrCodeMissingPermissions)) ||
 		permanentRefusal(rest(502, 0)) || permanentRefusal(errors.New("timeout")) {
 		t.Fatal("permanentRefusal")
-	}
-}
-
-// UX-11: a reused #mod must deny View Channel to @everyone.
-func TestBatch52HiddenFromEveryone(t *testing.T) {
-	open := &discordgo.Channel{}
-	shut := &discordgo.Channel{PermissionOverwrites: []*discordgo.PermissionOverwrite{
-		{ID: "g", Type: discordgo.PermissionOverwriteTypeRole, Deny: discordgo.PermissionViewChannel}}}
-	other := &discordgo.Channel{PermissionOverwrites: []*discordgo.PermissionOverwrite{
-		{ID: "someone", Type: discordgo.PermissionOverwriteTypeRole, Deny: discordgo.PermissionViewChannel}}}
-	if hiddenFromEveryone(open, "g") || !hiddenFromEveryone(shut, "g") || hiddenFromEveryone(other, "g") {
-		t.Fatal("hiddenFromEveryone")
 	}
 }
 

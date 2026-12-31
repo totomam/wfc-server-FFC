@@ -530,7 +530,7 @@ Every game message of a relayed match is checked against what a stock DS sends (
   answered RESV_OK, `guest_pid` = the side that sent RESERVATION, `mtype` (0/1 Anybody, 2/3 friends), NATNEG pair result,
   `connected` (result 1), `end_reason`: `left_match` (a player's GP status left 2/6, >= 10 s after NATNEG),
   `disconnect`, `natneg_failed`, `no_natneg` (no result within 60 s), `superseded` (a new reservation), `timeout` (3 h),
-  `server_restart`. The server cannot see who won.
+  `server_restart`. This table doesn't say who won: `ffc_battle_results` does.
 - Batch 89 (bot overhaul phase 1, server data only): Battle with Anyone sessions get rows too (their RESV_OK goes over
   QR2, `qr2/ffc_anyone_battle.go`; before, only GP friend battles had rows): `mtype` 0 (`database.MTypeAnyone`, the
   reservation's DWC "anybody" type), same_console / same_network looked up from both GP sessions; battle bot ids never
@@ -543,7 +543,17 @@ Every game message of a relayed match is checked against what a stock DS sends (
   timeout | desync | incomplete; winner_pid, quit_pid, teams as vivosaur rows, kos/dmg [host, guest], flags), filled by
   `wwfc import-battle-results [-dir DIR] [FILE.summary.json ...]` from the replay job's summaries (idempotent; battle
   bot records skipped), served by `GET battle_results?after=SEQ&limit=N` (max 500; a changed row gets a new seq).
-  Shadow data: nothing rates from it yet.
+  Batch 198: the Discord bot decides Ranked matches with them, within seconds after the players left:
+  - The job (`ffc-replay-results`, outside this repo) is started by a systemd path unit when a record appears; the 15 minute timer
+    stays as the safety net. Results can so be there before their battle session is: the session's INSERT, or its record file, gives
+    them the `session_id`, a new seq and a new `computed_at` (`linkBattleResults`), and the import looks the session up again itself.
+  - `record_battles` = how many battles the record has (NULL = an older summary), so a reader knows when it has all of them. A session
+    in which no battle started is one row with idx 0, `record_battles` 0 and flag `no_battle`.
+  - A record's summary line has `vanished_pid`, the console that went silent (relay/record.go `vanished`). When the last battle ends with the
+    recording and it is set, the battle is a `quit`: the other player won, `quit_pid` left. Not set = nobody can tell: `incomplete`.
+  - A knockout has no winner when the simulator warned or failed. Flag `false_ko`: the consoles went on after the simulator's
+    knockout, and the give-up or the vanished console decided the battle. Flag `give_up_unclear`: not exactly one give-up message, or not from the side that lost.
+  - `GET battles` has `no_record` true for a session that wasn't relayed: there will be no result.
 - Playtime (`ffc_playtime_daily`, per profile per SERVER day: starts at `<discordBot><dayResetHour>` (default 6):00 in
   `<dayResetZone>` (default America/New_York, follows daylight saving); rows written before 2026-12-07 are UTC days
   and stay as they are): in a match (status 2/6) counted up to 2 h per unbroken stretch (owner 2026-12-09: rematches inside a session send no status; the cap stops a console left in a finished battle from earning),

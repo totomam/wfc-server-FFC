@@ -39,7 +39,7 @@ func TestBatch43AdminCommand(t *testing.T) {
 	if len(a) != 2 || a["export"] == nil || a["mod-role"] == nil {
 		t.Fatal("/admin:", len(a))
 	}
-	for _, n := range []string{"match", "restore", "tournament", "rating", "tier-set", "tier-remove", "tier-image", "unlink-player", "bot", "setup"} {
+	for _, n := range []string{"match", "restore", "tournament", "rating", "tier-set", "tier-remove", "tier-image", "bot", "setup"} {
 		if m[n] == nil {
 			t.Errorf("/mod lacks %s", n)
 		}
@@ -47,7 +47,7 @@ func TestBatch43AdminCommand(t *testing.T) {
 	if s := m["setup"]; s == nil || s.Type != discordgo.ApplicationCommandOptionSubCommandGroup || len(s.Options) != 3 {
 		t.Fatal("setup group")
 	}
-	if s := m["bot"]; s == nil || s.Type != discordgo.ApplicationCommandOptionSubCommandGroup || len(s.Options) != 5 {
+	if s := m["bot"]; s == nil || s.Type != discordgo.ApplicationCommandOptionSubCommandGroup || len(s.Options) != 3 {
 		t.Fatal("bot group")
 	}
 	if len(admin.Options) > 25 || len(mod.Options) > 25 {
@@ -56,7 +56,7 @@ func TestBatch43AdminCommand(t *testing.T) {
 	// The match subcommands say what they do.
 	for _, s := range m["match"].Options {
 		// Batch 57 (U25): the situation first, then what it does.
-		if want := map[string]string{"fix-score": "Score or tier is wrong: fix a match's score", "cancel": "Match shouldn't count: cancel it",
+		if want := map[string]string{"fix-score": "Score or tier is wrong: fix a match's score", "cancel": "Match shouldn't count: take it out",
 			"enter": "Match missing: add a match the server missed"}[s.Name]; !strings.HasPrefix(s.Description, want) {
 			t.Errorf("/mod match %s: %q", s.Name, s.Description)
 		}
@@ -112,7 +112,7 @@ func TestBatch43AdminHandlersRefuseMods(t *testing.T) {
 	}
 	b.onInteraction(b.s, slash(testMain, mod, "admin", subOpt("mod-role", &discordgo.ApplicationCommandInteractionDataOption{Name: "role",
 		Type: discordgo.ApplicationCommandOptionRole, Value: "r"})))
-	if out := sentText(fd.take()); !strings.Contains(out, OwnerAdminText) {
+	if out := sentText(fd.take()); !strings.Contains(out, ModRoleOwnerText) {
 		t.Fatal(out)
 	}
 	ac := slash(testMain, mod, "admin", subOpt("error-edit", focused(intOpt("code", 6))))
@@ -146,10 +146,10 @@ func TestBatch43AdminRoutes(t *testing.T) {
 		}
 	}
 	for in, want := range map[*discordgo.ApplicationCommandInteractionDataOption]string{
-		subOpt("stats"):                          "This moved to `/mod bot stats`.",
-		subOpt("transfer"):                       "This moved to `/mod bot transfer`.",
+		subOpt("stats"):                          "This is in **Mod tools** now, under `/help`.",
+		subOpt("transfer"):                       "This is in **Mod tools** now, under `/help`.",
 		subOpt("error-edit"):                     "This moved to `/mod bot error-edit`.",
-		groupOpt("setup", subOpt("consolidate")): "This moved to `/mod setup consolidate`.",
+		groupOpt("setup", subOpt("consolidate")): "This moved to `/mod setup channels`. The mod role: `/admin mod-role`.",
 		groupOpt("setup", subOpt("channels")):    "This moved to `/mod setup channels`. The mod role: `/admin mod-role`.",
 		subOpt("export"):                         "",
 	} {

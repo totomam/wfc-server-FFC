@@ -14,7 +14,7 @@ import (
 
 func TestBatch22TierLabels(t *testing.T) {
 	c := &Config{}
-	if fmt.Sprint(c.Tiers()) != "[Nigo S+ S A B C D D* E F]" { // batch 23
+	if fmt.Sprint(c.Tiers()) != "[S+ S A B C D D* E F]" { // batch 23
 		t.Fatal(c.Tiers())
 	}
 	if l, ok := c.TierLabel(" a "); !ok || l != "A" {
@@ -51,7 +51,7 @@ func TestBatch22TierLabels(t *testing.T) {
 	}
 	// The example config loads with the new key.
 	ex, err := LoadConfig("ffcbot.example.json")
-	if err != nil || fmt.Sprint(ex.Tiers()) != "[Nigo S+ S A B C D D* E F]" {
+	if err != nil || fmt.Sprint(ex.Tiers()) != "[S+ S A B C D D* E F]" {
 		t.Fatal(err)
 	}
 }
@@ -116,10 +116,10 @@ func TestBatch22LFBTierText(t *testing.T) {
 	if got := LFBLine(e, "Nate"); got != "• **Nate** · `999100 000123` · since <t:1765569600:R>\n" {
 		t.Fatalf("%q", got)
 	}
-	if got := LFBPingText("Nate", "77", "A tier"); got != "**Nate** wants to battle (A tier)! <@&77> · friend code on the board" {
+	if got := LFBPingText("Nate", "77", "A tier"); got != "**Nate** wants to battle (A tier). <@&77>" {
 		t.Fatalf("%q", got)
 	}
-	if got := LFBPingText("Nate", "77", ""); got != "**Nate** wants to battle! <@&77> · friend code on the board" {
+	if got := LFBPingText("Nate", "77", ""); got != "**Nate** wants to battle. <@&77>" {
 		t.Fatalf("%q", got)
 	}
 	// No user mention gets into the ping line, whatever the name or the typed tier.
@@ -141,7 +141,7 @@ func TestBatch22LFBTierText(t *testing.T) {
 		t.Fatal(utf8.RuneCountInString(out), out)
 	}
 	// The select: Any tier, one per label, Other….
-	sel := LFBTierSelect([]string{"S", "A"}, 5, "A tier")[0].(discordgo.ActionsRow).Components[0].(discordgo.SelectMenu)
+	sel := LFBTierSelect([]string{"S", "A"}, 5, "A tier", true)[0].(discordgo.ActionsRow).Components[0].(discordgo.SelectMenu)
 	var opts []string
 	for _, o := range sel.Options {
 		opts = append(opts, fmt.Sprintf("%s=%s:%v", o.Label, o.Value, o.Default))
@@ -149,7 +149,7 @@ func TestBatch22LFBTierText(t *testing.T) {
 	if sel.CustomID != "lfb:tier:5" || fmt.Sprint(opts) != "[Any tier=any:false S tier=t:S:false A tier=t:A:true Other…=other:false]" {
 		t.Fatal(sel.CustomID, opts)
 	}
-	sel = LFBTierSelect([]string{"S"}, 5, "Mono fire")[0].(discordgo.ActionsRow).Components[0].(discordgo.SelectMenu)
+	sel = LFBTierSelect([]string{"S"}, 5, "Mono fire", true)[0].(discordgo.ActionsRow).Components[0].(discordgo.SelectMenu)
 	if !sel.Options[2].Default || sel.Options[0].Default {
 		t.Fatal(sel.Options)
 	}
@@ -160,15 +160,12 @@ func TestBatch22LFBTierText(t *testing.T) {
 	}
 }
 
-// The help text: the tier choice in "Finding a battle", the tier list in its own topic, the mods topic.
+// The help text: the tier choice in "Finding a battle", the tier list in its own topic.
 func TestBatch22Help(t *testing.T) {
 	if s := HelpTopic(nil, HelpFinding); !strings.Contains(s, "**Other…**") || !strings.Contains(s, "pick a tier") {
 		t.Fatal(s)
 	}
 	if s := HelpTopic(nil, HelpTierList); !strings.Contains(s, "`/tierlist`") || !strings.Contains(s, "`/vivo`") || strings.Contains(s, "vivosaur:<name>") { // batch 25
-		t.Fatal(s)
-	}
-	if s := HelpTopic(nil, HelpMods); !strings.Contains(s, "`/mod tier-set`, `tier-remove`") { // batch 43
 		t.Fatal(s)
 	}
 	if helpLabel(HelpTierList) == "" || len(helpTopics) > 25 {

@@ -63,7 +63,7 @@ func NewRoundRobin(ids []string) []*TMatch {
 func RoundRobinRounds(ms []*TMatch) int {
 	r := 0
 	for _, m := range ms {
-		if m.Bracket == BracketRoundRobin && m.Round > r {
+		if m.Bracket == BracketRoundRobin && m.Round > r && !m.NotNeeded { // not the extra round of somebody who was taken off again
 			r = m.Round
 		}
 	}
@@ -76,7 +76,7 @@ func RoundRobinRounds(ms []*TMatch) int {
 func AdvanceRoundRobin(ms []*TMatch, round int, dropped map[string]bool, active int) (int, bool) {
 	for {
 		ForfeitDropped(ms, dropped)
-		if !roundDone(ms, round) {
+		if !roundDone(ms, round) || roundsOpen(ms, round) { // also a set of an earlier round that is played again
 			return round, false
 		}
 		if round >= RoundRobinRounds(ms) || active < 2 {
@@ -98,8 +98,9 @@ func AdvanceRoundRobin(ms []*TMatch, round int, dropped map[string]bool, active 
 }
 
 // RoundRobinStandings: points, then head-to-head among the players tied on points, then game difference, then rating,
-// then seed.
-func RoundRobinStandings(players []string, rating map[string]float64, ms []*TMatch) []Standing {
+// then seed; ties: another order (TRules).
+func RoundRobinStandings(players []string, rating map[string]float64, ms []*TMatch, ties ...string) []Standing {
+	ties = append(ties, "")
 	st := map[string]*Standing{}
 	for k, p := range players {
 		st[p] = &Standing{ID: p, Rating: rating[p], Seed: k + 1}
@@ -152,6 +153,12 @@ func RoundRobinStandings(players []string, rating map[string]float64, ms []*TMat
 		a, b := out[i], out[j]
 		if a.Points != b.Points {
 			return a.Points > b.Points
+		}
+		if ties[0] == TiesRating && a.Rating != b.Rating {
+			return a.Rating > b.Rating
+		}
+		if ties[0] == TiesBattles && a.GameDiff != b.GameDiff {
+			return a.GameDiff > b.GameDiff
 		}
 		if a.HeadToHead != b.HeadToHead {
 			return a.HeadToHead > b.HeadToHead

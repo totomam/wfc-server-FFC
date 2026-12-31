@@ -41,11 +41,11 @@ func TestTeamTierCard(t *testing.T) {
 			t.Error("a tier to pick")
 		}
 	}
-	if claim, _, _ := ServerClaim(m, "S"); claim != "s3-2-0/B" || ReportTier(m, ClaimA) != "B" || FixTier(m, "") != "B" || FixTier(m, "C") != "C" {
+	if claim, _ := ServerClaim(m, "S"); claim != "s3-2-0/B" || ReportTier(m, ClaimA) != "B" || FixTier(m, "") != "B" || FixTier(m, "C") != "C" {
 		t.Error(claim)
 	}
 	m.ServerTier = tierNone
-	if claim, _, _ := ServerClaim(m, "S"); claim != "s3-2-0" || m.fitClaim("s3-2-0/A") != "s3-2-0" || m.fitClaim(ClaimDNF) != ClaimDNF || m.fitClaim("") != "" {
+	if claim, _ := ServerClaim(m, "S"); claim != "s3-2-0" || m.fitClaim("s3-2-0/A") != "s3-2-0" || m.fitClaim(ClaimDNF) != ClaimDNF || m.fitClaim("") != "" {
 		t.Error(claim)
 	}
 	m.TID, m.ServerTier = 4, "B"

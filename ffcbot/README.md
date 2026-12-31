@@ -4,7 +4,7 @@ Separate Go module (own `go.mod`, so the game server never links discordgo). It 
 through the loopback bot API (`/api/ffc/bot/*`, FFC.md "Discord bot data") and keeps its state in its own Postgres
 database. No privileged gateway intents; it cannot read chat.
 
-## Now (batch 197); everything below is the history, oldest first
+## Now (batch 198); everything below is the history, oldest first
 - **Players**: `/link`, `/settings` (unlink, Ranked or Casual, delete my data), `/profile`, `/code`, `/leaderboard`, `/tournament`,
   `/help` and the buttons on the bot's posts. There is no `/unlink` or `/forget-me` command any more.
 - **Replay videos** (batch 178, `video.go`; only with `"replay_videos": true` in ffcbot.json, after a restart): `/video` lists the player's
@@ -15,16 +15,44 @@ database. No privileged gateway intents; it cannot read chat.
 - **Mods** (the server's mod role, or Administrator): everything under `/mod`, also in the parts below that say "head mods" or
   "owner": transfers, unlinking, entering and correcting matches, restores, error texts, this server's channels. A mod never decides
   their own match, pair or tournament set, and can't unlink their own banned game.
-- **Owner only**: `/admin export` and `/admin mod-role`.
+- **Administrators**: `/admin mod-role` in their own server (its mods can then decide scores of every server). `/admin export`: only the owner and
+  Administrators of the main server.
+- **Add a server**: 1. add `{"guild_id": "<id>", "linked_role": "Fighter"}` to `guilds` in /etc/ffcbot/ffcbot.json; 2. `sudo systemctl kill -s HUP
+  ffcbot`; 3. only then send the invite link (before step 2 the bot leaves again and names the id):
+  `https://discord.com/oauth2/authorize?client_id=<app_id>&scope=bot+applications.commands&permissions=<bits>` with the permissions in `permNames`
+  (setup_channels.go) and Manage Events; 4. their admin selects **Set up channels** on the bot's hello (`setup198.go`: once per server, in its system
+  channel, only while nothing is set) or runs `/mod setup create-channels`; 5. set the mod role with `/admin mod-role`: it also gets into #mod.
+- **Mod tools with buttons** (batch 198, `modtools198.go`): two accounts on one console, a missed match, the proof for a lost friend code, **Move it
+  back**, **Undo** under a given friend code and under a mod's own answer. `/help` has the menu too. A mod role that was deleted counts as none.
+- **Buttons only** since batch 198 (`removed198.go` answers a client that still shows the old command): pairs, board, bot stats, taking a pair off a
+  list, giving back or closing a restore request, unlinking a player, moving an account. `/mod match enter` has who and when, `fix-score` the
+  match. A player who left the server: **Look up a player** by name, friend code or Discord ID.
+- **No result**: mods have one choice, **It doesn't count** (`ClaimDNF`, final, "mod:<id>"), at any age, Undo 24 hours. `StateVoid` is only in old rows.
+- **Mod dashboard**: moves to the bottom of its channel when something new needs a mod (`dash_move.go`: once a minute at most, not when it is the last
+  message). A lost channel or permission is one thing on it (`lost198.go`).
+- **Turning posts off**: `/mod setup turn-off` (`turnoff198.go`; not match posts, notes for mods, mod log). "off" beats the config file.
+- **Menus** (batch 198): players have one (`help_card.go`: on the panel, `/help` and every help page), mods have one (`features_guide.go`,
+  "Mod tools": on the Mod dashboard post and under its answers; situations with their tool, and every `/mod` command). "What else can I do?",
+  "How to mod" and the topic buttons of old posts open the same pages (`helpAlias`, `modMenuAlias`).
+- **Gone** since batch 198: `/mod setup consolidate`, the rules post (`post_rules`), the tier "Nigo" (it is S+). `/crosscode` (`/code` has both codes), the options of `/settings`
+  (all on its card; the rating role's button only while `rating_tiers.guilds` names a server), `/leaderboard page`, `/vivo page`. An old command list that
+  still sends them gets the card, page 1 or the first page.
+- **Monday posts** come only with something to show: a player on the board or a highlight; for the mods, an unusual match.
 - **What is stored**: `DataPolicyText()` in `data_policy.go`.
 - **The game server's results** (`serverresults.go`; a few minutes after a match, only for battles it recorded):
   - The post shows the score, with **That's right** (`serverclaim.go`). "I won" becomes the exact score when the server's is clear.
-  - The tier is the highest tier of a vivosaur on either team, by the mods' tier list (`teamtier.go`). Nigo or a vivosaur that isn't
+  - The tier is the highest tier of a vivosaur on either team, by the mods' tier list (`teamtier.go`). A vivosaur that isn't
     listed = no tier. Without results the players pick it.
-  - `server_finals` (`serverfinal.go`): a match whose battles all ended in a knockout becomes final by itself. `"auto"` (default) starts
-    after 10 decided matches that agree with the server and none that differs, and stops at the first one that differs; `"on"`,
-    `"off"`. Changed with SIGHUP.
-  - **That's wrong** on such a score: either player, 24 hours, once per match. It counts until a mod decides.
+  - `server_finals` (`serverfinal.go`), batch 198: `"on"` (default): the game server's result makes a match final by itself, seconds after the
+    players left: knockouts, give-ups and a console that vanished. What players answered before doesn't matter. The post waits for the
+    result for up to 3 minutes (`holdPost`), so it is the result; a session without a battle gets no post. Players are asked only when the
+    server can't tell a battle or has no recording. `"off"`: the players answer and see the server's score, as before. `"auto"`: "on" after 10
+    decided matches that agree with the server and none that differs. Changed with SIGHUP.
+  - **Contest** (`contest.go`) on such a result: either player, 24 hours, one at a time: another score, or "it doesn't count". The other
+    player's **Agree** applies it; **No** or 24 hours of silence sends it to the mods with both views, and how often the player contested in
+    the last 30 days (from 3 on). The result stands until it is decided. **No** by the player who asked takes it back, and so does
+    **Take it back** under their private answer; then they can contest that match once more. A contest waits in the other player's **My matches** (**Answer #12**).
+  - `Match.Result()` is the result that counts now; `onTournamentSession` is called each time it changes.
   - Older matches of two linked players join their match lists as casual ones (`pastbattles.go`).
   - A tournament can have a tier limit (`tierlimit.go`): the mods are told when a team is above it.
 - **Dates**: a mod can enter a match of the last 7 days. A set's deadline goes by **Ready** only while nothing was played; after that
@@ -88,7 +116,7 @@ database. No privileged gateway intents; it cannot read chat.
 - `/code [ign]`: posts your linked friend code(s) (6+6 digits, no pings), with autocomplete of your in-game names.
 - It leaves any server that is not in `guilds`, after a short note in that server's system channel.
 
-## Main server and offshoots (owner, 2026-12-09; REPLACED by batch 21, below: all approved servers are equal)
+## Main server and offshoots (owner, 2026-12-09; REPLACED by batch 21, below: all approved servers are equal; adding a server: "Now")
 - `guilds` in the config is the ALLOWLIST. Exactly one entry has `"main": true`: the main FFC server; the others are
   its offshoots. (Older configs: with no `main`, the first `trusted` guild is the main server, or the only guild
   when there is one; a warning is logged.) Channel ids and the mod role may be left out of the file: a server admin
@@ -114,15 +142,14 @@ database. No privileged gateway intents; it cannot read chat.
   offshoot. Pairings and the bracket stay in that server's tournament channel; the set itself is decided by the normal
   battle report (labelled "Tournament match: <name> (<server>) …"), and disputes of tournament matches go to the main
   server's mod queue like any other. The tournament's own mods can still `/tournament-admin set-result` and `forfeit`.
-- `/tournament-admin create name format best_of [signup_deadline] [round_hours] [swiss_rounds] [seeding] [bracket_reset]`
+- `/tournament-admin create name format best_of [signup_deadline] [round_hours] [swiss_rounds] [seeding]`
   (batch 17c: `[starts_at]`, the Discord event's start; both dates are pickers):
   format `double_elimination`, `swiss` or `round_robin` (batch 14, below); best of 1, 3 or 5; tournament sets never count for Elo (owner 2026-12-09:
   no `rated` option; they change no Elo and give no match XP, their battles still count in the battle record); sign-up deadline `YYYY-MM-DD HH:MM` Eastern; `round_hours` = time to play each set
-  (0 = none); Swiss rounds default ceil(log2 players); seeding by Elo (default) or random; `bracket_reset` (off by
-  default) replays the grand final when the losers-bracket player wins it.
-- Players: `/tournament join`, `/tournament leave` (before the start), `/tournament bracket` (anyone).
+  (0 = none); Swiss rounds default ceil(log2 players); seeding by Elo (default) or random.
+- Players: `/tournament join`, `/tournament leave` (before the start), `/tournament bracket` (anyone, privately).
 - Mods: `/tournament-admin start` (seeds, posts the bracket and the pairings), `/tournament-admin forfeit @player` (drops the
-  player: every remaining set is lost), `/tournament-admin set-result match a_wins b_wins` (match = #n on the bracket;
+  player: every remaining set is lost), `/tournament-admin set-result set a_wins b_wins` (set = its number on the bracket;
   a_wins = the first-listed player; it must be a score the set can end on: the winner has exactly 1/2/3 wins in a
   Bo1/3/5 and the other fewer, so 2–2 or 3–0 in a Bo3 is refused; a mod's result replaces a forfeit), `/tournament-admin next-round` (Swiss; also automatic when a round is complete),
   `/tournament-admin cancel`.
@@ -477,7 +504,7 @@ No DMs; nothing reads chat.
   finished link this week) and new badges (stored this week, `announce = true`). Players are mentions inside the
   embed, with the post's allowed_mentions empty: nobody is pinged. Hidden, banned and deleted players are left out; a
   server with `weekly_scope` "server" gets its members only. Nothing to show = no embed.
-- **Season recap** (`recap.go`): at a season rollover, after the top 10, ONE recap message per server with a leaderboard
+- **Season recap** (`recap.go`; since batch 198 only the best moments, in the top 10's post): at a season rollover, after the top 10, ONE recap message per server with a leaderboard
   channel: every active player (a final match with a score in that season) with the level reached (`season_results`),
   their matches and their best moment (the first that applies: won a tournament; tournament finalist; biggest upset
   won, "beat a player rated N higher"; longest win streak of 3+; battles won; "played this season"). Plain-text names,
@@ -522,7 +549,7 @@ non-mods; autocomplete can't wait, so names come from the bot's caches (else the
   3–2" (void: only the ones that can still be voided). `/restore … ref:`: the pending R-codes with the typed name and
   the candidate count (never the friend code); `/restore resolve|check profile:`: that R-code's candidates. The game
   server is asked at most every 30 s.
-- `/tournament-admin set-result match:`: the running tournament's sets with both players (open ones first, then
+- `/tournament-admin set-result set:`: the running tournament's sets with both players (open ones first, then
   decided ones for corrections); `/tournament-admin forfeit player:` is now a picker of the players still in (a
   mention or a Discord id typed by hand works too); `/tournament bracket tournament:` shows an older tournament of
   this server by name (default the newest). `/unlink friend_code:`: your own linked profiles.
@@ -622,19 +649,16 @@ Ranked player who joins another one later gets the role there when they open `/s
 `/mod setup` posts it again.
 
 ### Server results (batch 124, `serverresults.go`)
-The game server replays each recorded battle about 15 minutes after a match. Every 2 minutes the bot copies the results of
-its own matches (both players linked) into `server_games` and their sum into `matches.server_saw`. On a score disagreement
-mods see "The game server saw A 3–2 B". Battles that ended by giving up are named apart: who gave up is the replay's guess.
-`/stats` counts final scores the server saw too, and ones it saw differently (also in the journal); a match with a guess or
-an unclear battle isn't counted. A match is compared 5 minutes after its newest result, after a poll that read everything.
-Nothing is decided or rated from it by itself.
+The game server replays each recorded battle; the results are there seconds after the players left (batch 198). Every 5 seconds the bot
+copies those of its own matches (both players linked) into `server_games` and their sum into `matches.server_saw`. The server says how
+many battles the match has (`total`), so the sum is complete when they are all there; without that number (an older server) it is taken
+5 minutes after the newest one. `matches.server_shown` is the sum the bot has handled. What it does with it: `server_finals`, at the top.
+`/stats` counts final scores that are what the server saw, and ones that differ (also in the journal).
 
-Batch 172 (`serverclaim.go`): five minutes after the newest result the post of an open match is edited (no new ping) and shows
-"The game server saw: A 3–2 B" with **That's right**; the private who-won card has the same button. A press saves that score as the
-player's own answer, so the usual rules decide: both agree = final, one answer and 24 h = final, different answers = a mod. A player who
-has answered is never changed by it. With a give-up in the match it says "The server's guess" (the replay can't be sure who gave up);
-with a battle it couldn't tell at all there is nothing to confirm. More battles later: a new score after five more minutes, and an
-old button saves nothing. `matches.server_shown` is the score the players see. Tournament sets have the button on the post, without a tier.
+With `server_finals` `"off"` (and `"auto"` until it starts): the post of an open match shows "The game server saw: A 3–2 B" with **That's
+right** (`serverclaim.go`, batch 172); the private who-won card has the same button. A press saves that score as the player's own answer, so
+the usual rules decide: both agree = final, one answer and 24 h = final, different answers = a mod. With a battle it couldn't tell there is
+nothing to confirm.
 
 ### What the bot keeps
 The text players see is `DataPolicyText()` in `data_policy.go` (`/help`, "What the bot keeps"). It is the only copy: change it there.
@@ -674,7 +698,7 @@ The three parts were built side by side and applied in the order 17a, 17b, 17c. 
   `b17cBot`) because 17a had the same names. `TestForgetMeRerendersPostsPostgres` uses a snowflake-sized id for the
   forgotten player (a tournament id 111 made `trn:111:0` and failed it now and then).
 
-## Batch 18: `/setup create_channels` (owner, 2026-12-12)
+## Batch 18: `/setup create_channels` (owner, 2026-12-12; REPLACED: three channels, `/mod setup create-channels`, see "Now")
 Owner: "So I need to make each channel manually?" Now one command sets up a server (setup_channels.go).
 - `/setup create_channels:True` (Manage Server, the /setup gate; on its own, not mixed with other options) answers
   privately with a **preview**: every setting this server uses that is NOT set yet, the channel it would get, what
@@ -1120,7 +1144,7 @@ Owner: "I like all your suggestions, but keep code and tierlist". Code: zmod_gro
 setup_channels.go, panel.go, status.go, sticky.go, bot.go, profile_card.go, features.go, help_card.go, guilds.go.
 Owner rules hold: no DMs, no IPs or locations, self-hosted, no privileged intents; pings only in the home server and
 opt-in roles; no emoji in the new or changed texts; "Select" for buttons.
-- **Channels: 9 → 3** (`/mod setup create_channels`, every server alike, in the "FFC BOT" category):
+- **Channels: 9 → 3** (`/mod setup create-channels`, every server alike, in the "FFC BOT" category):
   - **#start-here** (public, read-only): the Get-started panel, the channel's one sticky message. It now shows the
     live line "N online · M battling" (edited when it changes; the separate status embed is optional and not
     created) and a **Leaderboard** button (the leaderboard, privately). The live leaderboard is optional and not
@@ -1469,3 +1493,47 @@ edited move to the new text at the first use after an update (`UpdateWiFiTexts`)
 - `/vivo` buttons and menus: the person who used the command turns the public card itself; anybody else gets a private copy that turns in place.
 - Deleting your data takes the Battle pings role too. The transfer prompt has **Don't move it**.
 - `/admin export`: `ffc-matches.csv` (was `ffc-sessions.csv`), columns `match` and `rated_matches`.
+
+## Batch 198: tournaments can be changed at any time
+- **The bracket follows from the results** (`tournament_settle.go`, pure): every change is an operation (`TOp`) on a copy of the tournament (`PlanChange`), then
+  `Settle` works out who plays whom, the rounds and the champion. Nothing is refused because it is "too late", also after the end.
+  - Double elimination: a set whose two players stay the same keeps its result. A set that gets other players is opened again; its old result goes to
+    `tournament_matches.history` and comes back when a later correction gives it the same two players.
+  - Swiss: played sets stay, points and champion follow. The newest round is paired again while nothing in it was played, or taken back while an earlier set is open.
+  - Round robin: only the points change; a round that was opened too early is taken back in the same way.
+- **What a mod sees** (`tournament_change.go`): the prompt lists what else changes (`PlanLines`); its Yes carries a hash of that list, so a Yes to something else asks again.
+- **Undo** without a time limit for everything in a tournament (results, players, seeds, settings, check-in, start, cancel). An undo has its own Undo. What was changed since stays.
+- Late entries: a free place, or an extra set before somebody's first set (its loser goes to the losers bracket); round robin: a set against everybody; Swiss: the next round.
+- A second grand final when the losers-bracket player wins the first, unless the tournament's settings say one is enough; a bracket that runs without one gets it. `bracket_reset` isn't used.
+- Swiss ties: the set between the tied players (more than two: when all of them met), battles won, rating. Opponents' points decide nothing any more.
+- Ready only on sets with a time limit. `/tournament drop` is gone (`/tournament leave`).
+- After an undo or a correction two tournaments of a server can run at once: buttons carry the tournament's number, the card has **Another tournament…**.
+- Mods may run a tournament they play in, their own sets too.
+- **Undo** is on the mod's private answer as well (`withUndo`); every answer and every "no" (`x59:kt`) leads back to that tournament's card. Notes for the mods have **Decide set** or
+  **Open the tournament** (`modQueueNote` takes buttons). A player who leaves after the start is a mod action without a mod, so that **Undo** puts them back.
+- A start time doesn't start anything: when it comes, the mods get one note (`signupsClosed`, meta `start_due:<tournament>`).
+- **Every rule is a setting** (`tournament_rules.go`): a new tournament has 5 days per set and otherwise the usual rules; **More options…** on the create and edit card has the rest in
+  groups. `tOptions` is the one list: its label, values, limits, how it is typed, and what the cards say when it isn't usual. Edits, the change list and Undo go through it, so a new
+  setting is one entry (and a field of `TRules`, column `tournaments.rules`, where the zero value is the usual rule: tournaments of before keep theirs).
+- With **Who starts it: It starts by itself** a tournament starts at its start time, or else its sign-up deadline; check-in opens that much earlier and closes the sign-ups
+  (`TConfSnap.schedule` is the one place for the times that are shown). Only a time that was ahead when it was set counts (`auto_from`: an edit of it, or the undo of a start). If it
+  can't start, the mods get a note, once (meta `auto_start:<tournament>`).
+- The undo of a start, a check-in or a cancel takes back the bracket and the state only (`restoreFull`): who left since stays out, people and settings that came since stay. An undo
+  without any effect is refused and stays usable (`undoTournamentLines`).
+- A set that was decided before the best of was edited keeps the one it was played with (`TMatch.Bo`).
+- `/mod tournament`: only `create` (its one option is the name; the card asks the rest), `manage` and `export`. `start`, `forfeit`, `set-result`, `next-round` and `cancel`
+  are gone: the card does all of it. A Discord that still shows them gets the card (`goneTournamentSubs`). Menus with more than 25 players or sets have pages.
+
+## Batch 198: easier for players
+- **Linking**: a code whose check part fits neither game gets a warning (`friendCodeTypo`), never a refusal. The card with the link code turns into the
+  "linked" answer by itself (`linkcard.go`: the last press is kept in memory for 15 minutes; **Check again** does it after a restart).
+- **Connection help** has its own button on the panel; every system's steps end with going online in the game, then **Link my game**.
+- **I have an error code** on Connection help opens a form (`errorcodes.go`), for players who can't type a command there or only have a photo.
+- **Ranked or Casual** answers on its own card (`ux:p:mode:ranked`, `ux:p:mode:casual`); the settings card keeps its own buttons.
+- **My matches** shows what waits, then the last matches; numbers of the last 24 hours link to their post.
+- A battle ping has **Challenge**, an accepted challenge **Friend codes**, and a refused pick keeps the menu.
+- `/leaderboard` says why the reader isn't on it (`boardWhy`); a hidden or banned player gets no reason, as others can read it.
+- **Delete my data** deletes the public link post (`link_requests.post`). For links from before this version the answer still says to ask a mod.
+- `/help error` answers privately. `/code` and **My friend code** have a line for the US game and one for the Japanese game (`bothCodes`), only while
+  battles between the versions are on. Your own `/profile` has **Ranked or Casual** while the modes are on.
+- A season ends with one post: the top 10 with level, XP and best moment (`SeasonEndText`, `BestMoments`). It pings nobody.

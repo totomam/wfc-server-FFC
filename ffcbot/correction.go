@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"hash/fnv"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -13,11 +15,16 @@ import (
 // Correction preview (batch 17c, owner-approved): /match set-score and /match void first replay the ratings with the
 // change on a copy and show the effect privately ("This changes 6 players' ratings: @A 1032→1018 …") with Confirm and
 // Cancel buttons that only the acting mod can press. Nothing is saved before Confirm; Confirm runs the same checks
-// again (applySetScore / applyVoid), so a match that changed in between is refused or set as asked, never twice.
+// again (applySetScore), so a match that changed in between is refused or set as asked, never twice.
+//
+// Batch 198 (owner: yes): a mod has one choice for "no result", **It doesn't count**, in the words players have in Contest: the
+// score is set to ClaimDNF. It works at any age, can be set to a score again later, and Undo takes it back for 24 hours. The
+// ratings replay, XP, badges and tournament sets read only scores, so it is out of all of them. Before, "Didn't finish" did this
+// and "Cancel the match" put the match in StateVoid, for 7 days and for good.
 
 const (
 	CorrSetScore = "s"
-	CorrVoid     = "v"
+	CorrVoid     = "v" // a prompt from before batch 198: the same as ClaimDNF
 	CorrVoidPair = "p" // batch 48: /mod rating void-pair (claim = "a-b")
 )
 
@@ -31,7 +38,7 @@ type RatingChange struct {
 }
 
 // CorrectionEffect replays the ratings without and with `changed` (a modified copy of one session; it counts when
-// final) and returns the players whose shown rating moves, biggest change first (ties by id).
+// it has a Result) and returns the players whose shown rating moves, biggest change first (ties by id).
 func CorrectionEffect(finals []*Match, changed *Match, dayOf DayFunc) []RatingChange {
 	return CorrectionEffectRules(finals, changed, DefaultRatingRules(dayOf))
 }
@@ -44,8 +51,10 @@ func CorrectionEffectRules(finals []*Match, changed *Match, rules RatingRules) [
 			with = append(with, m)
 		}
 	}
-	if changed.Report.State == StateFinal {
-		with = append(with, changed)
+	if claim, ok := changed.Result(); ok {
+		cp := *changed
+		cp.Report.Outcome = claim // as FinalMatches gives a contested one
+		with = append(with, &cp)
 	}
 	before, _ := ReplayRules(ratedInputs(finals), rules)
 	after, _ := ReplayRules(ratedInputs(with), rules)
@@ -86,10 +95,15 @@ func abs(n int) int {
 }
 
 // correctionShown: how many players the preview names (the rest are counted).
-const correctionShown = 12
+const correctionShown = 2
 
-// CorrectionPreviewText: the private preview for the mod.
-func CorrectionPreviewText(head string, changes []RatingChange, tournament bool) string {
+// CorrectionPreviewText: the private preview for the mod. players: the match's two, named first (none of them changes: the
+// biggest changes).
+func CorrectionPreviewText(head string, changes []RatingChange, tournament bool, players ...string) string {
+	named := slices.DeleteFunc(slices.Clone(changes), func(c RatingChange) bool { return !slices.Contains(players, c.ID) })
+	if len(named) == 0 {
+		named = changes[:min(correctionShown, len(changes))]
+	}
 	var b strings.Builder
 	b.WriteString(head + "\n")
 	switch len(changes) {
@@ -97,36 +111,49 @@ func CorrectionPreviewText(head string, changes []RatingChange, tournament bool)
 		b.WriteString("No player's rating changes.")
 	default:
 		parts := make([]string, 0, correctionShown)
-		for k, c := range changes {
-			if k == correctionShown {
-				break
-			}
+		for _, c := range named {
 			parts = append(parts, fmt.Sprintf("%s %d→%d", mention(c.ID), c.Before, c.After))
 		}
 		fmt.Fprintf(&b, "This changes %s: %s", plural(len(changes), "player's rating", "players' ratings"), strings.Join(parts, ", "))
-		if len(changes) > correctionShown {
-			fmt.Fprintf(&b, " … and %d more", len(changes)-correctionShown)
+		if n := len(changes) - len(named); n > 0 {
+			b.WriteString(" and " + plural(n, "other", "others"))
 		}
 		b.WriteString(".")
 	}
 	if tournament {
-		b.WriteString("\nIt's a tournament match: its set result is updated too (until 24 hours after the tournament ends).")
+		b.WriteString("\nIt's a tournament match: its set result is updated too, and later sets follow.")
 	}
 	b.WriteString("\nNothing changes until you select **Yes**.") // batch 53: the button says "Yes, …" since batch 50
 	return truncRunes(b.String(), 1900)
 }
 
-// CorrectionButtons: Confirm / Cancel ("x17:cf:<kind>:<mod>:<unix>:<id>:<claim>", "x17:cx:<mod>").
+// CorrectionButtons: Confirm / Cancel ("x17:cf:<kind>:<mod>:<unix>:<id>:<claim>[~<resultMark>]", "x17:cx:<mod>"). claim can carry the
+// mark of the result that the preview shows, so an old "Yes" doesn't replace a newer decision (changedSince).
 func CorrectionButtons(kind, mod string, id int64, claim string, now time.Time) []discordgo.MessageComponent {
 	// Batch 50 (wording audit P1): no "Cancel" button next to cancelling a match; the labels say what happens.
 	style, label, keep := discordgo.PrimaryButton, "Yes, change it", "Don't change it"
-	if kind == CorrVoid {
-		style, label, keep, claim = discordgo.DangerButton, "Yes, cancel the match", "Keep the match", "-"
+	if shown, _, _ := strings.Cut(claim, "~"); shown == ClaimDNF {
+		style, label = discordgo.DangerButton, takeOutYes
 	}
 	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
 		discordgo.Button{Label: label, Style: style, CustomID: fmt.Sprintf("%scf:%s:%s:%d:%d:%s", b17Prefix, kind, mod, now.Unix(), id, claim)},
 		discordgo.Button{Label: keep, Style: discordgo.SecondaryButton, CustomID: b17Prefix + "cx:" + mod},
 	}}}
+}
+
+// takeOutYes and takeOutHead: the question before a match is taken out.
+const takeOutYes = "Yes, it doesn't count"
+
+func takeOutHead(m *Match) string {
+	return fmt.Sprintf("**Match `#%d` (%s vs %s) doesn't count?** Nobody wins it and ratings are recalculated.", m.ID, mention(m.A), mention(m.B))
+}
+
+// AlreadyOutText: a match that doesn't count can't be taken out.
+const AlreadyOutText = "That match doesn't count already."
+
+// canTakeOut: "It doesn't count" would change something.
+func canTakeOut(m *Match, now time.Time) bool {
+	return canSetNow(m, now) && m.Report.State != StateExpired && !(m.Report.State == StateFinal && m.Report.Outcome == ClaimDNF)
 }
 
 // parseCorrection: the Confirm button's fields.
@@ -143,7 +170,7 @@ func parseCorrection(customID string) (kind, mod string, at time.Time, id int64,
 	return parts[0], parts[1], time.Unix(unix, 0), id, parts[4], true
 }
 
-// previewCorrection answers the deferred /match set-score or void with the preview (or the refusal). Batch 21: a
+// previewCorrection answers the deferred /match set-score or cancel with the preview (or the refusal). Batch 21: a
 // match that is already final needs a head mod (isHeadMod); a live dispute doesn't.
 func (b *Bot) previewCorrection(i *discordgo.InteractionCreate, g *GuildConfig, kind string, id int64, claim string) {
 	b.previewCorrectionTier(i, g, kind, id, claim, "")
@@ -187,7 +214,7 @@ func (b *Bot) previewCorrectionTier(i *discordgo.InteractionCreate, g *GuildConf
 		return
 	}
 	if b.otherServersSet(ctx, m, g.GuildID) && !b.isHeadMod(g, i.Member) {
-		b.editReply(i, HeadModActionText)
+		b.editReply(i, onlyModsText(g))
 		return
 	}
 	if kind == CorrSetScore {
@@ -195,17 +222,17 @@ func (b *Bot) previewCorrectionTier(i *discordgo.InteractionCreate, g *GuildConf
 	}
 	cp := *m
 	var head string
-	if kind == CorrVoid {
-		if !cp.Report.Void(mod, b.now()) {
-			b.editReply(i, VoidRefusedText)
-			return
-		}
-		head = fmt.Sprintf("**Cancel match `#%d` (%s vs %s)?** It won't count and ratings are recalculated.", m.ID, mention(m.A), mention(m.B))
+	if claim == ClaimDNF && !canTakeOut(m, b.now()) {
+		b.editReplyComps(i, AlreadyOutText, nil)
+		return
+	}
+	if !cp.Report.SetScore(claim, mod, b.now()) {
+		b.editReplyComps(i, SetScoreRefusedText, nil)
+		return
+	}
+	if claim == ClaimDNF {
+		head = takeOutHead(m)
 	} else {
-		if !cp.Report.SetScore(claim, mod, b.now()) {
-			b.editReply(i, SetScoreRefusedText)
-			return
-		}
 		head = fmt.Sprintf("**Set match `#%d` (%s vs %s) to %s?**", m.ID, mention(m.A), mention(m.B), claimText(m, claim))
 	}
 	finals, err := b.store.FinalMatches(ctx)
@@ -218,8 +245,8 @@ func (b *Bot) previewCorrectionTier(i *discordgo.InteractionCreate, g *GuildConf
 		b.editReply(i, "Couldn't read the matches. Try again.")
 		return
 	}
-	text := CorrectionPreviewText(head, CorrectionEffectRules(finals, &cp, rules), m.TID != 0)
-	b.editReplyComps(i, text, CorrectionButtons(kind, mod, id, claim, b.now()))
+	text := CorrectionPreviewText(head, CorrectionEffectRules(finals, &cp, rules), m.TID != 0, m.A, m.B)
+	b.editReplyComps(i, text, CorrectionButtons(kind, mod, id, claim+"~"+resultMark(m), b.now()))
 }
 
 // onCorrectionButton: Confirm (cf) or Cancel (cx) of a preview. Only the mod who asked (still a mod; a head mod
@@ -253,6 +280,7 @@ func (b *Bot) onCorrectionButton(i *discordgo.InteractionCreate, g *GuildConfig,
 		return
 	}
 	var text string
+	var undo int64
 	head := b.isHeadMod(g, i.Member)
 	switch kind {
 	case CorrVoidPair: // batch 48
@@ -261,28 +289,48 @@ func (b *Bot) onCorrectionButton(i *discordgo.InteractionCreate, g *GuildConfig,
 			text = StaleButtonText // Batch 52 (bot audit M14): the Confirm buttons stayed after the ack
 			break
 		}
-		text = b.applyVoidPair(mod, g.GuildID, head, pa, pb)
-	case CorrVoid:
-		text = b.applyVoid(mod, g.GuildID, head, id)
+		text, undo = b.applyVoidPair(mod, g.GuildID, head, pa, pb)
 	default:
-		if text = b.decidedSince(id, mod, at); text == "" {
-			text = b.applySetScore(mod, g.GuildID, head, id, claim)
+		claim, seen, _ := strings.Cut(claim, "~")
+		if kind == CorrVoid {
+			claim = ClaimDNF
+		}
+		if text = b.changedSince(id, mod, at, seen); text == "" {
+			text, undo = b.applySetScore(mod, g.GuildID, head, id, claim)
 		}
 	}
-	b.replaceComponentMessage(i, text)
+	b.editComponentMessage(i, text, withModUndo(nil, undo))
 }
 
-// decidedSince: the refusal when another mod decided match id after mod's preview was made ("" = nobody did). Without it an old
-// "Yes" would replace that decision unseen.
-func (b *Bot) decidedSince(id int64, mod string, preview time.Time) string {
+// resultMark: a short mark of the result of m and who decided it. A player's answer alone doesn't change it.
+func resultMark(m *Match) string {
+	claim, _ := m.Result()
+	h := fnv.New32a()
+	fmt.Fprintf(h, "%s|%s", claim, deciderOf(m))
+	return strconv.FormatUint(uint64(h.Sum32()), 36)
+}
+
+// CorrectionOutdatedText: a "Yes" on a preview of a result that has changed since, but not by a mod.
+const CorrectionOutdatedText = "The match has another result than when you opened this. Nothing was saved. Look at it again."
+
+// changedSince: the refusal when match id has another result, or another mod decided it, since mod's preview ("" = no). Without it an
+// old "Yes" would replace that decision unseen. seen: the preview's resultMark; "" on a button from before there was one, which only
+// has its time.
+func (b *Bot) changedSince(id int64, mod string, preview time.Time, seen string) string {
 	ctx, cancel := b.ctx()
 	defer cancel()
 	m, err := b.store.Match(ctx, id)
 	if err != nil {
 		return matchReadText(err)
 	}
-	if by := deciderOf(m); by == "" || by == mod || m.Report.FinalAt.Before(preview.Add(time.Second)) { // the button's time has no fractions
+	by := deciderOf(m)
+	switch {
+	case seen == resultMark(m):
 		return ""
+	case seen == "" && (by == "" || by == mod || m.Report.FinalAt.Before(preview.Add(time.Second))): // the button's time has no fractions
+		return ""
+	case by == "" || by == mod:
+		return CorrectionOutdatedText
 	}
 	return AlreadyDecidedText(m, b.serverLabel(m.DecidedIn))
 }

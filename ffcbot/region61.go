@@ -7,8 +7,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-
-	"github.com/bwmarrin/discordgo"
 )
 
 // Cross-region friend codes (batch 61, pulled in batch 62 because stock US vs stock JP battles crashed;
@@ -18,7 +16,7 @@ import (
 // side's game checks the code with its OWN version's rules, so to be friends across versions each player hands
 // the other a code in the OTHER version's format: a US player gives a JP friend a JP-format code, and a JP
 // player gives a US friend a US-format code. The game server keeps friends by profile id, so the same account
-// with the other version's check part is the same friend there. /crosscode shows that other-version code, but
+// with the other version's check part is the same friend there. /code shows the other version's code too, but
 // only while the server relay is on (otherwise the battle would connect direct and crash — the batch 62
 // reason), so nobody is handed a code they can't actually use.
 
@@ -39,17 +37,14 @@ func friendCodeFor(pid uint32, gameID string) string {
 	return fmt.Sprintf("%012d", uint64(pid)|(uint64(sum[0]&0xfe)<<31))
 }
 
-// otherVersionCode: for a profile whose own friend code is code, the code a player of the other version adds,
-// and that version's name ("", "" when the code matches neither version, e.g. an unexpected game).
-func otherVersionCode(pid uint32, code string) (other, version string) {
-	own := fcDigits(code)
-	switch own {
-	case friendCodeFor(pid, gameEnglish):
-		return friendCodeFor(pid, gameJapanese), "Japanese"
-	case friendCodeFor(pid, gameJapanese):
-		return friendCodeFor(pid, gameEnglish), "US"
+// bothCodes: the codes that friends with the US and with the Japanese game add for the player whose own friend code is code. ok = false:
+// neither version shows a code like this, or it is the same in both and the player's game isn't known.
+func bothCodes(code string) (us, jp string, ok bool) {
+	pid, game := codeVersion(code)
+	if game == "" {
+		return "", "", false
 	}
-	return "", ""
+	return friendCodeFor(pid, gameEnglish), friendCodeFor(pid, gameJapanese), true
 }
 
 // sameInBoth: which game the players have whose friend code is the same in both versions (about 1 in 128: the check part is 7
@@ -84,6 +79,13 @@ func codeVersion(code string) (pid uint32, gameID string) {
 	return pid, gameID
 }
 
+// friendCodeTypo: neither version of the game shows the 12 digits d as a friend code (the check part doesn't fit), so a digit is
+// probably wrong. Nobody checked which game id every modded copy uses for its codes: this is a reason to ask again, never to refuse.
+func friendCodeTypo(d string) bool {
+	n, err := strconv.ParseUint(d, 10, 64)
+	return err != nil || friendCodeFor(uint32(n), gameEnglish) != d && friendCodeFor(uint32(n), gameJapanese) != d
+}
+
 // codeFor (batch 152): code as a player whose own code is viewer can add it: the same one, or the other
 // version's when the two play different versions, because each game refuses the other's codes.
 func codeFor(viewer, code string) string {
@@ -111,60 +113,4 @@ func profilesFor(viewer, ps []Profile) []Profile {
 		}
 	}
 	return out
-}
-
-// CrossCodeText renders /crosscode: each linked game's friend code in the OTHER version's format, labelled by
-// which version's friends it is for. Works both ways (a US player sees a Japanese-version code; a JP player
-// sees a US one).
-func CrossCodeText(ps []Profile) (string, bool) {
-	if len(ps) == 0 {
-		return "No game linked yet. Use `/link` with your friend code first.", false
-	}
-	var lines []string
-	for _, p := range ps {
-		other, version := otherVersionCode(p.ProfileID, p.FriendCode)
-		if p.Game == gameJapanese && other != "" { // the code can be the same in both versions
-			version = "US"
-		}
-		if other == "" {
-			continue
-		}
-		lines = append(lines, fmt.Sprintf("**%s**: friends with the %s game add `%s`", escapeName(p.Name), version, fmtFC(other)))
-	}
-	if len(lines) == 0 {
-		return "The bot has no code for the other version of your game. Ask a mod.", false
-	}
-	return strings.Join(lines, "\n") + "\n-# You must add each other: they run `/crosscode` too and give you their code.", true
-}
-
-// cmdCrossCode answers /crosscode. It refuses while the server relay is off, so cross-region friends are never
-// handed a code that would make their battle connect direct and crash.
-func (b *Bot) cmdCrossCode(i *discordgo.InteractionCreate) {
-	user := i.Member.User.ID
-	b.defer_(i, false)
-	ctx, cancel := b.ctx()
-	defer cancel()
-	on, err := b.api.CrossRegionOn(ctx)
-	if err != nil {
-		b.replyPrivateAfterPublicDefer(i, "The game server didn't answer. Try again in a minute.")
-		return
-	}
-	if !on {
-		b.replyPrivateAfterPublicDefer(i, "Battles between the US and the Japanese game are switched off right now.")
-		return
-	}
-	ps, err := b.api.Profiles(ctx, user)
-	if err != nil {
-		b.replyPrivateAfterPublicDefer(i, "The game server didn't answer. Try again in a minute.")
-		return
-	}
-	text, ok := CrossCodeText(ps)
-	if len(ps) == 0 {
-		text += "\nNot linked? This page makes the code too: <" + strings.TrimSuffix(b.cfg().Restore(), "/restore_fc") + "/crossplay>"
-	}
-	if !ok {
-		b.replyPrivateAfterPublicDefer(i, text)
-		return
-	}
-	b.editReply(i, text)
 }

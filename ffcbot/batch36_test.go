@@ -13,12 +13,12 @@ import (
 func TestBatch36AgreeLabelCheck(t *testing.T) {
 	n := strings.Repeat("N", 40)
 	for _, both := range []bool{false, true} {
-		l := AgreeLabel(sc(99, 98, 97), n, n, n, both)
+		l := AgreeLabel(sc(99, 98, 97), n, n, n, both, false)
 		if !strings.HasPrefix(l, "✓ Agree") || len([]rune(l)) > 80 {
 			t.Fatalf("%d %q", len([]rune(l)), l)
 		}
 	}
-	if l := AgreeLabel(ClaimDNF, "Nate", "Tyra", "Tyra", true); l != "✓ Agree with Tyra: didn't finish" {
+	if l := AgreeLabel(ClaimDNF, "Nate", "Tyra", "Tyra", true, false); l != "✓ Agree with Tyra: didn't finish" {
 		t.Fatal(l)
 	}
 }
@@ -108,7 +108,7 @@ func TestBatch36ResultCard(t *testing.T) {
 	m.Rated, m.TID, m.TRated = false, 3, false
 	m.Report.Outcome, m.Report.FinalBy, m.Report.FinalAt = sc(2, 0, 0), FinalByModded, t0
 	if _, card = BattlePost(m, "Nate", "Tyra"); card.Title != "Tournament" || !strings.Contains(card.Description, "Tournament set: no rating change.") ||
-		!strings.Contains(card.Description, "Select **That's wrong** by") {
+		!strings.Contains(card.Description, "Select **Contest**. It closes") {
 		t.Fatal(card.Title, card.Description)
 	}
 	// Batch 55 (U20): no mentions inside the card (a name that isn't known falls back to the mention).
@@ -173,13 +173,9 @@ func TestBatch36RestoreConfirmExpires(t *testing.T) {
 // Batch 36 (red team): the link steps warn against adding a "friend code" someone else sends (a scammer's /link
 // challenge links the victim's game to the scammer), and stay as long as before (7 lines).
 func TestBatch36LinkStepsScamWarning(t *testing.T) {
-	main := &GuildConfig{GuildID: "m", Main: true, LinksChannel: "L", BattleChannel: "B"}
-	for _, announce := range []bool{true, false} {
-		s := LinkStepsText(main, "Nate", "999100000123", announce)
-		// Batch 53 (wording audit W4): 5 lines; the warning stays.
-		if !strings.Contains(s, "\n-# Never add a link code someone else sends you: it would link your game to them.") ||
-			strings.Count(s, "\n")+1 != 5 || len([]rune(s)) > 600 || !strings.Contains(s, HelpRef(HelpBattles)) || !strings.Contains(s, "Too late? Select **New code**.") {
-			t.Fatalf("%d lines, %d chars:\n%s", strings.Count(s, "\n")+1, len([]rune(s)), s)
-		}
+	s := LinkStepsText("Nate", "999100000123")
+	// Batch 53 (wording audit W4): 5 lines; the warning stays.
+	if !strings.Contains(s, "\n-# Never add a link code from somebody else: it links your game to them.") || strings.Count(s, "\n")+1 != 5 || len([]rune(s)) > 600 {
+		t.Fatalf("%d lines, %d chars:\n%s", strings.Count(s, "\n")+1, len([]rune(s)), s)
 	}
 }

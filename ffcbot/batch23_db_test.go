@@ -298,7 +298,7 @@ func TestBatch23TierImagePostgres(t *testing.T) {
 	// The mod gate: a member is refused in either server; nothing downloaded or stored.
 	for _, gid := range []string{testMain, testOff} {
 		b.onInteraction(b.s, tierImageCmd(gid, member("1"), att("image/png", 100), false))
-		if out := g.out21(); !strings.Contains(out, "Only mods") {
+		if out := g.out21(); !strings.Contains(out, "Only members with the") {
 			t.Fatal(out)
 		}
 	}
@@ -428,7 +428,7 @@ func TestBatch23TierImagePostgres(t *testing.T) {
 	}
 	// Remove: every mod log; /tierlist says there is no image; a second remove says there is none; members can't remove.
 	b.onInteraction(b.s, tierImageCmd(testMain, member("1"), nil, true))
-	if out := g.out21(); !strings.Contains(out, "Only mods") {
+	if out := g.out21(); !strings.Contains(out, "Only members with the") {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, tierImageCmd(testMain, mod, nil, true))

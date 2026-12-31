@@ -24,7 +24,7 @@ const (
 )
 
 var liveBoardOption = &discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionChannel, Name: "leaderboard_live",
-	Description: "A leaderboard message that keeps itself up to date", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}}
+	Description: "Live leaderboard: one post that updates itself", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}}
 
 // liveState: what a server's live message shows and when it was last edited.
 type liveState struct {
@@ -135,19 +135,5 @@ func (b *Bot) setupLiveBoard(g *GuildConfig, ch string) string {
 	}
 	b.setLive(g.GuildID, liveState{})
 	b.liveOneLocked(ctx, *g, true)
-	return ""
-}
-
-// liveSetupLine: the /setup reply line for the live leaderboard.
-func (b *Bot) liveSetupLine(g *GuildConfig) string {
-	store := b.uxKV()
-	if store == nil {
-		return ""
-	}
-	ctx, cancel := b.ctx()
-	defer cancel()
-	if ch, _ := store.Meta(ctx, metaLiveChannel+g.GuildID); ch != "" {
-		return "\nLive leaderboard: <#" + ch + ">"
-	}
 	return ""
 }

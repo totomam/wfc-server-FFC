@@ -28,8 +28,8 @@ import (
 //     wasn't undone already (first press wins in the database), that nothing changed since (else it refuses) and that
 //     it isn't the presser's own match, pair or board entry. The undo is a mod action itself: saved and logged.
 //   - Not undoable here (logged and saved only): unlink (the game server has no re-link for the bot: the player links
-//     again with /link), the account move (its own undo line), adding a missed match, restores (their own undo),
-//     tournaments, tier picture, error texts and setup.
+//     again with /link), the account move (its own **Move it back**), adding a missed match, restores (their own Undo,
+//     x57:ru), tier picture, error texts and setup.
 //
 //	x57:u:<action>           Undo on a mod-log line (any mod)
 //	x57:uy:<action>:<mod>    Yes, undo it (only the mod who asked)
@@ -47,20 +47,20 @@ const (
 	ActDecide       = "decide"          // a score disagreement decided (mod queue / dashboard)
 	ActCancelPair   = "cancel_pair"     // /mod rating cancel-pair
 	ActAllowPair    = "allow_pair"      // /mod rating allow-pair
-	ActRemovePair   = "remove_pair"     // /mod rating remove-pair
+	ActRemovePair   = "remove_pair"     // Remove on the list of pairs
 	ActSamePerson   = "same_person"     // /mod rating same-person
-	ActNotSame      = "not_same_person" // /mod rating not-same-person
+	ActNotSame      = "not_same_person" // Remove on the list of pairs
 	ActBoardRemove  = "board_remove"    // taken off the Looking for a battle board
 	ActTierSet      = "tier_set"        // /mod tier-set
 	ActTierRemove   = "tier_remove"     // /mod tier-remove
 	ActUndo         = "undo"            // an undo of another action
-	ActUnlink       = "unlink"          // /mod unlink-player
-	ActTransfer     = "transfer"        // /mod bot transfer
+	ActUnlink       = "unlink"          // Unlink a game… in the player lookup
+	ActTransfer     = "transfer"        // a move in the player lookup
 	ActEnter        = "enter"           // /mod match enter
 	ActTierImage    = "tier_image"      // /mod tier-image
 	ActErrorEdit    = "error_edit"      // /mod bot error-edit
 	ActSetup        = "setup"           // /mod setup …
-	ActRestore      = "restore"         // restore resolve / dismiss / undo / check
+	ActRestore      = "restore"         // a friend code given back, refused, taken back, a proof asked for
 	ActTournament   = "tournament"      // /mod tournament …
 	undoKeepText    = "Nothing changed."
 	undoExpiredText = "Undo is only possible for 24 hours."
@@ -121,6 +121,10 @@ type ActSnap struct {
 	TConf *TConfSnap   `json:"t_conf,omitempty"`
 	TP    *TPlayerSnap `json:"t_player,omitempty"`
 	TSet  *TSetSnap    `json:"t_set,omitempty"`
+	// Batch 198 (tournament_change.go): a set's result, the seeds, a whole tournament.
+	TRes   *TResSnap   `json:"t_res,omitempty"`
+	TSeeds *TSeedsSnap `json:"t_seeds,omitempty"`
+	TFull  *TFullSnap  `json:"t_full,omitempty"`
 }
 
 // ModAction is one mod_actions row.
@@ -263,9 +267,12 @@ func init() {
 
 // UndoRow: the Undo button under a mod-log line.
 func UndoRow(id int64) []discordgo.MessageComponent {
-	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
-		discordgo.Button{Label: "Undo", Style: discordgo.SecondaryButton, CustomID: fmt.Sprintf("%su:%d", b57Prefix, id)},
-	}}}
+	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{undoButton("Undo", id)}}}
+}
+
+// undoButton: [Undo] for action id: its prompt, privately.
+func undoButton(lbl string, id int64) discordgo.MessageComponent {
+	return discordgo.Button{Label: lbl, Style: discordgo.SecondaryButton, CustomID: fmt.Sprintf("%su:%d", b57Prefix, id)}
 }
 
 // modAct records a mod action (M29) and posts text in the mod log: every server's when all (like modLogAll), else
@@ -276,14 +283,7 @@ func (b *Bot) modAct(ctx context.Context, all bool, act ModAction, text string) 
 	if act.At.IsZero() {
 		act.At = b.now()
 	}
-	var id int64
-	if b.store != nil {
-		var err error
-		if id, err = b.store.AddModAction(ctx, act); err != nil {
-			log.Printf("mod action %s by %s: %v", act.Kind, act.Mod, err)
-			id = 0
-		}
-	}
+	id := b.saveModAct(ctx, act)
 	var comps []discordgo.MessageComponent
 	if id > 0 && Undoable(act.Kind) && act.Before != nil {
 		comps = UndoRow(id)
@@ -298,14 +298,53 @@ func (b *Bot) modAct(ctx context.Context, all bool, act ModAction, text string) 
 	return id
 }
 
+// saveModAct saves act and returns its id (0 without a database or on an error).
+func (b *Bot) saveModAct(ctx context.Context, act ModAction) int64 {
+	if b.store == nil {
+		return 0
+	}
+	id, err := b.store.AddModAction(ctx, act)
+	if err != nil {
+		log.Printf("mod action %s by %s: %v", act.Kind, act.Mod, err)
+		return 0
+	}
+	return id
+}
+
 // ---------------------------------------------------------------- undo
 
-// UndoHint: the last line of a mod's reply to an action that can be undone.
-const UndoHint = "To undo it, select **Undo** under its mod log line (24 hours)."
+// withModUndo: comps with the Undo button of action id for the mod's own answer: in its first row of buttons when that has
+// room, else in a row below (id 0: the action wasn't saved, no button).
+func withModUndo(comps []discordgo.MessageComponent, id int64) []discordgo.MessageComponent {
+	if id <= 0 {
+		return comps
+	}
+	undo := UndoRow(id)
+	if len(comps) > 0 {
+		if row, ok := comps[0].(discordgo.ActionsRow); ok && len(row.Components) < 5 {
+			if _, ok := row.Components[0].(discordgo.Button); ok {
+				row.Components = append(append([]discordgo.MessageComponent{}, row.Components...), undo[0].(discordgo.ActionsRow).Components...)
+				return append([]discordgo.MessageComponent{row}, comps[1:]...)
+			}
+		}
+	}
+	if len(comps) >= 5 {
+		return comps
+	}
+	return append(undo, comps...)
+}
+
+// undoAnswerComps: under an undo's answer: the Mod tools menu when the answer sends the mod there, else nothing.
+func undoAnswerComps(msg string) []discordgo.MessageComponent {
+	if msg == UndoChangedText {
+		return withModMenu(nil, "")
+	}
+	return []discordgo.MessageComponent{}
+}
 
 // Undo refusals.
 const (
-	UndoChangedText = "That changed since, so it can't be undone here. Fix it with the usual command."
+	UndoChangedText = "That changed since, so it can't be undone. Fix it with **Mod tools**."
 	UndoOwnText     = "That's your own match, pair or board entry, so another mod has to undo it."
 	UndoNotFound    = "That action can't be found."
 )
@@ -314,12 +353,15 @@ const (
 func undoMatchState(m *Match, r Report) string {
 	switch r.State {
 	case StateFinal:
+		if r.takenOut() {
+			return "final, doesn't count"
+		}
 		if r.Outcome == ClaimDNF {
 			return "final, didn't finish"
 		}
 		return "final, " + claimText(m, r.Outcome)
 	case StateVoid:
-		return "cancelled"
+		return "doesn't count"
 	case StateDisputed:
 		if r.DisputedBy != "" {
 			return "a mod decides (a player says the score is wrong)"
@@ -349,13 +391,13 @@ func UndoPreviewHead(a ModAction, cur []*Match) string {
 	}
 	switch a.Kind {
 	case ActAllowPair:
-		fmt.Fprintf(&sb, "\n%s and %s are no longer allowed to play rated from one console or home Wi-Fi.", mention(a.A), mention(a.B))
+		fmt.Fprintf(&sb, "\nMatches of %s and %s from one console or home Wi-Fi are no longer rated.", mention(a.A), mention(a.B))
 	case ActRemovePair:
-		fmt.Fprintf(&sb, "\n%s and %s are allowed again to play rated from one console or home Wi-Fi.", mention(a.A), mention(a.B))
+		fmt.Fprintf(&sb, "\nMatches of %s and %s from one console or home Wi-Fi are rated again.", mention(a.A), mention(a.B))
 	case ActSamePerson:
-		fmt.Fprintf(&sb, "\n%s and %s are no longer marked as one player.", mention(a.A), mention(a.B))
+		fmt.Fprintf(&sb, "\n%s and %s are no longer marked as one person.", mention(a.A), mention(a.B))
 	case ActNotSame:
-		fmt.Fprintf(&sb, "\n%s and %s are marked as one player again.", mention(a.A), mention(a.B))
+		fmt.Fprintf(&sb, "\n%s and %s are marked as one person again.", mention(a.A), mention(a.B))
 	case ActBoardRemove:
 		if a.Before != nil && a.Before.Board != nil {
 			fmt.Fprintf(&sb, "\n%s goes back on the Looking for a battle board until %s.", mention(a.A), ts(a.Before.Board.ExpiresAt, "t"))
@@ -386,9 +428,9 @@ func (b *Bot) undoCheck(a ModAction, mod string) string {
 		return "That action can't be undone with a button."
 	case !a.UndoneAt.IsZero():
 		return fmt.Sprintf("Already undone by %s %s.", mention(a.UndoneBy), ts(a.UndoneAt, "R"))
-	case b.now().Sub(a.At) > UndoWindow:
+	case b.now().Sub(a.At) > UndoWindow && !tournamentKind[a.Kind]: // batch 198: a tournament's changes can always be undone
 		return fmt.Sprintf("%s This was %s.", undoExpiredText, ts(a.At, "R"))
-	case PlayedIn(mod, a.A, a.B):
+	case PlayedIn(mod, a.A, a.B) && !tournamentKind[a.Kind]: // batch 198: mods run their own tournaments
 		return UndoOwnText
 	}
 	return ""
@@ -426,8 +468,12 @@ func (b *Bot) onUndo(i *discordgo.InteractionCreate, g *GuildConfig, id int64) {
 		b.editReplyComps(i, UndoNotFound, none)
 		return
 	}
+	if !undoFor(g, i.Member, a) {
+		b.editReplyComps(i, onlyModsText(g), none)
+		return
+	}
 	if msg := b.undoCheck(a, mod); msg != "" {
-		b.editReplyComps(i, msg, none)
+		b.editReplyComps(i, msg, undoneRow(g, a, mod))
 		return
 	}
 	cur, err := b.undoMatches(ctx, a)
@@ -441,7 +487,7 @@ func (b *Bot) onUndo(i *discordgo.InteractionCreate, g *GuildConfig, id int64) {
 			return
 		}
 		if !sameReport(m.Report, a.After.Matches[k].Report) {
-			b.editReplyComps(i, UndoChangedText, none)
+			b.editReplyComps(i, UndoChangedText, undoAnswerComps(UndoChangedText))
 			return
 		}
 	}
@@ -451,7 +497,7 @@ func (b *Bot) onUndo(i *discordgo.InteractionCreate, g *GuildConfig, id int64) {
 		cp := *cur[0]
 		was := a.Before.Matches[0]
 		cp.Report = was.Report
-		if was.Report.State == StateFinal { // as undoDo puts it back (RestoreFrozen)
+		if _, counted := was.Report.Result(); counted { // as undoDo puts it back (RestoreFrozen)
 			cp.Frozen, cp.Rated, cp.Capped, cp.CapKind = was.Frozen, was.Rated, was.Capped, was.CapKind
 		}
 		var changes []RatingChange
@@ -460,11 +506,16 @@ func (b *Bot) onUndo(i *discordgo.InteractionCreate, g *GuildConfig, id int64) {
 				changes = CorrectionEffectRules(finals, &cp, rules)
 			}
 		}
-		text = CorrectionPreviewText(head, changes, cur[0].TID != 0)
+		text = CorrectionPreviewText(head, changes, cur[0].TID != 0, cur[0].A, cur[0].B)
 	} else {
-		text = truncRunes(head+"\nNothing changes until you select **Yes**.", 1900)
+		lines, no := b.undoTournamentLines(ctx, g, a, mod)
+		if no != "" {
+			b.editReplyComps(i, no, undoneRow(g, a, mod))
+			return
+		}
+		text = withLines(head, append(lines, "Nothing changes until you select **Yes**."))
 	}
-	b.editReplyComps(i, text, UndoButtons(id, mod))
+	b.editReplyComps(i, text, undoPrompt(g, a, mod))
 }
 
 // undoDo: Yes on the prompt. Returns the answer for the mod.
@@ -478,7 +529,11 @@ func (b *Bot) undoDo(g *GuildConfig, mod string, id int64) string {
 	if msg := b.undoCheck(a, mod); msg != "" {
 		return msg
 	}
-	won, err := b.store.ClaimUndo(ctx, id, mod, b.now(), b.now().Add(-UndoWindow))
+	since := b.now().Add(-UndoWindow)
+	if tournamentKind[a.Kind] {
+		since = time.Time{}
+	}
+	won, err := b.store.ClaimUndo(ctx, id, mod, b.now(), since)
 	if err != nil {
 		return "Couldn't save that. Try again."
 	}
@@ -491,6 +546,7 @@ func (b *Bot) undoDo(g *GuildConfig, mod string, id int64) string {
 		return ChangedMeanwhileText
 	}
 	var msg string
+	var redo *ModAction // batch 198: the undo of a tournament action can be undone too
 	switch a.Kind {
 	case ActCancel, ActScore, ActDecide, ActCancelPair:
 		msg = b.undoMatchAction(ctx, a, mod)
@@ -500,8 +556,8 @@ func (b *Bot) undoDo(g *GuildConfig, mod string, id int64) string {
 		msg = b.undoBoardRemove(ctx, a)
 	case ActTierSet, ActTierRemove:
 		msg = b.undoTier(ctx, a, mod)
-	case ActTEdit, ActTAdd, ActTRemove, ActTCheckIn, ActTMoreTime: // batch 59: tourn59.go
-		msg = b.undoTournament(ctx, g, a, mod)
+	case ActTEdit, ActTAdd, ActTRemove, ActTCheckIn, ActTMoreTime, ActTResult, ActTSeeds, ActTState: // tournament_change.go
+		msg, redo = b.undoTournament(ctx, g, a, mod)
 	default:
 		msg = "That action can't be undone with a button."
 	}
@@ -512,6 +568,11 @@ func (b *Bot) undoDo(g *GuildConfig, mod string, id int64) string {
 		return msg
 	}
 	line := fmt.Sprintf("%s undid this (in %s): %s", mention(mod), b.serverLabel(g.GuildID), strings.TrimSpace(a.Summary))
+	if redo != nil {
+		redo.Mod, redo.Guild, redo.UndoOf = mod, g.GuildID, a.ID
+		b.modAct(ctx, false, *redo, truncRunes(line, 1900))
+		return "Undone. The mod log says so."
+	}
 	b.modAct(ctx, true, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActUndo, Target: a.Target, A: a.A, B: a.B, UndoOf: a.ID}, truncRunes(line, 1900))
 	return "Undone. The mod log says so."
 }
@@ -557,7 +618,8 @@ func (b *Bot) undoMatchAction(ctx context.Context, a ModAction, mod string) stri
 			}
 			return UndoChangedText
 		}
-		if was := a.Before.Matches[k]; was.Report.State == StateFinal {
+		was := a.Before.Matches[k]
+		if _, counted := was.Report.Result(); counted {
 			if err := b.store.RestoreFrozen(ctx, m.ID, was.Frozen, was.Rated, was.Capped, was.CapKind); err != nil {
 				log.Printf("undo %d: match %d frozen status: %v", a.ID, m.ID, err)
 			}
@@ -707,6 +769,9 @@ func (b *Bot) undoTier(ctx context.Context, a ModAction, mod string) string {
 		return ""
 	}
 	v := *a.Before.Tier
+	if v.Tier == nigoTier { // an edit from before batch 198
+		v.Tier = "S+"
+	}
 	v.UpdatedBy, v.UpdatedAt = mod, b.now()
 	if _, err := b.store.SetVivoTier(ctx, v); err != nil {
 		return "Couldn't save that. Try again."
@@ -719,7 +784,9 @@ func (b *Bot) onB57Component(i *discordgo.InteractionCreate, g *GuildConfig, id 
 	rest := strings.TrimPrefix(id, b57Prefix)
 	parts := strings.Split(rest, ":")
 	user := i.Member.User.ID
-	if !CanModerate(g, i.Member) { // every batch 57 tool is for mods; checked again on each press
+	undo := parts[0] == "u" || parts[0] == "uy" || parts[0] == "uk" // also for who runs tournaments without the mod role: undoFor
+	undo = undo || rest == "go:tournament"
+	if !CanModerate(g, i.Member) && !(undo && CanRunTournament(g, i.Member)) { // every batch 57 tool is for mods; checked again on each press
 		b.replyEphemeral(i, onlyModsText(g))
 		return
 	}
@@ -733,16 +800,17 @@ func (b *Bot) onB57Component(i *discordgo.InteractionCreate, g *GuildConfig, id 
 		}
 		return n
 	}
-	// want: the number of parts; the last one is the mod who asked (except on public posts: u, mt).
-	want := map[string]int{"u": 2, "uy": 3, "uk": 2, "mt": 1, "lu": 2, "lf": 2, "lm": 2, "lk": 3, "mv": 3, "ms": 3, "gu": 3,
-		"pl": 4, "pr": 5, "br": 3, "mf": 2, "mc": 2, "hp": 2, "hu": 3, "hc": 4}
+	// want: the number of parts; the last one is the mod who asked (except those any mod may use, below).
+	want := map[string]int{"u": 2, "uy": 3, "uk": 2, "mt": 1, "go": 2, "lu": 2, "lf": 2, "lm": 2, "lk": 3, "mv": 3, "ms": 3, "mi": 3, "mn": 3, "gu": 3,
+		"pl": 4, "pr": 5, "br": 3, "mf": 2, "mc": 2, "hp": 2, "hu": 3, "hc": 4,
+		"mp": 3, "pk": 2, "pa": 4, "ps": 4, "ma": 2, "mw": 4, "mb": 3, "to": 2, "ru": 2, "rp": 2, "rq": 3, "rw": 4, "rc": 5} // modtools198.go
 	n, ok := want[parts[0]]
 	if !ok || len(parts) != n {
 		b.replyEphemeral(i, StaleButtonText)
 		return
 	}
 	switch parts[0] {
-	case "u", "mt", "hp": // on a public post (Undo, Mod tools) or the How to mod answer: any mod
+	case "u", "mt", "go", "hp", "mb", "ru", "rp": // on a public post (Undo, Mod tools) or a shared page: any mod
 	default:
 		if parts[len(parts)-1] != user {
 			b.replyEphemeral(i, NotYourButtonText)
@@ -764,7 +832,19 @@ func (b *Bot) onB57Component(i *discordgo.InteractionCreate, g *GuildConfig, id 
 			return
 		}
 		b.updateComponentMessage(i, "Undoing…", nil) // the buttons go at once
-		b.editComponentMessage(i, b.undoDo(g, user, num(1)), nil)
+		ctx, cancel := b.ctx()
+		a, ok, err := b.store.ModActionByID(ctx, num(1))
+		cancel()
+		if err == nil && ok && !undoFor(g, i.Member, a) {
+			b.editComponentMessage(i, onlyModsText(g), nil)
+			return
+		}
+		msg := b.undoDo(g, user, num(1))
+		comps := undoneRow(g, a, user)
+		if len(comps) == 0 {
+			comps = undoAnswerComps(msg)
+		}
+		b.editComponentMessage(i, msg, comps)
 	default:
 		b.onModTools(i, g, parts)
 	}

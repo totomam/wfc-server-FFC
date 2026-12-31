@@ -219,7 +219,7 @@ func TestReportDisputeAndMod(t *testing.T) {
 	if r3.State != StateDisputed || !r3.DisputedAt.Equal(t0.Add(ReportWindow)) {
 		t.Fatalf("%+v", r3)
 	}
-	if !r3.ModResolve(StateVoid, "7", t0) || r3.State != StateVoid {
+	if !r3.ModResolve(StateVoid, "7", t0) || r3.State != StateFinal || r3.Outcome != ClaimDNF || !r3.takenOut() {
 		t.Fatalf("%+v", r3)
 	}
 }
@@ -236,27 +236,26 @@ func TestReportExpiry(t *testing.T) {
 	if r.Answer(ClaimA, sc(1, 0, 0), t0.Add(ReportWindow+time.Minute)) {
 		t.Fatal("answer after expiry")
 	}
-	if r.Void("1", t0) {
-		t.Fatal("expired match voided")
-	}
 	sk := &Report{EndedAt: t0, State: StateSkipped}
-	if sk.Open() || sk.Answer(ClaimA, sc(1, 0, 0), t0) || sk.Tick(t0.Add(ReportWindowLong)) || sk.Void("1", t0) {
+	if sk.Open() || sk.Answer(ClaimA, sc(1, 0, 0), t0) || sk.Tick(t0.Add(ReportWindowLong)) || sk.SetScore(ClaimDNF, "1", t0) {
 		t.Fatalf("skipped session changed: %+v", sk)
 	}
 }
 
-func TestReportVoidWindow(t *testing.T) {
+// It doesn't count: at any age, keeps the match's date, and a score can follow.
+func TestReportTakenOut(t *testing.T) {
 	r := newReport()
 	r.Answer(ClaimA, sc(1, 0, 0), t0)
 	r.Answer(ClaimB, sc(1, 0, 0), t0)
-	if r.Void("1", r.FinalAt.Add(VoidWindow+time.Second)) {
-		t.Fatal("voided after the window")
-	}
-	if !r.Void("1", r.FinalAt.Add(VoidWindow)) || r.State != StateVoid || r.VoidedBy != "1" {
+	at := r.FinalAt
+	if !r.SetScore(ClaimDNF, "1", at.Add(100*24*time.Hour)) || r.State != StateFinal || !r.takenOut() || !r.FinalAt.Equal(at) || r.FinalBy != "mod:1" {
 		t.Fatalf("%+v", r)
 	}
-	if r.Void("1", t0) {
-		t.Fatal("voided twice")
+	if !r.SetScore(sc(0, 1, 0), "1", at.Add(101*24*time.Hour)) || r.takenOut() {
+		t.Fatalf("%+v", r)
+	}
+	if (Report{State: StateFinal, Outcome: ClaimDNF, FinalBy: "players"}).takenOut() {
+		t.Fatal("it broke off")
 	}
 }
 
@@ -603,7 +602,7 @@ func TestRender(t *testing.T) {
 		t.Fatal(s)
 	}
 	mt.Report = Report{State: StateWaiting, ClaimB: sc(0, 2, 0), FirstAt: t0}
-	if s := BattleText(mt); !strings.Contains(s, "<@222> reported <@111> 0–2 <@222>") || !strings.Contains(s, "<@111>: select ✓ **Agree**") {
+	if s := BattleText(mt); !strings.Contains(s, "<@222> says <@111> 0–2 <@222>") || !strings.Contains(s, "<@111>: select ✓ **Agree**") {
 		t.Fatal(s)
 	}
 	mt.Report = Report{State: StateSkipped}
@@ -626,7 +625,7 @@ func TestRender(t *testing.T) {
 	r := mb[0].(discordgo.ActionsRow)
 	// Batch 53 (wording audit M25): both names in the score, so B's claim never reads as a win.
 	if l := r.Components[0].(discordgo.Button).Label; len(mb) != 1 || len([]rune(l)) > 80 || !strings.HasSuffix(l, "'s score is right: nnnnnnnnnnnnnnn… 3–1 Bo") ||
-		r.Components[1].(discordgo.Button).Label != "Bo's score is right: nnnnnnnnnnnnnnn… 2–3 Bo, 1 draw" || r.Components[2].(discordgo.Button).Label != "Cancel the match" {
+		r.Components[1].(discordgo.Button).Label != "Bo's score is right: nnnnnnnnnnnnnnn… 2–3 Bo, 1 draw" || r.Components[2].(discordgo.Button).Label != "It doesn't count" {
 		t.Fatal(mb)
 	}
 }

@@ -200,9 +200,7 @@ func TestCreateChannelsMainPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, goID := preview18(t, b, fg, testMain, admin("9"))
-	for _, want := range []string{"#start-here: Get-started panel with the live status", "#mod: notes for mods, mod dashboard",
-		"link announcements: uses the existing <#battles>", "tournaments and set threads: uses the existing <#battles>", "a new category", "<@&mods>",
-		"battle reports <#battles>", "mod log <#modlog>", "<#oldlfb>"} {
+	for _, want := range []string{"#start-here: how to join", "#mod: notes for mods, Mod dashboard", "<#battles> as it is, now also: link posts, Monday leaderboard, tournaments\n"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("%q missing: %s", want, out)
 		}
@@ -220,7 +218,7 @@ func TestCreateChannelsMainPostgres(t *testing.T) {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, button(testMain, member("9"), goID))
-	if out := sentText(fg.take()); !strings.Contains(out, "Only mods") { // batch 54: a player (every mod may)
+	if out := sentText(fg.take()); !strings.Contains(out, "Only members with the") { // batch 54: a player (every mod may)
 		t.Fatal(out)
 	}
 	if len(fg.made()) != 0 {
@@ -269,7 +267,7 @@ func TestCreateChannelsMainPostgres(t *testing.T) {
 	waitMeta18(t, s, "dashboard_msg:"+testMain)
 	logs := 0
 	for _, c := range callsTo(calls, "POST", "/channels/modlog/messages") {
-		if strings.Contains(c.Body, "create_channels") {
+		if strings.Contains(c.Body, "create-channels") {
 			logs++
 		}
 	}
@@ -284,7 +282,7 @@ func TestCreateChannelsMainPostgres(t *testing.T) {
 		}
 	}
 	final := sentText(callsTo(calls, "PATCH", "/webhooks/app/tok2/messages/@original"))
-	if !strings.Contains(final, "Created 2 channels") || !strings.Contains(final, "FFC BOT settings for this server") ||
+	if !strings.Contains(final, "**Done.** Players start in ") || !strings.Contains(final, " Mods look in ") || strings.Contains(final, "settings for this server") ||
 		!strings.Contains(final, `"components":[]`) {
 		t.Fatal(final)
 	}
@@ -304,7 +302,7 @@ func TestCreateChannelsOffshootPostgres(t *testing.T) {
 	fg.perms = allCreatePerms &^ (discordgo.PermissionMentionEveryone | discordgo.PermissionManageMessages)
 	ownMain(t, b, "9") // batch 43: setup is /admin's: the owner, from the other server
 	out, goID := preview18(t, b, fg, testOff, admin("9"))
-	if !strings.Contains(out, "the existing category") || !strings.Contains(out, "#battles: battle reports, link announcements") ||
+	if !strings.Contains(out, "#battles: matches, leaderboard") ||
 		!strings.Contains(out, "#start-here") || strings.Contains(out, "Manage Messages") || strings.Contains(out, "Battle pings") {
 		t.Fatal(out)
 	}
@@ -339,7 +337,7 @@ func TestCreateChannelsOffshootPostgres(t *testing.T) {
 		}
 	}
 	waitMeta18(t, s, "dashboard_msg:"+testOff)
-	if !strings.Contains(sentText(calls), "ran /mod setup create_channels") { // batch 54: a mod-log line (batch 43: the journal)
+	if !strings.Contains(sentText(calls), "ran /mod setup create-channels") { // batch 54: a mod-log line (batch 43: the journal)
 		t.Fatal(sentText(calls))
 	}
 }
@@ -398,7 +396,7 @@ func TestCreateChannelsPartialFailurePostgres(t *testing.T) {
 		t.Fatal(names)
 	}
 	final := sentText(callsTo(calls, "PATCH", "/webhooks/app/tok2/messages/@original"))
-	for _, want := range []string{"Created 1 channel", "Not created", "Missing Permissions", "#mod (notes for mods, mod dashboard)"} {
+	for _, want := range []string{"Created 1 channel", "Not created", "Missing Permissions", "#mod (notes for mods, Mod dashboard)", "x57:go:create"} {
 		if !strings.Contains(final, want) {
 			t.Fatalf("%q missing: %s", want, final)
 		}
@@ -419,7 +417,7 @@ func TestCreateChannelsPartialFailurePostgres(t *testing.T) {
 	delete(fg.fail, "mod")
 	fg.channels = fmt.Sprintf(`[{"id":"%s","name":"FFC BOT","type":4},{"id":"battles","type":0},{"id":"modlog","type":0}]`, fg.byName("FFC BOT").ID)
 	out, goID := preview18(t, b, fg, testMain, admin("9"))
-	if strings.Contains(out, "• #start-here") || !strings.Contains(out, "• #mod:") || !strings.Contains(out, "the existing category") {
+	if strings.Contains(out, "• #start-here") || !strings.Contains(out, "• #mod:") {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, button(testMain, admin("9"), goID))

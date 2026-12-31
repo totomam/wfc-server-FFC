@@ -57,7 +57,7 @@ func TestAlreadyDecidedAndQueuePost(t *testing.T) {
 	}
 	v := &Match{ID: 10, A: "1", B: "2"}
 	v.Report = Report{State: StateVoid, VoidedBy: "88"}
-	if s := AlreadyDecidedText(v, "another server"); !strings.Contains(s, "<@88> in another server") || !strings.Contains(s, "cancelled") {
+	if s := AlreadyDecidedText(v, "another server"); !strings.Contains(s, "<@88> in another server") || !strings.Contains(s, "doesn't count") {
 		t.Fatal(s)
 	}
 	if s := AlreadyDecidedText(&Match{ID: 11, Report: Report{State: StateFinal, FinalBy: "players"}}, "x"); strings.Contains(s, "Already decided by") {

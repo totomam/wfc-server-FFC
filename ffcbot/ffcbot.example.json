@@ -7,7 +7,7 @@
   "owner_contact_name": "@totomam",
   "announce_links": true,
   "rating_modes": true,
-  "server_finals": "auto",
+  "server_finals": "on",
   "replay_videos": false,
   "weekly_post": {"enabled": true, "weekday": "Monday", "hour": 13, "zone": "America/New_York"},
   "rating_day": {"zone": "America/New_York", "reset_hour": 6},
@@ -23,7 +23,7 @@
   "tournament_role": "In tournament",
   "tournament_threads": true,
   "tournament_events": true,
-  "tier_labels": ["Nigo", "S+", "S", "A", "B", "C", "D", "D*", "E", "F"],
+  "tier_labels": ["S+", "S", "A", "B", "C", "D", "D*", "E", "F"],
   "guilds": [
     {
       "guild_id": "100000000000000101",

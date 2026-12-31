@@ -21,7 +21,7 @@ func TestBatch27DNSSections(t *testing.T) {
 	main := DNSText("66.42.113.101")
 	if !strings.HasPrefix(main, "Needs: Multiplayer unlocked in story. DS and DS Lite need open or WEP Wi-Fi. DSi and 3DS can use normal WPA/WPA2 Wi-Fi. melonDS uses your computer's own connection.\n") ||
 		!strings.Contains(main, "DNS: `066.042.113.101` for Primary and Secondary DNS, with Auto-obtain DNS: No.") ||
-		!strings.Contains(main, "Select your system") || !strings.Contains(main, "Bonus Data: The original gifts are back.") {
+		!strings.Contains(main, "Select your system") || strings.Contains(main, "Bonus Data") {
 		t.Fatal(main)
 	}
 	want := map[string][]string{
@@ -31,14 +31,14 @@ func TestBatch27DNSSections(t *testing.T) {
 		"dsi": {"**DSi**", "Use the console's System Settings, not the game's:",
 			"1. System Settings > Internet > Connection Settings > Advanced Setup > Connection 4, 5 or 6 (1-3 only work with open or WEP)", "2. Set up your network", "Auto-obtain DNS: No"},
 		"3ds": {"**3DS / 2DS**", "Use the console's System Settings, not the game's:",
-			"1. System Settings > Internet Settings > Connection Settings (the big button, NOT Nintendo DS Connections) > Connection 1", "2. Set up your network", "4. Save > Test Connection"},
+			"1. System Settings > Internet Settings > Connection Settings (the big button, NOT Nintendo DS Connections) > Connection 1", "2. Set up your network", "4. Save > Test Connection", "set Auto-obtain DNS back to Yes"},
 		"melonds": {"**Emulator: melonDS**", "> Search for an Access Point > melonAP", "Primary and Secondary DNS: `066.042.113.101`"},
 		"restore": {"Don't erase anything. You keep your old friend code.", "1. Connect once. You'll get error 60000, that's expected.",
 			"2. Within 24 hours, and before battling anyone, put your friend code and in-game name here: https://r.example/fc", "3. Connect again",
 			"If the page says it didn't work, message @totomam"},
 		"errors": {"20100 / 20110: DNS wrong or still on auto. Recheck the DNS.", "23502: Usually DNS too. Recheck it first.",
 			"52xxx, 53xxx, 003-xxxx (3DS): Recheck the DNS first.", "50xxx, 51xxx: Wi-Fi/router problem.",
-			"Other codes starting with 23: Verify you have read the directions carefully, then message @totomam directly"},
+			"Other codes starting with 23: Wait a few minutes and try again. Still there? Message @totomam with the code.", "54xxx: the console lost its Wi-Fi."},
 	}
 	for _, sec := range dnsSections {
 		s := DNSSection(sec.Value, DNSPadded("66.42.113.101"), "https://r.example/fc", DefaultOwnerContactName)
@@ -53,7 +53,7 @@ func TestBatch27DNSSections(t *testing.T) {
 				t.Errorf("%s says %q", sec.Value, bad)
 			}
 		}
-		if n := strings.Count(s, "\n") + 1; n > 8 || utf8.RuneCountInString(s) > 700 {
+		if n := strings.Count(s, "\n") + 1; n > 9 || utf8.RuneCountInString(s) > 700 {
 			t.Errorf("%s: %d lines, %d characters", sec.Value, n, utf8.RuneCountInString(s))
 		}
 	}
@@ -122,7 +122,7 @@ func TestBatch27OwnerNotMod(t *testing.T) {
 	s := texts["60000"]
 	for _, w := range []string{"1. Connect once.", "2. Within 24 hours, and before battling anyone,", DefaultRestoreURL, "3. Connect again",
 		"If the page says it didn't work, message @totomam.",
-		"No old friend code, or more than 24 hours passed? Message @totomam: they can move your old friend code for you, or set you up with a new profile."} {
+		"No old friend code, or more than 24 hours passed? Message @totomam: they can move your old friend code for you, or give you a new friend code."} {
 		if !strings.Contains(s, w) {
 			t.Fatal(w, s)
 		}
@@ -182,7 +182,7 @@ func TestBatch27Commands(t *testing.T) {
 	}
 	// /help "DNS and Wi-Fi": the same text and the same select.
 	b.onInteraction(b.s, button(testMain, member("1"), "ux:ht:"+HelpDNS))
-	if out := sentText(fd.take()); !strings.Contains(out, "Bonus Data: The original gifts are back.") || !strings.Contains(out, `"custom_id":"dns:sys"`) ||
+	if out := sentText(fd.take()); !strings.Contains(out, `"custom_id":"dns:sys"`) ||
 		!strings.Contains(out, "066.042.113.101") {
 		t.Fatal(out)
 	}

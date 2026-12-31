@@ -35,7 +35,7 @@ var numberRE = regexp.MustCompile(`\b[0-9]{6}[ -][0-9]{6}\b|\b003-[0-9]{4}\b|[0-
 func FindErrorCodes(text string, known func(code string) bool, max int) []string {
 	var out []string
 	seen := map[string]bool{}
-	for _, c := range numberRE.FindAllString(text, -1) {
+	for _, c := range numberRE.FindAllString(plainDigits(text), -1) {
 		if len(c) < 5 || len(c) > 6 && !(len(c) == 8 && c[3] == '-') || seen[c] || !known(c) {
 			continue
 		}
@@ -52,7 +52,7 @@ func FindErrorCodes(text string, known func(code string) bool, max int) []string
 func ExplainText(text string, explain func(code string) string, known func(code string) bool) string {
 	codes := FindErrorCodes(text, known, explainMaxCodes)
 	if len(codes) == 0 {
-		return "No error code found in that message."
+		return "No error code in that message. The bot can't read pictures: select **I have an error code**."
 	}
 	var parts []string
 	for _, c := range codes {
@@ -92,9 +92,18 @@ func (b *Bot) onContextMenu(i *discordgo.InteractionCreate, g *GuildConfig) bool
 		}
 		cfg := b.cfg()
 		table := b.errorTable() // the mods' copy (errorcodes_db.go)
-		b.replyEphemeral(i, ExplainText(content,
-			func(c string) string { return ErrorTextFor(cfg, table, c) },
-			func(c string) bool { _, _, ok := LookupErrorIn(table, c); return ok }))
+		known := func(c string) bool { _, _, ok := LookupErrorIn(table, c); return ok }
+		codes := FindErrorCodes(content, known, explainMaxCodes)
+		var comps []discordgo.MessageComponent
+		if len(codes) == 0 {
+			comps = buttonRow(errorCodeButton())
+		}
+		for _, c := range codes {
+			if comps == nil {
+				comps = errorHelpButtons(table, c)
+			}
+		}
+		b.replyEphemeralComps(i, ExplainText(content, func(c string) string { return ErrorTextFor(cfg, table, c) }, known), comps)
 		return true
 	}
 	return false

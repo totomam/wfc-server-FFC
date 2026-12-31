@@ -44,8 +44,8 @@ type TEvent struct {
 
 // EventStart: when tournament t starts for the event (zero = unknown).
 func EventStart(t *Tournament, e TEvent) time.Time {
-	if !e.StartsAt.IsZero() {
-		return e.StartsAt
+	if _, start, _ := confOf(t, e.StartsAt).schedule(); !start.IsZero() {
+		return start
 	}
 	return t.SignupDeadline
 }
@@ -69,11 +69,11 @@ func EventStatusFor(state string, cur discordgo.GuildScheduledEventStatus) disco
 
 // EventDescription: the event's text (plain: event descriptions show markdown poorly).
 func EventDescription(t *Tournament, ms []*TMatch, channel string) string {
-	lines := []string{fmt.Sprintf("FFC tournament · %s · best of %d · tournament matches don't change ratings.", FormatLabel(t.Format), t.BestOf)}
+	lines := []string{fmt.Sprintf("FFC tournament · %s · %s · tournament matches don't change ratings.", FormatLabel(t.Format), bestOfText(t.Format, t.BestOf, t.Rules))}
 	if t.TierLimit != "" { // batch 177
 		lines = append(lines, "T"+tierLimitText(t.TierLimit)[1:]+" (a vivosaur's tier: /vivo).")
 	}
-	if t.State == TStateSignup && !t.SignupsOver {
+	if t.State == TStateSignup && !t.SignupsOver && !t.SignupsFull {
 		where := "the tournament channel"
 		if channel != "" {
 			where = "<#" + channel + ">"
@@ -211,7 +211,7 @@ func (b *Bot) eventLine(ctx context.Context, t *Tournament) string {
 	case e.Gone:
 		return "\nNo Discord event: Discord refused it. Check that the bot has **Create Events** here."
 	case EventStart(t, e).IsZero():
-		return "\nNo Discord event: give `starts_at` (or a sign-up deadline) to get one."
+		return "\n-# Want a Discord event? Set a start time with **Edit**."
 	}
 	return "\nNo Discord event: the start is too close."
 }

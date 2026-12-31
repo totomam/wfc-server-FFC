@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"wwfc/battlebot"
@@ -52,8 +51,11 @@ var (
 	videoStore    = replayvideo.Videos
 	videoGate     replayvideo.Gate
 	videoPace     replayvideo.Pace
-	videoVerifier = sync.OnceValue(func() *replayvideo.Verifier { return replayvideo.NewVerifier(time.Now) })
-	videoStop     chan struct{}
+	videoVerifier = func() func() *replayvideo.Verifier { // made when the server starts, not at the first request: that one is from before it
+		v := replayvideo.NewVerifier(time.Now)
+		return func() *replayvideo.Verifier { return v }
+	}()
+	videoStop chan struct{}
 	// A test replaces them.
 	videoRecords = func() string { return relay.RecordDir }
 	videoIsBot   = battlebot.ValidBotPID

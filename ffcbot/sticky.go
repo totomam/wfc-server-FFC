@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -43,7 +44,8 @@ type stickyState struct {
 	mu      sync.Mutex
 	dirty   map[string]time.Time // channel -> time of the last bot post there
 	started bool                 // the start-up check ran
-	runMu   sync.Mutex           // one stickyLoop at a time
+
+	runMu sync.Mutex // one stickyLoop at a time
 	// chans (batch 52, bot audit UX-14): the channels that hold a sticky message, read at chansAt (wall clock);
 	// nil = read them again. Was: about 6 meta reads per server on every bot post.
 	chans   map[string]bool
@@ -169,6 +171,9 @@ func (b *Bot) stickyStartup() {
 		if r.msgID != "" {
 			b.stickyMark(r.channel, time.Time{}) // due now (the stickyEvery limit still applies)
 		}
+		if r.dash {
+			b.sweepAtStart(r.guildID)
+		}
 	}
 }
 
@@ -234,11 +239,16 @@ func (b *Bot) stickyMove(ctx context.Context, ch string, now time.Time) {
 	c, err := b.s.Channel(ch)
 	if err != nil {
 		log.Printf("sticky: channel %s: %v (checked again at the next post or start)", ch, err)
+		if slices.ContainsFunc(refs, func(r stickyRef) bool { return r.dash }) {
+			b.stickyMark(ch, now.Add(dashRetry))
+		}
 		return
 	}
-	for _, r := range refs {
-		if c.LastMessageID == r.msgID {
-			return // already at the bottom
+	if slices.ContainsFunc(refs, func(r stickyRef) bool { return c.LastMessageID == r.msgID }) { // already at the bottom
+		// Batch 198: a mod dashboard with news is posted again all the same: an edit doesn't make the channel unread, a post does.
+		refs = slices.DeleteFunc(refs, func(r stickyRef) bool { return !r.dash || !b.dashDue(ctx, r) })
+		if len(refs) == 0 {
+			return
 		}
 	}
 	if kv := b.uxKV(); kv != nil {
@@ -246,7 +256,7 @@ func (b *Bot) stickyMove(ctx context.Context, ch string, now time.Time) {
 	}
 	for _, r := range refs {
 		if r.dash {
-			b.moveDashboard(ctx, r)
+			b.moveDashboard(r)
 		} else if r.board {
 			b.moveBoard(ctx, r)
 		} else {
@@ -347,10 +357,17 @@ func (b *Bot) moveBoard(ctx context.Context, r stickyRef) {
 
 // moveDashboard: a fresh dashboard (the current state) at the bottom of #mod, its id stored (later edits go there),
 // then the old one deleted (batch 29). Never pings.
-func (b *Bot) moveDashboard(ctx context.Context, r stickyRef) {
+func (b *Bot) moveDashboard(r stickyRef) {
 	b.dash.run.Lock()
 	defer b.dash.run.Unlock()
-	if cur, _ := b.store.Meta(ctx, "dashboard_msg:"+r.guildID); cur != r.msgID {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second) // after the lock: a refresh can hold it for long
+	defer cancel()
+	cur, err := b.store.Meta(ctx, "dashboard_msg:"+r.guildID)
+	if err != nil {
+		b.stickyMark(r.channel, b.now().Add(dashRetry))
+		return
+	}
+	if cur != r.msgID {
 		return
 	}
 	g := b.guild(r.guildID)
@@ -363,17 +380,22 @@ func (b *Bot) moveDashboard(ctx context.Context, r stickyRef) {
 	msg, err := b.s.ChannelMessageSendComplex(r.channel, silent(&discordgo.MessageSend{Content: text, Components: comps, AllowedMentions: noMentions()}))
 	if err != nil {
 		log.Printf("sticky: dashboard post in %s: %v", r.guildID, err)
+		b.forgetGoneChannel(ctx, "dashboard_channel:"+r.guildID, err)
+		b.stickyMark(r.channel, b.now().Add(dashRetry))
 		return
 	}
 	if err := b.store.SetMeta(ctx, "dashboard_msg:"+r.guildID, msg.ID); err != nil {
 		log.Printf("sticky: dashboard id in %s: %v (keeping the old one)", r.guildID, err)
 		_ = b.s.ChannelMessageDelete(r.channel, msg.ID)
+		b.stickyMark(r.channel, b.now().Add(dashRetry))
 		return
 	}
+	b.dashNews(ctx, r.guildID, r.channel, d, true)
 	b.dash.mu.Lock()
 	if b.dash.hash != nil {
 		delete(b.dash.hash, r.guildID) // the next refresh compares against the new message
 	}
 	b.dash.mu.Unlock()
 	b.stickyDelete(ctx, r.channel, r.msgID)
+	b.sweepDashboards(r.channel, msg.ID)
 }

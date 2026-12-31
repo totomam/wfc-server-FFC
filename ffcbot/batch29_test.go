@@ -31,13 +31,11 @@ func TestBatch29UnwrapModGroups(t *testing.T) {
 		{discordgo.ApplicationCommandInteractionData{Name: "mod", Options: []*discordgo.ApplicationCommandInteractionDataOption{
 			groupOpt("restore", subOpt("list"))}}, "restore", "list"},
 		{discordgo.ApplicationCommandInteractionData{Name: "mod", Options: []*discordgo.ApplicationCommandInteractionDataOption{
-			groupOpt("tournament", subOpt("cancel"))}}, "tournament-admin", "cancel"},
+			groupOpt("tournament", subOpt("manage"))}}, "tournament-admin", "manage"},
 		{discordgo.ApplicationCommandInteractionData{Name: "mod", Options: []*discordgo.ApplicationCommandInteractionDataOption{
 			groupOpt("setup", subOpt("channels", chanOpt("links_channel", "L")))}}, "setup", "links_channel"},
 		{discordgo.ApplicationCommandInteractionData{Name: "mod", Options: []*discordgo.ApplicationCommandInteractionDataOption{
-			groupOpt("setup", subOpt("create_channels"))}}, "setup", "create_channels"},
-		{discordgo.ApplicationCommandInteractionData{Name: "mod", Options: []*discordgo.ApplicationCommandInteractionDataOption{
-			groupOpt("setup", subOpt("consolidate"))}}, "setup", "consolidate"},
+			groupOpt("setup", subOpt("create-channels"))}}, "setup", "create_channels"},
 	} {
 		d, ok := unwrapModGroup(c.in)
 		if !ok || d.Name != c.name || len(d.Options) == 0 || d.Options[0].Name != c.firstOpt {
@@ -60,27 +58,31 @@ func TestBatch29ModGroupRouting(t *testing.T) {
 		slash(testMain, member("1"), "mod", groupOpt("restore", subOpt("list"))),
 	} {
 		b.onInteraction(b.s, i)
-		if c := fd.take(); len(c) != 1 || !strings.Contains(c[0].Body, `"flags":64`) || !strings.Contains(c[0].Body, "Only mods") {
+		if c := fd.take(); len(c) != 1 || !strings.Contains(c[0].Body, `"flags":64`) || !strings.Contains(c[0].Body, "Only members with the") {
 			t.Fatal(sentText(c))
 		}
 	}
 	b.onInteraction(b.s, slash(testOff, member("1"), "mod", groupOpt("tournament", subOpt("cancel"))))
-	if c := fd.take(); len(c) != 1 || !strings.Contains(c[0].Body, "Only this server's mods") {
+	if c := fd.take(); len(c) != 1 || !strings.Contains(c[0].Body, "Only members with the") {
 		t.Fatal(sentText(c))
 	}
 	// Batch 54: setup is /mod's again (every mod; a player is refused); the old /admin setup says where it moved.
-	for _, sub := range []string{"channels", "create_channels", "consolidate"} {
+	for _, sub := range []string{"channels", "create-channels", "create_channels", "turn-off"} {
 		b.onInteraction(b.s, slash(testMain, member("1"), "mod", groupOpt("setup", subOpt(sub))))
-		if c := fd.take(); len(c) != 1 || !strings.Contains(c[0].Body, "Only mods") || !strings.Contains(c[0].Body, `"flags":64`) {
+		if c := fd.take(); len(c) != 1 || !strings.Contains(c[0].Body, "Only members with the") || !strings.Contains(c[0].Body, `"flags":64`) {
 			t.Fatal(sub, sentText(c))
 		}
 		b.onInteraction(b.s, slash(testMain, member(testMod, testModRole), "admin", groupOpt("setup", subOpt(sub))))
-		if c := fd.take(); len(c) != 1 || !strings.Contains(c[0].Body, "This moved to `/mod setup "+sub+"`.") || !strings.Contains(c[0].Body, `"flags":64`) {
+		if sub == "turn-off" { // never was there
+			fd.take()
+			continue
+		}
+		if c := fd.take(); len(c) != 1 || !strings.Contains(c[0].Body, "This moved to `/mod setup "+strings.ReplaceAll(sub, "_", "-")+"`.") || !strings.Contains(c[0].Body, `"flags":64`) {
 			t.Fatal(sub, sentText(c))
 		}
 	}
-	// The pickers see the old shape: /mod restore resolve ref autocomplete is the restore picker (mods only).
-	ac := slash(testMain, member("1"), "mod", groupOpt("restore", subOpt("resolve", focused(strOpt("ref", "R-")))))
+	// The pickers see the old shape: /mod restore check request autocomplete is the restore picker (mods only).
+	ac := slash(testMain, member("1"), "mod", groupOpt("restore", subOpt("check", focused(strOpt("request", "R-")))))
 	ac.Type = discordgo.InteractionApplicationCommandAutocomplete
 	b.onInteraction(b.s, ac)
 	if cs := choicesOf(t, fd.take()); len(cs) != 0 {
@@ -91,21 +93,21 @@ func TestBatch29ModGroupRouting(t *testing.T) {
 	}
 }
 
-// /help error:<code> is /error (public, no pings, its own cooldown); /help connection is the /dns content with the
-// system select; /settings unlink and forget_me; /profile versus is the head-to-head.
+// /help error:<code> is /error (private since batch 198); /help connection is the /dns content with the
+// system select; /profile versus is the head-to-head.
 func TestBatch29PlayerCommands(t *testing.T) {
 	b, fd, _ := b17Bot(t)
 	b.onInteraction(b.s, slash(testMain, member("1"), "help", strOpt("error", "60000")))
-	if s := publicAnswer(t, fd.take()); !strings.Contains(s, "Error 60000") || !strings.Contains(s, "message @totomam") {
-		t.Fatal(s)
+	if out := sentText(fd.take()); !strings.Contains(out, "Error 60000") || !strings.Contains(out, "message @totomam") || !strings.Contains(out, `"flags":64`) {
+		t.Fatal(out)
 	}
 	b.onInteraction(b.s, slash(testMain, member("1"), "help", strOpt("error", "20110")))
-	if out := sentText(fd.take()); !strings.Contains(out, "You just used /help error") || !strings.Contains(out, `"flags":64`) {
+	if out := sentText(fd.take()); !strings.Contains(out, "Error 20110") || !strings.Contains(out, `"flags":64`) {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, slash(testMain, member("2"), "help", strOpt("topic", HelpConnection)))
 	out := sentText(fd.take())
-	for _, w := range []string{"Connection help", "066.042.113.101", "Select your system below", `"custom_id":"dns:sys"`, `/help error:\u003ccode\u003e`} {
+	for _, w := range []string{"Connection help", "066.042.113.101", "Select your system below", `"custom_id":"dns:sys"`, `"custom_id":"ux:ec"`} {
 		if !strings.Contains(out, w) {
 			t.Fatal(w, out)
 		}
@@ -113,14 +115,6 @@ func TestBatch29PlayerCommands(t *testing.T) {
 	// An old "DNS and Wi-Fi" button still opens it.
 	b.onInteraction(b.s, button(testMain, member("2"), "ux:ht:"+HelpDNS))
 	if out := sentText(fd.take()); !strings.Contains(out, `"custom_id":"dns:sys"`) || !strings.Contains(out, "Connection help") {
-		t.Fatal(out)
-	}
-	b.onInteraction(b.s, slash(testMain, member("3"), "settings", boolOpt18("forget_me", true)))
-	if out := sentText(fd.take()); !strings.Contains(out, "forget:3:yes") || !strings.Contains(out, `"flags":64`) {
-		t.Fatal(out)
-	}
-	b.onInteraction(b.s, slash(testMain, member("3"), "settings", strOpt("unlink", "123456789012"), boolOpt18("hide_from_leaderboard", true)))
-	if out := sentText(fd.take()); !strings.Contains(out, "on its own") {
 		t.Fatal(out)
 	}
 	b.cool.Reset()
@@ -193,7 +187,10 @@ func TestBatch29Panel(t *testing.T) {
 func TestBatch29Layout(t *testing.T) {
 	want := map[string]string{"panel": "start-here", "battle_channel": "battles", "links_channel": "battles", "leaderboard_channel": "battles",
 		"tournament_channel": "battles", "lfb_channel": "battles", "modqueue_channel": "mod", "log_channel": "mod", "mod_dashboard": "mod"}
-	got := consolidateTargets()
+	got := map[string]string{}
+	for _, s := range createSlots {
+		got[s.Key] = s.Channel
+	}
 	if len(got) != len(want) {
 		t.Fatal(got)
 	}
@@ -211,20 +208,5 @@ func TestBatch29Layout(t *testing.T) {
 		if len(ks) != 1 {
 			t.Fatal(ch, ks)
 		}
-	}
-	txt := ConsolidatePreviewText(map[string]string{"links_channel": "L", "battle_channel": "B", "status_channel": "ST"})
-	for _, w := range []string{"**#start-here**: the Get-started panel", "**#battles**: battle reports, link announcements",
-		"**#mod**: notes for mods", "<#B>, <#L>, <#ST>", "I never delete channels", "Select **Move**"} {
-		if !strings.Contains(txt, w) {
-			t.Fatal(w, txt)
-		}
-	}
-	for _, r := range txt {
-		if emojiRune27(r) {
-			t.Fatalf("emoji %q", r)
-		}
-	}
-	if old := oldChannels(map[string]string{"a": "X", "b": "X", "c": "N", "d": ""}, map[string]bool{"N": true}); len(old) != 1 || old[0] != "X" {
-		t.Fatal(old)
 	}
 }

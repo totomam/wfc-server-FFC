@@ -95,14 +95,6 @@ func TestWhenPresets(t *testing.T) {
 			t.Fatal("tonight offered at 7:45 PM")
 		}
 	}
-	cs := WhenChoices("sat", now, loc) // "sat" alone reads as Saturday 8 PM (tonight), then the matching preset
-	if len(cs) != 2 || cs[0][1] != "2026-12-12 20:00" || !strings.HasPrefix(cs[1][0], "Saturday 2 PM ET · Sat Dec 19, 2:00 PM ET") || cs[1][1] != "2026-12-19 14:00" {
-		t.Fatal(cs)
-	}
-	cs = WhenChoices("tomorrow 6pm", now, loc)
-	if cs[0][1] != "2026-12-13 18:00" || !strings.Contains(cs[0][0], "→ Sun Dec 13, 6:00 PM ET") || len(cs) != 1+len(ps) {
-		t.Fatal(cs)
-	}
 	if !strings.HasPrefix(WhenConfirm(now), "<t:") || !strings.Contains(WhenConfirm(now), ":R>") {
 		t.Fatal(WhenConfirm(now))
 	}
@@ -164,7 +156,7 @@ func TestPickersRestoreAndUnlink(t *testing.T) {
 		{"throwaway_profile_id":900002,"has_played":true,"battle_sessions":2,"profile_created_at":"2026-12-02T10:00:00Z"}]},
 		{"ref":"R-13","id":13,"ingame_name":"Zed","friend_code":"111122223333","created_at":"2026-12-11T21:00:00Z","candidates":[]}]}`)
 	mod := member(testMod, testModRole)
-	b.onInteraction(b.s, autocomplete(testMain, mod, "restore", subOpt("resolve", focused(strOpt("ref", "")))))
+	b.onInteraction(b.s, autocomplete(testMain, mod, "restore", subOpt("check", focused(strOpt("request", "")))))
 	cs := choicesOf(t, fd.take())
 	if len(cs) != 2 || cs[0][1] != "R-12" || !strings.Contains(cs[0][0], "R-12 · Nate · 2 new saves · asked") {
 		t.Fatal(cs)
@@ -174,12 +166,12 @@ func TestPickersRestoreAndUnlink(t *testing.T) {
 			t.Fatal("friend code in a picker:", c)
 		}
 	}
-	b.onInteraction(b.s, autocomplete(testMain, mod, "restore", subOpt("resolve", focused(strOpt("ref", "zed")))))
+	b.onInteraction(b.s, autocomplete(testMain, mod, "restore", subOpt("check", focused(strOpt("request", "zed")))))
 	if cs := choicesOf(t, fd.take()); len(cs) != 1 || cs[0][1] != "R-13" {
 		t.Fatal(cs)
 	}
 	// Candidates of the R-code already typed; one game-server request for all of the above (cached 30 s).
-	b.onInteraction(b.s, autocomplete(testMain, mod, "restore", subOpt("resolve", strOpt("ref", "R-12"), focused(typedInt("profile", "")))))
+	b.onInteraction(b.s, autocomplete(testMain, mod, "restore", subOpt("check", strOpt("request", "R-12"), focused(typedInt("save", "")))))
 	cs = choicesOf(t, fd.take())
 	if len(cs) != 2 || cs[0][1] != "900001" || !strings.Contains(cs[0][0], "save 900001 · NATE · created Dec 1") ||
 		!strings.Contains(cs[1][0], "has played: can't be picked") || !strings.Contains(cs[1][0], "2 battles") {
@@ -190,30 +182,23 @@ func TestPickersRestoreAndUnlink(t *testing.T) {
 	}
 	// Not a mod: no suggestions, and the game server isn't asked (batch 21: an offshoot's mods are mods too).
 	for _, who := range []*discordgo.InteractionCreate{
-		autocomplete(testMain, member("1"), "restore", subOpt("dismiss", focused(strOpt("ref", "")))),
-		autocomplete(testOff, member("1"), "restore", subOpt("dismiss", focused(strOpt("ref", "")))),
+		autocomplete(testMain, member("1"), "restore", subOpt("check", focused(strOpt("request", "")))),
+		autocomplete(testOff, member("1"), "restore", subOpt("check", focused(strOpt("request", "")))),
 		autocomplete(testMain, member("1"), "match", subOpt("void", focused(typedInt("match", "")))),
-		autocomplete(testMain, member("1"), "tournament-admin", subOpt("create", focused(strOpt("signup_deadline", "")))),
 	} {
 		b.onInteraction(b.s, who)
 		if cs := choicesOf(t, fd.take()); len(cs) != 0 {
 			t.Fatal(cs)
 		}
 	}
-	// /unlink: your own profiles, the friend code as the value.
+	// Unlinking: the player's profiles, the friend code as the value.
 	fs.answers["/api/ffc/bot/profiles"] = answer(200, `{"profiles":[{"profile_id":5,"discord_id":"111","name":"Nate","friend_code":"123456789012"},
 		{"profile_id":6,"discord_id":"111","name":"Alt","friend_code":"210987654321"}]}`)
-	b.onInteraction(b.s, autocomplete(testMain, member("111"), "unlink", focused(strOpt("friend_code", "alt"))))
-	if cs := choicesOf(t, fd.take()); len(cs) != 1 || cs[0][1] != "210987654321" || cs[0][0] != "Alt · 210987 654321" {
+	if cs := b.unlinkChoices(t.Context(), "111", "alt"); len(cs) != 1 || cs[0].Value != "210987654321" || cs[0].Name != "Alt · 210987 654321" {
 		t.Fatal(cs)
 	}
 	if r := fs.take(); len(r) != 1 || !strings.Contains(r[0], "discord_id=111") && !strings.Contains(r[0], "profiles") {
 		t.Fatal(r)
-	}
-	// Tournament dates: presets for this server's mods.
-	b.onInteraction(b.s, autocomplete(testOff, member("1", testModRole), "tournament-admin", subOpt("create", focused(strOpt("signup_deadline", "")))))
-	if cs := choicesOf(t, fd.take()); len(cs) < 5 || !strings.HasPrefix(cs[0][0], "In 1 hour · ") || len(cs[0][1]) != len(whenLayout) {
-		t.Fatal(cs)
 	}
 }
 
@@ -226,8 +211,13 @@ func TestPickerTexts(t *testing.T) {
 	}
 	now := at.Add(time.Hour)
 	m.Report.FinalAt = at
-	if !canVoidNow(m, now) || canVoidNow(m, at.Add(8*24*time.Hour)) || m.Report.State != StateFinal {
-		t.Fatal("void check changed the match or is wrong")
+	if !canTakeOut(m, now) || !canTakeOut(m, at.Add(80*24*time.Hour)) || m.Report.Outcome == ClaimDNF {
+		t.Fatal("the check changed the match or is wrong")
+	}
+	for _, r := range []Report{{State: StateVoid}, {State: StateExpired, FinalAt: at}, {State: StateFinal, Outcome: ClaimDNF}} {
+		if canTakeOut(&Match{Report: r}, now) {
+			t.Fatal(r)
+		}
 	}
 	ms := []*TMatch{
 		{Key: 0, Bracket: BracketWinners, Round: 1, A: "1", B: "2", State: TMDone, AWins: 2, BWins: 1, Winner: "1", DecidedBy: "play"},
@@ -238,20 +228,6 @@ func TestPickerTexts(t *testing.T) {
 	ps := pickableSets(ms)
 	if len(ps) != 2 || ps[0].Key != 2 || ps[1].Key != 0 {
 		t.Fatal(ps)
-	}
-	if got := SetChoiceName(ps[1], "Alice", "Bob"); got != "#1 · Winners R1 · Alice vs Bob · done 2–1 (a correction)" {
-		t.Fatal(got)
-	}
-	if got := SetChoiceName(ps[0], "Alice", "Cat"); got != "#3 · Winners R2 · Alice vs Cat · open" {
-		t.Fatal(got)
-	}
-	for in, want := range map[string]string{"123": "123", "<@123>": "123", "<@!123>": "123", "Bob": "", "": ""} {
-		if got := optPlayerID([]*discordgo.ApplicationCommandInteractionDataOption{strOpt("player", in)}, "player"); got != want {
-			t.Fatal(in, got)
-		}
-	}
-	if got := optPlayerID([]*discordgo.ApplicationCommandInteractionDataOption{userOpt("player", "77")}, "player"); got != "77" {
-		t.Fatal(got)
 	}
 	long := choice(strings.Repeat("é", 150), 1)
 	if len([]rune(long.Name)) != 100 {
@@ -271,7 +247,7 @@ func TestCorrectionEffect(t *testing.T) {
 	finals := []*Match{fin(1, "a", "b", Score{2, 0, 0}, 0), fin(2, "b", "c", Score{2, 1, 0}, 1), fin(3, "c", "d", Score{0, 2, 0}, 2)}
 	// Voiding match 1 moves a and b, and through b's rating the later match with c (and so c, not d's own result... d too).
 	cp := *finals[0]
-	if !cp.Report.Void("m", at.Add(3*time.Hour)) {
+	if !cp.Report.SetScore(ClaimDNF, "m", at.Add(3*time.Hour)) {
 		t.Fatal("void")
 	}
 	ch := CorrectionEffect(finals, &cp, defaultServerDay)
@@ -306,7 +282,7 @@ func TestCorrectionEffect(t *testing.T) {
 	for k := 0; k < 15; k++ {
 		many = append(many, RatingChange{strconv.Itoa(k), 1000, 1001})
 	}
-	if text := CorrectionPreviewText("h", many, false); !strings.Contains(text, "… and 3 more.") || strings.Contains(text, "tournament") {
+	if text := CorrectionPreviewText("h", many, false); !strings.Contains(text, "<@0> 1000→1001, <@1> 1000→1001 and 13 others.") || strings.Contains(text, "tournament") {
 		t.Fatal(text)
 	}
 	if text := CorrectionPreviewText("h", nil, false); !strings.Contains(text, "No player's rating changes.") {
@@ -490,7 +466,7 @@ func TestDashboardTexts(t *testing.T) {
 	now := time.Date(2026, 12, 12, 20, 0, 0, 0, time.UTC)
 	var d DashData
 	d.Now = now
-	if got := DashboardText(d); got != DashEmptyText || len(DashboardButtons(d)) != 1 { // batch 43: the empty state, the guide button only
+	if got := DashboardText(d); got != DashEmptyText || len(DashboardButtons(d)) != 0 { // batch 43: the empty state
 		t.Fatal(got)
 	}
 	for k := 0; k < 30; k++ {
@@ -506,10 +482,10 @@ func TestDashboardTexts(t *testing.T) {
 	}
 	d.Integrity = &IntegrityReport{Sessions: 40, Pairs: []IntegrityRow{{}, {}}, Bursts: []IntegrityRow{{}}}
 	text := DashboardText(d)
-	for _, want := range []string{"**Mod dashboard · 34 things need you**", "**Scores to decide**", "… and 20 more", "· waiting over 2 days",
+	for _, want := range []string{"**Mod dashboard · 33 things need you**", "**Scores to decide**", "… and 20 more", "· waiting over 2 days",
 		"**Tournament sets to decide**", "Cup: Nate vs Tyra · tied 2–2", "**Neither player showed up**",
-		"**Suspicious matches**", "2 pairs played each other unusually often", "1 player gave many scores within minutes",
-		"Nate says the modded ROM score vs Tyra is wrong · <t:1797084000:R>", "Nate and Tyra gave different scores · <t:1797105600:R>"} {
+		"**Unusual matches this week** (only to look at)", "2 pairs played each other unusually often", "1 player gave many scores within minutes",
+		"Nate says the game score vs Tyra is wrong · <t:1797084000:R>", "Nate and Tyra gave different scores · <t:1797105600:R>"} {
 		if !strings.Contains(text, want) {
 			t.Fatal(want, "\n", text)
 		}
@@ -524,12 +500,16 @@ func TestDashboardTexts(t *testing.T) {
 	for _, r := range rows {
 		n += len(r.(discordgo.ActionsRow).Components)
 	}
-	// Batch 52 (bot audit UX-6): buttons only for the lines shown (was 24 + the guide, mostly hidden disputes).
-	if len(rows) != 3 || n != 15 {
+	// Batch 52 (bot audit UX-6): buttons only for the lines shown.
+	if len(rows) != 3 || n != 14 {
 		t.Fatal(len(rows), n)
 	}
 	if bt := rows[0].(discordgo.ActionsRow).Components[0].(discordgo.Button); bt.Label != "Decide score: Nate vs Tyra" || bt.CustomID != b17Prefix+"dd:100" {
 		t.Fatal(bt)
+	}
+	// Unusual matches alone need nobody: nothing can clear them.
+	if s := DashboardText(DashData{Now: now, Integrity: d.Integrity}); !strings.HasPrefix(s, DashEmptyText+"\n\n**Unusual matches this week**") {
+		t.Fatal(s)
 	}
 	d = DashData{Now: now, Integrity: &IntegrityReport{Sessions: 1}} // nothing flagged: the empty state
 	if DashboardText(d) != DashEmptyText {
@@ -539,7 +519,7 @@ func TestDashboardTexts(t *testing.T) {
 
 func TestDataPolicy(t *testing.T) {
 	p := DataPolicyText()
-	for _, want := range []string{"15 minutes", "after 1 year", "login history 2 years", "/ffc/privacy", "device IDs kept", "ownership checks**: kept", "/settings forget_me", "can't read it", "never sends any", "IP addresses",
+	for _, want := range []string{"15 minutes", "after 1 year", "login history 2 years", "/ffc/privacy", "device IDs kept", "ownership checks**: kept", "after **Delete my data…**", "can't read it", "never sends any", "IP addresses",
 		"Playtime", "Restore requests", "mod log", "(deleted player)"} {
 		if !strings.Contains(p, want) {
 			t.Fatal(want)
@@ -551,13 +531,9 @@ func TestDataPolicy(t *testing.T) {
 			t.Fatal(bad)
 		}
 	}
-	// Batch 20: the policy is its own /help topic; Your data points to it; the rules post doesn't carry it.
-	if data := HelpTopic(nil, HelpData); !strings.HasPrefix(data, "**Your data**") || !strings.Contains(data, HelpRef(HelpPolicy)) ||
+	// Batch 20: the policy is its own /help topic; Your data points to it.
+	if data := HelpTopic(nil, HelpData); !strings.HasPrefix(data, "**Your profile, settings and data**") || !strings.Contains(data, "What it keeps, and for how long: the button below") ||
 		HelpTopic(nil, HelpPolicy) != p {
 		t.Fatal(data)
-	}
-	rules := HelpText(&GuildConfig{Main: true})
-	if strings.Contains(rules, p) || !strings.Contains(rules, "your data") || len([]rune(rules)) > 4000 {
-		t.Fatal(len([]rune(rules)))
 	}
 }

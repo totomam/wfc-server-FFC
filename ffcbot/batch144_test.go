@@ -29,8 +29,13 @@ func (c *cup100) playToFinal() *TMatch {
 func (c *cup100) setResult(key int, aw, bw float64) string {
 	c.t.Helper()
 	c.rd.take()
-	c.b.onInteraction(c.b.s, slash(testOff, member("9", testModRole), "tournament-admin", subOpt("set-result", intOpt("match", float64(key+1)), intOpt("a_wins", aw), intOpt("b_wins", bw))))
-	return sent17(c.rd.take())
+	c.b.onInteraction(c.b.s, tScore(c.b, testOff, member("9", testModRole), key+1, int(aw), int(bw)))
+	calls := c.rd.take()
+	if yes := yes198(calls); yes != "" { // more changes than this set: asked first
+		c.b.onInteraction(c.b.s, button(testOff, member("9", testModRole), yes))
+		calls = append(calls, c.rd.take()...)
+	}
+	return sent17(calls)
 }
 
 func (c *cup100) hasBadge(id string) bool {
@@ -49,7 +54,7 @@ func (c *cup100) badges() {
 	}
 }
 
-// A final that a mod decided wrongly can be set again for 24 hours; the champion, the role and the badge follow.
+// A final that a mod decided wrongly can be set again at any time; the champion, the role and the badge follow.
 func TestModFinalCorrectedPostgres(t *testing.T) {
 	c := newCup100(t)
 	ctx := context.Background()
@@ -71,9 +76,6 @@ func TestModFinalCorrectedPostgres(t *testing.T) {
 		t.Fatalf("champion %s, want %s", wrong, f.B)
 	}
 	c.badges()
-	if ch := c.b.setChoices(ctx, c.b.guild(testOff), ""); len(ch) == 0 {
-		t.Error("the picker offers no set of the finished tournament")
-	}
 	out := c.setResult(f.Key, 2, 0)
 	if c.reload(); c.tr.State != TStateFinished || c.tr.Champion != f.A || !c.tr.FinishedAt.Equal(ended) || !strings.Contains(out, "Correction") {
 		t.Fatalf("after the correction: %s, champion %s, want %s\n%s", c.tr.State, c.tr.Champion, f.A, out)
@@ -94,7 +96,7 @@ func TestModFinalCorrectedPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	out = c.setResult(f.Key, 0, 2)
-	if c.reload().Champion != f.A || !strings.Contains(out, "for 24 hours after the end") || len(c.b.setChoices(ctx, c.b.guild(testOff), "")) != 0 {
+	if c.reload().Champion != f.B || !strings.Contains(out, "is now") {
 		t.Errorf("after 24 hours: champion %s\n%s", c.tr.Champion, out)
 	}
 }
@@ -182,8 +184,8 @@ func TestUndoMoreTimeWarns(t *testing.T) {
 	}
 }
 
-// The season's top 10 is posted before its recap.
-func TestSeasonPostsInOrderPostgres(t *testing.T) {
+// A season ends with one post: the top 10 with everybody's best moment.
+func TestSeasonEndsWithOnePostPostgres(t *testing.T) {
 	b, rd, fs, s := bot17b(t)
 	ctx := context.Background()
 	cfg := *b.cfg()
@@ -192,7 +194,7 @@ func TestSeasonPostsInOrderPostgres(t *testing.T) {
 	fs.answers["/api/ffc/bot/banned"] = answer(200, `{"banned":[]}`)
 	fs.answers["/api/ffc/bot/profiles"] = answer(200, `{"profiles":[{"profile_id":5,"discord_id":"111"},{"profile_id":6,"discord_id":"222"}]}`)
 	fs.answers["/api/ffc/bot/playtime"] = answer(200, `{"days":{}}`)
-	for _, k := range []string{metaSeasonPosts, metaSeasonRecap, metaSeasonSettle, "season_posts_try", "season_recap_try", "season_post:" + testMain, "season_recap:" + testMain} {
+	for _, k := range []string{metaSeasonPosts, metaSeasonSettle, "season_posts_try", "season_post:" + testMain} {
 		_ = s.SetMeta(ctx, k, "")
 	}
 	_, _ = s.pool.Exec(ctx, `DELETE FROM season_results`)
@@ -209,10 +211,8 @@ func TestSeasonPostsInOrderPostgres(t *testing.T) {
 	for _, c := range callsTo(rd.take(), "POST", "/channels/lb/messages") {
 		posts = append(posts, c.Body)
 	}
-	all := strings.Join(posts, "\n")
-	top, recap := strings.Index(all, "top 10"), strings.Index(all, "recap")
-	if top < 0 || recap < 0 || top > recap {
-		t.Errorf("top 10 at %d, recap at %d in %d posts:\n%.900s", top, recap, len(posts), all)
+	if len(posts) != 1 || !strings.Contains(posts[0], "top 10") || !strings.Contains(posts[0], "XP · 2 battles won") || strings.Contains(posts[0], "<@") {
+		t.Errorf("%d posts: %.900s", len(posts), strings.Join(posts, "\n"))
 	}
 }
 

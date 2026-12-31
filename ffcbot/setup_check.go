@@ -83,33 +83,27 @@ func (v *serverView) perms(c *discordgo.Channel, userID string, roles ...string)
 	return p&^notMine | mine
 }
 
-// postPerms: what the bot needs to post in a channel (Discord's names there).
-var postPerms = []struct {
+// channelPerms: what the bot needs in a channel (Discord's names there). keys: only for these settings (nil = every channel it
+// posts in).
+var channelPerms = []struct {
 	Bit  int64
 	Name string
+	Keys []string
 }{
-	{discordgo.PermissionViewChannel, "View Channel"},
-	{discordgo.PermissionSendMessages, "Send Messages"},
-	{discordgo.PermissionEmbedLinks, "Embed Links"},
+	{discordgo.PermissionViewChannel, "View Channel", nil},
+	{discordgo.PermissionSendMessages, "Send Messages", nil},
+	{discordgo.PermissionEmbedLinks, "Embed Links", nil},
+	{discordgo.PermissionCreatePrivateThreads, "Create Private Threads", []string{"tournament_channel"}},
+	{discordgo.PermissionSendMessagesInThreads, "Send Messages in Threads", []string{"tournament_channel"}},
 }
 
-// setupKeys: the settings that are a channel the bot posts in, in the order they are named.
+// setupKeys: the settings that are a channel, in the order they are named.
 func setupKeys() []string {
 	var out []string
 	for _, s := range createSlots {
 		out = append(out, s.Key)
 	}
-	return append(out, "status_channel", "leaderboard_live")
-}
-
-func setupLabel(key string) string {
-	switch key {
-	case "status_channel":
-		return "server status message"
-	case "leaderboard_live":
-		return "live leaderboard"
-	}
-	return slotByKey(key).Label
+	return append(out, "status_channel", "leaderboard_live", nameKey)
 }
 
 // withoutDeleted: cur (setting -> channel id) without the channels that aren't in the server any more; gone names those
@@ -128,36 +122,83 @@ func (v *serverView) withoutDeleted(cur map[string]string) (left map[string]stri
 	return left, gone
 }
 
-// channelNotes: the notes about the channels in cur ("" = all is well), one per line.
-func (v *serverView) channelNotes(cur map[string]string, modRole string) []string {
+// nameKey: the channel whose name shows how many are online (the bot doesn't post there).
+const nameKey = "status_channel_name"
+
+// lostNotes: the notes about channels in cur that are gone, or where the bot can't do its work.
+func (v *serverView) lostNotes(cur map[string]string, lost []string) []string {
 	var out []string
 	left, gone := v.withoutDeleted(cur)
-	if len(gone) > 0 {
-		var names []string
-		for _, k := range gone {
-			names = append(names, setupLabel(k))
+	for _, k := range lost {
+		if cur[k] == "" {
+			gone = append(gone, k)
 		}
-		out = append(out, "deleted channel: "+strings.Join(names, ", ")+". Set it again with `/mod setup channels`, or run `/mod setup create_channels`.")
+	}
+	var made, extra []string // create_channels makes the first ones again
+	for _, k := range gone {
+		if slotByKey(k).Key != "" {
+			made = append(made, setupLabel(k))
+		} else {
+			extra = append(extra, setupLabel(k))
+		}
+	}
+	if len(made) > 0 {
+		out = append(out, "deleted channel: "+strings.Join(made, ", ")+". Set it again with `/mod setup channels`, or run `/mod setup create-channels`.")
+	}
+	if len(extra) > 0 {
+		out = append(out, "deleted channel: "+strings.Join(extra, ", ")+". Set it again with `/mod setup channels`, or turn it off with `/mod setup turn-off`.")
 	}
 	seen := map[string]bool{"": true}
 	for _, k := range setupKeys() {
 		id := left[k]
-		if seen[id] {
+		if seen[id] || k == nameKey {
 			continue
 		}
 		seen[id] = true
 		have := v.perms(v.channel(id), v.botID, v.botRoles...)
 		var missing []string
-		for _, p := range postPerms {
-			if have&p.Bit == 0 {
-				missing = append(missing, p.Name)
+		post := true
+		for _, p := range channelPerms {
+			if have&p.Bit != 0 || p.Keys != nil && !slices.ContainsFunc(p.Keys, func(k string) bool { return left[k] == id }) {
+				continue
 			}
+			missing = append(missing, p.Name)
+			post = post && p.Keys != nil
+		}
+		what := "post"
+		if post {
+			what = "open set threads"
 		}
 		if len(missing) > 0 {
-			out = append(out, "I can't post in <#"+id+">: give me **"+strings.Join(missing, "**, **")+"** there.")
+			out = append(out, "I can't "+what+" in <#"+id+">: give me **"+strings.Join(missing, "**, **")+"** there.")
 		}
 	}
-	seen = map[string]bool{"": true}
+	if id := left[nameKey]; id != "" {
+		if p := int64(discordgo.PermissionViewChannel | discordgo.PermissionManageChannels); v.perms(v.channel(id), v.botID, v.botRoles...)&p != p {
+			out = append(out, "I can't put the online count in <#"+id+">'s name: give me **View Channel** and **Manage Channels** there.")
+		}
+	}
+	return out
+}
+
+// channelNotes: the notes about the mod role and the channels in cur (none = all is well), one per line. pings: the server
+// uses battle pings. lost: the settings whose channel the bot has forgotten because it was gone (lost198.go).
+func (v *serverView) channelNotes(cur map[string]string, modRole string, pings bool, lost ...string) []string {
+	var out []string
+	if r := v.roles[modRole]; modRole != "" && r == nil {
+		out = append(out, "the mod role was deleted, so only Administrators are mods here. Set a new one with `/admin mod-role`.")
+	} else if r != nil && v.serverPerms(modRole)&discordgo.PermissionManageMessages == 0 {
+		out = append(out, "<@&"+modRole+"> may not see `/mod`: give that role **Manage Messages** (Server Settings > Roles).")
+	}
+	out = append(out, v.lostNotes(cur, lost)...)
+	left, _ := v.withoutDeleted(cur)
+	if id := left["lfb_channel"]; pings && id != "" && v.perms(v.channel(id), v.botID, v.botRoles...)&discordgo.PermissionMentionEveryone == 0 {
+		out = append(out, "battle pings don't work yet: give me **Mention @everyone, @here, and All Roles** in <#"+id+">.")
+	}
+	if left["tournament_channel"] != "" && v.serverPerms(v.botRoles...)&discordgo.PermissionManageEvents == 0 {
+		out = append(out, "I can't make Discord events for tournaments: give me **Manage Events** (Server Settings > Roles).")
+	}
+	seen := map[string]bool{"": true}
 	for _, s := range createSlots {
 		id := left[s.Key]
 		if !s.Mod || seen[id] {
@@ -194,7 +235,7 @@ func (v *serverView) roleNote(ours []string) string {
 	return ""
 }
 
-// givenRoles: the level, linked and Ranked roles of server guildID, as saved.
+// givenRoles: the level, linked, Ranked and Casual roles of server guildID, as saved.
 func (b *Bot) givenRoles(ctx context.Context, guildID string) []string {
 	var out []string
 	if ids, err := b.store.RankRoles(ctx, guildID); err == nil {
@@ -202,7 +243,7 @@ func (b *Bot) givenRoles(ctx context.Context, guildID string) []string {
 			out = append(out, ids[rank])
 		}
 	}
-	for _, key := range []string{metaLinkedRole, rankedRoleKey} {
+	for _, key := range []string{metaLinkedRole, rankedRoleKey, casualRoleKey} {
 		id, _ := b.store.Meta(ctx, key+guildID)
 		out = append(out, id)
 	}
@@ -214,19 +255,7 @@ func (b *Bot) setupNotes(g *GuildConfig) string {
 	if b.store == nil {
 		return ""
 	}
-	v := b.viewServer(g.GuildID, b.botUserID(nil))
-	if v == nil {
-		return ""
-	}
 	ctx, cancel := b.ctx()
 	defer cancel()
-	notes := v.channelNotes(b.createState(ctx, g), g.ModRole)
-	if n := v.roleNote(b.givenRoles(ctx, g.GuildID)); n != "" {
-		notes = append(notes, n)
-	}
-	out := ""
-	for _, n := range notes {
-		out += "\n" + iconPrefix("ui_warn") + "Note: " + n
-	}
-	return out
+	return b.setupNotesOf(ctx, g, b.viewServer(g.GuildID, b.botUserID(nil)), b.createState(ctx, g))
 }

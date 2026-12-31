@@ -80,7 +80,7 @@ func ThreadName(t *Tournament, m *TMatch) string {
 // sendPairing posts a new pairing post: in a new set thread when possible, else in ch (the old behaviour).
 func (b *Bot) sendPairing(ctx context.Context, t *Tournament, m *TMatch, ch, text string, comps []discordgo.MessageComponent) (*discordgo.Message, error) {
 	users := []string{m.A, m.B}
-	if !b.cfg().ThreadsOn() || ch == "" {
+	if !b.cfg().ThreadsOn() || ch == "" || t.Rules.Threads == ThreadsNone {
 		return b.sendTo(ch, text, comps, users)
 	}
 	name := ThreadName(t, m)
@@ -89,7 +89,7 @@ func (b *Bot) sendPairing(ctx context.Context, t *Tournament, m *TMatch, ch, tex
 	}
 	var th *discordgo.Channel
 	err := errors.New("private threads refused earlier")
-	private := !b.blocked(t.ID, "private")
+	private := !b.blocked(t.ID, "private") && t.Rules.Threads != ThreadsPublic
 	if private {
 		th, err = b.s.ThreadStartComplex(ch, &discordgo.ThreadStart{Name: name, AutoArchiveDuration: threadArchiveMinutes,
 			Type: discordgo.ChannelTypeGuildPrivateThread, Invitable: false})
@@ -104,13 +104,15 @@ func (b *Bot) sendPairing(ctx context.Context, t *Tournament, m *TMatch, ch, tex
 			Type: discordgo.ChannelTypeGuildPublicThread})
 		if err == nil {
 			b.stickyPosted(ch) // batch 19: a public thread leaves a "started a thread" line in the channel (sticky.go)
-			b.modLogOnce(ctx, t.GuildID, fmt.Sprintf("%d:public", t.ID), fmt.Sprintf("**%s**: couldn't create private threads (%s), so set threads are public. Give the bot **Create Private Threads** in <#%s>.",
-				escapeName(t.Name), discordReason(perr), ch))
+			if t.Rules.Threads != ThreadsPublic {
+				b.modLogOnce(ctx, t.GuildID, fmt.Sprintf("%d:public", t.ID), fmt.Sprintf("**%s**: couldn't create private threads (%s), so set threads are public. Give the bot **Create Private Threads** in <#%s>.",
+					escapeName(t.Name), discordReason(perr), ch))
+			}
 		}
 	}
 	if err != nil {
 		b.block(t.ID, "nothread")
-		b.modLogOnce(ctx, t.GuildID, fmt.Sprintf("%d:nothread", t.ID), fmt.Sprintf("**%s**: couldn't create a thread for the sets (%s), so pairings are posted in <#%s> as before. Give the bot **Create Private Threads** (or Create Public Threads) and **Send Messages in Threads** there.",
+		b.modLogOnce(ctx, t.GuildID, fmt.Sprintf("%d:nothread", t.ID), fmt.Sprintf("**%s**: couldn't create a thread for the sets (%s), so the sets are posted in <#%s> as before. Give the bot **Create Private Threads** (or Create Public Threads) and **Send Messages in Threads** there.",
 			escapeName(t.Name), discordReason(err), ch))
 		return b.sendTo(ch, text, comps, users)
 	}
@@ -121,7 +123,7 @@ func (b *Bot) sendPairing(ctx context.Context, t *Tournament, m *TMatch, ch, tex
 	}
 	msg, err := b.sendTo(th.ID, text, comps, users)
 	if err != nil {
-		b.modLogOnce(ctx, t.GuildID, fmt.Sprintf("%d:threadpost", t.ID), fmt.Sprintf("**%s**: couldn't post in a set thread (%s), so pairings are posted in <#%s> as before. Give the bot **Send Messages in Threads** there.",
+		b.modLogOnce(ctx, t.GuildID, fmt.Sprintf("%d:threadpost", t.ID), fmt.Sprintf("**%s**: couldn't post in a set thread (%s), so the sets are posted in <#%s> as before. Give the bot **Send Messages in Threads** there.",
 			escapeName(t.Name), discordReason(err), ch))
 		if _, derr := b.s.ChannelDelete(th.ID); derr != nil {
 			log.Printf("thread %s: delete the empty thread: %v", th.ID, derr)
@@ -196,7 +198,10 @@ func SetDoneLineIn(t *Tournament, m *TMatch, bracketCh string) string {
 	if bracketCh != "" {
 		where = "<#" + bracketCh + ">"
 	}
-	return iconPrefix("ui_lock") + fmt.Sprintf("Set %d is done. The bracket: %s.", m.Key+1, where)
+	if t.State != TStateRunning {
+		return iconPrefix("ui_lock") + fmt.Sprintf("Set %d is done. The bracket: %s.", m.Key+1, where)
+	}
+	return iconPrefix("ui_lock") + fmt.Sprintf("Set %d is done. What's next? **My next set** in %s.", m.Key+1, where)
 }
 
 // setChannel: where notes about set m go: its thread while it is open, else the tournament channel.
@@ -301,17 +306,26 @@ func (b *Bot) syncTournamentRole(ctx context.Context, t *Tournament) {
 	if b.store == nil {
 		return
 	}
-	var want map[string]bool
-	if t.State == TStateRunning {
-		ps, err := b.store.Players(ctx, t.ID)
+	want := map[string]int64{} // of every running tournament here: an old one can be open again next to the current one
+	running, err := b.store.RunningTournaments(ctx)
+	if err != nil {
+		return
+	}
+	for _, r := range running {
+		if r.GuildID != t.GuildID {
+			continue
+		}
+		ps, err := b.store.Players(ctx, r.ID)
 		if err != nil {
 			return
 		}
-		ms, err := b.store.TMatches(ctx, t.ID)
+		ms, err := b.store.TMatches(ctx, r.ID)
 		if err != nil {
 			return
 		}
-		want = StillIn(t, ps, ms)
+		for id := range StillIn(r, ps, ms) {
+			want[id] = r.ID
+		}
 	}
 	held, err := b.store.RoleHolders(ctx, t.GuildID)
 	if err != nil {
@@ -323,8 +337,8 @@ func (b *Bot) syncTournamentRole(ctx context.Context, t *Tournament) {
 			add = append(add, id)
 		}
 	}
-	for id, tid := range held {
-		if !want[id] && (tid == t.ID || t.State == TStateRunning) {
+	for id := range held {
+		if want[id] == 0 {
 			drop = append(drop, id)
 		}
 	}
@@ -344,7 +358,7 @@ func (b *Bot) syncTournamentRole(ctx context.Context, t *Tournament) {
 				escapeName(t.Name), discordReason(err)))
 			continue
 		}
-		_ = b.store.SetRoleHolder(ctx, t.GuildID, id, t.ID, true)
+		_ = b.store.SetRoleHolder(ctx, t.GuildID, id, want[id], true)
 	}
 	for _, id := range drop {
 		if err := b.s.GuildMemberRoleRemove(t.GuildID, id, role); err != nil {

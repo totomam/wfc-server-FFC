@@ -21,8 +21,7 @@ import (
 // anyoneTier is the tier for Battle with Anyone against a player the bot has not seen.
 const anyoneTier = "B"
 
-// tierRows are the vivosaurs (row numbers) of each tier, lowest tier first: the mods' tier list of December 2026. D* counts as D; Nigo,
-// which is above every limit, as S+.
+// tierRows are the vivosaurs (row numbers) of each tier, lowest tier first: the mods' tier list of December 2026. D* counts as D.
 var tierRows = []struct {
 	tier string
 	rows []int

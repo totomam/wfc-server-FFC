@@ -13,7 +13,7 @@ import (
 
 func TestBatch38CommandUsageName(t *testing.T) {
 	grp := &discordgo.ApplicationCommandInteractionDataOption{Name: "restore", Type: discordgo.ApplicationCommandOptionSubCommandGroup,
-		Options: []*discordgo.ApplicationCommandInteractionDataOption{subOpt("resolve", strOpt("ref", "R-12"), intOpt("profile", 1900000001))}}
+		Options: []*discordgo.ApplicationCommandInteractionDataOption{subOpt("resolve", strOpt("request", "R-12"), intOpt("save", 1900000001))}}
 	for _, c := range []struct {
 		d    discordgo.ApplicationCommandInteractionData
 		want string

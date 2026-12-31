@@ -1,189 +1,345 @@
 package main
 
 import (
+	"context"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bwmarrin/discordgo"
 )
 
-// The feature guides stay short, emoji-free, and only name commands that exist.
-func TestFeatureGuides(t *testing.T) {
-	top := map[string]bool{}
-	for _, c := range commands {
-		top[c.Name] = true
-	}
-	modSubs := map[string]bool{}
-	var walk func(prefix string, os []*discordgo.ApplicationCommandOption)
-	walk = func(prefix string, os []*discordgo.ApplicationCommandOption) {
-		for _, o := range os {
-			switch o.Type {
-			case discordgo.ApplicationCommandOptionSubCommandGroup:
-				modSubs[o.Name] = true
-				walk(o.Name+" ", o.Options)
-			case discordgo.ApplicationCommandOptionSubCommand:
-				modSubs[prefix+o.Name] = true
-				modSubs[o.Name] = true
-			}
-		}
-	}
-	walk("", modCommand.Options) // batch 43: the guide names /mod only (never /admin)
-	cmd := regexp.MustCompile("`/([a-z]+)((?: [a-z_-]+)*)`")
-	sub := regexp.MustCompile("`([a-z_-]+)`")
-	for _, e := range []*discordgo.MessageEmbed{{Title: "What else", Description: whatElseAll()}, {Title: "How to mod", Description: howToModAll("")}} {
-		if n := len(e.Title) + len(e.Description); n > 4600 {
-			t.Fatalf("%s: %d chars", e.Title, n)
-		}
-		if hasEmoji(e.Title + e.Description) {
-			t.Fatalf("%s: emoji", e.Title)
-		}
-		for _, m := range cmd.FindAllStringSubmatch(e.Description, -1) {
-			if !top[m[1]] {
-				t.Errorf("%s: /%s is not a command", e.Title, m[1])
-			}
-			if m[1] == "mod" && strings.TrimSpace(m[2]) != "" && !modSubs[strings.TrimSpace(m[2])] {
-				t.Errorf("%s: /mod%s is not a subcommand", e.Title, m[2])
-			}
-		}
-		if e.Title == "How to mod" {
-			for _, m := range sub.FindAllStringSubmatch(e.Description, -1) {
-				if !modSubs[m[1]] {
-					t.Errorf("how to mod: `%s` is not a /mod subcommand", m[1])
-				}
-			}
-		}
-	}
-	p := PanelMessage("x")
-	if len(p.Embeds) != 1 || len(p.Components) != 3 {
-		t.Fatal("panel: one embed, two button rows and the Help menu (batch 56)")
-	}
-	menu := p.Components[2].(discordgo.ActionsRow).Components[0].(discordgo.SelectMenu)
-	if last := menu.Options[len(menu.Options)-1]; last.Label != "What else can I do?" || last.Value != panelHelpElse || menu.CustomID != panelHelpID {
-		t.Fatal("panel What else entry:", last)
-	}
-	rows := DashboardButtons(DashData{})
-	last := rows[len(rows)-1].(discordgo.ActionsRow).Components
-	if bt := last[len(last)-1].(discordgo.Button); bt.Label != "How to mod" || bt.CustomID != b17Prefix+"df" {
-		t.Fatal("dashboard How to mod button:", bt)
-	}
-}
-
-// Batch 43: the How to mod guide is organised by situation, names every /mod part a mod needs (the tier list in all
-// its parts), only existing commands, no owner tools, and "@totomam" as plain text (never a mention).
-func TestHowToModGuide(t *testing.T) {
-	d := howToModAll("") // batch 50: the intro and every answer of the menu
-	for _, want := range []string{"**How to mod**", "Pick what happened", "ask @totomam", "**Mod dashboard** post in #mod",
-		"select **Decide score**", "select **Review**", "`/mod match fix-score`", "`/mod match enter`", "`/mod restore check`", "`/mod rating allow-pair`",
-		"`/mod rating same-person`", "`/mod rating cancel-pair`", "`/mod match cancel`",
-		"`/mod tier-set`", "`/mod tier-remove`", "`/mod tier-image`", "`/mod unlink-player`", "DNS (066.042.113.101)", "`/help error:<code>`",
-		"Apps → " + ExplainErrorMenu, "**Link my game**", "15 minutes", "Problems with the game server",
-		"`/mod bot transfer old:@old new:@new`", "select **Move it**", "`/mod bot`", "`/mod setup`"} { // batch 54
-		if !strings.Contains(d, want) {
-			t.Errorf("missing %q", want)
-		}
-	}
-	// Batch 54: the bot tools are every mod's (/mod bot, /mod setup); only the owner's stay out.
-	for _, bad := range []string{"/admin", "<@", "export", "mod-role", "mod_role", "R-code", "head mod", "can't move"} {
-		if strings.Contains(strings.ToLower(d), bad) { // batch 53 (owner): no head mods at all
-			t.Errorf("owner or jargon %q in the guide", bad)
-		}
-	}
-	if _, d2, _ := HowToModAnswer("connect", "10.0.0.1"); !strings.Contains(d2, "DNS (010.000.000.001)") {
-		t.Error("configured DNS not used")
-	}
-	// /help mods: short, the new structure, no owner tools.
-	h := HelpTopic(nil, HelpMods)
-	if strings.Count(h, "\n") > 8 || !strings.Contains(h, "**How to mod**") || !strings.Contains(h, "`/mod match fix-score`") {
-		t.Fatal(h)
-	}
-	for _, bad := range []string{"/admin", "export", "mod_role", "Manage Server", "<@"} { // batch 54: setup and transfer are /mod's
-		if strings.Contains(h, bad) {
-			t.Errorf("/help mods mentions %q", bad)
-		}
-	}
-	cmd := regexp.MustCompile("`/mod ([a-z-]+)(?: ([a-z-]+))?`")
-	for _, m := range cmd.FindAllStringSubmatch(h, -1) {
-		if !hasModSub(m[1], m[2]) {
-			t.Errorf("/help mods: /mod %s %s is not a subcommand", m[1], m[2])
-		}
-	}
-}
-
-// hasModSub: /mod has subcommand (or group+subcommand) a [b].
-func hasModSub(a, b string) bool {
-	for _, o := range modCommand.Options {
-		if o.Name != a {
-			continue
-		}
-		if b == "" {
-			return true
-		}
-		for _, s := range o.Options {
-			if s.Name == b {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// howToModAll: the How to mod intro and every answer (batch 50), for the text checks.
-func howToModAll(dns string) string {
-	parts := []string{HowToModIntro}
-	for _, t := range howToModTopics {
-		_, a, _ := HowToModAnswer(t.Value, dns)
+// modMenuAll: the mods' menu as one text: the intro, every label and every page.
+func modMenuAll(dns string) string {
+	parts := []string{ModMenuIntro}
+	for _, t := range modMenuTopics {
+		_, a, _, _ := modTopic(t.Value, dns)
 		parts = append(parts, "**"+t.Label+"**", a)
 	}
 	return strings.Join(parts, "\n")
 }
 
-// Batch 50 (owner: "giant wall of text"): the guide is a menu; each answer is short; the menu keeps the pick.
-func TestHowToModMenu(t *testing.T) {
-	if len(howToModTopics) > 25 {
-		t.Fatal("too many options for one menu")
-	}
-	seen := map[string]bool{}
-	for _, tp := range howToModTopics {
-		if seen[tp.Value] || len(tp.Label) > 100 || len(tp.Value) > 100 {
-			t.Fatal(tp.Value)
+func modAnswer(v string) string { _, a, _, _ := modTopic(v, ""); return a }
+
+// modPaths: every /mod subcommand, "tier-set", "match enter".
+func modPaths() map[string]bool {
+	out := map[string]bool{}
+	for _, o := range modCommand.Options {
+		if o.Type != discordgo.ApplicationCommandOptionSubCommandGroup {
+			out[o.Name] = true
+			continue
 		}
-		seen[tp.Value] = true
-		_, a, ok := HowToModAnswer(tp.Value, "")
-		if !ok || strings.Count(a, "\n") > 1 || len(a) > 260 {
-			t.Errorf("%s: answer too long (%d chars, %d lines)", tp.Value, len(a), strings.Count(a, "\n")+1)
+		for _, s := range o.Options {
+			out[o.Name+" "+s.Name] = true
 		}
 	}
-	if strings.Count(HowToModIntro, "\n") > 2 {
-		t.Fatal("intro too long")
+	return out
+}
+
+// The mods' menu names only commands that exist, and every /mod command is in it: by name, or as the tool that does the same.
+func TestModMenuHasEveryCommand(t *testing.T) {
+	all := modMenuAll("")
+	paths := modPaths()
+	named := map[string]bool{}
+	for _, m := range regexp.MustCompile("`/mod ([a-z_-]+(?: [a-z_-]+)?)[^`]*`").FindAllStringSubmatch(all, -1) {
+		if !paths[m[1]] {
+			t.Errorf("/mod %s is not a command", m[1])
+		}
+		named[m[1]] = true
 	}
-	start := HowToModPage("", "")
-	if start.Content != HowToModIntro || len(start.Components) != 1 {
-		t.Fatal(start.Content)
-	}
-	p := HowToModPage("restore", "")
-	menu := p.Components[0].(discordgo.ActionsRow).Components[0].(discordgo.SelectMenu)
-	if !strings.HasPrefix(p.Content, "**Someone lost their friend code**\n") || menu.CustomID != howToModPick || menu.Placeholder != "What happened?" {
-		t.Fatal(p.Content)
-	}
-	for _, o := range menu.Options {
-		if o.Default != (o.Value == "restore") {
-			t.Fatal("picked option not shown", o.Value)
+	tools := map[string]string{"match fix-score": "fix", "match cancel": "cancel",
+		"rating allow-pair": "pairs", "rating same-person": "pairs", "rating cancel-pair": "pairs", // the pick of two accounts
+		"restore check":     "restore", // Review
+		"tournament create": "tournament", "tournament manage": "tournament"}
+	for p := range paths {
+		if v, ok := tools[p]; !named[p] {
+			if _, _, _, known := modTopic(v, ""); !ok || !known {
+				t.Errorf("/mod %s is not in the menu", p)
+			}
 		}
 	}
-	if HowToModPage("nope", "").Content != HowToModIntro {
-		t.Fatal("unknown value")
+	for _, want := range []string{"ask @totomam", "on the **Mod dashboard**", "select **Decide score**", "select **Review**", "Apps → Fix this match → It doesn't count", "**Contest**", "DNS (066.042.113.101)",
+		"`/help error:<code>`", "Apps → " + ExplainErrorMenu, "Apps → " + FixMatchMenu, "Apps → " + LookupMenuName, "15 minutes", "select **Move it**", "themselves in `/settings`"} {
+		if !strings.Contains(all, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+	for _, bad := range []string{"<@", "R-code", "head mod", "How to mod", "reported different"} {
+		if strings.Contains(all, bad) {
+			t.Errorf("%q in the menu", bad)
+		}
+	}
+	if !strings.Contains(modMenuAll("10.0.0.1"), "DNS (010.000.000.001)") {
+		t.Error("configured DNS not used")
 	}
 }
 
-// Bot audit UX-1: the How to mod menu reaches the dashboard handler.
-func TestHowToModRouted(t *testing.T) {
-	for _, id := range []string{"dh", "df", "di", "dd:1", "rd:2"} {
-		if !isDashboardID(id) {
-			t.Fatal(id)
+// Every page and the menu fit Discord and a phone; the pick stays marked.
+func TestModMenuPages(t *testing.T) {
+	if len(modMenuTopics) > 25 {
+		t.Fatal(len(modMenuTopics), "entries")
+	}
+	seen := map[string]bool{}
+	for _, tp := range modMenuTopics {
+		if seen[tp.Value] || len([]rune(tp.Label)) > 60 || tp.Desc == "" || len([]rune(tp.Desc)) > 60 {
+			t.Error(tp.Value)
+		}
+		seen[tp.Value] = true
+		if n := len([]rune(tp.Text)); n > 480 || strings.Count(tp.Text, "\n") > 2 || !tp.Tool && n == 0 || hasEmoji(tp.Label+tp.Desc+tp.Text) {
+			t.Errorf("%s: %d characters", tp.Value, n)
+		}
+		p := ModMenuPage(tp.Value, "")
+		b56Limits(t, tp.Value, p.Components)
+		menu := p.Components[len(p.Components)-1].(discordgo.ActionsRow).Components[0].(discordgo.SelectMenu)
+		if !strings.HasPrefix(p.Content, "**"+tp.Label+"**\n") || menu.CustomID != ModToolsMenuID || p.Embeds == nil {
+			t.Error(p.Content)
+		}
+		for _, o := range menu.Options {
+			if o.Default != (o.Value == tp.Value) {
+				t.Error("marked:", o.Value)
+			}
 		}
 	}
-	if isDashboardID("dx") || isDashboardID("cf:v") || !strings.HasPrefix(howToModPick, b17Prefix) || !isDashboardID(strings.TrimPrefix(howToModPick, b17Prefix)) {
-		t.Fatal("routing")
+	for old, now := range modMenuAlias {
+		if seen[old] || !seen[now] {
+			t.Error(old, now)
+		}
+	}
+	for v, x := range modTopicButtons {
+		for _, bt := range x {
+			if !seen[v] || bt.Label == "" {
+				t.Error(v)
+			}
+		}
+	}
+	if p := ModMenuPage("nope", ""); p.Content != ModMenuIntro || len(p.Components) != 1 {
+		t.Error(p.Content)
+	}
+}
+
+// The menus before batch 198 on old posts: every value and button opens the same menu, privately; players are refused.
+func TestOldModMenusStillAnswer(t *testing.T) {
+	b, fd, _ := restoreTestBot(t)
+	mod := member(testMod, testModRole)
+	b.onInteraction(b.s, button(testMain, mod, "x17:df"))
+	if out := sentText(fd.take()); !strings.Contains(out, "Pick what happened") || !strings.Contains(out, ModToolsMenuID) || !strings.Contains(out, `"type":4`) ||
+		!strings.Contains(out, `"flags":64`) {
+		t.Fatal(out)
+	}
+	guide := []string{"connect", "link", "restore", "scores", "wrong", "move", "unlink", "cheat", "ban", "tiers", "roles"}
+	for _, v := range guide {
+		b.onInteraction(b.s, selectMenu(testMain, mod, "x17:dh", true, v))
+		title, _, _, _ := modTopic(v, "")
+		if out := sentText(fd.take()); title == "" || !strings.Contains(out, "**"+title+"**") || !strings.Contains(out, `"type":7`) {
+			t.Error(v, out)
+		}
+	}
+	for _, v := range []string{"tiers", "help", "posts", "activity"} { // the old Mod tools menu
+		b.onInteraction(b.s, selectMenu(testMain, mod, ModToolsMenuID, false, v))
+		title, _, _, _ := modTopic(v, "")
+		if out := sentText(fd.take()); title == "" || !strings.Contains(out, "**"+title+"**") || !strings.Contains(out, `"flags":64`) {
+			t.Error(v, out)
+		}
+	}
+	for _, v := range []string{"fix", "cancel", "missing", "lookup", "pair", "pairs", "board", "undo", "tournament", "tset"} { // these open their tool
+		if _, _, tool, ok := modTopic(v, ""); !ok || !tool {
+			t.Error(v)
+		}
+	}
+	for _, id := range []string{"x17:df", "x17:dh", "x57:mt", "x57:go:activity"} {
+		b.onInteraction(b.s, selectMenu(testMain, member("5"), id, false, "connect"))
+		if out := sentText(fd.take()); !strings.Contains(out, "Only members with the") {
+			t.Error(id, out)
+		}
+	}
+	b.onInteraction(b.s, button(testMain, mod, "x57:go:nope"))
+	if out := sentText(fd.take()); !strings.Contains(out, StaleButtonText) {
+		t.Error(out)
+	}
+}
+
+// Every tool of the menu keeps the menu below it, and shows the entry's hint.
+func TestModToolsKeepTheMenuPostgres(t *testing.T) {
+	b, fd, _, _ := b57Bot(t)
+	mod := member(testMod, testModRole)
+	fd.take()
+	for v, want := range map[string]string{"fix": "Wrong tier: pick the tier", "cancel": "Only this player", "lookup": "/mod player lookup", "pairs": "Pick the two accounts", "missing": "**Add a match**",
+		"board": "**Looking for a battle**", "log": "works for 24 hours"} {
+		b.onInteraction(b.s, selectMenu(testMain, mod, ModToolsMenuID, true, v))
+		if out := sent17(fd.take()); !strings.Contains(out, want) || !strings.Contains(out, `"custom_id":"x57:mt"`) {
+			t.Error(v, out)
+		}
+	}
+	b.onInteraction(b.s, button(testMain, mod, "x57:go:activity"))
+	if out := sent17(fd.take()); !strings.Contains(out, "7 days") || !strings.Contains(out, `"custom_id":"x57:mt"`) {
+		t.Error(out)
+	}
+}
+
+// One menu for players: the panel, /help and every page carry the same one.
+func TestOneHelpMenu(t *testing.T) {
+	b, fd, _ := b17Bot(t)
+	panel := PanelMessage("x").Components
+	if m := panel[len(panel)-1].(discordgo.ActionsRow).Components[0].(discordgo.SelectMenu); m.CustomID != helpSelectID || len(m.Options) != len(helpTopics) ||
+		len(m.Options) > 25 {
+		t.Fatal(m)
+	}
+	if len(helpCommand.Options[0].Choices) != len(helpTopics) {
+		t.Fatal("/help choices")
+	}
+	known := map[string]bool{HelpPolicy: true}
+	for _, tp := range helpTopics {
+		known[tp.Value] = true
+		b.onInteraction(b.s, selectMenu(testMain, member("1"), helpSelectID, true, tp.Value))
+		out := sentText(fd.take())
+		if !strings.Contains(out, helpSelectID) || !strings.Contains(out, `"type":7`) || !strings.Contains(out, `"value":"`+tp.Value+`","description":"`+tp.Desc+`","default":true`) {
+			t.Error(tp.Value, out)
+		}
+		b56Limits(t, tp.Value, b.helpCard(nil, member("1"), tp.Value).Components)
+	}
+	for old, now := range helpAlias {
+		if now != "" && !known[now] {
+			t.Error(old, now)
+		}
+	}
+	// What the bot keeps: behind a button, with the way back.
+	b.onInteraction(b.s, button(testMain, member("1"), "ux:ht:"+HelpData))
+	if out := sentText(fd.take()); !strings.Contains(out, "ux:ht:"+HelpPolicy) {
+		t.Error(out)
+	}
+	b.onInteraction(b.s, button(testMain, member("1"), "ux:ht:"+HelpPolicy))
+	if out := sentText(fd.take()); !strings.Contains(out, "ux:ht:"+HelpData) || !strings.Contains(out, "IP addresses") {
+		t.Error(out)
+	}
+}
+
+// The menus, buttons and typed topics of before batch 198 open the page that has their content now.
+func TestOldHelpMenusStillAnswer(t *testing.T) {
+	b, fd, _ := b17Bot(t)
+	check := func(what, title string, private bool) {
+		t.Helper()
+		if out := sentText(fd.take()); !strings.Contains(out, `"title":"`+title+`"`) && !strings.Contains(out, "**"+title+"**") || !strings.Contains(out, helpSelectID) || strings.Contains(out, `"type":7`) != private {
+			t.Errorf("%s: %s", what, out)
+		}
+	}
+	for v, title := range map[string]string{"how": "How it works", HelpConnection: "Connection help", HelpLevels: "Levels and seasons", HelpTournaments: "Tournaments",
+		HelpTierList: "Vivosaurs and tier list", HelpPolicy: "What the bot keeps", "else": "How it works"} {
+		b.onInteraction(b.s, selectMenu(testMain, member("1"), "ux:ph", false, v))
+		check("panel "+v, title, false)
+	}
+	for v, title := range map[string]string{"report": "Battles and scores", "rating": "Rating", "board": "Rating", "find": "Finding a battle", "tournament": "Tournaments",
+		"vivo": "Vivosaurs and tier list", "tiers": "Vivosaurs and tier list", "code": "Linking and friend codes", "player": "Your profile, settings and data",
+		"error": "Connection help", "settings": "Your profile, settings and data"} {
+		b.onInteraction(b.s, selectMenu(testMain, member("1"), "ux:wf", true, v))
+		check("what else "+v, title, true)
+	}
+	for id, title := range map[string]string{"ux:p:feat": "How it works", "ux:p:how": "How it works", "ux:p:conn": "Connection help", "ux:ht:": "How it works",
+		"ux:ht:deadlines": "Battles and scores", "ux:ht:dns": "Connection help", "ux:ht:mods": "How it works"} {
+		b.onInteraction(b.s, button(testMain, member("1"), id))
+		check(id, title, false)
+	}
+	b.onInteraction(b.s, button(testMain, member("1"), "ux:zz:1"))
+	if out := sentText(fd.take()); !strings.Contains(out, StaleButtonText) {
+		t.Error(out)
+	}
+}
+
+// No text tells players to report or confirm a score the old way.
+func TestHelpHasTheNewScores(t *testing.T) {
+	texts := []string{HelpIndex(), FeatureList(true), FeatureList(false), PanelMessage("").Embeds[0].Description, modMenuAll(""), LinkedText("Nate")}
+	for _, tp := range helpTopics {
+		texts = append(texts, HelpTopic(nil, tp.Value))
+	}
+	for k := 1; k < len(modeTexts); k += 2 {
+		texts = append(texts, modeTexts[k])
+	}
+	for _, s := range texts {
+		for _, bad := range []string{"Report score", "That's right", "That's wrong", "confirm the score", "Send to mods", "What else", "How to mod", "/tournament drop"} {
+			if strings.Contains(s, bad) {
+				t.Errorf("%q in %s", bad, s)
+			}
+		}
+	}
+	if s := FeatureList(true); s == FeatureListText || !strings.Contains(s, "**Ranked or Casual**") {
+		t.Error("the feature list lost its other half")
+	}
+}
+
+// Rating roles are on the settings card only while a server uses them.
+func TestRankRoleOnlyWhereUsed(t *testing.T) {
+	if s, _ := SettingsCard(settingsView{User: "1", RankOn: true}); strings.Contains(s, "Rating role") {
+		t.Error(s)
+	}
+	if s, _ := SettingsCard(settingsView{User: "1", RankOn: true, RankUsed: true}); !strings.Contains(s, "Rating role: on") {
+		t.Error(s)
+	}
+}
+
+// Nigo is an S+ like the others: in the roster, the labels, and for a row stored before; a mod's own choice stays.
+func TestNigoIsSPlusPostgres(t *testing.T) {
+	if v, ok := roster.Lookup("Nigo"); !ok || v.Tier != "S+" {
+		t.Fatal(v)
+	}
+	for _, v := range roster.List {
+		if _, ok := (&Config{}).TierLabel(v.Tier); !ok {
+			t.Error(v.Short, v.Tier)
+		}
+	}
+	if s := tierMeaning("S+"); strings.Contains(s, "Nigo") {
+		t.Error(s)
+	}
+	b, _, _, s := dbBot(t)
+	clearSeed(t, s)
+	ctx := context.Background()
+	at := time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC)
+	set := func(name, tier string) {
+		t.Helper()
+		if _, err := s.SetVivoTier(ctx, VivoTier{Name: name, Tier: tier, Note: "n", UpdatedBy: "41", UpdatedAt: at}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tier := func(name string) string { v, _, _ := s.VivoTierByName(ctx, name); return v.Tier }
+	set("Nigo", "Nigo")
+	set("Krypto", "D*")
+	b.prepareTierList(ctx)
+	if v, _, _ := s.VivoTierByName(ctx, "Nigo"); v.Tier != "S+" || v.Note != "n" || v.UpdatedBy != "41" || tier("Krypto") != "D*" {
+		t.Fatal(v)
+	}
+	set("Nigo", "A") // a mod's later edit
+	b.prepareTierList(ctx)
+	if tier("Nigo") != "A" {
+		t.Error("a mod's edit was overwritten")
+	}
+	if n, err := s.DropNigoTier(ctx); n != 0 || err != nil {
+		t.Error(n, err)
+	}
+}
+
+// The mods' weekly summary is posted only when something is unusual; the week counts as done either way.
+func TestIntegrityOnlyWhenFlaggedPostgres(t *testing.T) {
+	b, rd, s := b51Weekly(t)
+	b.integrityWeekly()
+	if c := callsTo(rd.take(), "POST", "/channels/"+testModLog+"/messages"); len(c) != 0 {
+		t.Fatal(sentText(c))
+	}
+	if v, _ := s.Meta(context.Background(), "integrity_last"); v != "2026-12-14" {
+		t.Fatal(v)
+	}
+}
+
+// Error texts and connection help say the same as the web pages.
+func TestCorrectedConnectionTexts(t *testing.T) {
+	for code, want := range map[string]string{"23400": "Wait a few minutes and try again. Still there? Message @totomam with the code.", "51205": "Disconnect another device from the Wi-Fi, then try again.",
+		"51000": "Advanced Setup, Connection 4, 5 or 6", "50010": "Advanced Setup, Connection 4, 5 or 6"} {
+		if s := ErrorText(code, ""); !strings.Contains(s, want) {
+			t.Error(s)
+		}
+	}
+	if s := DNSSection("errors", "", "", "@totomam"); !strings.HasPrefix(s, "**Other errors**\nAny other code: select **I have an error code**\n") {
+		t.Error(s)
+	}
+	if s := DNSSection("3ds", "", "", ""); !strings.HasSuffix(s, "set Auto-obtain DNS back to Yes for other online use.") {
+		t.Error(s)
 	}
 }

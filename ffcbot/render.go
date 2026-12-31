@@ -66,6 +66,14 @@ func claimText(m *Match, claim string) string {
 	return claimTextVs(m, claim, ClaimNone)
 }
 
+// resultText: claimText of a decided match's result, "it doesn't count" when it was taken out.
+func resultText(m *Match) string {
+	if m.Report.State == StateVoid || m.Report.takenOut() {
+		return "it doesn't count"
+	}
+	return claimText(m, m.Report.Outcome)
+}
+
 // claimTextVs is claimText next to the other player's claim: when only the other one has a tier, this one says
 // "(no tier)" so the difference shows (batch 44).
 func claimTextVs(m *Match, claim, other string) string {
@@ -106,9 +114,13 @@ func pendingText(m *Match) string {
 	if l := serverOfferLine(m); l != "" { // batch 172
 		return l + "\nSelect **That's right**, or **Report score** if it's wrong."
 	}
-	switch {
-	case m.ServerSaw != "" && m.ServerShown == m.ServerSaw:
-		return "\nThe game server can't tell the whole score. " + report
+	switch s, seen := ParseServerSaw(m.ServerSaw); {
+	case seen && m.ServerShown == m.ServerSaw && s.Total() > 0:
+		return "\nThe game server saw " + scoreText(m, s.Score) + ", but not who won " + plural(s.Unclear, "more battle", "more battles") + ". " + report
+	case seen && m.ServerShown == m.ServerSaw:
+		return "\nThe game server can't tell who won. " + report
+	case m.NoRecord:
+		return "\nThe game server has no recording of this match. " + report
 	case m.Reminder == ReminderStale:
 		return "\n" + report
 	}
@@ -151,26 +163,34 @@ func BattleText(m *Match) string {
 		if r.ClaimA == ClaimNone {
 			who, silent, claim = m.B, m.A, r.ClaimB
 		}
-		verb := "reported"
-		if onlyWinner(m, claim) {
-			verb = "says"
-		}
-		return fmt.Sprintf("%s\n%s %s %s.\n%s: select "+iconText("ui_check", "**Agree**")+", or **Report score** if it's wrong. Otherwise it becomes final %s.", head,
-			mention(who), verb, reportedText(m, claim, ClaimNone), mention(silent), ts(r.FirstAt.Add(r.Window()), "R")) + serverOfferLine(m)
+		return fmt.Sprintf("%s\n%s says %s.\n%s: select "+iconText("ui_check", "**Agree**")+", or **Report score** if it's wrong. Otherwise it becomes final %s.", head,
+			mention(who), reportedText(m, claim, ClaimNone), mention(silent), ts(r.FirstAt.Add(r.Window()), "R")) + serverOfferLine(m)
 	case StateDisputed:
 		if r.DisputedBy != "" {
-			return iconPrefix("ui_warn") + vs + " · " + mention(r.DisputedBy) + " says the " + autoScoreBy(m) + " score is wrong: waiting for a mod" + ref + serverOfferLine(m)
+			return iconPrefix("ui_warn") + vs + " · " + mention(r.DisputedBy) + " says the " + autoScoreBy(m) + " score is wrong: waiting for a mod" + ref +
+				"\nUntil then " + reportedResult(m) + " stands."
 		}
 		return iconPrefix("ui_warn") + vs + " · scores differ: waiting for a mod" + ref + serverOfferLine(m)
 	case StateExpired:
-		return iconPrefix("ui_timer") + vs + " · nobody answered in time: dropped" + ref
+		return iconPrefix("ui_timer") + vs + " · dropped: nobody answered" + ref
 	case StateVoid:
-		return iconPrefix("ui_cross") + vs + " · cancelled by a mod" + ref
+		return vs + " · doesn't count · no rating change" + ref
 	case StateSkipped:
 		return vs + " · not posted" + ref // never shown: a skipped match has no post
 	case StateFinal:
 		if r.Outcome == ClaimDNF {
-			return vs + " · didn't finish · no rating change" + ref
+			what := "didn't finish"
+			switch {
+			case noBattlePlayed(m):
+				what = "no battle was played"
+			case m.Report.takenOut():
+				what = "doesn't count"
+			}
+			t := vs + " · " + what + " · no rating change" + ref
+			if n := finalNotes(m); n != "" {
+				t += "\n" + n
+			}
+			return t
 		}
 		sc, ok := ParseClaim(r.Outcome)
 		if !ok {
@@ -188,26 +208,42 @@ func BattleText(m *Match) string {
 	return vs + ref
 }
 
-// finalNotes: how a final score came about, when not from the players' reports: the modded ROM (with the Dispute
-// deadline while it runs) or a mod who entered it. "" otherwise.
+// reportedResult: the result of a contested match that stands until a mod decides.
+func reportedResult(m *Match) string {
+	claim, _ := m.Result()
+	return claimText(m, claim)
+}
+
+// finalNotes: how a final score came about, when not from the players' answers: the game server or the modded ROM (with how long it
+// can be contested, or the contest itself), a contest both agreed on, or a mod who entered it. "" otherwise.
 func finalNotes(m *Match) string {
 	r := m.Report
 	var notes []string
-	if r.FinalBy == FinalByModded {
-		t := "Score from the modded ROM." // batch 53 (wording audit W23)
-		if !m.AutoWindowDone {
-			t += " Not right? Select **" + wrongLabel + "** by " + ts(r.FinalAt.Add(AutoDisputeWindow), "f") + "."
+	switch {
+	case noBattlePlayed(m):
+	case r.FinalBy == FinalByServer || r.FinalBy == FinalByModded:
+		if m.ServerQuit != "" && r.FinalBy == FinalByServer {
+			left, won := m.A, m.B
+			if m.ServerQuit == ClaimB {
+				left, won = m.B, m.A
+			}
+			notes = append(notes, fmt.Sprintf("%s left the last battle, so %s won it.", mention(left), mention(won)))
+		}
+		if r.ContestOpen() {
+			notes = append(notes, ContestLine(m))
+			break
+		}
+		t := "Score from the " + autoScoreBy(m) + "."
+		if !m.AutoWindowDone && r.contestLeft() {
+			t += " Wrong? Select **" + contestLabel + "**. It closes " + ts(r.FinalAt.Add(AutoDisputeWindow), "R") + "."
 		}
 		notes = append(notes, t)
+	case r.FinalBy == FinalByAgreed:
+		notes = append(notes, "Changed: both players agreed.")
 	}
-	if r.FinalBy == FinalByServer { // batch 177
-		t := "Score from the game server."
-		if !m.AutoWindowDone {
-			t += " Not right? Select **" + wrongLabel + "** by " + ts(r.FinalAt.Add(AutoDisputeWindow), "f") + "."
-		}
-		notes = append(notes, t)
-	}
-	if strings.HasPrefix(r.FinalBy, "mod:") && r.ClaimA == ClaimNone && r.ClaimB == ClaimNone {
+	if strings.HasPrefix(r.FinalBy, "mod:") && r.Outcome == ClaimDNF {
+		notes = append(notes, "Decided by a mod.")
+	} else if strings.HasPrefix(r.FinalBy, "mod:") && r.ClaimA == ClaimNone && r.ClaimB == ClaimNone {
 		notes = append(notes, "Entered by a mod.")
 	}
 	return strings.Join(notes, "\n")
@@ -275,9 +311,13 @@ func CapText(kind string) string {
 
 func BattleButtons(m *Match, nameA, nameB string) []discordgo.MessageComponent {
 	id := strconv.FormatInt(m.ID, 10)
-	if by := m.Report.FinalBy; m.Report.State == StateFinal && (by == FinalByModded || by == FinalByServer) && !m.AutoWindowDone {
+	if m.Report.ContestOpen() {
+		return ContestButtons(m)
+	}
+	if by := m.Report.FinalBy; m.Report.State == StateFinal && (by == FinalByModded || by == FinalByServer) && !m.AutoWindowDone && m.Report.contestLeft() &&
+		!noBattlePlayed(m) {
 		return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
-			discordgo.Button{Label: wrongLabel, Style: discordgo.DangerButton, CustomID: "rep:" + id + ":dispute"},
+			discordgo.Button{Label: contestLabel, Style: discordgo.SecondaryButton, CustomID: "rep:" + id + ":dispute"},
 		}}}
 	}
 	if !m.Report.Open() {
@@ -287,10 +327,10 @@ func BattleButtons(m *Match, nameA, nameB string) []discordgo.MessageComponent {
 	r := m.Report
 	both := r.ClaimA != ClaimNone && r.ClaimB != ClaimNone
 	if r.ClaimA != ClaimNone && r.ClaimA != r.ClaimB {
-		row = append(row, discordgo.Button{Label: AgreeLabel(r.ClaimA, nameA, nameB, nameA, both), Style: discordgo.SuccessButton, CustomID: "rep:" + id + ":agreea"})
+		row = append(row, discordgo.Button{Label: AgreeLabel(r.ClaimA, nameA, nameB, nameA, both, onlyWinner(m, r.ClaimA)), Style: discordgo.SuccessButton, CustomID: "rep:" + id + ":agreea"})
 	}
 	if r.ClaimB != ClaimNone && r.ClaimA != r.ClaimB {
-		row = append(row, discordgo.Button{Label: AgreeLabel(r.ClaimB, nameA, nameB, nameB, both), Style: discordgo.SuccessButton, CustomID: "rep:" + id + ":agreeb"})
+		row = append(row, discordgo.Button{Label: AgreeLabel(r.ClaimB, nameA, nameB, nameB, both, onlyWinner(m, r.ClaimB)), Style: discordgo.SuccessButton, CustomID: "rep:" + id + ":agreeb"})
 	}
 	if btn, ok := serverOfferButton(m); ok { // batch 172
 		row = append(row, btn)
@@ -310,13 +350,24 @@ func BattleButtons(m *Match, nameA, nameB string) []discordgo.MessageComponent {
 //
 // Batch 44: Agree means the score AND the tier: a claim with a tier ends in " · A tier", which is never cut (long
 // names are): "✓ Agree: Nate 3–1 Tyra · A tier".
-func AgreeLabel(claim, nameA, nameB, by string, both bool) string {
+//
+// winnerOnly (onlyWinner): "✓ Agree: Nate won", as nobody gave a score.
+func AgreeLabel(claim, nameA, nameB, by string, both, winnerOnly bool) string {
 	what := "didn't finish"
 	nameA, nameB, by = truncRunes(nameA, 20), truncRunes(nameB, 20), truncRunes(by, 20)
 	if sc, ok := ParseClaim(claim); ok {
 		what = fmt.Sprintf("%s %d–%d %s", nameA, sc.A, sc.B, nameB)
 		if sc.D > 0 {
 			what += " (" + plural(sc.D, "draw", "draws") + ")"
+		}
+		switch {
+		case !winnerOnly:
+		case sc.A > sc.B:
+			what = nameA + " won"
+		case sc.B > sc.A:
+			what = nameB + " won"
+		default:
+			what = "a draw"
 		}
 	}
 	text := "Agree: " + what
@@ -434,10 +485,20 @@ func ModQueueTextIn(m *Match, where string) string {
 		ts(m.StartedAt, "f"), minutes(m.DurationS), mention(m.A), reportedText(m, m.Report.ClaimA, m.Report.ClaimB), mention(m.B),
 		reportedText(m, m.Report.ClaimB, m.Report.ClaimA))
 	if m.Report.DisputedBy != "" {
-		base = fmt.Sprintf("**A player says this score is wrong:** %s vs %s · played %s · %s\n• The %s score: %s\n• %s says it's wrong.",
-			mention(m.A), mention(m.B), ts(m.StartedAt, "f"), minutes(m.DurationS), autoScoreBy(m), claimText(m, m.Report.ClaimA), mention(m.Report.DisputedBy))
+		base = fmt.Sprintf("**A player says this result is wrong:** %s vs %s · played %s · %s\n• The %s score: %s",
+			mention(m.A), mention(m.B), ts(m.StartedAt, "f"), minutes(m.DurationS), autoScoreBy(m), claimText(m, m.Report.ClaimA))
+		if m.ServerQuit != "" {
+			left := m.A
+			if m.ServerQuit == ClaimB {
+				left = m.B
+			}
+			base += fmt.Sprintf(" (%s left the last battle)", mention(left))
+		}
+		base += contestViews(m)
 	}
-	base += ServerSawLine(m)
+	if claim, ok := ServerClaim(m, ""); m.Report.DisputedBy == "" || !ok || !SameScore(claim, m.Report.ClaimA) { // else it's there already
+		base += ServerSawLine(m)
+	}
 	in := ""
 	if where != "" {
 		in = " in " + where
@@ -445,38 +506,49 @@ func ModQueueTextIn(m *Match, where string) string {
 	switch m.Report.State {
 	case StateDisputed:
 		if m.Report.DisputedBy != "" {
-			return base + "\nIs the " + autoScoreBy(m) + " score right?"
+			return base + "\nWho is right?"
 		}
 		return base + "\nWhich score is right?"
 	case StateFinal:
-		return base + "\n" + iconPrefix("ui_check") + "Decided by " + modOf(m.Report.FinalBy) + in + ": " + claimText(m, m.Report.Outcome)
+		return base + "\n" + iconPrefix("ui_check") + "Decided by " + decidedBy(m.Report.FinalBy) + in + ": " + resultText(m)
 	case StateVoid:
-		return base + "\n" + iconPrefix("ui_cross") + "Cancelled by " + mention(m.Report.VoidedBy) + in
+		return base + "\n" + iconPrefix("ui_check") + "Decided by " + mention(m.Report.VoidedBy) + in + ": " + resultText(m)
 	}
 	return base
 }
 
-// modQueuePost: the mod queue's copy, with how to set a score that isn't on the buttons.
-func modQueuePost(m *Match, where, nameA, nameB string) (string, []discordgo.MessageComponent) {
-	text, comps := ModQueueTextIn(m, where), ModQueueButtons(m, nameA, nameB)
+// modQueuePost: the mod queue's copy (note: contestNote), with how to set a score that isn't on the buttons.
+func modQueuePost(m *Match, where, note, nameA, nameB string) (string, []discordgo.MessageComponent) {
+	text, comps := ModQueueTextIn(m, where)+note, ModQueueButtons(m, nameA, nameB)
 	if m.Report.State != StateDisputed {
 		return text, comps
 	}
 	if btn, ok := serverScoreButton(m, nameA, nameB); ok {
 		comps = withButton(comps, btn)
 	}
-	return text + "\n-# Another score: Mod tools → **Fix a score**.", comps
+	return text + "\n-# Another score: Mod tools → **A score or tier is wrong**.", comps
 }
 
 // serverScoreButton: the clear score the game server saw, for the mods, when no answer has it (ok=false = none).
 func serverScoreButton(m *Match, nameA, nameB string) (discordgo.Button, bool) {
-	claim, guess, ok := ServerClaim(m, "")
-	if !ok || guess || SameScore(claim, m.Report.ClaimA) || SameScore(claim, m.Report.ClaimB) {
+	claim, ok := ServerClaim(m, "")
+	if !ok || SameScore(claim, m.Report.ClaimA) || SameScore(claim, m.Report.ClaimB) {
 		return discordgo.Button{}, false
 	}
 	sc, _ := ParseClaim(claim)
 	what := fmt.Sprintf("The server's score is right: %s %d–%d %s", truncRunes(nameA, 16), sc.A, sc.B, truncRunes(nameB, 16))
 	return discordgo.Button{Label: label(what), Style: discordgo.SuccessButton, CustomID: "mod:" + strconv.FormatInt(m.ID, 10) + ":" + pickSaw}, true
+}
+
+// decidedBy: who decided a match, in the mods' texts.
+func decidedBy(finalBy string) string {
+	switch finalBy {
+	case FinalByServer:
+		return "the game server's score"
+	case FinalByAgreed:
+		return "both players"
+	}
+	return modOf(finalBy)
 }
 
 func modOf(finalBy string) string {
@@ -504,19 +576,29 @@ func claimShort(claim string) string {
 
 // ModQueueButtons: the mod-queue choices while m is disputed; once decided (batch 21: maybe in another server's
 // queue) the same buttons, disabled; none for a match that was never disputed. Batch 43 (owner): plain choices,
-// "Nate's score (3–1) is right" / "Cancel the match" (were "Use Nate's score" / "Void").
+// "Nate's score (3–1) is right" / "It doesn't count" (batch 198; not next to an answer that says the same).
 func ModQueueButtons(m *Match, nameA, nameB string) []discordgo.MessageComponent {
 	off := m.Report.State != StateDisputed
 	if off && m.Report.State != StateFinal && m.Report.State != StateVoid {
 		return []discordgo.MessageComponent{}
 	}
 	id := strconv.FormatInt(m.ID, 10)
-	cancel := discordgo.Button{Label: "Cancel the match", Style: discordgo.SecondaryButton, CustomID: "mod:" + id + ":void", Disabled: off}
+	out := discordgo.Button{Label: contestDNFLabel, Style: discordgo.SecondaryButton, CustomID: "mod:" + id + ":void", Disabled: off}
 	if m.Report.DisputedBy != "" {
-		return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
-			discordgo.Button{Label: label("The " + autoScoreBy(m) + " score is right"), Style: discordgo.PrimaryButton, CustomID: "mod:" + id + ":a", Disabled: off},
-			cancel,
-		}}}
+		row := []discordgo.MessageComponent{
+			discordgo.Button{Label: label("The " + autoScoreBy(m) + " score is right"), Style: discordgo.PrimaryButton, CustomID: "mod:" + id + ":a", Disabled: off}}
+		by := nameA
+		if m.Report.DisputedBy == m.B {
+			by = nameB
+		}
+		if sc, ok := ParseClaim(m.Report.ClaimB); ok {
+			row = append(row, discordgo.Button{Label: label(fmt.Sprintf("%s is right: %s", truncRunes(by, 16), namesScore(truncRunes(nameA, 16), truncRunes(nameB, 16), sc))),
+				Style: discordgo.PrimaryButton, CustomID: "mod:" + id + ":b", Disabled: off})
+		}
+		if m.Report.ClaimB == ClaimDNF { // what the player says is the same
+			out.Label = label(truncRunes(by, 16) + " is right: it doesn't count")
+		}
+		return []discordgo.MessageComponent{discordgo.ActionsRow{Components: append(row, out)}}
 	}
 	// Batch 44: with a tier in either report, the choice names it. Batch 53 (wording audit M25): the score names both
 	// players ("Nate's score is right: Nate 3–1 Tyra · A tier"), so a player B's claim no longer reads as a win.
@@ -538,11 +620,14 @@ func ModQueueButtons(m *Match, nameA, nameB string) []discordgo.MessageComponent
 		}
 		return label(fmt.Sprintf("%s's score is right: %s", truncRunes(name, 16), what))
 	}
-	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
+	row := []discordgo.MessageComponent{
 		discordgo.Button{Label: right(nameA, m.Report.ClaimA), Style: discordgo.PrimaryButton, CustomID: "mod:" + id + ":a", Disabled: off},
 		discordgo.Button{Label: right(nameB, m.Report.ClaimB), Style: discordgo.PrimaryButton, CustomID: "mod:" + id + ":b", Disabled: off},
-		cancel,
-	}}}
+	}
+	if m.Report.ClaimA != ClaimDNF && m.Report.ClaimB != ClaimDNF {
+		row = append(row, out)
+	}
+	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: row}}
 }
 
 func label(s string) string {
@@ -628,7 +713,7 @@ type BoardView struct {
 // LeaderboardPageOf is LeaderboardPage for a BoardView.
 func LeaderboardPageOf(board []*PlayerRating, names, igns map[string]string, page, per int, viewer string, own int, v BoardView) string {
 	if len(board) == 0 {
-		return "No one on the board yet. How to get on it: " + HelpRef(HelpRating) + "."
+		return "Nobody on the leaderboard yet. How to get on it: " + HelpRef(HelpRating) + "."
 	}
 	pages := (len(board) + per - 1) / per
 	if page < 1 {
@@ -698,8 +783,8 @@ func TopSeason(rs []SeasonResult, n int) []SeasonResult {
 	return out
 }
 
-// SeasonEndText: the season-end post (Discord names as plain text; players with 0 XP are left out).
-func SeasonEndText(season int, rs []SeasonResult, names map[string]string) string {
+// SeasonEndText: the season-end post (Discord names as plain text; players with 0 XP are left out). best: BestMoments.
+func SeasonEndText(season int, rs []SeasonResult, names, best map[string]string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "**Season %d ended** · top 10 by season XP:\n", season)
 	n := 0
@@ -708,22 +793,26 @@ func SeasonEndText(season int, rs []SeasonResult, names map[string]string) strin
 			continue
 		}
 		n++
-		fmt.Fprintf(&b, "%d. %s · Level %d · %d XP\n", n, escapeName(names[r.DiscordID]), r.Rank, r.XP)
+		fmt.Fprintf(&b, "%d. %s · Level %d · %d XP", n, escapeName(names[r.DiscordID]), r.Rank, r.XP)
+		if m := best[r.DiscordID]; m != "" {
+			b.WriteString(" · " + m)
+		}
+		b.WriteString("\n")
 	}
 	if n == 0 {
 		b.WriteString("Nobody earned XP this season.\n")
 	}
-	fmt.Fprintf(&b, "-# Season %d has started: levels began again at 1. Ratings stay.", season+1)
-	return b.String()
+	foot := fmt.Sprintf("-# Season %d has started: levels began again at 1. Ratings stay.", season+1)
+	return fitLines(strings.TrimSuffix(b.String(), "\n"), 1989-runeLen(foot)) + "\n" + foot // Discord's limit; the last places go first
 }
 
 // eventLabels: plain-English names for /stats.
 var eventLabels = map[string]string{
 	EventLinkStarted: "Link attempts started", EventLinkDone: "Links completed", EventLinkExpired: "Link codes expired",
 	EventReportPosted: "Battle posts", EventReportAnswered: "Score reports", EventFinal: "Matches made final",
-	EventDisputed: "Score disagreements", EventExpired: "Matches dropped (nobody answered)", EventVoided: "Cancelled by mods",
-	EventServerFinal: "Made final by the game server's score",
-	EventAutoFinal:   "Made final by the modded ROM", EventModCreated: "Entered by mods", EventModScore: "Scores corrected by mods",
+	EventDisputed: "Score disagreements", EventExpired: "Matches dropped (nobody answered)", EventVoided: "Taken out by mods",
+	EventServerFinal: "Made final by the game server's score", EventContest: "Results contested", EventContestAgreed: "Contests both players agreed on",
+	EventAutoFinal: "Made final by the modded ROM", EventModCreated: "Entered by mods", EventModScore: "Scores corrected by mods",
 	EventServerAgree: "Final scores the same as the game server's", EventServerDiffer: "Final scores that differ from the game server's",
 }
 

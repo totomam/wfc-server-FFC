@@ -50,10 +50,6 @@ func TestAPICommandsDeferFirst(t *testing.T) {
 		t.Fatal(sentText(calls))
 	}
 	fs.answers["/api/ffc/bot/profiles"] = answer(200, `{"profiles":[{"profile_id":5,"discord_id":"1","name":"Nate","friend_code":"123456789012"}]}`)
-	b.onInteraction(b.s, slash(testMain, member("1"), "unlink", strOpt("friend_code", "999")))
-	if calls := fd.take(); !deferKind(t, calls) || !strings.Contains(sentText(calls), "None of your linked games") {
-		t.Fatal(sentText(calls))
-	}
 	// /code answers publicly: a public defer, then the edit.
 	b.cool.Reset()
 	b.onInteraction(b.s, slash(testMain, member("1"), "code"))
@@ -71,20 +67,10 @@ func TestAPICommandsDeferFirst(t *testing.T) {
 	}
 }
 
-// Batch 16: /link's steps match the configuration and never show a broken channel mention. Batch 21: no main-server
-// line or invite in any server.
+// /link's steps: the code to add, and that this card itself says when it worked.
 func TestLinkStepsText(t *testing.T) {
-	main := &GuildConfig{GuildID: "m", Main: true, LinksChannel: "L", BattleChannel: "B"}
-	s := LinkStepsText(main, "Nate", "999100000123", true)
-	if !strings.Contains(s, "link message in <#L>") || !strings.Contains(s, HelpRef(HelpBattles)) || !strings.Contains(s, "999100 000123") {
-		t.Fatal(s)
-	}
-	if s := LinkStepsText(main, "Nate", "1", false); strings.Contains(s, "link message") || !strings.Contains(s, "/profile") {
-		t.Fatal("announce_links off still promises the link message:", s)
-	}
-	off := &GuildConfig{GuildID: "o"}
-	s = LinkStepsText(off, "Nate", "1", true)
-	if strings.Contains(s, "<#") || strings.Contains(s, "link message") || strings.Contains(strings.ToLower(s), "main") || !strings.Contains(s, "/profile") {
+	if s := LinkStepsText("Nate", "999100000123"); !strings.Contains(s, "999100 000123") || !strings.Contains(s, "This card then says you're linked.") ||
+		!strings.Contains(s, "**Check again**") || strings.Contains(s, "<#") {
 		t.Fatal(s)
 	}
 }
@@ -92,11 +78,11 @@ func TestLinkStepsText(t *testing.T) {
 // Batch 16: /setup warns when a server has no mod log or mod queue channel (batch 21: every server, not just main).
 func TestSetupWarnings(t *testing.T) {
 	for _, g := range []GuildConfig{{Main: true}, {}} {
-		if s := SetupWarnings(g); !strings.Contains(s, "Note: no channel for notes to the mods") || !strings.Contains(s, "Note: no mod log channel") {
+		if s := SetupWarnings(g); !strings.Contains(s, "Note: no mod role, so only Administrators are mods here") || !strings.Contains(s, "Note: no channel for notes to the mods") || !strings.Contains(s, "Note: no mod log channel") {
 			t.Fatal(s)
 		}
 	}
-	if s := SetupWarnings(GuildConfig{LogChannel: "1", ModQueueChannel: "2"}); s != "" {
+	if s := SetupWarnings(GuildConfig{LogChannel: "1", ModQueueChannel: "2", ModRole: "3"}); s != "" {
 		t.Fatal(s)
 	}
 }
@@ -129,7 +115,8 @@ func TestIntegrityDisputes(t *testing.T) {
 		m := sess(k, "z", "w", "", t0, t0)
 		m.Report = Report{EndedAt: t0, State: StatePending}
 		m.Report.AutoFinal(sc(2, 1, 0), t0)
-		m.Report.DisputeAuto("z", t0.Add(time.Hour))
+		m.Report.Contest(ClaimB, "z", sc(0, 2, 0), t0.Add(time.Hour))
+		m.Report.ContestToMods(ContestNo, t0.Add(time.Hour))
 		m.Report.ModResolve(ClaimA, "mod", t0.Add(2*time.Hour))
 		ms = append(ms, m)
 	}
@@ -149,7 +136,7 @@ func TestIntegrityDisputes(t *testing.T) {
 	if lost["x"] != 2 || lost["y"] != 0 || lost["z"] != 2 || len(lost) != 2 {
 		t.Fatal(rep.LostDisputes)
 	}
-	text := IntegrityText(rep, th, t0, t0)
+	text := IntegrityText(rep, t0, t0)
 	if !strings.Contains(text, "Several of their scores went to the mods") || !strings.Contains(text, "<@x>: 2 of 3 decided scores") {
 		t.Fatal(text)
 	}
@@ -172,14 +159,14 @@ func TestCooldowns(t *testing.T) {
 	}
 	b, fd, _ := restoreTestBot(t)
 	b.onInteraction(b.s, slash(testMain, member("1"), "dns"))
-	publicAnswer(t, fd.take())
+	helpAnswer(t, fd.take())
 	b.onInteraction(b.s, slash(testMain, member("1"), "dns"))
 	calls := fd.take()
 	if len(calls) != 1 || !strings.Contains(calls[0].Body, `"flags":64`) || !strings.Contains(calls[0].Body, "Try again in") {
 		t.Fatal(sentText(calls))
 	}
 	b.onInteraction(b.s, slash(testMain, member("2"), "dns")) // someone else isn't affected
-	publicAnswer(t, fd.take())
+	helpAnswer(t, fd.take())
 }
 
 // Batch 16: the command list after the cuts and merges; mod commands are hidden from regular members by default.
@@ -191,8 +178,8 @@ func TestCommandList(t *testing.T) {
 		}
 		byName[c.Name] = c
 	}
-	// Batch 29 (owner: "I like all your suggestions, but keep code and tierlist"): 9 player commands, one mod command.
-	players := []string{"link", "code", "crosscode", "profile", "leaderboard", "vivo", "tierlist", "tournament", "help", "settings"}
+	// Batch 29: player commands, one mod command.
+	players := []string{"link", "code", "profile", "leaderboard", "vivo", "tierlist", "tournament", "help", "settings"}
 	mods := []string{"mod"}
 	for _, n := range players {
 		if c := byName[n]; c == nil || c.DefaultMemberPermissions != nil {
@@ -252,18 +239,18 @@ func TestCommandList(t *testing.T) {
 		return nil
 	}
 	for n, want := range map[string]string{
-		"mod":        "unlink-player,rating,tier-set,tier-remove,tier-image,match,restore,tournament,setup,bot,player", // batch 54: + setup, bot; batch 57: + player
-		"admin":      "export,mod-role",                                                                                // batch 54: only the owner's
-		"tournament": "join,leave,drop,bracket,next-set", "profile": "player,versus", "help": "topic,error",
-		"settings": "hide_from_leaderboard,unlink,forget_me,home_server,rank_role"} {
+		"mod":        "rating,tier-set,tier-remove,tier-image,match,restore,tournament,setup,bot,player", // batch 54: + setup, bot; batch 57: + player
+		"admin":      "export,mod-role",                                                                  // batch 54: only the owner's
+		"tournament": "join,leave,bracket,next-set", "profile": "player,versus", "help": "topic,error",
+		"settings": "", "leaderboard": "scope,tier", "vivo": "name"} {
 		if got := subs(byName[n].Options); got != want {
 			t.Fatalf("/%s: %s, want %s", n, got, want)
 		}
 	}
-	for g, want := range map[string]string{"match": "enter,fix-score,cancel", // batch 43: were create,set-score,void "restore": "list,resolve,dismiss,undo,check",
-		"tournament": "create,start,manage,forfeit,set-result,next-round,cancel,export", "setup": "channels,create_channels,consolidate",
-		"rating": "allow-pair,remove-pair,same-person,not-same-person,cancel-pair", // batch 48
-		"bot":    "stats,regulars,error-edit,error-list,transfer"} {                // batch 54
+	for g, want := range map[string]string{"match": "enter,fix-score,cancel", // batch 43: were create,set-score,void "restore": "list,undo,check",
+		"tournament": "create,manage,export", "setup": "channels,create-channels,turn-off",
+		"rating": "allow-pair,same-person,cancel-pair", // batch 48
+		"bot":    "regulars,error-edit,error-list"} {   // batch 54
 		if got := subs(group(g)); got != want {
 			t.Fatalf("/mod %s: %s, want %s", g, got, want)
 		}
@@ -271,7 +258,7 @@ func TestCommandList(t *testing.T) {
 	// /mod setup channels: every old /setup option except create_channels (its own subcommand now) and mod_role (batch
 	// 54: the owner's, /admin mod-role).
 	if got := subs(group("setup")[0].Options); got != "links_channel,battle_channel,leaderboard_channel,modqueue_channel,tournament_channel,weekly_scope,"+
-		"log_channel,post_rules,status_channel,panel,leaderboard_live,mod_dashboard,lfb_channel,status_channel_name" {
+		"log_channel,status_channel,panel,leaderboard_live,mod_dashboard,lfb_channel,status_channel_name" {
 		t.Fatal(got)
 	}
 	var walk func(path string, os []*discordgo.ApplicationCommandOption, depth int)
@@ -309,17 +296,17 @@ func TestCommandList(t *testing.T) {
 	} {
 		b.onInteraction(b.s, i)
 		calls := fd.take()
-		if len(calls) != 1 || !strings.Contains(calls[0].Body, `"flags":64`) || !strings.Contains(calls[0].Body, "Only mods") {
+		if len(calls) != 1 || !strings.Contains(calls[0].Body, `"flags":64`) || !strings.Contains(calls[0].Body, "Only members with the") {
 			t.Fatal(sentText(calls))
 		}
 	}
 	// Batch 54: the bot tools refuse players (as /mod bot or an old /mod registration); export stays the owner's; an
 	// old /admin path of a moved tool says where it is now.
 	for i, want := range map[*discordgo.InteractionCreate]string{
-		slash(testMain, member("1"), "mod", subOpt("stats")):                  "Only mods",
-		slash(testMain, member("1"), "mod", groupOpt("bot", subOpt("stats"))): "Only mods",
+		slash(testMain, member("1"), "mod", subOpt("stats")):                  "Only members with the",
+		slash(testMain, member("1"), "mod", groupOpt("bot", subOpt("stats"))): "Only members with the",
 		slash(testOff, member("1"), "mod", subOpt("export")):                  OwnerAdminText,
-		slash(testMain, member("1"), "admin", subOpt("stats")):                "This moved to `/mod bot stats`.",
+		slash(testMain, member("1"), "admin", subOpt("stats")):                "This is in **Mod tools** now, under `/help`.",
 	} {
 		b.onInteraction(b.s, i)
 		var calls []discordCall
@@ -333,7 +320,7 @@ func TestCommandList(t *testing.T) {
 		}
 	}
 	b.onInteraction(b.s, slash(testOff, member("1"), "tournament-admin", subOpt("cancel")))
-	if c := fd.take(); len(c) != 1 || !strings.Contains(c[0].Body, "Only this server's mods") {
+	if c := fd.take(); len(c) != 1 || !strings.Contains(c[0].Body, "Only members with the") {
 		t.Fatal(sentText(c))
 	}
 	// A mod subcommand sent under the player command does nothing.
@@ -425,7 +412,7 @@ func TestRenderMismatchAndAgree(t *testing.T) {
 		!strings.HasPrefix(row.Components[1].(discordgo.Button).Label, "✓ Agree with TTTT") || len([]rune(row.Components[0].(discordgo.Button).Label)) > 80 {
 		t.Fatal(row.Components)
 	}
-	if s := MismatchText(ClaimB, ClaimDNF, sc(3, 2, 1), "<@111>", t0); !strings.Contains(s, "Yours: didn't finish · <@111>: you 2, them 3, 1 draw") {
+	if s := MismatchText(ClaimB, ClaimDNF, sc(3, 2, 1), "<@111>", t0, true); !strings.Contains(s, "Yours: didn't finish · <@111>: you 2, them 3, 1 draw") {
 		t.Fatal(s)
 	}
 }
@@ -449,10 +436,10 @@ func TestWaitingReports(t *testing.T) {
 		t.Fatal("final")
 	}
 	ms := []*Match{{ID: 12}, {ID: 13}}
-	if s := WaitingText(ms, map[int64]string{12: "https://discord.com/channels/g/c/m"}); s != "2 matches need your score: [#12](https://discord.com/channels/g/c/m) · #13" {
+	if s := WaitingText(ms, map[int64]string{12: "https://discord.com/channels/g/c/m"}); s != "2 matches need your answer: [#12](https://discord.com/channels/g/c/m) · #13" {
 		t.Fatal(s)
 	}
-	if WaitingText(nil, nil) != "" || !strings.Contains(WaitingText(ms[:1], nil), "1 match needs your score") {
+	if WaitingText(nil, nil) != "" || !strings.Contains(WaitingText(ms[:1], nil), "1 match needs your answer") {
 		t.Fatal("counts")
 	}
 	if r := (Report{LongWindow: true}); r.Window() != 48*time.Hour || (&Report{}).Window() != 24*time.Hour {
@@ -462,14 +449,17 @@ func TestWaitingReports(t *testing.T) {
 
 // Batch 16: /help is a short index; topics answer one section; the mods topic only for mods.
 func TestHelpTopics(t *testing.T) {
-	idx := HelpIndex(false)
-	if lines := strings.Count(idx, "\n") + 1; lines > 10 || len([]rune(idx)) > 600 || strings.Contains(idx, "For mods") {
+	idx := HelpIndex()
+	if lines := strings.Count(idx, "\n") + 1; lines > 10 || len([]rune(idx)) > 600 || strings.Contains(idx, "Mod dashboard") {
 		t.Fatalf("index too long for a phone screen (%d lines): %s", lines, idx)
 	}
-	if !strings.Contains(HelpIndex(true), "For mods") {
+	if strings.Contains(HelpIndex(), "Mod") {
 		t.Fatal("mods line")
 	}
 	for _, c := range helpCommand.Options[0].Choices {
+		if c.Value == helpStart {
+			continue
+		}
 		s := HelpTopic(&GuildConfig{Main: true}, c.Value.(string))
 		if s == "" || len([]rune(s)) > 1500 || strings.Contains(strings.ToLower(s), "session") {
 			t.Fatalf("topic %v: %q", c.Value, s)
@@ -478,20 +468,20 @@ func TestHelpTopics(t *testing.T) {
 	if !strings.Contains(HelpTopic(nil, HelpLevels), "**50 XP** per rated match, win or lose") {
 		t.Fatal(HelpTopic(nil, HelpLevels))
 	}
-	if HelpTopic(nil, "nope") != "" || len([]rune(HelpText(nil))) > 4000 {
-		t.Fatal("rules post")
+	if HelpTopic(nil, "nope") != "" {
+		t.Fatal("unknown topic")
 	}
 	b, fd, _ := restoreTestBot(t)
 	b.onInteraction(b.s, slash(testMain, member("1"), "help", strOpt("topic", HelpMods)))
-	if out := sentText(fd.take()); strings.Contains(out, "For mods**\\n") || strings.Contains(out, "/mod unlink-player") || !strings.Contains(out, `"flags":64`) {
+	if out := sentText(fd.take()); strings.Contains(out, ModToolsMenuID) || !strings.Contains(out, `"flags":64`) {
 		t.Fatal("mods topic shown to a member:", out)
 	}
 	b.onInteraction(b.s, slash(testMain, member("2", testModRole), "help", strOpt("topic", HelpMods)))
-	if out := sentText(fd.take()); !strings.Contains(out, "/mod unlink-player") {
+	if out := sentText(fd.take()); !strings.Contains(out, ModToolsMenuID) {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, slash(testMain, member("3"), "help", strOpt("topic", HelpBattles)))
-	if out := sentText(fd.take()); !strings.Contains(out, "Agree") {
+	if out := sentText(fd.take()); !strings.Contains(out, "**Contest**") {
 		t.Fatal(out)
 	}
 }

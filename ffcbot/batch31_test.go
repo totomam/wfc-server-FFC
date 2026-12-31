@@ -90,23 +90,9 @@ func b31Profile(pid, name, fc string) string {
 		`","device":"3ds","linked_at":"2026-12-01T00:00:00Z","banned":false}`
 }
 
-// b31Slash: "/mod unlink-player user:<target> [friend_code:<fc>]" by member (with the mod role) as Discord's JSON.
-func b31Slash(t *testing.T, member, target, fc string) *discordgo.InteractionCreate {
-	t.Helper()
-	opts := `[{"type":6,"name":"user","value":"` + target + `"}`
-	if fc != "" {
-		opts += `,{"type":3,"name":"friend_code","value":"` + fc + `"}`
-	}
-	opts += `]`
-	raw := `{"id":"i31","application_id":"app","type":2,"token":"tok","guild_id":"` + testMain + `","channel_id":"public",
-	"member":{"user":{"id":"` + member + `","username":"totomam"},"roles":["` + testModRole + `"],"permissions":"2147483647"},
-	"data":{"id":"cmd","name":"mod","type":1,"options":[{"type":1,"name":"unlink-player","options":` + opts + `}],
-	"resolved":{"users":{"` + target + `":{"id":"` + target + `","username":"totomam"}}}}}`
-	var i discordgo.InteractionCreate
-	if err := json.Unmarshal([]byte(raw), &i); err != nil {
-		t.Fatal(err)
-	}
-	return &i
+// b31Ask: a game (fc) of target picked in the lookup card's Unlink menu by member, with the mod role.
+func b31Ask(mod, target, fc string) *discordgo.InteractionCreate {
+	return unlinkAsk(testMain, member(mod, testModRole), target, fc)
 }
 
 // b31Reply: the deferred answer's final text.
@@ -125,14 +111,14 @@ func b31Reply(t *testing.T, calls []discordCall) string {
 	return ""
 }
 
-// b31Unlink: /mod unlink-player by mod for target with fc ("" = "all", batch 55: a game must be picked), then Yes on
+// b31Unlink: an unlink by mod for target with fc ("" = "all", batch 55: a game must be picked), then Yes on
 // the prompt (batch 55, U5): nothing is unlinked before it. Returns the calls of the press.
 func b31Unlink(t *testing.T, b *Bot, fd *fakeDiscord, api *b31API, mod, target, fc string) []discordCall {
 	t.Helper()
 	if fc == "" {
 		fc = unlinkAll
 	}
-	b.onInteraction(b.s, b31Slash(t, mod, target, fc))
+	b.onInteraction(b.s, b31Ask(mod, target, fc))
 	calls := fd.take()
 	if len(api.got()) != 0 {
 		t.Fatal("unlinked before Yes:", sentText(calls))
@@ -210,17 +196,16 @@ func TestBatch31ModUnlinkPlayerNothingLinkedAndFriendCode(t *testing.T) {
 	}
 }
 
-// /settings unlink (the player's own unlink) already reported a failure; it stays that way through the router.
+// The player's own unlink (the settings card) already reported a failure.
 func TestBatch31SettingsUnlink(t *testing.T) {
 	api := &b31API{profiles: `{"profiles":[` + b31Profile("1900000004", "Toto", "123456789012") + `]}`}
-	b, fd := b31Bot(t, api)
-	b.onInteraction(b.s, slash(testMain, member(b31Owner), "settings", strOpt("unlink", "1234 5678 9012")))
-	if r, u := b31Reply(t, fd.take()), api.got(); !strings.HasPrefix(r, "Unlinked **Toto**") || len(u) != 1 || u[0]["mod"] != false {
+	b, _ := b31Bot(t, api)
+	unlink := func() string { return b.unlinkOwn(context.Background(), b31Owner, "1900000004") }
+	if r, u := unlink(), api.got(); !strings.HasPrefix(r, "Unlinked **Toto**") || len(u) != 1 || u[0]["mod"] != false {
 		t.Fatal(r, u)
 	}
 	api.setFail(map[uint32]func(http.ResponseWriter){1900000004: answer(500, `{"error":"database_error"}`)})
-	b.onInteraction(b.s, slash(testMain, member(b31Owner), "settings", strOpt("unlink", "1234 5678 9012")))
-	if r := b31Reply(t, fd.take()); r != "Couldn't unlink that game. Try again in a minute." {
+	if r := unlink(); r != "Couldn't unlink that game. Try again in a minute." {
 		t.Fatal(r)
 	}
 }
@@ -324,9 +309,8 @@ func TestBatch31DroppedErrorsLogged(t *testing.T) {
 	// /settings unlink: the user is told, and the log has the error.
 	api := &b31API{profiles: `{"profiles":[` + b31Profile("1900000004", "Toto", "123456789012") + `]}`,
 		fail: map[uint32]func(http.ResponseWriter){1900000004: answer(500, `{"error":"database_error"}`)}}
-	b, fd = b31Bot(t, api)
-	b.onInteraction(b.s, slash(testMain, member(b31Owner), "settings", strOpt("unlink", "1234 5678 9012")))
-	if r := b31Reply(t, fd.take()); r != "Couldn't unlink that game. Try again in a minute." {
+	b, _ = b31Bot(t, api)
+	if r := b.unlinkOwn(context.Background(), b31Owner, "1900000004"); r != "Couldn't unlink that game. Try again in a minute." {
 		t.Fatal(r)
 	}
 	if out := lg.String(); !strings.Contains(out, "unlink "+b31Owner+": profile 1900000004: ok=false err=server API 500 database_error") {
@@ -395,16 +379,6 @@ func TestBatch31BoardTop(t *testing.T) {
 	}
 }
 
-// /help mods says what /mod match create does: it enters the result at once (no preview); set-score and void
-// preview first.
-func TestBatch31HelpModsMatchCreate(t *testing.T) {
-	s := HelpTopic(nil, HelpMods)
-	if !strings.Contains(s, "`/mod match fix-score`, `cancel`, `enter`: fix a score, cancel a match, enter one the server missed") || // batch 43
-		strings.Contains(s, "create|set-score") {
-		t.Fatal(s)
-	}
-}
-
 // /mod stays at Manage Messages (Discord can't say "or Manage Server"); an admin with Manage Server only can read
 // /help mods, which says how to see /mod.
 func TestBatch31ModVisibility(t *testing.T) {
@@ -419,37 +393,11 @@ func TestBatch31ModVisibility(t *testing.T) {
 	}
 	b, fd, _ := restoreTestBot(t)
 	adm := member("5")
-	adm.Permissions = discordgo.PermissionManageGuild
+	adm.Permissions = discordgo.PermissionAdministrator
 	b.onInteraction(b.s, slash(testMain, adm, "help", strOpt("topic", HelpMods)))
 	// Batch 43: the admin hint left /help mods (owner matters are /admin's); the topic still answers privately.
-	if out := sentText(fd.take()); !strings.Contains(out, "How to mod") || strings.Contains(out, "Integrations") || !strings.Contains(out, `"flags":64`) {
+	if out := sentText(fd.take()); !strings.Contains(out, ModToolsMenuID) || strings.Contains(out, "Integrations") || !strings.Contains(out, `"flags":64`) {
 		t.Fatal(out)
-	}
-}
-
-// /settings unlink:X forget_me:False unlinks (False is the same as not giving forget_me); with forget_me:True it is
-// still refused (each on its own).
-func TestBatch31SettingsUnlinkForgetFalse(t *testing.T) {
-	api := &b31API{profiles: `{"profiles":[` + b31Profile("1900000004", "Toto", "123456789012") + `]}`}
-	b, fd := b31Bot(t, api)
-	for _, v := range []bool{false, true} {
-		raw := fmt.Sprintf(`{"id":"i31","application_id":"app","type":2,"token":"tok","guild_id":"main","channel_id":"public",
-		"member":{"user":{"id":"%s"},"roles":[],"permissions":"0"},
-		"data":{"id":"cmd","name":"settings","type":1,"options":[{"type":3,"name":"unlink","value":"1234 5678 9012"},{"type":5,"name":"forget_me","value":%v}]}}`, b31Owner, v)
-		var i discordgo.InteractionCreate
-		if err := json.Unmarshal([]byte(raw), &i); err != nil {
-			t.Fatal(err)
-		}
-		b.onInteraction(b.s, &i)
-		calls := fd.take()
-		u := api.got()
-		if !v {
-			if r := b31Reply(t, calls); !strings.HasPrefix(r, "Unlinked **Toto**") || len(u) != 1 {
-				t.Fatal(r, u)
-			}
-		} else if out := sentText(calls); !strings.Contains(out, "Use `unlink` or `forget_me` on its own.") || len(u) != 0 {
-			t.Fatal(out, u)
-		}
 	}
 }
 
@@ -487,7 +435,7 @@ func TestBatch31AutocompleteSlowServer(t *testing.T) {
 		}
 		return cb[0].Body, took
 	}
-	for _, c := range [][2]string{{"settings", "unlink"}, {"code", "name"}} {
+	for _, c := range [][2]string{{"code", "name"}} {
 		// Fast: the list, and it is remembered.
 		api.setDelay(0)
 		if body, _ := answerOf(b31Autocomplete(t, c[0], c[1], "")); !strings.Contains(body, "Toto") {
@@ -501,7 +449,7 @@ func TestBatch31AutocompleteSlowServer(t *testing.T) {
 	}
 	// Nothing remembered: no suggestions, in time.
 	b.acProf = acProfileCache{}
-	if body, took := answerOf(b31Autocomplete(t, "settings", "unlink", "")); strings.Contains(body, "Toto") || took > 2700*time.Millisecond {
+	if body, took := answerOf(b31Autocomplete(t, "code", "name", "")); strings.Contains(body, "Toto") || took > 2700*time.Millisecond {
 		t.Fatal(took, body)
 	}
 	api.setDelay(0)
