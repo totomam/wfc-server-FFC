@@ -36,7 +36,7 @@ import (
 //   GET  /api/ffc/bot/restore_reviews, POST restore_review, POST restore_review/undo  -> ffc_bot_restore.go (batch 13)
 //   GET  /api/ffc/bot/status                                           -> counts only: online, in battle, rooms, commit, uptime (ffc_bot_status.go, batch 14)
 //   POST /api/ffc/bot/owner_check/start, GET owner_check/status, GET owner_checks       -> ffc_bot_owner_check.go (batch 14)
-//   GET  /api/ffc/bot/battle_results?after=SEQ&limit=N                 -> replayed per-battle results, seq order (batch 89, shadow)
+//   GET  /api/ffc/bot/battle_results?after=SEQ&limit=N                 -> replayed per-battle results, seq order (batch 89)
 //   GET  /api/ffc/bot/videos, POST /api/ffc/bot/video                  -> ffc_video.go (batch 178)
 
 const BotKeyHeader = "X-Bot-Key"
@@ -270,7 +270,7 @@ func HandleFFCBotBattles(w http.ResponseWriter, r *http.Request) {
 
 // HandleFFCBotBattleResults (batch 89): ffc_battle_results rows with seq > after, oldest first, at most
 // database.MaxBattleResultsPage (default 100). The reader keeps the last seq it saw; a re-imported row that changed comes
-// again with a new seq. Shadow data: nothing rates from it yet.
+// again with a new seq. Batch 198: the bot decides Ranked matches with them.
 func HandleFFCBotBattleResults(w http.ResponseWriter, r *http.Request) {
 	if !botGet(w, r) {
 		return

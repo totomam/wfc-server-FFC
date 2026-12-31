@@ -84,7 +84,7 @@ func main() {
 	}
 
 	// Batch 89: "import-battle-results [-dir DIR] [FILE.summary.json ...]": the replay results job's per-battle results
-	// into ffc_battle_results (ffcresults; shadow data), then exit.
+	// into ffc_battle_results (ffcresults), then exit.
 	if len(args) > 0 && args[0] == "import-battle-results" {
 		os.Exit(importBattleResultsMain(args[1:], os.Stdout))
 	}
@@ -199,7 +199,7 @@ func importBattleResultsMain(args []string, out io.Writer) int {
 	}
 	db := database.Start(config)
 	defer db.Close()
-	n := ffcresults.Import(&db, paths, out, time.Now())
+	n := ffcresults.Import(&db, paths, out, time.Now)
 	fmt.Fprintf(out, "import-battle-results: %d files, %d battles (%d new or changed), %d linked to a battle session, %d battle bot records skipped, %d without battles, %d failed\n",
 		n.Files, n.Battles, n.Changed, n.Linked, n.SkippedBot, n.SkippedEmpty, n.Failed)
 	if n.Failed > 0 {
