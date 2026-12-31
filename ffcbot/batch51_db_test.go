@@ -104,7 +104,7 @@ func TestBatch51VoidPairRendersAfterPostgres(t *testing.T) {
 	go func() { text, _ := b.applyVoidPair(testMod, testMain, true, "111", "222"); done <- text }()
 	select {
 	case got := <-done:
-		if got != "Cancelled 2 matches; ratings recalculated." {
+		if got != "Took out 2 matches; ratings recalculated." {
 			t.Fatal(got)
 		}
 	case <-time.After(5 * time.Second):
@@ -112,7 +112,7 @@ func TestBatch51VoidPairRendersAfterPostgres(t *testing.T) {
 		t.Fatal("void-pair waited for the post edits")
 	}
 	for _, id := range []int64{5110, 5111} {
-		if m, err := s.Match(ctx, id); err != nil || m.Report.State != StateVoid {
+		if m, err := s.Match(ctx, id); err != nil || !m.Report.takenOut() {
 			t.Fatalf("%d: %+v %v", id, m, err)
 		}
 	}

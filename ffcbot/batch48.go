@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -141,7 +142,7 @@ func SamePersonReply(a, b string, mark, changed bool) string {
 	switch {
 	case mark && changed:
 		// Batch 55 (U16, wording audit M43): a button instead of the typed cancel-pair (SamePersonButtons).
-		return fmt.Sprintf("%s and %s are marked as one person: their matches won't be rated.\nTheir past matches stay rated. To cancel the last 7 days of them, select **Cancel their recent matches**.", mention(a), mention(b))
+		return fmt.Sprintf("%s and %s are marked as one person: their matches won't be rated.\nTheir past matches stay rated. To take the last 7 days of them out, select **Take out their recent matches**.", mention(a), mention(b))
 	case mark:
 		return fmt.Sprintf("%s and %s were already marked.", mention(a), mention(b))
 	case changed:
@@ -194,11 +195,11 @@ func (b *Bot) cmdSamePerson(i *discordgo.InteractionCreate, g *GuildConfig, sub 
 	b.editReplyComps(i, SamePersonReply(pa, pb, mark, changed), withModUndo(comps, undo))
 }
 
-// SamePersonButtons: "Cancel their recent matches" after a same-person mark (batch 55, U16): it opens the cancel-pair
+// SamePersonButtons: "Take out their recent matches" after a same-person mark (batch 55, U16): it opens the cancel-pair
 // preview (its own Yes / Keep them), for the mod who marked them.
 func SamePersonButtons(a, b, mod string) []discordgo.MessageComponent {
 	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
-		discordgo.Button{Label: "Cancel their recent matches", Style: discordgo.SecondaryButton, CustomID: fmt.Sprintf("%scp:%s:%s:%s", b17Prefix, a, b, mod)},
+		discordgo.Button{Label: "Take out their recent matches", Style: discordgo.SecondaryButton, CustomID: fmt.Sprintf("%scp:%s:%s:%s", b17Prefix, a, b, mod)},
 	}}}
 }
 
@@ -215,7 +216,8 @@ func (b *Bot) rerenderPairAll(ctx context.Context, pa, pb string) {
 	}
 }
 
-// pairVoidable: the pair's matches that a void can still reach now (open, or final within VoidWindow), oldest first.
+// pairVoidable: the pair's matches that `/mod rating cancel-pair` takes out (open, or with a score that is at most VoidWindow
+// old), oldest first.
 func (b *Bot) pairVoidable(ctx context.Context, pa, pb string) ([]*Match, error) {
 	now := b.now()
 	var out []*Match
@@ -233,7 +235,7 @@ func (b *Bot) pairVoidable(ctx context.Context, pa, pb string) ([]*Match, error)
 			continue
 		}
 		r := m.Report
-		if !r.Open() && !(r.State == StateFinal && now.Sub(r.FinalAt) <= VoidWindow) {
+		if !r.Open() && !(r.State == StateFinal && now.Sub(r.FinalAt) <= VoidWindow && r.Outcome != ClaimDNF) {
 			continue
 		}
 		seen[m.ID] = true
@@ -246,7 +248,7 @@ func (b *Bot) pairVoidable(ctx context.Context, pa, pb string) ([]*Match, error)
 // VoidPairPreview: the preview of a void-pair (ids shown as `#n`, at most 20).
 func VoidPairPreview(a, b string, ms []*Match) string {
 	if len(ms) == 0 {
-		return fmt.Sprintf("No match of %s and %s can be cancelled (only open ones, and results from the last 7 days).", mention(a), mention(b))
+		return fmt.Sprintf("No match of %s and %s to take out (only open ones, and results from the last 7 days).", mention(a), mention(b))
 	}
 	var ids []string
 	for k, m := range ms {
@@ -256,14 +258,14 @@ func VoidPairPreview(a, b string, ms []*Match) string {
 		}
 		ids = append(ids, "`#"+strconv.FormatInt(m.ID, 10)+"`")
 	}
-	return fmt.Sprintf("**Cancel %s of %s and %s?** (open ones and results from the last 7 days)\n%s\nThey won't count and ratings are recalculated.",
+	return fmt.Sprintf("**Take out %s of %s and %s?** (open ones and results from the last 7 days)\n%s\nThey won't count and ratings are recalculated.",
 		plural(len(ms), "match", "matches"), mention(a), mention(b), strings.Join(ids, " "))
 }
 
 // voidPairButtons: Confirm / Cancel, through the correction buttons (kind CorrVoidPair; claim = "a-b").
 func voidPairButtons(mod, a, b string, now time.Time) []discordgo.MessageComponent {
 	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
-		discordgo.Button{Label: "Yes, cancel them", Style: discordgo.DangerButton, // batch 50 (wording audit P1)
+		discordgo.Button{Label: "Yes, take them out", Style: discordgo.DangerButton, // batch 50 (wording audit P1)
 			CustomID: fmt.Sprintf("%scf:%s:%s:%d:0:%s-%s", b17Prefix, CorrVoidPair, mod, now.Unix(), a, b)},
 		discordgo.Button{Label: "Keep them", Style: discordgo.SecondaryButton, CustomID: b17Prefix + "cx:" + mod},
 	}}}
@@ -326,7 +328,7 @@ func (b *Bot) applyVoidPair(mod, guildID string, head bool, pa, pb string) (stri
 	for _, m := range ms {
 		prev := m.Report.State
 		was := snapOf(m).Matches[0]
-		if !m.Report.Void(mod, b.now()) {
+		if !m.Report.SetScore(ClaimDNF, mod, b.now()) {
 			skipped = append(skipped, "`#"+strconv.FormatInt(m.ID, 10)+"`") // Batch 52 (bot audit M5 follow-up): named in the answer
 			continue
 		}
@@ -351,6 +353,8 @@ func (b *Bot) applyVoidPair(mod, guildID string, head bool, pa, pb string) (stri
 	}
 	if len(done) > 0 {
 		ids = append(ids, b.replay(ctx)...)
+		slices.Sort(ids)
+		ids = slices.Compact(ids)
 	}
 	b.mu.Unlock()
 	if len(done) == 0 {
@@ -363,9 +367,9 @@ func (b *Bot) applyVoidPair(mod, guildID string, head bool, pa, pb string) (stri
 	}
 	undo := b.modAct(ctx, true, ModAction{Mod: mod, Guild: guildID, Kind: ActCancelPair, Target: strings.Join(target, ","), A: pa, B: pb,
 		Before: before, After: after}, // batch 57 (M29, M25)
-		iconPrefix("ui_cross")+fmt.Sprintf("%s cancelled %s of %s and %s in %s: %s.", mention(mod), plural(len(done), "match", "matches"),
+		fmt.Sprintf("%s took out %s of %s and %s in %s: %s.", mention(mod), plural(len(done), "match", "matches"),
 			mention(pa), mention(pb), b.serverLabel(guildID), strings.Join(done, " ")))
-	return fmt.Sprintf("Cancelled %s; ratings recalculated.", plural(len(done), "match", "matches")) + skippedLine(skipped), undo
+	return fmt.Sprintf("Took out %s; ratings recalculated.", plural(len(done), "match", "matches")) + skippedLine(skipped), undo
 }
 
 // skippedLine (batch 52, batch 51's open item): the matches void-pair left alone (changed meanwhile, or the save
@@ -374,7 +378,7 @@ func skippedLine(skipped []string) string {
 	if len(skipped) == 0 {
 		return ""
 	}
-	return "\nNot cancelled (changed just now or couldn't be saved): " + strings.Join(skipped, " ") + "."
+	return "\nNot taken out (changed just now or couldn't be saved): " + strings.Join(skipped, " ") + "."
 }
 
 // parseVoidPairClaim: "a-b" from the Confirm button.

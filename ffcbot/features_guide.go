@@ -25,7 +25,7 @@ var modMenuTopics = []struct {
 }{
 	{"fix", "A score or tier is wrong", "Pick the match, set the score",
 		"On the match post itself: **Apps → " + FixMatchMenu + "**. Wrong tier: pick the tier, then the same winner.", true},
-	{"cancel", "A match shouldn't count", "Cancel it", "On the match post itself: **Apps → " + FixMatchMenu + " → Cancel the match**.", true},
+	{"cancel", "A match shouldn't count", "Take it out, at any age", "On the match post itself: **Apps → " + FixMatchMenu + " → " + contestDNFLabel + "**.", true},
 	{"missing", "A match is missing", "Add one the server missed",
 		"Everybody starts as Casual: those matches aren't posted and can't be added.\nAnother time than the list has: `/mod match enter`.", true},
 	{"scores", "A player contests a score", "What happens then",
@@ -62,7 +62,7 @@ var modMenuTopics = []struct {
 			"The `/tierlist` picture doesn't change by itself: upload a new one with `/mod tier-image`.", false},
 	{"log", "A mod made a mistake, mod log", "Recent mod actions, with Undo",
 		"**Undo** works for 24 hours (tournaments: any time). It shows what changes back first.\n" +
-			"No **Undo**? An added match: cancel it. An unlinked game: the player links it again.", true},
+			"No **Undo**? An added match: say that it doesn't count. An unlinked game: the player links it again.", true},
 	{"roles", "What do the bot's roles mean?", "Fighter, Ranked, levels",
 		fmt.Sprintf("**Fighter**: linked a game. **Ranked** or **Casual**: their choice. **FFC Level 1–%d**: XP this season; levels start again at 1 each season.\n", MaxRank) +
 			"**Battle pings**, **Tournament news**: they want those pings. **In tournament**: still in one.\n" +

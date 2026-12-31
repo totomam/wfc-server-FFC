@@ -60,7 +60,7 @@ func TestModMenuHasEveryCommand(t *testing.T) {
 			}
 		}
 	}
-	for _, want := range []string{"ask @totomam", "on the **Mod dashboard**", "select **Decide score**", "select **Review**", "Apps → Fix this match → Cancel the match", "**Contest**", "DNS (066.042.113.101)",
+	for _, want := range []string{"ask @totomam", "on the **Mod dashboard**", "select **Decide score**", "select **Review**", "Apps → Fix this match → It doesn't count", "**Contest**", "DNS (066.042.113.101)",
 		"`/help error:<code>`", "Apps → " + ExplainErrorMenu, "Apps → " + FixMatchMenu, "Apps → " + LookupMenuName, "15 minutes", "select **Move it**", "themselves in `/settings`"} {
 		if !strings.Contains(all, want) {
 			t.Errorf("missing %q", want)

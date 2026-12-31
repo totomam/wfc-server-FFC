@@ -44,7 +44,7 @@ import (
 //	x57:pr:<a|s>:<a>:<b>:<mod>   … Remove
 //	x57:br:<player>:<mod>        … Remove
 //	x57:mf:<mod>                 Fix a score: match pick (then fix58.go)
-//	x57:mc:<mod>                 Cancel a match: match pick
+//	x57:mc:<mod>                 A match shouldn't count: match pick
 //	x57:mp:<fix|cancel>:<mod>    … only this member's matches (modtools198.go has the rest of batch 198's)
 //	x57:hp:<topic>               Post this help for a player (Mod tools); x57:hu:<topic>:<mod>, x57:hc:<topic>:<player>:<mod>
 
@@ -120,7 +120,7 @@ func (b *Bot) onModTools(i *discordgo.InteractionCreate, g *GuildConfig, parts [
 			return
 		}
 		b.ackUpdate(i)
-		b.previewCorrection(i, g, CorrVoid, id, "")
+		b.previewCorrection(i, g, CorrSetScore, id, ClaimDNF)
 	case "hp":
 		b.helpPostWho(i, parts[1])
 	case "hu":
@@ -142,7 +142,7 @@ func (b *Bot) respondComps(i *discordgo.InteractionCreate, text string, comps []
 	}
 }
 
-// ---------------------------------------------------------------- Fix a score / Cancel a match (M0)
+// ---------------------------------------------------------------- Fix a score / A match shouldn't count (M0)
 
 // showMatchPick: the last pickerMatchDays days' matches to pick from (deferred); player != "": only theirs.
 func (b *Bot) showMatchPick(i *discordgo.InteractionCreate, g *GuildConfig, cancelling bool, player string) {
@@ -156,7 +156,7 @@ func (b *Bot) showMatchPick(i *discordgo.InteractionCreate, g *GuildConfig, canc
 	cs := b.pickable(ctx, mod, cancelling, b.playerMatchChoices(ctx, g, "", player, cancelling))
 	topic, head, id := "fix", "**Fix a score**\nWhich match?", b57Prefix+"mf:"+mod
 	if cancelling {
-		topic, head, id = "cancel", "**Cancel a match**\nWhich match? Results up to 7 days old.", b57Prefix+"mc:"+mod
+		topic, head, id = "cancel", "**A match shouldn't count**\nWhich match?", b57Prefix+"mc:"+mod
 	}
 	hint := modHint(topic)
 	only := discordgo.SelectMenu{MenuType: discordgo.UserSelectMenu, CustomID: fmt.Sprintf("%smp:%s:%s", b57Prefix, topic, mod), Placeholder: "Only this player's matches"}
@@ -171,7 +171,7 @@ func (b *Bot) showMatchPick(i *discordgo.InteractionCreate, g *GuildConfig, canc
 		}
 		none := fmt.Sprintf("**Fix a score**\nNo match%s of the last %d days can be fixed. Older: `/mod match fix-score` and type its number.", of, pickerMatchDays)
 		if cancelling {
-			none = "**Cancel a match**\nNo match" + of + " can be cancelled right now (only open ones, and results up to 7 days old)."
+			none = fmt.Sprintf("**A match shouldn't count**\nNo match%s of the last %d days counts. Older: `/mod match cancel` and type its number.", of, pickerMatchDays)
 		}
 		b.editReplyComps(i, none+hint, withModMenu([]discordgo.MessageComponent{who}, topic))
 		return

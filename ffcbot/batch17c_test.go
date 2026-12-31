@@ -211,8 +211,13 @@ func TestPickerTexts(t *testing.T) {
 	}
 	now := at.Add(time.Hour)
 	m.Report.FinalAt = at
-	if !canVoidNow(m, now) || canVoidNow(m, at.Add(8*24*time.Hour)) || m.Report.State != StateFinal {
-		t.Fatal("void check changed the match or is wrong")
+	if !canTakeOut(m, now) || !canTakeOut(m, at.Add(80*24*time.Hour)) || m.Report.Outcome == ClaimDNF {
+		t.Fatal("the check changed the match or is wrong")
+	}
+	for _, r := range []Report{{State: StateVoid}, {State: StateExpired, FinalAt: at}, {State: StateFinal, Outcome: ClaimDNF}} {
+		if canTakeOut(&Match{Report: r}, now) {
+			t.Fatal(r)
+		}
 	}
 	ms := []*TMatch{
 		{Key: 0, Bracket: BracketWinners, Round: 1, A: "1", B: "2", State: TMDone, AWins: 2, BWins: 1, Winner: "1", DecidedBy: "play"},
@@ -242,7 +247,7 @@ func TestCorrectionEffect(t *testing.T) {
 	finals := []*Match{fin(1, "a", "b", Score{2, 0, 0}, 0), fin(2, "b", "c", Score{2, 1, 0}, 1), fin(3, "c", "d", Score{0, 2, 0}, 2)}
 	// Voiding match 1 moves a and b, and through b's rating the later match with c (and so c, not d's own result... d too).
 	cp := *finals[0]
-	if !cp.Report.Void("m", at.Add(3*time.Hour)) {
+	if !cp.Report.SetScore(ClaimDNF, "m", at.Add(3*time.Hour)) {
 		t.Fatal("void")
 	}
 	ch := CorrectionEffect(finals, &cp, defaultServerDay)

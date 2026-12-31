@@ -16,7 +16,7 @@ import (
 
 // Pickers instead of typed ids (batch 17c, owner-approved). Autocomplete for:
 //   - /match set-score|void match: recent matches as "#123 · Alice vs Bob · Fri Dec 11, 8:15 PM ET · final 3–2"
-//     (void: only the ones that can still be voided);
+//     (cancel: only the ones that count or still can);
 //   - /restore ref: the pending R-codes with their candidate count; /restore resolve|check profile: that review's
 //     candidates;
 //   - /tournament bracket, /tournament-admin export and manage tournament: this server's tournaments by name;
@@ -226,7 +226,7 @@ func matchStateText(m *Match) string {
 	case StateExpired:
 		return "dropped"
 	case StateVoid:
-		return "cancelled"
+		return "doesn't count"
 	case StateFinal:
 		if sc, ok := ParseClaim(m.Report.Outcome); ok {
 			s := fmt.Sprintf("final %d–%d", sc.A, sc.B)
@@ -246,12 +246,6 @@ func matchStateText(m *Match) string {
 // MatchChoiceName: "#123 · Alice vs Bob · Fri Dec 11, 8:15 PM ET · final 3–2".
 func MatchChoiceName(m *Match, nameA, nameB string, loc *time.Location) string {
 	return fmt.Sprintf("#%d · %s vs %s · %s · %s", m.ID, nameA, nameB, whenShort(m.StartedAt, loc), matchStateText(m))
-}
-
-// canVoidNow: what /match void accepts (Report.Void without changing anything).
-func canVoidNow(m *Match, now time.Time) bool {
-	cp := m.Report
-	return cp.Void("x", now)
 }
 
 // canSetNow: what /mod match fix-score accepts (Report.SetScore without changing anything).
@@ -281,7 +275,7 @@ func (b *Bot) playerMatchChoices(ctx context.Context, g *GuildConfig, typed, pla
 	low := strings.ToLower(strings.TrimPrefix(typed, "#"))
 	var out []*discordgo.ApplicationCommandOptionChoice
 	for _, m := range ms {
-		if voidOnly && !canVoidNow(m, b.now()) {
+		if voidOnly && !canTakeOut(m, b.now()) {
 			continue
 		}
 		if !voidOnly && !canSetNow(m, b.now()) {

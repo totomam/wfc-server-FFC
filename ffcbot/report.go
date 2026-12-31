@@ -81,7 +81,7 @@ const (
 	StateDisputed = "disputed" // answers disagree, waiting for a mod
 	StateFinal    = "final"    // outcome decided (Outcome: a, b or dnf)
 	StateExpired  = "expired"  // nobody answered within the report window (ExpiresAt)
-	StateVoid     = "void"     // a mod voided it
+	StateVoid     = "void"     // a mod voided it (before batch 198; now: final with ClaimDNF by "mod:…")
 	StateSkipped  = "skipped"  // session shorter than MinSessionS: stored, never posted
 )
 
@@ -244,7 +244,8 @@ func (r *Report) finish(outcome, by string, at time.Time) {
 	r.FinalAt = at
 }
 
-// ModResolve: a mod settles a disputed session: pick ClaimA = use A's claim, ClaimB = use B's claim, or "void".
+// ModResolve: a mod settles a disputed session: pick ClaimA = use A's claim, ClaimB = use B's claim, or "void" = it doesn't
+// count (batch 198: final with ClaimDNF, like the same choice anywhere else; StateVoid is left from before).
 func (r *Report) ModResolve(pick, modID string, now time.Time) bool {
 	if r.State != StateDisputed {
 		return false
@@ -260,30 +261,10 @@ func (r *Report) ModResolve(pick, modID string, now time.Time) bool {
 		}
 		r.finish(claim, "mod:"+modID, now)
 	case StateVoid:
-		r.State = StateVoid
-		r.VoidedBy = modID
-		r.FinalAt = now
+		r.finish(ClaimDNF, "mod:"+modID, now)
 	default:
 		return false
 	}
-	r.closeContest()
-	return true
-}
-
-// Void: a mod voids a final match within VoidWindow of it becoming final (also a disputed or open one).
-func (r *Report) Void(modID string, now time.Time) bool {
-	switch r.State {
-	case StateFinal:
-		if now.Sub(r.FinalAt) > VoidWindow {
-			return false
-		}
-	case StatePending, StateWaiting, StateDisputed:
-	default:
-		return false
-	}
-	r.State = StateVoid
-	r.VoidedBy = modID
-	r.FinalAt = now
 	r.closeContest()
 	return true
 }
@@ -362,7 +343,7 @@ func ClosedText(r Report) string {
 	case StateExpired:
 		return "This match was dropped: nobody answered in time. A mod can still set the score, up to 7 days later: ask one."
 	case StateVoid:
-		return "A mod cancelled this match."
+		return "A mod decided that this match doesn't count."
 	case StateFinal:
 		if strings.HasPrefix(r.FinalBy, "mod:") {
 			return "A mod already decided this match."

@@ -1610,19 +1610,21 @@ func (b *Bot) afterChangeLater(ctx context.Context, m *Match, prev string, force
 	if m.Report.State != prev {
 		switch m.Report.State {
 		case StateFinal:
-			b.event(ctx, EventFinal, m.ID, "")
+			if m.Report.Outcome == ClaimDNF && strings.HasPrefix(m.Report.FinalBy, "mod:") {
+				b.event(ctx, EventVoided, m.ID, "")
+			} else {
+				b.event(ctx, EventFinal, m.ID, "")
+			}
 		case StateDisputed:
 			b.event(ctx, EventDisputed, m.ID, "")
 		case StateExpired:
 			b.event(ctx, EventExpired, m.ID, "")
-		case StateVoid:
-			b.event(ctx, EventVoided, m.ID, "")
 		}
 	}
 	if m.Report.State == StateFinal && (m.Report.State != prev || force) {
 		b.calibEvent(ctx, m) // batch 38 item 5: (games, duration) of a final session
 	}
-	if force || m.Report.State == StateFinal || m.Report.State == StateVoid || prev == StateFinal {
+	if force || m.Report.State == StateFinal || prev == StateFinal {
 		changed := b.replay(ctx)
 		if fresh, err := b.store.Match(ctx, m.ID); err == nil {
 			*m = *fresh
@@ -1648,7 +1650,7 @@ func (b *Bot) afterChangeLater(ctx context.Context, m *Match, prev string, force
 	b.render(ctx, m)
 	if m.TID != 0 && (force || m.Report.State != prev) && !m.Report.Contested() { // a contest changes nothing until it is decided
 		// Batch 198: true = a result that was there already has changed (a mod, both players, or newer results of the server).
-		changed := m.Report.State == StateVoid || strings.HasPrefix(m.Report.FinalBy, "mod:") || m.Report.FinalBy == FinalByAgreed || prev == StateFinal
+		changed := strings.HasPrefix(m.Report.FinalBy, "mod:") || m.Report.FinalBy == FinalByAgreed || prev == StateFinal
 		b.onTournamentSession(ctx, m, changed)
 	}
 }
@@ -1756,56 +1758,8 @@ func (b *Bot) cmdVoid(i *discordgo.InteractionCreate, g *GuildConfig, opts []*di
 	}
 	id := optInt(opts, "match")
 	b.defer_(i, true)
-	b.previewCorrection(i, g, CorrVoid, id, "") // batch 17c: the effect first, Confirm applies it (correction.go)
+	b.previewCorrection(i, g, CorrSetScore, id, ClaimDNF) // batch 17c: the effect first, Confirm applies it (correction.go)
 }
-
-// applyVoid voids match id for mod, acting in guildID (after the preview's Confirm), and returns the answer for the
-// mod. head: the mod is a head mod (batch 21: needed for a match that is already final). The write only lands while
-// the match is still in the state read here (first decision wins).
-func (b *Bot) applyVoid(mod, guildID string, head bool, id int64) (string, int64) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	ctx, cancel := b.ctx()
-	defer cancel()
-	m, err := b.store.Match(ctx, id)
-	if err != nil {
-		return "No match with that number.", 0
-	}
-	if PlayedIn(mod, m.A, m.B) {
-		return OwnMatchText, 0
-	}
-	prev := m.Report.State
-	if prev == StateFinal && !head {
-		return HeadModOnlyText, 0
-	}
-	if !head && b.otherServersSet(ctx, m, guildID) { // batch 36 (red team)
-		return onlyModsText(b.guild(guildID)), 0
-	}
-	before := snapOf(m) // batch 57 (M29): what Undo puts back
-	if !m.Report.Void(mod, b.now()) {
-		return VoidRefusedText, 0
-	}
-	m.DecidedIn = guildID
-	won, err := b.store.SaveReportIf(ctx, m, prev)
-	if err != nil {
-		return "Couldn't save that. Try again.", 0
-	}
-	if !won {
-		if cur, err := b.store.Match(ctx, id); err == nil && deciderOf(cur) != "" {
-			return AlreadyDecidedText(cur, b.serverLabel(cur.DecidedIn)), 0
-		}
-		return "Someone changed that match just now, so nothing happened. Look at it again.", 0 // batch 53 (wording audit M37)
-	}
-	log.Printf("mod %s voided match %d in %s", mod, id, guildID)
-	b.afterChangeLater(ctx, m, prev, false, fmt.Sprintf("void of #%d", id)) // Batch 52 (bot audit UX-2/M5 follow-up): other posts in the background
-	undo := b.modAct(ctx, true, ModAction{Mod: mod, Guild: guildID, Kind: ActCancel, Target: strconv.FormatInt(id, 10), A: m.A, B: m.B,
-		Before: before, After: snapOf(m)}, // batch 57 (M29, M25: Undo un-cancels)
-		iconPrefix("ui_cross")+fmt.Sprintf("%s cancelled match `#%d` (%s vs %s) in %s.", mention(mod), id, mention(m.A), mention(m.B), b.serverLabel(guildID)))
-	return fmt.Sprintf("Match `#%d` cancelled; ratings recalculated.", id), undo
-}
-
-// VoidRefusedText: why /match void can't void a match.
-const VoidRefusedText = "That match can't be cancelled: it's already cancelled or dropped, or its result is over 7 days old." // batch 53 (wording audit M36)
 
 // tick applies the 24 h / 7 day rules, reminders, the dispute reminder, the end of modded-result dispute windows,
 // retries missing posts and failed replays, runs tournament deadlines and check-ins, then the weekly post and the

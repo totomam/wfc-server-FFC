@@ -210,7 +210,7 @@ func TestBatch55SamePersonButtonPostgres(t *testing.T) {
 	}
 	b.onInteraction(b.s, button(testMain, mod, ids[0]))
 	calls = fd.take()
-	if out := sent17(calls); !strings.Contains(out, "**Cancel 1 match of <@111> and <@222>?**") || !strings.Contains(out, "x17:cf:p:"+testMod) {
+	if out := sent17(calls); !strings.Contains(out, "**Take out 1 match of <@111> and <@222>?**") || !strings.Contains(out, "x17:cf:p:"+testMod) {
 		t.Fatal(out)
 	}
 }

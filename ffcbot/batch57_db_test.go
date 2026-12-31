@@ -70,7 +70,7 @@ func TestBatch57UncancelPostgres(t *testing.T) {
 	b57Final(t, b, s, 5701, "111", "222", sc(3, 1, 0))
 	before, _ := s.Ratings(ctx)
 	fd.take()
-	if out, undo := b.applyVoid(testMod, testMain, true, 5701); !strings.Contains(out, "Match `#5701` cancelled") || undo == 0 {
+	if out, undo := b.applySetScore(testMod, testMain, true, 5701, ClaimDNF); !strings.Contains(out, "Match `#5701` doesn't count now") || undo == 0 {
 		t.Fatal(out)
 	}
 	calls := fd.take()
@@ -80,9 +80,9 @@ func TestBatch57UncancelPostgres(t *testing.T) {
 	if len(ids) != 2 || ids[0] != want || ids[1] != want || len(callsTo(calls, "POST", "/channels/"+testModLog+"/messages")) != 1 {
 		t.Fatal(ids, sent17(calls))
 	}
-	if a.Kind != ActCancel || a.Mod != testMod || a.Guild != testMain || a.Target != "5701" || a.A != "111" || a.B != "222" ||
-		a.Before == nil || a.Before.Matches[0].Report.State != StateFinal || a.After.Matches[0].Report.State != StateVoid ||
-		!strings.Contains(a.Summary, "cancelled match `#5701`") {
+	if a.Kind != ActScore || a.Mod != testMod || a.Guild != testMain || a.Target != "5701" || a.A != "111" || a.B != "222" ||
+		a.Before == nil || a.Before.Matches[0].Report.State != StateFinal || a.After.Matches[0].Report.Outcome != ClaimDNF ||
+		!strings.Contains(a.Summary, "that match `#5701` (<@111> vs <@222>) doesn't count.") {
 		t.Fatalf("%+v", a)
 	}
 	mod, other := member(testMod, testModRole), member("777", testModRole)
@@ -99,12 +99,12 @@ func TestBatch57UncancelPostgres(t *testing.T) {
 	b.onInteraction(b.s, button(testMain, mod, want))
 	out := sent17(fd.take())
 	yes := fmt.Sprintf("x57:uy:%d:%s", a.ID, testMod)
-	if !strings.Contains(out, "**Undo this?** <@"+testMod+"> cancelled match `#5701`") || !strings.Contains(out, "Match `#5701` goes back to: final, <@111> 3–1 <@222>.") ||
+	if !strings.Contains(out, "**Undo this?** <@"+testMod+"> decided in ") || !strings.Contains(out, "Match `#5701` goes back to: final, <@111> 3–1 <@222>.") ||
 		!strings.Contains(out, "This changes 2 players' ratings") || !strings.Contains(out, "Nothing changes until you select **Yes**.") ||
 		!strings.Contains(out, `"custom_id":"`+yes+`"`) || !strings.Contains(out, `"label":"Keep it"`) || !strings.Contains(out, `"flags":64`) {
 		t.Fatal(out)
 	}
-	if m, _ := s.Match(ctx, 5701); m.Report.State != StateVoid {
+	if m, _ := s.Match(ctx, 5701); m.Report.Outcome != ClaimDNF {
 		t.Fatal("changed before Yes")
 	}
 	b.onInteraction(b.s, button(testMain, other, yes))
@@ -217,7 +217,7 @@ func TestBatch57UndoScoreExpiryChangedPostgres(t *testing.T) {
 	// Cancel-pair: two open matches; Undo puts both back.
 	b51Match(t, s, 5703, "333", "444", 1, 2)
 	b51Match(t, s, 5704, "444", "333", 2, 1)
-	if out, _ := b.applyVoidPair(testMod, testMain, true, "333", "444"); !strings.Contains(out, "Cancelled 2 matches") {
+	if out, _ := b.applyVoidPair(testMod, testMain, true, "333", "444"); !strings.Contains(out, "Took out 2 matches") {
 		t.Fatal(out)
 	}
 	cp := lastAction(t, s)
@@ -510,18 +510,18 @@ func TestBatch57ModToolsPostgres(t *testing.T) {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, selectMenu(testMain, mod, ModToolsMenuID, false, "cancel"))
-	if out := sent17(fd.take()); !strings.Contains(out, "**Cancel a match**") || !strings.Contains(out, `"custom_id":"x57:mc:`+testMod+`"`) {
+	if out := sent17(fd.take()); !strings.Contains(out, "**A match shouldn't count**") || !strings.Contains(out, `"custom_id":"x57:mc:`+testMod+`"`) {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, selectMenu(testMain, mod, "x57:mc:"+testMod, true, "5707"))
-	if out := sent17(fd.take()); !strings.Contains(out, "**Cancel match `#5707`") || !strings.Contains(out, `"custom_id":"x17:cf:v:`+testMod) {
+	if out := sent17(fd.take()); !strings.Contains(out, "**Match `#5707`") || !strings.Contains(out, `"custom_id":"x17:cf:s:`+testMod) {
 		t.Fatal(out)
 	}
 	// The mod log, with Undo for what can still be undone.
-	_, _ = b.applyVoid(testMod, testMain, true, 5707)
+	_, _ = b.applySetScore(testMod, testMain, true, 5707, ClaimDNF)
 	fd.take()
 	b.onInteraction(b.s, selectMenu(testMain, mod, ModToolsMenuID, false, "log"))
-	if out := sent17(fd.take()); !strings.Contains(out, "**Mod log** · newest first") || !strings.Contains(out, "cancelled match `#5707`") ||
+	if out := sent17(fd.take()); !strings.Contains(out, "**Mod log** · newest first") || !strings.Contains(out, "that match `#5707`") ||
 		!strings.Contains(out, `"label":"Undo 1"`) {
 		t.Fatal(out)
 	}

@@ -110,7 +110,7 @@ func TestBatch48VoidPairParts(t *testing.T) {
 	if s := VoidPairPreview(a, b, nil); !strings.Contains(s, "No match") {
 		t.Fatal(s)
 	}
-	if s := VoidPairPreview(a, b, []*Match{{ID: 7}, {ID: 9}}); !strings.Contains(s, "Cancel 2 matches") || !strings.Contains(s, "`#7` `#9`") {
+	if s := VoidPairPreview(a, b, []*Match{{ID: 7}, {ID: 9}}); !strings.Contains(s, "Take out 2 matches") || !strings.Contains(s, "`#7` `#9`") {
 		t.Fatal(s)
 	}
 }

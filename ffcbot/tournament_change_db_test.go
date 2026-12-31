@@ -179,13 +179,13 @@ func TestMatchChangedAfterTheEndPostgres(t *testing.T) {
 	if now := c.state().Ms[2]; now.State != TMPlayable || now.AWins+now.BWins != 0 {
 		t.Fatalf("%+v", now)
 	}
-	late.Report.State = StateVoid
+	late.Report.Outcome, late.Report.FinalBy = ClaimDNF, "mod:9"
 	c.changed(late, true)
 	first.Report.Outcome = sc(2, 0, 0)
 	c.changed(first, true)
 	c.same("changed back", end)
 	// It doesn't count at all: the set is open again.
-	first.Report.State = StateVoid
+	first.Report.Outcome, first.Report.FinalBy = ClaimDNF, "mod:9"
 	c.changed(first, true)
 	if st := c.state(); st.Ms[0].State != TMPlayable || st.T.State != TStateRunning {
 		t.Fatal(dump198(st))

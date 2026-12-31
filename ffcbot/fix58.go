@@ -18,14 +18,14 @@ import (
 // score with buttons.
 //
 //   - U12 + M24: the mods' who-won card, the same card players use but with names: [Nate won] [Tyra won] [Draw] /
-//     [Didn't finish] [Add exact score] and the tier select. Picking a winner keeps a reported score with that winner
+//     [It doesn't count] [Add exact score] and the tier select. Picking a winner keeps a reported score with that winner
 //     (so "only the tier is wrong" is: pick the tier, then the same winner); [Add exact score] opens a form with
 //     "Nate's wins / Tyra's wins / Draws". Every pick goes to the usual fix-score preview (the rating effect,
 //     [Yes, change it] [Don't change it]); Yes runs applySetScore: logged with Undo (modAct). Opened by
 //     `/mod match fix-score match:` without numbers (the typed numbers still work), Mod tools → Fix a score, the
 //     message Apps menu "Fix this match" (M20) and the dashboard's Decide score answer ([Another score]).
 //   - U12 for "Add a missed match": `/mod match enter a: b:` without numbers opens the same card for the two players
-//     (no Didn't finish: there is nothing to add then); a pick asks first ("Add match: Nate 1–0 Tyra …?") and Yes adds
+//     (no It doesn't count: there is nothing to add then); a pick asks first ("Add match: Nate 1–0 Tyra …?") and Yes adds
 //     it as the typed command does. WR-M39: the time option also reads "yesterday 9pm" and "2 hours ago" (when.go).
 //   - M20: hold or right-click a battle post (or its result) → Apps → "Fix this match" (hidden from non-mods like
 //     /mod; refused for them anyway), the card for that match. Never on the mod's own match.
@@ -35,11 +35,11 @@ import (
 // Every component carries the mod who opened it (re-checked: "That button isn't yours.") and is for mods only
 // (CanModerate, on every press).
 //
-//	x58:w:<match>:<pick>:<tier>:<mod>   a pick on the fix card (a, b, d = draw, n = didn't finish, e = exact score form)
+//	x58:w:<match>:<pick>:<tier>:<mod>   a pick on the fix card (a, b, d = draw, n = it doesn't count, e = exact score form)
 //	x58:t:<match>:<mod>                  the fix card's tier select
 //	x58:f:<match>:<tier>:<mod>           the exact score form
 //	x58:o:<match>:<mod>                  open the fix card (the dashboard's Decide score answer)
-//	x58:c:<match>:<mod>                  Cancel the match: the cancel preview
+//	x58:c:<match>:<mod>                  Cancel the match (cards from before): the same as the pick n
 //	x58:n:<key>:<pick>:<tier>:<mod>      a pick on the add card (a, b, d, e); key = the waiting add (in memory)
 //	x58:nt:<key>:<mod>                   the add card's tier select
 //	x58:nf:<key>:<tier>:<mod>            the add card's exact score form
@@ -197,7 +197,7 @@ func ModFixCard(m *Match, nameA, nameB, tier, mod string) (string, []discordgo.M
 			btn("Draw", fixDraw, discordgo.SecondaryButton),
 		}},
 		discordgo.ActionsRow{Components: []discordgo.MessageComponent{
-			btn("Didn't finish", fixDNF, discordgo.SecondaryButton),
+			btn(contestDNFLabel, fixDNF, discordgo.SecondaryButton),
 			btn("Add exact score", fixExact, discordgo.SecondaryButton),
 		}},
 	}
@@ -285,10 +285,9 @@ func (b *Bot) showFixCard(i *discordgo.InteractionCreate, id int64, tier *string
 		t = *tier
 	}
 	text, comps := ModFixCard(m, escapeName(b.quickName(i.GuildID, m.A)), escapeName(b.quickName(i.GuildID, m.B)), t, mod)
-	if canVoidNow(m, b.now()) { // under Didn't finish and Add exact score
+	if !canTakeOut(m, b.now()) { // it doesn't count already
 		row := comps[1].(discordgo.ActionsRow)
-		row.Components = append(row.Components, discordgo.Button{Label: "Cancel the match", Style: discordgo.SecondaryButton, CustomID: fmt.Sprintf("%sc:%d:%s", b58Prefix, m.ID, mod)})
-		comps[1] = row
+		comps[1] = discordgo.ActionsRow{Components: row.Components[1:]}
 	}
 	b.respondComps(i, text, comps)
 }
@@ -382,7 +381,7 @@ func (b *Bot) onFixMenu(i *discordgo.InteractionCreate, g *GuildConfig, target s
 
 // ---------------------------------------------------------------- Add a missed match (U12, enter)
 
-// EnterCard: the who-won card for adding a match of a and bID played at (no Didn't finish).
+// EnterCard: the who-won card for adding a match of a and bID played at (no It doesn't count).
 func EnterCard(key int64, nameA, nameB string, at time.Time, tier, mod string) (string, []discordgo.MessageComponent) {
 	btn := func(lbl, pick string, style discordgo.ButtonStyle) discordgo.MessageComponent {
 		return discordgo.Button{Label: label(lbl), Style: style, CustomID: fmt.Sprintf("%sn:%d:%s:%s:%s", b58Prefix, key, pick, tierCode(tier), mod)}
@@ -548,7 +547,7 @@ func (b *Bot) onB58Component(i *discordgo.InteractionCreate, g *GuildConfig, id 
 		b.showFixCard(i, num, nil)
 	case "c":
 		b.deferPrivate(i)
-		b.previewCorrection(i, g, CorrVoid, num, "")
+		b.previewCorrection(i, g, CorrSetScore, num, ClaimDNF)
 	case "n":
 		tier, ok := tierAt(3)
 		if !ok {

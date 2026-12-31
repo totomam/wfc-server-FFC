@@ -405,7 +405,7 @@ func TestBatch21HeadModCorrectionsPostgres(t *testing.T) {
 		t.Fatal("an offshoot mod got no preview")
 	}
 	b.onInteraction(b.s, button(testOff, offMod, cf))
-	if got, _ := s.Match(ctx, 921); got.Report.State != StateVoid || got.DecidedIn != testOff {
+	if got, _ := s.Match(ctx, 921); !got.Report.takenOut() || got.DecidedIn != testOff {
 		t.Fatalf("%+v", got.Report)
 	}
 	g.take()
@@ -430,7 +430,7 @@ func TestBatch21HeadModCorrectionsPostgres(t *testing.T) {
 	final(923)
 	g.take()
 	b.onInteraction(b.s, slash(testOff, member("502", testModRole), "match", subOpt("void", intOpt("match", 923))))
-	if out := g.out21(); !strings.Contains(out, "x17:cf:v:502:") {
+	if out := g.out21(); !strings.Contains(out, "x17:cf:s:502:") {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, slash(testOff, member("503", "heads"), "match", subOpt("void", intOpt("match", 923))))

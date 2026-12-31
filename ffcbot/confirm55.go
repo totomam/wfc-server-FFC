@@ -169,7 +169,7 @@ func (b *Bot) onConfirm55(i *discordgo.InteractionCreate, g *GuildConfig, rest s
 func SettlePromptHead(m *Match, pick string) string {
 	switch {
 	case pick == StateVoid:
-		return fmt.Sprintf("**Cancel match `#%d` (%s vs %s)?** It won't count and ratings are recalculated.", m.ID, mention(m.A), mention(m.B))
+		return takeOutHead(m)
 	case m.Report.DisputedBy != "" && pick == ClaimB:
 		return fmt.Sprintf("**Is %s right: %s?** It becomes final.", mention(m.Report.DisputedBy), contestText(m, m.Report.ClaimB))
 	case m.Report.DisputedBy != "":
@@ -186,7 +186,7 @@ func SettlePromptHead(m *Match, pick string) string {
 func SettleButtons(id int64, pick, mod string) []discordgo.MessageComponent {
 	yes := fmt.Sprintf("%smq:%d:%s:%s", b17Prefix, id, pick, mod)
 	if pick == StateVoid {
-		return confirmRow("Yes, cancel the match", discordgo.DangerButton, yes, "Keep the match", b17Prefix+"mx:"+mod)
+		return confirmRow(takeOutYes, discordgo.DangerButton, yes, "Don't change it", b17Prefix+"mx:"+mod)
 	}
 	return confirmRow("Yes, it's right", discordgo.PrimaryButton, yes, "Don't change it", b17Prefix+"mx:"+mod)
 }
@@ -275,7 +275,7 @@ func (b *Bot) settleDispute(g *GuildConfig, mod string, id int64, pick string) (
 	log.Printf("mod %s settled match %d in %s: %s", mod, id, g.GuildID, pick)
 	after := snapOf(m)
 	b.afterChange(ctx, m, prev)
-	what := "cancelled the match"
+	what := "it doesn't count"
 	if pick != StateVoid {
 		what = "kept " + claimText(m, m.Report.Outcome)
 	}

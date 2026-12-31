@@ -27,7 +27,7 @@ func init() {
 	}
 	modCommand.Options = append(modCommand.Options, &discordgo.ApplicationCommandOption{
 		Type: discordgo.ApplicationCommandOptionSubCommandGroup, Name: ratingGroup,
-		Description: "Two accounts on one console or Wi-Fi: allow, mark as one person, cancel their matches",
+		Description: "Two accounts on one console or Wi-Fi: allow, mark as one person, take their matches out",
 		Options: []*discordgo.ApplicationCommandOption{
 			{Type: discordgo.ApplicationCommandOptionSubCommand, Name: ratingAllowSub,
 				Description: "Two people on one console or home Wi-Fi: their matches are rated", Options: pairOpts()},
@@ -39,7 +39,7 @@ func init() {
 			{Type: discordgo.ApplicationCommandOptionSubCommand, Name: ratingNotSameSub,
 				Description: "Undo same-person for a pair", Options: pairOpts()},
 			{Type: discordgo.ApplicationCommandOptionSubCommand, Name: ratingVoidSub,
-				Description: "Cancel a pair's open matches and results from the last 7 days", Options: pairOpts()},
+				Description: "A pair's open matches and results from the last 7 days don't count", Options: pairOpts()},
 		}})
 }
 

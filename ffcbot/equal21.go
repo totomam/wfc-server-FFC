@@ -221,10 +221,10 @@ func AlreadyDecidedText(m *Match, where string) string {
 	return "That match isn't waiting for a mod any more."
 }
 
-// decidedWhat: "cancelled" or "final: <score>".
+// decidedWhat: "decided: it doesn't count" or "final: <score>".
 func decidedWhat(m *Match) string {
-	if m.Report.State == StateVoid {
-		return "cancelled"
+	if m.Report.State == StateVoid || m.Report.takenOut() {
+		return "decided: it doesn't count"
 	}
 	return "final: " + claimText(m, m.Report.Outcome)
 }

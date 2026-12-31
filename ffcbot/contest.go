@@ -116,6 +116,9 @@ func (r *Report) closeContest() {
 	}
 }
 
+// contestDNFLabel: the button for a match that has no result, for players and mods.
+const contestDNFLabel = "It doesn't count"
+
 // contestText: what a contest says, on posts: "the score was @A 1–2 @B" or "it doesn't count".
 func contestText(m *Match, claim string) string {
 	if claim == ClaimDNF {
@@ -181,7 +184,7 @@ func ContestCard(m *Match, side, otherName string) (string, []discordgo.MessageC
 			discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.SelectMenu{MenuType: discordgo.StringSelectMenu,
 				CustomID: "rep:" + ids + ":cpick", Placeholder: "The right score", Options: ContestScores(m, side)}}},
 			discordgo.ActionsRow{Components: []discordgo.MessageComponent{
-				discordgo.Button{Label: "It doesn't count", Style: discordgo.DangerButton, CustomID: "rep:" + ids + ":cvoid"},
+				discordgo.Button{Label: contestDNFLabel, Style: discordgo.DangerButton, CustomID: "rep:" + ids + ":cvoid"},
 				discordgo.Button{Label: "Never mind", Style: discordgo.SecondaryButton, CustomID: "rep:" + ids + ":disputekeep"},
 			}},
 		}

@@ -94,22 +94,38 @@ func TestCancelFromThePostPostgres(t *testing.T) {
 	b57Final(t, b, s, 19801, "111", "222", sc(2, 0, 0))
 	b57Final(t, b, s, 19802, "333", "444", sc(2, 0, 0))
 	b.showFixCard(button(testMain, mod, "x"), 19801, nil)
-	if out := sent17(fd.take()); !strings.Contains(out, "x58:c:19801:"+testMod) {
+	if out := sent17(fd.take()); !strings.Contains(out, "x58:w:19801:n:none:"+testMod) || !strings.Contains(out, `"label":"It doesn't count"`) {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, button(testMain, mod, "x58:c:19801:"+testMod))
-	if out := sent17(fd.take()); !strings.Contains(out, "**Cancel match `#19801`") || !strings.Contains(out, b17Prefix+"cf:v:") {
+	if out := sent17(fd.take()); !strings.Contains(out, "**Match `#19801`") || !strings.Contains(out, b17Prefix+"cf:s:") {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, selectMenu(testMain, mod, "x57:mp:cancel:"+testMod, true, "333"))
 	if out := sent17(fd.take()); !strings.Contains(out, "#19802 ") || strings.Contains(out, "#19801 ") || !strings.Contains(out, `"default_values":[{"id":"333"`) {
 		t.Fatal(out)
 	}
-	now := b.now().Add(9 * 24 * time.Hour)
+	// Long after: still possible, once; then the card doesn't offer it, and Undo brings the result and its rating back.
+	now := b.now().Add(90 * 24 * time.Hour)
 	b.now = func() time.Time { return now }
+	text, undo := b.applySetScore(testMod, testMain, true, 19801, ClaimDNF)
+	m, _ := s.Match(context.Background(), 19801)
+	if undo == 0 || !m.Report.takenOut() || m.Rated || m.DeltaA != 0 || !strings.Contains(HistoryLine(m, "111", ""), "doesn't count") {
+		t.Fatal(text, m.Report)
+	}
+	if text, _ := b.applySetScore(testMod, testMain, true, 19801, ClaimDNF); text != AlreadyOutText {
+		t.Fatal(text)
+	}
+	fd.take()
 	b.showFixCard(button(testMain, mod, "x"), 19801, nil)
-	if out := sent17(fd.take()); strings.Contains(out, "x58:c:") {
-		t.Fatal("too old to cancel", out)
+	if out := sent17(fd.take()); strings.Contains(out, "x58:w:19801:n:") || !strings.Contains(out, "Now: it doesn't count.") {
+		t.Fatal(out)
+	}
+	if msg := b.undoDo(b.guild(testMain), testMod, undo); !strings.HasPrefix(msg, "Undone.") {
+		t.Fatal(msg)
+	}
+	if m, _ = s.Match(context.Background(), 19801); m.Report.Outcome != sc(2, 0, 0) || !m.Rated || m.DeltaA == 0 {
+		t.Fatal(m.Report, m.Rated)
 	}
 }
 

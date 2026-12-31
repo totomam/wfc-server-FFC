@@ -66,6 +66,14 @@ func claimText(m *Match, claim string) string {
 	return claimTextVs(m, claim, ClaimNone)
 }
 
+// resultText: claimText of a decided match's result, "it doesn't count" when it was taken out.
+func resultText(m *Match) string {
+	if m.Report.State == StateVoid || m.Report.takenOut() {
+		return "it doesn't count"
+	}
+	return claimText(m, m.Report.Outcome)
+}
+
 // claimTextVs is claimText next to the other player's claim: when only the other one has a tier, this one says
 // "(no tier)" so the difference shows (batch 44).
 func claimTextVs(m *Match, claim, other string) string {
@@ -166,7 +174,7 @@ func BattleText(m *Match) string {
 	case StateExpired:
 		return iconPrefix("ui_timer") + vs + " · dropped: nobody answered" + ref
 	case StateVoid:
-		return iconPrefix("ui_cross") + vs + " · cancelled by a mod" + ref
+		return vs + " · doesn't count · no rating change" + ref
 	case StateSkipped:
 		return vs + " · not posted" + ref // never shown: a skipped match has no post
 	case StateFinal:
@@ -233,7 +241,9 @@ func finalNotes(m *Match) string {
 	case r.FinalBy == FinalByAgreed:
 		notes = append(notes, "Changed: both players agreed.")
 	}
-	if strings.HasPrefix(r.FinalBy, "mod:") && r.ClaimA == ClaimNone && r.ClaimB == ClaimNone {
+	if strings.HasPrefix(r.FinalBy, "mod:") && r.Outcome == ClaimDNF {
+		notes = append(notes, "Decided by a mod.")
+	} else if strings.HasPrefix(r.FinalBy, "mod:") && r.ClaimA == ClaimNone && r.ClaimB == ClaimNone {
 		notes = append(notes, "Entered by a mod.")
 	}
 	return strings.Join(notes, "\n")
@@ -500,9 +510,9 @@ func ModQueueTextIn(m *Match, where string) string {
 		}
 		return base + "\nWhich score is right?"
 	case StateFinal:
-		return base + "\n" + iconPrefix("ui_check") + "Decided by " + decidedBy(m.Report.FinalBy) + in + ": " + claimText(m, m.Report.Outcome)
+		return base + "\n" + iconPrefix("ui_check") + "Decided by " + decidedBy(m.Report.FinalBy) + in + ": " + resultText(m)
 	case StateVoid:
-		return base + "\n" + iconPrefix("ui_cross") + "Cancelled by " + mention(m.Report.VoidedBy) + in
+		return base + "\n" + iconPrefix("ui_check") + "Decided by " + mention(m.Report.VoidedBy) + in + ": " + resultText(m)
 	}
 	return base
 }
@@ -566,14 +576,14 @@ func claimShort(claim string) string {
 
 // ModQueueButtons: the mod-queue choices while m is disputed; once decided (batch 21: maybe in another server's
 // queue) the same buttons, disabled; none for a match that was never disputed. Batch 43 (owner): plain choices,
-// "Nate's score (3–1) is right" / "Cancel the match" (were "Use Nate's score" / "Void").
+// "Nate's score (3–1) is right" / "It doesn't count" (batch 198; not next to an answer that says the same).
 func ModQueueButtons(m *Match, nameA, nameB string) []discordgo.MessageComponent {
 	off := m.Report.State != StateDisputed
 	if off && m.Report.State != StateFinal && m.Report.State != StateVoid {
 		return []discordgo.MessageComponent{}
 	}
 	id := strconv.FormatInt(m.ID, 10)
-	cancel := discordgo.Button{Label: "Cancel the match", Style: discordgo.SecondaryButton, CustomID: "mod:" + id + ":void", Disabled: off}
+	out := discordgo.Button{Label: contestDNFLabel, Style: discordgo.SecondaryButton, CustomID: "mod:" + id + ":void", Disabled: off}
 	if m.Report.DisputedBy != "" {
 		row := []discordgo.MessageComponent{
 			discordgo.Button{Label: label("The " + autoScoreBy(m) + " score is right"), Style: discordgo.PrimaryButton, CustomID: "mod:" + id + ":a", Disabled: off}}
@@ -585,10 +595,10 @@ func ModQueueButtons(m *Match, nameA, nameB string) []discordgo.MessageComponent
 			row = append(row, discordgo.Button{Label: label(fmt.Sprintf("%s is right: %s", truncRunes(by, 16), namesScore(truncRunes(nameA, 16), truncRunes(nameB, 16), sc))),
 				Style: discordgo.PrimaryButton, CustomID: "mod:" + id + ":b", Disabled: off})
 		}
-		if m.Report.ClaimB == ClaimDNF { // what the player says and cancelling are the same
-			cancel.Label = label(truncRunes(by, 16) + " is right: it doesn't count")
+		if m.Report.ClaimB == ClaimDNF { // what the player says is the same
+			out.Label = label(truncRunes(by, 16) + " is right: it doesn't count")
 		}
-		return []discordgo.MessageComponent{discordgo.ActionsRow{Components: append(row, cancel)}}
+		return []discordgo.MessageComponent{discordgo.ActionsRow{Components: append(row, out)}}
 	}
 	// Batch 44: with a tier in either report, the choice names it. Batch 53 (wording audit M25): the score names both
 	// players ("Nate's score is right: Nate 3–1 Tyra · A tier"), so a player B's claim no longer reads as a win.
@@ -610,11 +620,14 @@ func ModQueueButtons(m *Match, nameA, nameB string) []discordgo.MessageComponent
 		}
 		return label(fmt.Sprintf("%s's score is right: %s", truncRunes(name, 16), what))
 	}
-	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
+	row := []discordgo.MessageComponent{
 		discordgo.Button{Label: right(nameA, m.Report.ClaimA), Style: discordgo.PrimaryButton, CustomID: "mod:" + id + ":a", Disabled: off},
 		discordgo.Button{Label: right(nameB, m.Report.ClaimB), Style: discordgo.PrimaryButton, CustomID: "mod:" + id + ":b", Disabled: off},
-		cancel,
-	}}}
+	}
+	if m.Report.ClaimA != ClaimDNF && m.Report.ClaimB != ClaimDNF {
+		row = append(row, out)
+	}
+	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: row}}
 }
 
 func label(s string) string {
@@ -797,7 +810,7 @@ func SeasonEndText(season int, rs []SeasonResult, names, best map[string]string)
 var eventLabels = map[string]string{
 	EventLinkStarted: "Link attempts started", EventLinkDone: "Links completed", EventLinkExpired: "Link codes expired",
 	EventReportPosted: "Battle posts", EventReportAnswered: "Score reports", EventFinal: "Matches made final",
-	EventDisputed: "Score disagreements", EventExpired: "Matches dropped (nobody answered)", EventVoided: "Cancelled by mods",
+	EventDisputed: "Score disagreements", EventExpired: "Matches dropped (nobody answered)", EventVoided: "Taken out by mods",
 	EventServerFinal: "Made final by the game server's score", EventContest: "Results contested", EventContestAgreed: "Contests both players agreed on",
 	EventAutoFinal: "Made final by the modded ROM", EventModCreated: "Entered by mods", EventModScore: "Scores corrected by mods",
 	EventServerAgree: "Final scores the same as the game server's", EventServerDiffer: "Final scores that differ from the game server's",

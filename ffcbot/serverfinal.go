@@ -50,7 +50,8 @@ func (c *Config) validateBatch177() []error {
 // finals prove nothing, so they only count when a mod changed them.
 func (s *Store) ServerProof(ctx context.Context) (agree, differ int, err error) {
 	err = s.pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE state = 'final' AND final_by <> $1 AND server_check LIKE 'agree %'),
-		count(*) FILTER (WHERE state = 'final' AND server_check LIKE 'differ %' OR state = 'void' AND disputed_by <> '' AND server_shown <> '')
+		count(*) FILTER (WHERE state = 'final' AND server_check LIKE 'differ %' OR (state = 'void' OR state = 'final' AND outcome = 'dnf' AND final_by LIKE 'mod:%')
+			AND disputed_by <> '' AND server_shown <> '')
 		FROM matches`, FinalByServer).Scan(&agree, &differ)
 	return agree, differ, err
 }

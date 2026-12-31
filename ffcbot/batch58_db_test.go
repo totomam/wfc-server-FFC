@@ -102,7 +102,7 @@ func TestBatch58FixCardUndoPostgres(t *testing.T) {
 	}
 }
 
-// U12: Didn't finish, Draw and Add exact score (prefilled, then the preview); the card refuses a mod's own match, a
+// U12: It doesn't count, Draw and Add exact score (prefilled, then the preview); the card refuses a mod's own match, a
 // player, another mod's card and a cancelled match.
 func TestBatch58FixCardPicksPostgres(t *testing.T) {
 	b, fd, _, s := b57Bot(t)
@@ -111,7 +111,7 @@ func TestBatch58FixCardPicksPostgres(t *testing.T) {
 	fd.take()
 	mod := member(testMod, testModRole)
 	b.onInteraction(b.s, button(testMain, mod, "x58:w:5802:n:none:"+testMod))
-	if out := sent17(fd.take()); !strings.Contains(out, "to it didn't finish?**") {
+	if out := sent17(fd.take()); !strings.Contains(out, "doesn't count?**") {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, button(testMain, mod, "x58:w:5802:d:none:"+testMod))
@@ -150,8 +150,11 @@ func TestBatch58FixCardPicksPostgres(t *testing.T) {
 	if out := sent17(fd.take()); !strings.Contains(out, NotYourButtonText) {
 		t.Fatal(out)
 	}
-	_, _ = b.applyVoid(testMod, testMain, true, 5802)
-	fd.take()
+	old, _ := s.Match(ctx, 5802) // cancelled before batch 198
+	old.Report.State, old.Report.VoidedBy = StateVoid, testMod
+	if err := s.SaveReport(ctx, old); err != nil {
+		t.Fatal(err)
+	}
 	b.onInteraction(b.s, button(testMain, mod, "x58:o:5802:"+testMod))
 	if out := sent17(fd.take()); !strings.Contains(out, SetScoreRefusedText) {
 		t.Fatal(out)

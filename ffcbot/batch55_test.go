@@ -146,14 +146,14 @@ func TestBatch55SettlePrompt(t *testing.T) {
 	if h := SettlePromptHead(m, ClaimB); h != "**Is <@222>'s score right: <@111> 1–3 <@222>?** It becomes final." {
 		t.Fatal(h)
 	}
-	if h := SettlePromptHead(m, StateVoid); !strings.HasPrefix(h, "**Cancel match `#12` (<@111> vs <@222>)?**") {
+	if h := SettlePromptHead(m, StateVoid); !strings.HasPrefix(h, "**Match `#12` (<@111> vs <@222>) doesn't count?**") {
 		t.Fatal(h)
 	}
 	m.Report.DisputedBy = "222"
 	if h := SettlePromptHead(m, ClaimA); !strings.HasPrefix(h, "**Is the game score right: <@111> 3–1 <@222>?**") {
 		t.Fatal(h)
 	}
-	for pick, labels := range map[string][2]string{ClaimA: {"Yes, it's right", "Don't change it"}, StateVoid: {"Yes, cancel the match", "Keep the match"}} {
+	for pick, labels := range map[string][2]string{ClaimA: {"Yes, it's right", "Don't change it"}, StateVoid: {"Yes, it doesn't count", "Don't change it"}} {
 		row := SettleButtons(12, pick, "4242")[0].(discordgo.ActionsRow).Components
 		yes, keep := row[0].(discordgo.Button), row[1].(discordgo.Button)
 		if yes.Label != labels[0] || keep.Label != labels[1] || yes.CustomID != "x17:mq:12:"+pick+":4242" || keep.CustomID != "x17:mx:4242" ||
@@ -309,11 +309,11 @@ func TestBatch55UnlinkPlayerConfirm(t *testing.T) {
 
 // U16 (wording audit M43): after "same person", a button opens the cancel-pair preview (only for that mod).
 func TestBatch55SamePersonNextStep(t *testing.T) {
-	if r := SamePersonReply("1", "2", true, true); strings.Contains(r, "/mod rating cancel-pair") || !strings.Contains(r, "**Cancel their recent matches**") {
+	if r := SamePersonReply("1", "2", true, true); strings.Contains(r, "/mod rating cancel-pair") || !strings.Contains(r, "**Take out their recent matches**") {
 		t.Fatal(r)
 	}
 	bt := SamePersonButtons("1", "2", testMod)[0].(discordgo.ActionsRow).Components[0].(discordgo.Button)
-	if bt.Label != "Cancel their recent matches" || bt.CustomID != "x17:cp:1:2:"+testMod {
+	if bt.Label != "Take out their recent matches" || bt.CustomID != "x17:cp:1:2:"+testMod {
 		t.Fatal(bt)
 	}
 	b, fd, _ := restoreTestBot(t)

@@ -91,7 +91,7 @@ func TestBatch36ResultCardPostsPostgres(t *testing.T) {
 	b.render(ctx, m)
 	voided := 0
 	for _, c := range g.calls21() {
-		if c.Method == "PATCH" && strings.Contains(c.Body, "cancelled by a mod") {
+		if c.Method == "PATCH" && strings.Contains(c.Body, "doesn't count") {
 			voided++
 			if !strings.Contains(c.Body, `"embeds":[]`) {
 				t.Fatal(c.Body)

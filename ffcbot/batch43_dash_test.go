@@ -101,7 +101,7 @@ func TestBatch43DecisionTexts(t *testing.T) {
 	for _, c := range ModQueueButtons(m, "Nate", "Tyra")[0].(discordgo.ActionsRow).Components {
 		labels = append(labels, c.(discordgo.Button).Label)
 	}
-	if strings.Join(labels, "|") != "Nate's score is right: Nate 3–1 Tyra|Tyra's score is right: Nate 2–3 Tyra|Cancel the match" {
+	if strings.Join(labels, "|") != "Nate's score is right: Nate 3–1 Tyra|Tyra's score is right: Nate 2–3 Tyra|It doesn't count" {
 		t.Fatal(labels)
 	}
 	if s := ModQueueText(m); !strings.HasPrefix(s, "**Score disagreement:**") || !strings.HasSuffix(s, "Which score is right?") ||

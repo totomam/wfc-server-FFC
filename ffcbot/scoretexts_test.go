@@ -14,7 +14,7 @@ func TestClosedText(t *testing.T) {
 	for want, r := range map[string]Report{
 		"The mods have this match now.": {State: StateDisputed},
 		"was dropped":                   {State: StateExpired},
-		"A mod cancelled":               {State: StateVoid},
+		"this match doesn't count":      {State: StateVoid},
 		"A mod already decided":         {State: StateFinal, FinalBy: "mod:9"},
 		"already final":                 {State: StateFinal, FinalBy: "players"},
 	} {

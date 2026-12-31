@@ -48,7 +48,7 @@ func TestPickersPostgres(t *testing.T) {
 		}
 	}
 	mk(101, now.Add(-2*time.Hour), StateFinal)
-	mk(102, now.Add(-10*24*time.Hour), StateFinal) // past the 7-day void window
+	mk(102, now.Add(-10*24*time.Hour), StateFinal)
 	mk(103, now.Add(-time.Hour), StateVoid)
 	mk(104, now.Add(-30*24*time.Hour), StateFinal) // older than the picker looks
 	mod := member(testMod, testModRole)
@@ -58,7 +58,7 @@ func TestPickersPostgres(t *testing.T) {
 		t.Fatal(cs)
 	}
 	b.onInteraction(b.s, autocomplete(testMain, mod, "match", subOpt("void", focused(typedInt("match", "")))))
-	if cs := choicesOf(t, fd.take()); len(cs) != 1 || cs[0][1] != "101" {
+	if cs := choicesOf(t, fd.take()); len(cs) != 2 || cs[1][1] != "102" { // at any age
 		t.Fatal(cs)
 	}
 	b.onInteraction(b.s, autocomplete(testMain, mod, "match", subOpt("set-score", focused(typedInt("match", "102")))))
@@ -115,12 +115,12 @@ func TestCorrectionPreviewPostgres(t *testing.T) {
 	b.onInteraction(b.s, slash(testMain, mod, "match", subOpt("void", intOpt("match", 20))))
 	calls := fd.take()
 	out := sent17(calls)
-	if !strings.Contains(out, "Cancel match `#20`") || !strings.Contains(out, "This changes 3 players' ratings: ") || !strings.Contains(out, "<@1> 1020→1000") ||
+	if !strings.Contains(out, "**Match `#20` (<@1> vs <@2>) doesn't count?**") || !strings.Contains(out, "This changes 3 players' ratings: ") || !strings.Contains(out, "<@1> 1020→1000") ||
 		!strings.Contains(out, "Nothing changes until you select **Yes**") || !strings.Contains(out, `"flags":64`) {
 		t.Fatal(out)
 	}
 	ids := customIDs(calls)
-	if len(ids) != 2 || !strings.HasPrefix(ids[0], "x17:cf:v:"+testMod+":") || ids[1] != "x17:cx:"+testMod {
+	if len(ids) != 2 || !strings.HasPrefix(ids[0], "x17:cf:s:"+testMod+":") || ids[1] != "x17:cx:"+testMod {
 		t.Fatal(ids)
 	}
 	if m, _ := s.Match(ctx, 20); m.Report.State != StateFinal {
@@ -143,13 +143,13 @@ func TestCorrectionPreviewPostgres(t *testing.T) {
 	if out := sent17(fd.take()); !strings.Contains(out, "Nothing changed.") || !strings.Contains(out, `"components":[]`) {
 		t.Fatal(out)
 	}
-	// Confirm voids and replays.
-	b.onInteraction(b.s, button(testMain, mod, ids[0]))
+	// Confirm takes it out and replays (the Yes of a prompt from before batch 198 does the same).
+	b.onInteraction(b.s, button(testMain, mod, strings.Replace(strings.TrimSuffix(ids[0], ClaimDNF)+"-", "cf:s:", "cf:v:", 1)))
 	out = sent17(fd.take())
-	if !strings.Contains(out, "Match `#20` cancelled; ratings recalculated.") || !strings.Contains(out, "cancelled match `#20`") {
+	if !strings.Contains(out, "Match `#20` doesn't count now. Ratings recalculated.") || !strings.Contains(out, "that match `#20`") {
 		t.Fatal(out)
 	}
-	if m, _ := s.Match(ctx, 20); m.Report.State != StateVoid {
+	if m, _ := s.Match(ctx, 20); m.Report.State != StateFinal || m.Report.Outcome != ClaimDNF || m.Rated {
 		t.Fatal(m.Report.State)
 	}
 	after, _ := s.Ratings(ctx)

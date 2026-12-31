@@ -361,7 +361,7 @@ func undoMatchState(m *Match, r Report) string {
 		}
 		return "final, " + claimText(m, r.Outcome)
 	case StateVoid:
-		return "cancelled"
+		return "doesn't count"
 	case StateDisputed:
 		if r.DisputedBy != "" {
 			return "a mod decides (a player says the score is wrong)"

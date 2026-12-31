@@ -48,7 +48,7 @@ func HistoryLine(m *Match, who, link string) string {
 	case StateExpired:
 		what = "dropped: nobody answered"
 	case StateVoid:
-		what = "cancelled by a mod"
+		what = "doesn't count"
 	case StateFinal:
 		if r.Outcome == ClaimDNF {
 			what = "didn't finish"
@@ -90,8 +90,10 @@ func HistoryLine(m *Match, who, link string) string {
 	return fmt.Sprintf("%s · %s · vs %s · %s", num, ts(m.StartedAt, "d"), mention(opp), what)
 }
 
-// takenOut: the result doesn't count because a player contested it (and not because the battle broke off).
-func (r Report) takenOut() bool { return r.Outcome == ClaimDNF && r.ContestState != "" }
+// takenOut: the match doesn't count because a player contested it or a mod said so (and not because the battle broke off).
+func (r Report) takenOut() bool {
+	return r.Outcome == ClaimDNF && (r.ContestState != "" || strings.HasPrefix(r.FinalBy, "mod:"))
+}
 
 // HistoryText: the lines of ms for player who, with a header; total = all their matches. links[match] = its post.
 func HistoryText(head string, ms []*Match, who string, links map[int64]string) string {

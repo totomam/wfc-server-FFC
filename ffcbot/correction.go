@@ -14,11 +14,16 @@ import (
 // Correction preview (batch 17c, owner-approved): /match set-score and /match void first replay the ratings with the
 // change on a copy and show the effect privately ("This changes 6 players' ratings: @A 1032→1018 …") with Confirm and
 // Cancel buttons that only the acting mod can press. Nothing is saved before Confirm; Confirm runs the same checks
-// again (applySetScore / applyVoid), so a match that changed in between is refused or set as asked, never twice.
+// again (applySetScore), so a match that changed in between is refused or set as asked, never twice.
+//
+// Batch 198 (owner: yes): a mod has one choice for "no result", **It doesn't count**, in the words players have in Contest: the
+// score is set to ClaimDNF. It works at any age, can be set to a score again later, and Undo takes it back for 24 hours. The
+// ratings replay, XP, badges and tournament sets read only scores, so it is out of all of them. Before, "Didn't finish" did this
+// and "Cancel the match" put the match in StateVoid, for 7 days and for good.
 
 const (
 	CorrSetScore = "s"
-	CorrVoid     = "v"
+	CorrVoid     = "v" // a prompt from before batch 198: the same as ClaimDNF
 	CorrVoidPair = "p" // batch 48: /mod rating void-pair (claim = "a-b")
 )
 
@@ -123,13 +128,28 @@ func CorrectionPreviewText(head string, changes []RatingChange, tournament bool,
 func CorrectionButtons(kind, mod string, id int64, claim string, now time.Time) []discordgo.MessageComponent {
 	// Batch 50 (wording audit P1): no "Cancel" button next to cancelling a match; the labels say what happens.
 	style, label, keep := discordgo.PrimaryButton, "Yes, change it", "Don't change it"
-	if kind == CorrVoid {
-		style, label, keep, claim = discordgo.DangerButton, "Yes, cancel the match", "Keep the match", "-"
+	if claim == ClaimDNF {
+		style, label = discordgo.DangerButton, takeOutYes
 	}
 	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
 		discordgo.Button{Label: label, Style: style, CustomID: fmt.Sprintf("%scf:%s:%s:%d:%d:%s", b17Prefix, kind, mod, now.Unix(), id, claim)},
 		discordgo.Button{Label: keep, Style: discordgo.SecondaryButton, CustomID: b17Prefix + "cx:" + mod},
 	}}}
+}
+
+// takeOutYes and takeOutHead: the question before a match is taken out.
+const takeOutYes = "Yes, it doesn't count"
+
+func takeOutHead(m *Match) string {
+	return fmt.Sprintf("**Match `#%d` (%s vs %s) doesn't count?** Nobody wins it and ratings are recalculated.", m.ID, mention(m.A), mention(m.B))
+}
+
+// AlreadyOutText: a match that doesn't count can't be taken out.
+const AlreadyOutText = "That match doesn't count already."
+
+// canTakeOut: "It doesn't count" would change something.
+func canTakeOut(m *Match, now time.Time) bool {
+	return canSetNow(m, now) && m.Report.State != StateExpired && !(m.Report.State == StateFinal && m.Report.Outcome == ClaimDNF)
 }
 
 // parseCorrection: the Confirm button's fields.
@@ -146,7 +166,7 @@ func parseCorrection(customID string) (kind, mod string, at time.Time, id int64,
 	return parts[0], parts[1], time.Unix(unix, 0), id, parts[4], true
 }
 
-// previewCorrection answers the deferred /match set-score or void with the preview (or the refusal). Batch 21: a
+// previewCorrection answers the deferred /match set-score or cancel with the preview (or the refusal). Batch 21: a
 // match that is already final needs a head mod (isHeadMod); a live dispute doesn't.
 func (b *Bot) previewCorrection(i *discordgo.InteractionCreate, g *GuildConfig, kind string, id int64, claim string) {
 	b.previewCorrectionTier(i, g, kind, id, claim, "")
@@ -198,17 +218,17 @@ func (b *Bot) previewCorrectionTier(i *discordgo.InteractionCreate, g *GuildConf
 	}
 	cp := *m
 	var head string
-	if kind == CorrVoid {
-		if !cp.Report.Void(mod, b.now()) {
-			b.editReply(i, VoidRefusedText)
-			return
-		}
-		head = fmt.Sprintf("**Cancel match `#%d` (%s vs %s)?** It won't count and ratings are recalculated.", m.ID, mention(m.A), mention(m.B))
+	if claim == ClaimDNF && !canTakeOut(m, b.now()) {
+		b.editReplyComps(i, AlreadyOutText, nil)
+		return
+	}
+	if !cp.Report.SetScore(claim, mod, b.now()) {
+		b.editReplyComps(i, SetScoreRefusedText, nil)
+		return
+	}
+	if claim == ClaimDNF {
+		head = takeOutHead(m)
 	} else {
-		if !cp.Report.SetScore(claim, mod, b.now()) {
-			b.editReply(i, SetScoreRefusedText)
-			return
-		}
 		head = fmt.Sprintf("**Set match `#%d` (%s vs %s) to %s?**", m.ID, mention(m.A), mention(m.B), claimText(m, claim))
 	}
 	finals, err := b.store.FinalMatches(ctx)
@@ -266,9 +286,10 @@ func (b *Bot) onCorrectionButton(i *discordgo.InteractionCreate, g *GuildConfig,
 			break
 		}
 		text, undo = b.applyVoidPair(mod, g.GuildID, head, pa, pb)
-	case CorrVoid:
-		text, undo = b.applyVoid(mod, g.GuildID, head, id)
 	default:
+		if kind == CorrVoid {
+			claim = ClaimDNF
+		}
 		if text = b.decidedSince(id, mod, at); text == "" {
 			text, undo = b.applySetScore(mod, g.GuildID, head, id, claim)
 		}

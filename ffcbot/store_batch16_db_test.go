@@ -573,7 +573,7 @@ func TestCapKindPostgres(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 	got, _ := s.Match(ctx, 4)
-	got.Report.Void("mod", got.Report.FinalAt)
+	got.Report.SetScore(ClaimDNF, "mod", got.Report.FinalAt)
 	_ = s.SaveReport(ctx, got)
 	replay()
 	if got, _ := s.Match(ctx, 4); got.Capped || got.CapKind != "" {

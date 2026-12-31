@@ -1276,7 +1276,7 @@ var matchCommand = &discordgo.ApplicationCommand{
 				{Type: discordgo.ApplicationCommandOptionString, Name: "tier", Description: "The tier it was played in (default: keep the match's tier)",
 					Choices: tierChoices("No tier")}, // batch 44
 			}},
-		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "cancel", Description: "Cancel a match (results up to 7 days old)",
+		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "cancel", Description: "A match doesn't count (any age)",
 			Options: []*discordgo.ApplicationCommandOption{
 				{Type: discordgo.ApplicationCommandOptionInteger, Name: "match", Description: "Pick the match (or type its #number)", Required: true, Autocomplete: true},
 			}},
@@ -1479,6 +1479,10 @@ func (b *Bot) applySetScore(mod, guildID string, head bool, id int64, claim stri
 		return onlyModsText(b.guild(guildID)), 0
 	}
 	before := snapOf(m) // batch 57 (M29): what Undo puts back
+	if claim == ClaimDNF && !canTakeOut(m, b.now()) {
+		b.mu.Unlock()
+		return AlreadyOutText, 0
+	}
 	if !m.Report.SetScore(claim, mod, b.now()) {
 		b.mu.Unlock()
 		return SetScoreRefusedText, 0
@@ -1496,13 +1500,19 @@ func (b *Bot) applySetScore(mod, guildID string, head bool, id int64, claim stri
 		}
 		return "Someone changed that match just now, so nothing happened. Try again.", 0
 	}
-	b.event(ctx, EventModScore, m.ID, guildID)
+	ev, line, reply := EventModScore, fmt.Sprintf("%s set match `#%d` (%s vs %s) to %s in %s.", mention(mod), m.ID, mention(m.A), mention(m.B), claimText(m, claim), b.serverLabel(guildID)),
+		fmt.Sprintf("Match `#%d` set to %s. Ratings recalculated.", m.ID, claimText(m, claim))
+	if claim == ClaimDNF {
+		ev, line, reply = EventVoided, fmt.Sprintf("%s decided in %s that match `#%d` (%s vs %s) doesn't count.", mention(mod), b.serverLabel(guildID), m.ID, mention(m.A), mention(m.B)),
+			fmt.Sprintf("Match `#%d` doesn't count now. Ratings recalculated.", m.ID)
+	}
+	if claim != ClaimDNF || prev == StateFinal { // else afterChangeLater notes it
+		b.event(ctx, ev, m.ID, guildID)
+	}
 	after := snapOf(m)
 	b.afterChangeLater(ctx, m, prev, true, fmt.Sprintf("set-score of #%d", m.ID)) // Batch 52 (bot audit UX-2/M5 follow-up): other posts in the background
 	b.mu.Unlock()
-	what := claimText(m, claim)
 	undo := b.modAct(ctx, true, ModAction{Mod: mod, Guild: guildID, Kind: ActScore, Target: strconv.FormatInt(m.ID, 10), A: m.A, B: m.B,
-		Before: before, After: after}, // batch 57 (M29, M25)
-		fmt.Sprintf("%s set match `#%d` (%s vs %s) to %s in %s.", mention(mod), m.ID, mention(m.A), mention(m.B), what, b.serverLabel(guildID)))
-	return fmt.Sprintf("Match `#%d` set to %s. Ratings recalculated.", m.ID, what), undo
+		Before: before, After: after}, line) // batch 57 (M29, M25)
+	return reply, undo
 }
