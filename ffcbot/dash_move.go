@@ -1,0 +1,102 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/bwmarrin/discordgo"
+)
+
+// When something new needs a mod, the dashboard moves to the bottom of its channel (batch 198). What it has shown is kept in
+// meta (`dashboard_items:<guild>`), so a restart doesn't take old things for new. The move is the sticky one (sticky.go): a
+// minute after the last news or post, at most once a minute, not when it is the last message already, and silent.
+
+// The kinds of thing a mod has to do, as the first letters of dashKeys.
+const (
+	dashKeyScore   = "d"
+	dashKeySet     = "s"
+	dashKeyRestore = "r"
+)
+
+const metaDashItems = "dashboard_items:"
+
+// dashRetry: how long after a move that Discord refused the next try comes.
+const dashRetry = 5 * time.Minute
+
+// dashKeys: one key for each thing that needs a mod.
+func dashKeys(d DashData) []string {
+	var out []string
+	for _, m := range d.Disputes {
+		out = append(out, fmt.Sprintf("%s%d", dashKeyScore, m.ID))
+	}
+	for _, s := range d.Sets {
+		out = append(out, fmt.Sprintf("%s%d:%d", dashKeySet, s.T.ID, s.M.Key))
+	}
+	for _, r := range d.Reviews {
+		out = append(out, fmt.Sprintf("%s%d", dashKeyRestore, r.ID))
+	}
+	return out
+}
+
+// dashNews saves what guild's dashboard shows and, when something in it is new, asks for the move. posted: it was posted just now,
+// so it is at the bottom already.
+func (b *Bot) dashNews(ctx context.Context, guild, ch string, d DashData, posted bool) {
+	was, err := b.store.Meta(ctx, metaDashItems+guild)
+	if err != nil {
+		return
+	}
+	known := strings.Split(strings.TrimPrefix(was, "."), ",")
+	now := dashKeys(d)
+	news := slices.ContainsFunc(now, func(k string) bool { return !slices.Contains(known, k) })
+	for _, k := range known {
+		if k != "" && slices.Contains(d.Unread, k[:1]) && !slices.Contains(now, k) {
+			now = append(now, k)
+		}
+	}
+	slices.Sort(now)
+	is := "." + strings.Join(now, ",") // never empty: "" = this server has no list yet, so nothing counts as new
+	if is == was {
+		return
+	}
+	if news && was != "" && !posted {
+		b.stickyMark(ch, b.now())
+	}
+	if err := b.store.SetMeta(ctx, metaDashItems+guild, is); err != nil {
+		log.Printf("mod dashboard items in %s: %v", guild, err)
+	}
+}
+
+// sweepDashboards deletes copies of the dashboard in ch other than keep: a crash or a lost answer from Discord can leave one.
+func (b *Bot) sweepDashboards(ch, keep string) {
+	ms, err := b.s.ChannelMessages(ch, 50, "", "", "")
+	if err != nil || keep == "" {
+		return
+	}
+	me := b.botUserID(nil)
+	for _, m := range ms {
+		if m.ID == keep || m.Author == nil || m.Author.ID != me || !hasModMenu(m.Components) {
+			continue
+		}
+		if err := b.s.ChannelMessageDelete(ch, m.ID); err != nil {
+			log.Printf("old mod dashboard %s in %s: %v", m.ID, ch, err)
+		}
+	}
+}
+
+// hasModMenu: the Mod tools menu is in comps; of the bot's public posts only the dashboard has it.
+func hasModMenu(comps []discordgo.MessageComponent) bool {
+	for _, c := range comps {
+		if row, ok := c.(*discordgo.ActionsRow); ok {
+			for _, x := range row.Components {
+				if m, ok := x.(*discordgo.SelectMenu); ok && m.CustomID == ModToolsMenuID {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}

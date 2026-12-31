@@ -36,6 +36,9 @@ import (
 // about (new R-codes, deadlines). The message is edited only when what it shows changed; when it was deleted a new
 // one is posted. Kept in meta (`dashboard_channel:<guild>`, `dashboard_msg:<guild>`); no schema change. Each
 // server's dashboard lists that server's tournament (tournaments stay single-server). Never pings.
+//
+// Batch 198 (owner: yes): an edit doesn't make the channel unread, so when something new needs a mod, the dashboard also moves
+// to the bottom of its channel, once for everything within a minute (dash_move.go, sticky.go).
 
 const (
 	dashDebounce = 10 * time.Second
@@ -74,6 +77,7 @@ type DashData struct {
 	Reviews   []RestoreReview
 	Integrity *IntegrityReport  // nil = the summary is off
 	Names     map[string]string // batch 43: Discord id -> display name (plain text); missing = a mention
+	Unread    []string          // the kinds of item (dashKeys) whose source didn't answer: what they had stays known
 	Now       time.Time
 }
 
@@ -318,16 +322,23 @@ func (b *Bot) dashData(ctx context.Context, g *GuildConfig) DashData {
 	if ms, err := b.store.DisputedMatches(ctx); err == nil {
 		sort.Slice(ms, func(i, j int) bool { return ms[i].Report.DisputedAt.Before(ms[j].Report.DisputedAt) })
 		d.Disputes = ms
+	} else {
+		d.Unread = append(d.Unread, dashKeyScore)
 	}
-	if t, err := b.store.ActiveTournament(ctx, g.GuildID); err == nil && t != nil && t.State == TStateRunning {
+	if t, err := b.store.ActiveTournament(ctx, g.GuildID); err != nil {
+		d.Unread = append(d.Unread, dashKeySet)
+	} else if t != nil && t.State == TStateRunning {
 		if ms, err := b.store.TMatches(ctx, t.ID); err == nil {
 			d.Sets = DashSets(t, ms)
+		} else {
+			d.Unread = append(d.Unread, dashKeySet)
 		}
 	}
 	if rs, err := b.api.RestoreReviews(ctx, restoreReviewsShown); err == nil {
 		d.Reviews = rs
 	} else if !notOffered(err) {
 		log.Printf("mod dashboard: restore requests: %v", err)
+		d.Unread = append(d.Unread, dashKeyRestore)
 	}
 	if cfg := b.cfg(); cfg.Integrity.On() {
 		if ms, err := b.unhandledMatches(ctx, b.now().Add(-7*24*time.Hour)); err == nil {
@@ -436,6 +447,7 @@ func (b *Bot) refreshDashboardIn(g *GuildConfig) {
 			b.dash.mu.Lock()
 			b.dash.seen[g.GuildID] = b.now()
 			b.dash.mu.Unlock()
+			b.sweepDashboards(ch, msgID) // a copy that couldn't be deleted when this one was posted
 		} else if isNotFound(err) {
 			same = false
 		} else {
@@ -443,6 +455,7 @@ func (b *Bot) refreshDashboardIn(g *GuildConfig) {
 		}
 	}
 	if same {
+		b.dashNews(ctx, g.GuildID, ch, d, false)
 		return
 	}
 	full := text // batch 43: no "Updated …" line (the hash above keeps unchanged dashboards untouched)
@@ -453,6 +466,7 @@ func (b *Bot) refreshDashboardIn(g *GuildConfig) {
 			b.dash.mu.Lock()
 			b.dash.hash[g.GuildID], b.dash.seen[g.GuildID] = hash, b.now()
 			b.dash.mu.Unlock()
+			b.dashNews(ctx, g.GuildID, ch, d, false)
 			return
 		}
 		var re *discordgo.RESTError
@@ -469,7 +483,10 @@ func (b *Bot) refreshDashboardIn(g *GuildConfig) {
 	}
 	if err := b.store.SetMeta(ctx, "dashboard_msg:"+g.GuildID, msg.ID); err != nil {
 		log.Printf("mod dashboard id: %v", err)
+		_ = b.s.ChannelMessageDelete(ch, msg.ID) // posted again at the next refresh: never two
+		return
 	}
+	b.dashNews(ctx, g.GuildID, ch, d, true)
 	b.dash.mu.Lock()
 	b.dash.hash[g.GuildID], b.dash.seen[g.GuildID] = hash, b.now()
 	b.dash.mu.Unlock()

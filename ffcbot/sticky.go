@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -169,6 +170,9 @@ func (b *Bot) stickyStartup() {
 		if r.msgID != "" {
 			b.stickyMark(r.channel, time.Time{}) // due now (the stickyEvery limit still applies)
 		}
+		if r.dash {
+			b.sweepDashboards(r.channel, r.msgID)
+		}
 	}
 }
 
@@ -234,6 +238,9 @@ func (b *Bot) stickyMove(ctx context.Context, ch string, now time.Time) {
 	c, err := b.s.Channel(ch)
 	if err != nil {
 		log.Printf("sticky: channel %s: %v (checked again at the next post or start)", ch, err)
+		if slices.ContainsFunc(refs, func(r stickyRef) bool { return r.dash }) {
+			b.stickyMark(ch, now.Add(dashRetry))
+		}
 		return
 	}
 	for _, r := range refs {
@@ -363,17 +370,22 @@ func (b *Bot) moveDashboard(ctx context.Context, r stickyRef) {
 	msg, err := b.s.ChannelMessageSendComplex(r.channel, silent(&discordgo.MessageSend{Content: text, Components: comps, AllowedMentions: noMentions()}))
 	if err != nil {
 		log.Printf("sticky: dashboard post in %s: %v", r.guildID, err)
+		b.forgetGoneChannel(ctx, "dashboard_channel:"+r.guildID, err)
+		b.stickyMark(r.channel, b.now().Add(dashRetry))
 		return
 	}
 	if err := b.store.SetMeta(ctx, "dashboard_msg:"+r.guildID, msg.ID); err != nil {
 		log.Printf("sticky: dashboard id in %s: %v (keeping the old one)", r.guildID, err)
 		_ = b.s.ChannelMessageDelete(r.channel, msg.ID)
+		b.stickyMark(r.channel, b.now().Add(dashRetry))
 		return
 	}
+	b.dashNews(ctx, r.guildID, r.channel, d, true)
 	b.dash.mu.Lock()
 	if b.dash.hash != nil {
 		delete(b.dash.hash, r.guildID) // the next refresh compares against the new message
 	}
 	b.dash.mu.Unlock()
 	b.stickyDelete(ctx, r.channel, r.msgID)
+	b.sweepDashboards(r.channel, msg.ID)
 }
