@@ -158,12 +158,12 @@ func TestLinkedRole(t *testing.T) {
 		t.Fatal(kv.m)
 	}
 	// Renamed in the config (or made mentionable by hand): edited in place, never a second role.
-	cfg.Guilds[0].LinkedRole = "Linked"
-	rd.set("GET /guilds/main/roles", `[{"id":"r1","name":"Linked ✅","mentionable":true}]`)
+	cfg.Guilds[0].LinkedRole = "Fighter"
+	rd.set("GET /guilds/main/roles", `[{"id":"r1","name":"Linked","mentionable":true}]`)
 	rd.set("GET /guilds/main/members/1", `{"user":{"id":"1"},"roles":["r1"]}`)
 	b.giveLinkedRole(ctx, "1")
 	out = sentText(rd.take())
-	if !strings.Contains(out, `PATCH /api/v9/guilds/main/roles/r1 {"name":"Linked","mentionable":false}`) || strings.Contains(out, "POST /api/v9/guilds/main/roles") ||
+	if !strings.Contains(out, `PATCH /api/v9/guilds/main/roles/r1 {"name":"Fighter","mentionable":false}`) || strings.Contains(out, "POST /api/v9/guilds/main/roles") ||
 		strings.Contains(out, "PUT ") {
 		t.Fatal(out)
 	}
@@ -376,20 +376,20 @@ func TestReportButtons(t *testing.T) {
 // Item 4: the /profile headline: level with a progress bar, rating with its place, provisional while new, the
 // record in one line.
 func TestProfileCard(t *testing.T) {
-	bar, pct, next := LevelProgress(225 + 140) // Level 3 (225..450): 140 of 225
-	if bar != "▰▰▰▰▰▰▱▱▱▱ 62%" || pct != 62 || next != 85 {
+	bar, pct, next := LevelProgress(1500 + 2800) // Level 3 (1500..6000): 2800 of 4500
+	if bar != "▰▰▰▰▰▰▱▱▱▱ 62%" || pct != 62 || next != 1700 {
 		t.Fatal(bar, pct, next)
 	}
-	if bar, _, next := LevelProgress(0); bar != "▱▱▱▱▱▱▱▱▱▱ 0%" || next != 100 {
+	if bar, _, next := LevelProgress(0); bar != "▱▱▱▱▱▱▱▱▱▱ 0%" || next != 300 {
 		t.Fatal(bar, next)
 	}
 	if bar, pct, next := LevelProgress(99999); pct != 100 || next != 0 || !strings.HasPrefix(bar, "▰▰▰▰▰▰▰▰▰▰") {
 		t.Fatal(bar)
 	}
-	c := ProfileCard{Name: "Nate", Level: 3, XP: 365, PlaytimeOK: true, Rating: 1032, Rated: 12, Place: 4,
+	c := ProfileCard{Name: "Nate", Level: 3, XP: 4300, PlaytimeOK: true, Rating: 1032, Rated: 12, Place: 4,
 		MatchesWon: 12, BattlesWon: 31, MinN: 5, Days: 30, Opponents: 7}
 	h := c.Headline()
-	for _, want := range []string{"**Level 3**", "▰▰▰▰▰▰▱▱▱▱ 62% · 85 XP to Level 4", "**Rating 1032** · #4 on the leaderboard",
+	for _, want := range []string{"**Level 3**", "▰▰▰▰▰▰▱▱▱▱ 62% · 1700 XP to Level 4", "**Rating 1032** · #4 on the leaderboard",
 		"12 matches won · 31 battles won"} {
 		if !strings.Contains(h, want) {
 			t.Fatal(want, "\n", h)

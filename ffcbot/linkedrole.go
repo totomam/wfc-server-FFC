@@ -10,7 +10,7 @@ import (
 
 // The "Linked" role (batch 17a, owner): per server, config "linked_role" (a name) in the guild entry. The bot
 // creates the role when it is missing (never mentionable, no permissions, not shown separately), keeps its id in
-// meta (linked_role_id:<guild>) and renames it in place when the name in the config changes. Emoji policy
+// meta (linked_role_id:<guild>) and renames it in place when the name in the config changes (a name the server gave it stays, batch 195). Emoji policy
 // (2026-12-14, emoji_policy.go): the name is used without emoji, so a config that still says "Linked ✅" gives
 // "Linked" and the role the bot made under the old name is renamed in place, never made twice; a role of either name
 // that the bot has no id for (meta lost) is taken over when it is a plain one (no permissions, not managed). A member gets it after
@@ -21,7 +21,8 @@ import (
 // uses allowed mentions.
 
 const (
-	metaLinkedRole  = "linked_role_id:" // + guild id
+	metaLinkedRole  = "linked_role_id:"   // + guild id
+	metaLinkedName  = "linked_role_name:" // + guild id: the name from the config that the role last got
 	linkedSyncEvery = 15 * time.Minute
 	linkedFullEvery = time.Hour
 )
@@ -48,9 +49,23 @@ func (b *Bot) ensureLinkedRole(ctx context.Context, g GuildConfig) (string, erro
 		if r.ID != stored || stored == "" {
 			continue
 		}
-		if r.Name != name || r.Mentionable {
-			if _, err := b.s.GuildRoleEdit(g.GuildID, r.ID, &discordgo.RoleParams{Name: name, Mentionable: &off}); err != nil {
+		given, err := store.Meta(ctx, metaLinkedName+g.GuildID)
+		if err != nil {
+			return "", err
+		}
+		want := r.Name // batch 195: a name the server gave stays, until the name in the config changes
+		if given != name {
+			want = name
+		}
+		if r.Name != want || r.Mentionable {
+			if _, err := b.s.GuildRoleEdit(g.GuildID, r.ID, &discordgo.RoleParams{Name: want, Mentionable: &off}); err != nil {
 				log.Printf("linked role %s in %s: %v", r.ID, g.GuildID, err)
+				return r.ID, nil
+			}
+		}
+		if given != name {
+			if err := store.SetMeta(ctx, metaLinkedName+g.GuildID, name); err != nil {
+				return "", err
 			}
 		}
 		return r.ID, nil
@@ -64,6 +79,7 @@ func (b *Bot) ensureLinkedRole(ctx context.Context, g GuildConfig) (string, erro
 		if err := store.SetMeta(ctx, metaLinkedRole+g.GuildID, r.ID); err != nil {
 			return "", err
 		}
+		_ = store.SetMeta(ctx, metaLinkedName+g.GuildID, name)
 		log.Printf("took over the existing linked role %q (%s) in %s", r.Name, r.ID, g.GuildID)
 		return r.ID, nil
 	}
@@ -75,6 +91,7 @@ func (b *Bot) ensureLinkedRole(ctx context.Context, g GuildConfig) (string, erro
 	if err := store.SetMeta(ctx, metaLinkedRole+g.GuildID, r.ID); err != nil {
 		return "", err
 	}
+	_ = store.SetMeta(ctx, metaLinkedName+g.GuildID, name)
 	log.Printf("created the linked role %q in %s", name, g.GuildID)
 	return r.ID, nil
 }

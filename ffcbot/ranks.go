@@ -21,12 +21,12 @@ import (
 //     cap, voided, expired, didn't finish) give none, so match XP has the same daily limits as rating (the pair
 //     caps, 20 per player per server day); a void takes the XP back on the next replay.
 //
-// Levels 1-10 (called "rank" in the code) by XP earned in the current season (RankXP; config "rank_xp" overrides the
-// table); every linked player is at least Level 1. One Discord role per level, "FFC Level 1" .. "FFC Level 10",
+// Levels 1-5 (batch 195, a server mod and the owner; 10 before; called "rank" in the code) by XP earned in the current season (RankXP; config "rank_xp" overrides the
+// table); every linked player is at least Level 1. One Discord role per level, "FFC Level 1" .. "FFC Level 5",
 // created by the bot below its own role
-// and ordered so Rank 10 is highest; each linked member holds exactly the role of their current rank.
+// and ordered so Rank 5 is highest; each linked member holds exactly the role of their current rank.
 //
-// Basis of the default table (owner, 2026-12-07): Rank 10 = "2 hours a day, every day, for the whole season".
+// Basis of the top level (owner, 2026-12-07, then Rank 10; kept for the top one of five): Rank 10 = "2 hours a day, every day, for the whole season".
 // 2 active hours = 72 XP, plus the ~3 rated sessions played in them; with the 2026-12-07 match XP a player who wins
 // half averaged (100+10)/2 = 55 XP a session = 165; ~237 XP a day x ~91 days = ~21,600 -> Rank 10 at 21,500.
 // Batch 16 (owner 2026-12-12) made match XP 50 for any result (close to the old average (100+10)/2 = 55) and KEPT
@@ -46,17 +46,17 @@ const (
 	XPPerDayCap    = 144          // 4 h at 36 XP/h
 	SecondsPerXP   = 100          // 36 XP per active hour
 	RankRolePrefix = "FFC Level " // shown to players as levels (owner 2026-12-07); code keeps the name "rank"
-	MaxRank        = 10
+	MaxRank        = 5
 )
 
 // DefaultRankXP[i] is the season XP needed for rank i+1 (see the basis above). Kept in batch 16 when match XP went to
-// 50 for any result; they get retuned after Season 1.
-var DefaultRankXP = [MaxRank]int{0, 100, 225, 450, 900, 1800, 3600, 6300, 11700, 21500}
+// 50 for any result; they get retuned after Season 1. Batch 195: five levels, the top one as hard to reach as before.
+var DefaultRankXP = [MaxRank]int{0, 300, 1500, 6000, 21500}
 
 // RankXP is the table in use (main sets it from the config's "rank_xp" before anything runs).
 var RankXP = DefaultRankXP
 
-// ValidRankXP: 10 values, starting at 0, strictly increasing.
+// ValidRankXP: MaxRank values, starting at 0, strictly increasing.
 func ValidRankXP(v []int) error {
 	if len(v) != MaxRank {
 		return fmt.Errorf("rank_xp needs %d values (Rank 1..%d), got %d", MaxRank, MaxRank, len(v))
@@ -225,7 +225,7 @@ func OldLevelRoles(guildRoles []*discordgo.Role, stored map[int]string) []string
 	return out
 }
 
-// RankRoleOrder: new positions for the rank roles so Rank 10 is highest among them. It reuses the positions the
+// RankRoleOrder: new positions for the rank roles so the top rank is highest among them. It reuses the positions the
 // rank roles already hold (so they stay where they are relative to every other role, below the bot's own role) and
 // only reorders them among themselves. nil when already in order.
 func RankRoleOrder(guildRoles []*discordgo.Role, rankRoles map[int]string) []*discordgo.Role {

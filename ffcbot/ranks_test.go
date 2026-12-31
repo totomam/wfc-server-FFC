@@ -127,8 +127,8 @@ func TestSeasonEndText(t *testing.T) {
 	}
 	names := map[string]string{"l": "Tyra", "k": "toto *x*"}
 	s := SeasonEndText(1, rs, names)
-	if !strings.HasPrefix(s, "**Season 1 ended**") || !strings.Contains(s, "1. Tyra · Level 8 · 11000 XP") ||
-		!strings.Contains(s, `2. toto \*x\* · Level 8 · 10000 XP`) || strings.Contains(s, "11. ") || !strings.Contains(s, "Season 2 has started") {
+	if !strings.HasPrefix(s, "**Season 1 ended**") || !strings.Contains(s, "1. Tyra · Level 4 · 11000 XP") ||
+		!strings.Contains(s, `2. toto \*x\* · Level 4 · 10000 XP`) || strings.Contains(s, "11. ") || !strings.Contains(s, "Season 2 has started") {
 		t.Fatal(s)
 	}
 	if !strings.Contains(SeasonEndText(3, []SeasonResult{{"a", 0, 1}}, nil), "Nobody earned XP") {
@@ -171,11 +171,11 @@ func TestConfigRankXP(t *testing.T) {
 	if err != nil || c.RankTable() != DefaultRankXP {
 		t.Fatal(err)
 	}
-	c, err = load(`,"rank_xp":[0,10,20,30,40,50,60,70,80,90]`)
-	if err != nil || c.RankTable()[9] != 90 {
+	c, err = load(`,"rank_xp":[0,10,20,30,40]`)
+	if err != nil || c.RankTable()[4] != 40 {
 		t.Fatal(err)
 	}
-	for _, bad := range []string{`[0,10]`, `[5,10,20,30,40,50,60,70,80,90]`, `[0,10,10,30,40,50,60,70,80,90]`} {
+	for _, bad := range []string{`[0,10]`, `[5,10,20,30,40]`, `[0,10,10,30,40]`, `[0,10,20,30,40,50,60,70,80,90]`} {
 		if _, err := load(`,"rank_xp":` + bad); err == nil {
 			t.Fatal("accepted", bad)
 		}
