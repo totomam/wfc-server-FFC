@@ -9,6 +9,7 @@
 // battle is a knockout; FAKE_KO_ATTACK=1: the first 0x100d7 is one. FAKE_MODE makes it misbehave: stalled, die_on_start, die_on_choose, hang_on_choose, garbage_on_choose,
 // bad_wire. FAKE_BUSY=N: the first N "choose" of a process answer an error, as ffc_replay on a busy host. FAKE_V12 makes "team" answer like ffc_replay 1.2: also a fifth message, its own 0x100b4 lobby body.
 // FAKE_LEGAL (batch 173): "choose" and "state" also answer the battle's state and the waiting side's legal commands.
+// FAKE_KO_EASY=<side> (batch 201): "choose" at level easy (the question who won) says that side has won by knockout.
 package fakesim
 
 import (
@@ -135,6 +136,10 @@ func Main() {
 			log = append(log, entry{int(req["from"].(float64)), binary.LittleEndian.Uint32(b)})
 			emit(map[string]any{"type": "ok"})
 		case "choose":
+			if w, err := strconv.Atoi(os.Getenv("FAKE_KO_EASY")); err == nil && req["level"] == "easy" {
+				emit(map[string]any{"type": "end", "reason": "ko", "winner": w})
+				break
+			}
 			// FAKE_ONCE=<file>: FAKE_MODE applies until the file exists; the process that misbehaves makes it.
 			if once := os.Getenv("FAKE_ONCE"); once != "" && mode != "" {
 				if _, err := os.Stat(once); err == nil {

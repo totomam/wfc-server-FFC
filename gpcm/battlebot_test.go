@@ -231,8 +231,8 @@ func TestBattleBotUSOnlyAndReady(t *testing.T) {
 	g := botPlayer(t, 800842, 600000842)
 	addBot(g)
 	g.GameCode = "VDEJ"
-	if !g.isActiveBotFor(testBotPID) || !strings.Contains(botStatus(testBotPID, "VDEJ"), "NAME=FFC|") || !strings.Contains(botStatus(testBotPID, "VDEE"), "NAME="+battlebot.BotName()+"|") {
-		t.Fatalf("Japanese host: %q", botStatus(testBotPID, "VDEJ"))
+	if !g.isActiveBotFor(testBotPID) || !strings.Contains(botStatus(1, testBotPID, "VDEJ"), "NAME=FFC|") || !strings.Contains(botStatus(1, testBotPID, "VDEE"), "NAME="+battlebot.BotName()+"|") {
+		t.Fatalf("Japanese host: %q", botStatus(1, testBotPID, "VDEJ"))
 	}
 	c := ffcmatch.GetConfig()
 	c.BattleBotUSOnly = true

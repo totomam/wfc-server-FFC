@@ -39,9 +39,12 @@ const (
 	aiMsg aiOpKind = iota
 	aiChoose
 	aiReset
-	aiPick // batch 87: counter-pick the fielded three from the host's lobby preview
-	aiTeam // batch 105: build another team, for a rematch
-	aiLook // batch 173: the battle as it stands, for the page
+	aiPick  // batch 87: counter-pick the fielded three from the host's lobby preview
+	aiTeam  // batch 105: build another team, for a rematch
+	aiLook  // batch 173: the battle as it stands, for the page
+	aiLevel // batch 201: another level and name, for a rematch
+	aiClose // batch 201: closeAfter
+	aiEnd   // batch 201: who won, for a knockout the AI was not told about
 )
 
 type aiOp struct {
@@ -54,7 +57,11 @@ type aiOp struct {
 	// aiTeam
 	team   battlebot.Team
 	extras [2]battlebot.Extra
-	trio   *[3]int // aiPick: the person's own three (positions in the five) instead of a counter-pick
+	// aiLevel
+	bot  uint32           // the seat; host as for aiPick
+	told func(winner int) // aiEnd
+	then func()           // aiClose
+	trio *[3]int          // aiPick: the person's own three (positions in the five) instead of a counter-pick
 }
 
 // aiAnswer is one choose answer.
@@ -435,6 +442,24 @@ func (d *aiDriver) do(op aiOp) error {
 		d.mu.Lock()
 		d.seen = lines
 		d.mu.Unlock()
+	case aiClose:
+		op.then()
+		d.close()
+	case aiEnd:
+		// Not "state": that plays on by itself when the side to move can do nothing.
+		lines, err := d.sim.Do(map[string]any{"op": "choose", "side": botSide, "level": "easy"}, d.timeout)
+		if err != nil {
+			return err
+		}
+		for _, l := range lines {
+			if l.Str("type") == "end" && l.Str("reason") == "ko" {
+				op.told(l.Int("winner"))
+			}
+		}
+	case aiLevel:
+		d.mu.Lock()
+		d.level, d.name = battlebot.LevelFor(op.host), battlebot.SeatNameFor(op.host, op.bot, d.jp)
+		d.mu.Unlock()
 	case aiTeam:
 		d.mu.Lock()
 		d.team, d.extras = op.team, op.extras
@@ -461,8 +486,8 @@ func (d *aiDriver) do(op aiOp) error {
 		// fine and keeps no state between questions, so ask again, for an easy move with all the time there is.
 		for try := 1; errors.Is(err, errAI) && try <= aiRetries; try++ {
 			again := "easy"
-			if d.level == battlebot.SeerLevel && try == 1 {
-				again = battlebot.DefaultLevel // batch 200: an ffc_replay before 1.22 does not know the seer
+			if (d.level == battlebot.SeerLevel || battlebot.LadderOf(d.level) > 1) && try == 1 {
+				again = battlebot.DefaultLevel // batch 200, 201: an ffc_replay before 1.22 or 1.23 does not know these levels
 			}
 			logging.Warn("RELAY", "battle bot", err.Error()+"; asking again for level", again)
 			d.askedAgain()
@@ -556,11 +581,13 @@ func (d *aiDriver) keepClause(a *aiAnswer, lines []Line) (*aiAnswer, error) {
 		if !clauseOff {
 			why = battlebot.ClauseBreach(m, opp)
 		}
-		if why == "" {
-			why = battlebot.WastedBoost(m, own)
-		}
-		if why == "" {
-			why = battlebot.WastedCure(m, own)
+		if weak := battlebot.LadderOf(d.level); weak == 0 || weak == battlebot.LadderLevels { // batch 201: a weaker level may waste a move
+			if why == "" {
+				why = battlebot.WastedBoost(m, own)
+			}
+			if why == "" {
+				why = battlebot.WastedCure(m, own)
+			}
 		}
 		if why == "" && statusRule {
 			why = battlebot.StatusOnly(m, opp)
@@ -776,6 +803,20 @@ func (d *aiDriver) newTeam(team battlebot.Team, extras [2]battlebot.Extra) {
 	d.queue(aiOp{kind: aiTeam, team: team, extras: extras})
 }
 
+// whoWon tells the winning side of a battle that has just ended in a knockout, once the AI has gone through it. Not called if it cannot say.
+func (d *aiDriver) whoWon(told func(winner int)) { d.queue(aiOp{kind: aiEnd, told: told}) }
+
+// become gives the bot the level and the name host now meets; newTeam follows. They are looked up in the queue, after the result of the last
+// battle (whoWon), so that a rematch in the same connection never misses it.
+func (d *aiDriver) become(host, bot uint32) { d.queue(aiOp{kind: aiLevel, host: host, bot: bot}) }
+
+// levelNow is the level the bot plays at.
+func (d *aiDriver) levelNow() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.level
+}
+
 func (d *aiDriver) reset() {
 	d.mu.Lock()
 	d.seq++ // an answer still coming for the last battle is dropped
@@ -960,6 +1001,12 @@ func (d *aiDriver) closedNow() bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.closed
+}
+
+// closeAfter closes it once it has done what is queued, a second from now at the latest. then is called after the first.
+func (d *aiDriver) closeAfter(then func()) {
+	d.queue(aiOp{kind: aiClose, then: then})
+	time.AfterFunc(time.Second, d.close)
 }
 
 // close stops the driver and kills the process.

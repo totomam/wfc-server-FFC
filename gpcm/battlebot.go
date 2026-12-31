@@ -23,8 +23,8 @@ import (
 // only for ids in battle_bot_profiles; otherwise those ids take the stock path (a friend who is never online).
 
 // botStatus is the bot's GP status: online (1), its name in the locstring the way the game writes one.
-func botStatus(bot uint32, gameCode string) string {
-	return "|s|1|ss||ls|MO=1:NAME=" + battlebot.SeatName(bot, gameCode == ffcmatch.GameCodeJP) + "|ip|0|p|0|qm|0"
+func botStatus(host, bot uint32, gameCode string) string {
+	return "|s|1|ss||ls|MO=1:NAME=" + battlebot.SeatNameFor(host, bot, gameCode == ffcmatch.GameCodeJP) + "|ip|0|p|0|qm|0"
 }
 
 // Bot reservation timing (vars so tests can shrink them). A guest's DS resends RESERVATION every 3 s.
@@ -49,7 +49,7 @@ func (g *GameSpySession) sendBotStatusLocked(bot uint32) {
 		return
 	}
 	g.recordStatusSent(bot)
-	sendMessageToSessionBuffer("100", bot, g, botStatus(bot, g.GameCode))
+	sendMessageToSessionBuffer("100", bot, g, botStatus(g.User.ProfileId, bot, g.GameCode))
 }
 
 // browserRoomChanged (batch 173): somebody took or left the room of pid. The players who have it as a friend see it come
@@ -63,9 +63,25 @@ func browserRoomChanged(pid uint32, here bool) {
 		}
 		if here {
 			s.recordStatusSent(pid)
-			sendMessageToSession("100", pid, s, botStatus(pid, s.GameCode))
+			sendMessageToSession("100", pid, s, botStatus(s.User.ProfileId, pid, s.GameCode))
 		} else {
 			sendMessageToSession("100", pid, s, logOutMessage)
+		}
+	}
+}
+
+// botNameChanged (batch 201): the bot has another level, so another name, for host: its friend list gets it.
+func botNameChanged(host uint32) {
+	mutex.Lock()
+	defer mutex.Unlock()
+	s, ok := sessions[host]
+	if !ok || !s.LoggedIn || s.GameName != ffcGameName {
+		return
+	}
+	for _, pid := range s.AuthFriendList {
+		if battlebot.IsBot(pid) && s.isActiveBotFor(pid) {
+			s.recordStatusSent(pid)
+			sendMessageToSession("100", pid, s, botStatus(host, pid, s.GameCode))
 		}
 	}
 }
@@ -338,7 +354,7 @@ func sendBotReservation(m *battlebot.Match, searchID uint64, check uint32) {
 	}
 	if !containsPID(s.RecvStatusFromList, m.Bot) {
 		s.recordStatusSent(m.Bot)
-		sendMessageToSession("100", m.Bot, s, botStatus(m.Bot, s.GameCode))
+		sendMessageToSession("100", m.Bot, s, botStatus(m.Host, m.Bot, s.GameCode))
 	}
 	logging.Notice("GPCM:"+uintStr(m.Bot), "Match", aurora.Yellow("RESERVATION"), "to", aurora.BrightCyan(m.Host), "("+strings.ToLower(battlebot.SeatLabel(m.Bot))+")")
 	sendMessageToSession("1", m.Bot, s, msg)

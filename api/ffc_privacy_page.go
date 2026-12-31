@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"wwfc/database"
+	"wwfc/ffcmatch"
 )
 
 // The privacy policy, GET /ffc/privacy (batch 171; before: a short notice). English first, then the same in Japanese: change
@@ -62,7 +63,7 @@ with Nintendo or the game's makers.</p>
 <div class="item"><b>Battle records</b><span>Who played whom and when, names and nicknames, teams, every move, the result and how good the connection was. All online battles pass through our server.</span><span><i>Why:</i> results, rankings and tournaments; finding bugs and cheating; making the battle bot and our battle simulator better.</span><span><i>How long:</i> 90 days on the server; results, and a copy of the full record in a private archive, with no end date or until you ask us to delete them.</span></div>
 <div class="item"><b>Team Plaza</b><span>The teams, ratings and game records you upload.</span><span><i>Why:</i> so other players can find and battle them.</span><span><i>How long:</i> until you remove the team or ask us to.</span></div>
 <div class="item"><b>Playtime and searches</b><span>How long you play each day, and when you look for an opponent.</span><span><i>Why:</i> your level, better matchmaking, and showing the best times to find a battle.</span><span><i>How long:</i> no end date, or until you ask us to delete them.</span></div>
-<div class="item"><b>Battle bot memory</b><span>The five vivosaurs you showed in your last friend battle against our bot, and the tier of the last team you used against it, in Battle with Anyone too.</span><span><i>Why:</i> the bot uses them to choose its team for your next battle.</span><span><i>How long:</i> up to 30 days.</span></div>
+<div class="item"><b>Battle bot memory</b><span>The five vivosaurs you showed in your last friend battle against our bot, and the tier of the last team you used against it, in Battle with Anyone too.{{LADDER}}</span><span><i>Why:</i> the bot uses them to choose its team{{LADDER_WHY}} for your next battle.</span><span><i>How long:</i> up to 30 days.</span></div>
 <h3>When you use our web pages or Discord</h3>
 <div class="item"><b>Friend code restore</b><span>The friend code and in-game name you type, and your IP address.</span><span><i>Why:</i> to give the code back to the right person.</span><span><i>How long:</i> the request is kept as proof of who got which code; the IP address{{RESTORE_IP}}.</span></div>
 <div class="item"><b>Discord link and bot</b><span>If you link your game: your Discord account number, your matches (recorded ones from before you linked, too) and reported scores, rating, levels, tournament entries and settings.</span><span><i>Why:</i> profiles, rankings and tournaments.</span><span><i>How long:</i> until you unlink or use <b>Delete my data…</b> in <code>/settings</code>. Matches stay, shown as "(deleted player)". <code>/help</code> has the details. The bot can't read your chat and never sends direct messages.</span></div>
@@ -165,7 +166,7 @@ const privacyJA = `<h1>プライバシーポリシー</h1>
 <div class="item"><b>対戦の記録</b><span>対戦した相手と日時、名前とニックネーム、チーム、すべての行動、結果、通信の状態。通信対戦はすべてこのサーバーを通ります。</span><span><i>目的：</i>結果、ランキング、大会のため。不具合や不正を見つけるため。対戦ボットと対戦シミュレーターを改良するため。</span><span><i>期間：</i>サーバーでは 90 日。結果と、非公開の保管場所にある全記録のコピーは期限なし、または削除の依頼があるまで。</span></div>
 <div class="item"><b>みんなのチームひろば</b><span>登録したチーム、評価、送信されたゲームの記録。</span><span><i>目的：</i>ほかのプレイヤーが見つけて対戦できるようにするため。</span><span><i>期間：</i>チームを削除するまで、または削除の依頼があるまで。</span></div>
 <div class="item"><b>プレイ時間と対戦相手の検索</b><span>1 日ごとのプレイ時間と、対戦相手を探した日時。</span><span><i>目的：</i>レベルの計算、対戦相手探しの改善、対戦しやすい時間帯の案内のため。</span><span><i>期間：</i>期限なし、または削除の依頼があるまで。</span></div>
-<div class="item"><b>対戦ボットの記憶</b><span>最後にボットとフレンド対戦をしたときに見せた 5 体の組み合わせと、最後にボットに対して使ったチームのランク帯（ティア）。「だれとでも Wi-Fi たいせん」も含みます。</span><span><i>目的：</i>ボットが次の対戦のチームを選ぶため。</span><span><i>期間：</i>最長 30 日。</span></div>
+<div class="item"><b>対戦ボットの記憶</b><span>最後にボットとフレンド対戦をしたときに見せた 5 体の組み合わせと、最後にボットに対して使ったチームのランク帯（ティア）。「だれとでも Wi-Fi たいせん」も含みます。{{LADDER}}</span><span><i>目的：</i>ボットが次の対戦のチーム{{LADDER_WHY}}を選ぶため。</span><span><i>期間：</i>最長 30 日。</span></div>
 <h3>ウェブページや Discord を使ったとき</h3>
 <div class="item"><b>「ともだちコード」の復旧</b><span>入力した「ともだちコード」とゲーム内の名前、IP アドレス。</span><span><i>目的：</i>コードを正しい持ち主に戻すため。</span><span><i>期間：</i>だれにどのコードを戻したかの証拠として、依頼の記録は残します。IP アドレス{{RESTORE_IP}}。</span></div>
 <div class="item"><b>Discord との連携とボット</b><span>ゲームを連携した場合：Discord アカウントの番号、対戦（連携する前に記録されたものも含みます）と報告した結果、レート、レベル、大会への参加、設定。</span><span><i>目的：</i>プロフィール、ランキング、大会のため。</span><span><i>期間：</i>連携を解除するか <code>/settings</code> の <b>Delete my data…</b> を使うまで。対戦は「(deleted player)」という表示で残ります。くわしくは <code>/help</code>（英語）をご覧ください。ボットはチャットを読めず、ダイレクトメッセージも送りません。</span></div>
@@ -303,6 +304,21 @@ func ffcPrivacyPage(days int) string {
 	}
 	en["VIDEO"], en["VIDEO_SEEN"], ja["VIDEO"], ja["VIDEO_SEEN"] = privacyVideo()
 	en["VERSION"], en["VERSION_NEW"], ja["VERSION"], ja["VERSION_NEW"] = privacyVersion()
+	en["LADDER"], en["LADDER_WHY"], ja["LADDER"], ja["LADDER_WHY"] = "", "", "", ""
+	if ffcmatch.GetConfig().BattleBotLadder { // batch 201: battle_bot_ladder, one version more than without it
+		n := 4
+		if videoStore.Settings().On {
+			n = 5
+		}
+		en["LADDER"], en["LADDER_WHY"] = " Also the level (1 to 20) you have reached against it, and whether you won or lost since it last changed.", " and its strength"
+		ja["LADDER"], ja["LADDER_WHY"] = "ボットに対して到達したレベル（1 ～ 20）と、レベルが最後に変わってからの勝ち負けも含みます。", "と強さ"
+		en["VERSION"] = "Version " + strconv.Itoa(n) + " &middot; Last updated December 31, 2026"
+		en["VERSION_NEW"] += `
+<p class="mut">Version ` + strconv.Itoa(n) + `, December 31, 2026: the battle bot also remembers the level you have reached against it.</p>`
+		ja["VERSION"] = "第 " + strconv.Itoa(n) + " 版 &middot; 最終更新：2026 年 12 月 31 日"
+		ja["VERSION_NEW"] += `
+<p class="mut">第 ` + strconv.Itoa(n) + ` 版、2026 年 12 月 31 日：対戦ボットが、ボットに対して到達したレベルも記憶することを追加しました。</p>`
+	}
 	if days > 0 {
 		e, j := strconv.Itoa(days)+" days", strconv.Itoa(days)+" 日"
 		switch days {

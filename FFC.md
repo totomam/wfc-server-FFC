@@ -304,6 +304,17 @@ relay), `relay/bot.go` + `relay/bot_ai.go` (the bot itself, side 1). Everything 
   battle. Not a fair opponent, so never for everybody: `battle_bot_level` does not take "seer". Needs ffc_replay 1.22 (an older one plays
   "hard" instead, with a warning at each move). Records say `battle_bot_level: seer`: leave them out of win rates. A match that has
   started keeps its level. Never put a player's id into this public repository.
+- `battle_bot_ladder` (batch 201; false, read live): the bot has 20 levels and follows the player (`battlebot/ladder.go`): one up after two
+  wins in a row against it, one down after two losses in a row (then the count starts again), over friend battles and Battle with Anyone. It
+  changes within a connection too: a rematch has the new level and name. Level 1 is the game's own AI, 20 is "hard";
+  the steps between are about even (each level wins about 57 % against the one below, ffc_replay 1.23 `replay/BOT.md`). The level is AI
+  strength only: teams still go by the player's tier. It goes before `battle_bot_level`, the seer's players keep the seer. A player without
+  a level starts at `battle_bot_ladder_start` (0 = 10). A draw, a battle the player left and one the bot ended for a fault move nothing.
+  The bot's name is the level's: "1 Egg" to "20 Boss", in the friend list too, `battle_bot_ladder_names` = 20 others (ASCII, 8 characters at
+  most); the Japanese game holds 4 characters: "Lv1" to "Lv20". `battle_bot_ladder_hosts` ([] = everybody): only these profile ids, for a
+  test. The level is kept in `state/bot_last_fives.json` and goes after `battle_bot_remember_days` without a battle; that setting at 0 = no
+  ladder. While it is on the privacy page says so, with a version of its own. An ffc_replay before 1.23 plays "hard" instead (level 1:
+  "easy"), with a warning at each move: update it first. Records: `battle_bot_levels`, one per battle; count win rates per level.
 - Attack rules (batch 155, a trial): in `battle_bot_attack_rules_pct` percent of its battles (0 = none, the default; read live
   at the start of a battle) a status move without damage (poison moves excepted) gives way to a damaging attack while two or more
   opponents are left, and when the AI ends a turn in which the bot has not attacked, the normal level's attack is played instead,

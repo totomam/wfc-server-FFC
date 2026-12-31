@@ -39,6 +39,8 @@ type memory struct {
 	Tier   string   `json:"tier,omitempty"`    // batch 184: the tier of the last team seen, friend battle or Battle with Anyone
 	At     int64    `json:"at"`                // when the last team was seen (unix time)
 	Met    []string `json:"met,omitempty"`     // Team.ID of the rosters brought since all good ones were used
+	Level  int      `json:"level,omitempty"`   // batch 201: the bot's level against this player (ladder.go), 0 = none yet
+	Row    int      `json:"row,omitempty"`     // batch 201: battles won (above 0) or lost (below) in a row since the level last moved
 	best   []Team   // the rosters that do best against Five; not saved
 }
 

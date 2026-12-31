@@ -105,6 +105,7 @@ func StartServer(reload bool) {
 	battlebot.MemoryFile = "state/bot_last_fives.json"
 	battlebot.StartForgetting()
 	battlebot.SetBrowserHook(browserRoomChanged) // batch 173
+	battlebot.SetLevelHook(botNameChanged)       // batch 201
 	configureStats(config.FFCStats)
 
 	if reload {
