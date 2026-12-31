@@ -55,7 +55,7 @@ const (
 )
 
 // openWiFiFix: codes starting with 5, but not 52 to 54 (there the console has joined the Wi-Fi).
-const openWiFiFix = "Your Wi-Fi. Check the password and stay close to the router. A DS or DS Lite needs an open or WEP network; a DSi or 3DS can also use WPA/WPA2."
+const openWiFiFix = "Your Wi-Fi. Check the password and stay close to the router. A DS or DS Lite needs an open or WEP network; a DSi (Advanced Setup, Connection 4, 5 or 6) or 3DS can also use WPA/WPA2."
 
 // droppedWiFiFix (batch 185): the console was on the Wi-Fi and lost it, for example during a Team Plaza battle (54010).
 const droppedWiFiFix = "Your console lost its Wi-Fi while you were online.\n" +
@@ -92,8 +92,8 @@ var ErrorTable = []ErrorEntry{
 		"Usually DNS too. Recheck it first.",
 		true, "owner's join instructions 2026-12-13; ops notes 2026-11-28"},
 	{23000, 23999, "Connection problem",
-		"Verify you have read the directions carefully (`/help` > **Connection help**), then message " + ownerContactToken + " directly.",
-		false, "owner's join instructions 2026-12-13; DSi manual 023000-025999"},
+		"Wait a few minutes and try again. Still there? Message " + ownerContactToken + " with the code.",
+		false, "owner 2026-12-31; DSi manual 023000-025999"},
 	{24000, 25999, "The server is busy",
 		"The server is busy or down for maintenance. Wait a few minutes and try again; tell us here if it lasts.",
 		false, "DSi manual 023000-025999"},
@@ -111,8 +111,8 @@ var ErrorTable = []ErrorEntry{
 		openWiFiFix,
 		false, "owner's join instructions 2026-12-13 (codes starting with 5); DSi manual 05xxxx"},
 	{51200, 51299, "The Wi-Fi is full",
-		openWiFiFix,
-		false, "owner's join instructions 2026-12-13 (codes starting with 5); DSi manual 05xxxx"},
+		"Disconnect another device from the Wi-Fi, then try again.",
+		false, "owner 2026-12-31; DSi manual 05xxxx"},
 	{51000, 51999, "Couldn't join the Wi-Fi",
 		openWiFiFix,
 		false, "owner's join instructions 2026-12-13 (codes starting with 5); DSi manual 05xxxx"},

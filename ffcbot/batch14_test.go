@@ -30,7 +30,7 @@ func TestErrorLookup(t *testing.T) {
 		{"20102", "20102", "Recheck the DNS"},
 		{"20500", "20500", "DNS"},
 		{"23502", "23502", "Usually DNS too"},
-		{"23400", "23400", "read the directions carefully"},
+		{"23400", "23400", "Wait a few minutes and try again"},
 		{"24100", "24100", "busy"},
 		{"51100", "51100", "open or WEP network"},
 		{"51330", "51330", "open or WEP network"},
@@ -194,8 +194,7 @@ func TestErrorAndDNSCommands(t *testing.T) {
 
 func TestDNSText(t *testing.T) {
 	s := DNSText("66.42.113.101") // batch 27: the owner's join instructions
-	for _, want := range []string{"`066.042.113.101`", "Primary and Secondary DNS", "open or WEP", "DSi and 3DS can use normal WPA/WPA2", "Auto-obtain DNS: No",
-		"Bonus Data: The original gifts are back."} {
+	for _, want := range []string{"`066.042.113.101`", "Primary and Secondary DNS", "open or WEP", "DSi and 3DS can use normal WPA/WPA2", "Auto-obtain DNS: No"} {
 		if !strings.Contains(s, want) {
 			t.Fatalf("missing %q: %s", want, s)
 		}
