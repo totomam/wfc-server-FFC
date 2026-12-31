@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -172,5 +173,17 @@ func TestEnterCardTooOld(t *testing.T) {
 	b.startEnterCard(slash(testMain, member(testMod, testModRole), "match", subOpt("enter")), b.guild(testMain), "1", "2", b.now().Add(-10*24*time.Hour), "")
 	if out := sentText(fd.take()); !strings.Contains(out, EnterTooOldText) {
 		t.Fatal(out)
+	}
+}
+
+// The setup check knows the level roles the bot gives now, not only the linked and Ranked ones.
+func TestGivenRolesPostgres(t *testing.T) {
+	b, _, _, s := dbBot(t)
+	ctx := context.Background()
+	if err := s.SetRankRole(ctx, testMain, 2, "level2"); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.givenRoles(ctx, testMain); !slices.Contains(got, "level2") {
+		t.Fatal(got)
 	}
 }

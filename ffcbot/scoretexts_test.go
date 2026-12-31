@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -153,5 +154,40 @@ func TestWeeklyNothingToSayPostgres(t *testing.T) {
 	}
 	if last, _ := s.Meta(ctx, "weekly_last:"+testMain); last == "" {
 		t.Error("not marked as done")
+	}
+}
+
+// Another mod decides while the "Yes" of a score change is open: that Yes changes nothing.
+func TestScoreYesAfterAnotherModPostgres(t *testing.T) {
+	b, fd, s, _, now := serverResultsBot(t)
+	ctx := context.Background()
+	m, err := s.Match(ctx, 9003)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Report.Answer(ClaimA, "s2-0-0", now.Add(-time.Hour))
+	m.Report.Answer(ClaimB, "s0-2-0", now.Add(-time.Hour))
+	m.Report.Escalate(ClaimB, *now)
+	if err := s.SaveReport(ctx, m); err != nil || m.Report.State != StateDisputed {
+		t.Fatal(m.Report.State, err)
+	}
+	yes := func() string { return fmt.Sprintf("x17:cf:s:9:%d:9003:s2-1-0", now.Unix()) }
+	old := yes()
+	*now = now.Add(time.Minute)
+	if _, msg := b.settleDispute(b.cfg().Guild(testMain), "8", 9003, ClaimB); msg != "" {
+		t.Fatal(msg)
+	}
+	fd.take()
+	b.onInteraction(b.s, button(testMain, member("9", testModRole), old))
+	if out := sent17(fd.take()); !strings.Contains(out, "Already decided by <@8>") {
+		t.Fatal(out)
+	}
+	if m, _ = s.Match(ctx, 9003); m.Report.FinalBy != "mod:8" || m.Report.Outcome != "s0-2-0" {
+		t.Fatal(m.Report)
+	}
+	*now = now.Add(time.Minute)
+	b.onInteraction(b.s, button(testMain, member("9", testModRole), yes())) // a preview made after it knows that decision
+	if m, _ = s.Match(ctx, 9003); m.Report.FinalBy != "mod:9" || m.Report.Outcome != "s2-1-0" {
+		t.Fatal(m.Report)
 	}
 }

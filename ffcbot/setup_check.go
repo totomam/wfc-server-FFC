@@ -197,9 +197,9 @@ func (v *serverView) roleNote(ours []string) string {
 // givenRoles: the level, linked and Ranked roles of server guildID, as saved.
 func (b *Bot) givenRoles(ctx context.Context, guildID string) []string {
 	var out []string
-	if ids, err := b.store.LevelRoles(ctx, guildID); err == nil {
-		for step := 1; step <= MaxRank; step++ {
-			out = append(out, ids[step])
+	if ids, err := b.store.RankRoles(ctx, guildID); err == nil {
+		for rank := 1; rank <= MaxRank; rank++ {
+			out = append(out, ids[rank])
 		}
 	}
 	for _, key := range []string{metaLinkedRole, rankedRoleKey} {

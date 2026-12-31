@@ -265,7 +265,24 @@ func (b *Bot) onCorrectionButton(i *discordgo.InteractionCreate, g *GuildConfig,
 	case CorrVoid:
 		text = b.applyVoid(mod, g.GuildID, head, id)
 	default:
-		text = b.applySetScore(mod, g.GuildID, head, id, claim)
+		if text = b.decidedSince(id, mod, at); text == "" {
+			text = b.applySetScore(mod, g.GuildID, head, id, claim)
+		}
 	}
 	b.replaceComponentMessage(i, text)
+}
+
+// decidedSince: the refusal when another mod decided match id after mod's preview was made ("" = nobody did). Without it an old
+// "Yes" would replace that decision unseen.
+func (b *Bot) decidedSince(id int64, mod string, preview time.Time) string {
+	ctx, cancel := b.ctx()
+	defer cancel()
+	m, err := b.store.Match(ctx, id)
+	if err != nil {
+		return matchReadText(err)
+	}
+	if by := deciderOf(m); by == "" || by == mod || m.Report.FinalAt.Before(preview.Add(time.Second)) { // the button's time has no fractions
+		return ""
+	}
+	return AlreadyDecidedText(m, b.serverLabel(m.DecidedIn))
 }
