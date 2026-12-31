@@ -318,7 +318,7 @@ func (a *ServerAPI) UndoRestoreReview(ctx context.Context, ref int64, modID stri
 }
 
 // CrossRegionOn reports whether the server has cross-region relay play on (public /api/ffc/online, field
-// cross_region). /crosscode refuses while it is off, so friends are never handed codes that would make them
+// cross_region). /code leaves out the other version's code while it is off, so friends are never handed codes that would make them
 // battle direct and crash.
 func (a *ServerAPI) CrossRegionOn(ctx context.Context) (bool, error) {
 	var out struct {

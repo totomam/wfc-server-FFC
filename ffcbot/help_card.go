@@ -22,7 +22,7 @@ const (
 var helpTopics = []struct{ Value, Label, Desc string }{
 	{helpStart, "How it works", "Connect, link, battle"},
 	{HelpConnection, "Connection help", "DNS, steps for each system, error codes"},
-	{HelpLinking, "Linking and friend codes", "/link, /code, /crosscode"},
+	{HelpLinking, "Linking and friend codes", "/link, /code"},
 	{HelpFinding, "Finding a battle", "The board, battle pings, the computer"},
 	{HelpBattles, "Battles and scores", "Ranked or Casual, wrong scores"},
 	{HelpRating, "Rating and leaderboards", "How rating works, daily limits"},

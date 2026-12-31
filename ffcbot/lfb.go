@@ -114,11 +114,10 @@ func LFBLine(e LFBEntry, display string) string {
 		wants = " · wants: " + escapeName(e.Tier)
 	}
 	code := "`" + fmtFC(e.FriendCode) + "`"
-	switch pid, g := codeVersion(e.FriendCode); g {
-	case gameJapanese:
-		code += " (Japanese game; US game: `" + fmtFC(friendCodeFor(pid, gameEnglish)) + "`)"
-	case gameEnglish:
-		code += " (US game; Japanese game: `" + fmtFC(friendCodeFor(pid, gameJapanese)) + "`)"
+	if us, jp, ok := bothCodes(e.FriendCode); ok && us == fcDigits(e.FriendCode) {
+		code += " (US game; Japanese game: `" + fmtFC(jp) + "`)"
+	} else if ok {
+		code += " (Japanese game; US game: `" + fmtFC(us) + "`)"
 	}
 	if e.Ranked {
 		code += " · Ranked"

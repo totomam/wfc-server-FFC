@@ -89,16 +89,16 @@ func TestBatch29ModGroupRouting(t *testing.T) {
 	}
 }
 
-// /help error:<code> is /error (public, no pings, its own cooldown); /help connection is the /dns content with the
+// /help error:<code> is /error (private since batch 198); /help connection is the /dns content with the
 // system select; /settings unlink and forget_me; /profile versus is the head-to-head.
 func TestBatch29PlayerCommands(t *testing.T) {
 	b, fd, _ := b17Bot(t)
 	b.onInteraction(b.s, slash(testMain, member("1"), "help", strOpt("error", "60000")))
-	if s := publicAnswer(t, fd.take()); !strings.Contains(s, "Error 60000") || !strings.Contains(s, "message @totomam") {
-		t.Fatal(s)
+	if out := sentText(fd.take()); !strings.Contains(out, "Error 60000") || !strings.Contains(out, "message @totomam") || !strings.Contains(out, `"flags":64`) {
+		t.Fatal(out)
 	}
 	b.onInteraction(b.s, slash(testMain, member("1"), "help", strOpt("error", "20110")))
-	if out := sentText(fd.take()); !strings.Contains(out, "You just used /help error") || !strings.Contains(out, `"flags":64`) {
+	if out := sentText(fd.take()); !strings.Contains(out, "Error 20110") || !strings.Contains(out, `"flags":64`) {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, slash(testMain, member("2"), "help", strOpt("topic", HelpConnection)))

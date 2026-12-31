@@ -124,9 +124,3 @@ func TestSeasonSettleGivesUpPostgres(t *testing.T) {
 		t.Errorf("only %v left for the posts", left)
 	}
 }
-
-func TestCrosscodeInHelp(t *testing.T) {
-	if !strings.Contains(HelpTopic(nil, HelpLinking), "/crosscode") {
-		t.Error("the help on linking doesn't mention /crosscode")
-	}
-}

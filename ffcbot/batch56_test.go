@@ -142,10 +142,7 @@ func TestBatch56MyMatchesCard(t *testing.T) {
 	if text != "HIST" || len(comps) != 0 {
 		t.Fatal(text)
 	}
-	if bt := myMatchesButton(2).(discordgo.Button); bt.Label != "My matches" || bt.CustomID != "ux:mm" {
-		t.Fatal(bt)
-	}
-	if bt := myMatchesButton(0).(discordgo.Button); bt.Label != "My matches" {
+	if bt := myMatchesButton().(discordgo.Button); bt.Label != "My matches" || bt.CustomID != "ux:mm" {
 		t.Fatal(bt)
 	}
 }

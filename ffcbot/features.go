@@ -342,7 +342,7 @@ const (
 var helpCommand = &discordgo.ApplicationCommand{Name: "help", Description: "How FFC BOT works, how to connect, and error codes",
 	Options: []*discordgo.ApplicationCommandOption{{Type: discordgo.ApplicationCommandOptionString, Name: "topic", Description: "Which part",
 		Choices: helpChoices()},
-		// Batch 29: /help error:<code> is what /error was (public, its own cooldown).
+		// Batch 29: /help error:<code> is what /error was.
 		{Type: discordgo.ApplicationCommandOptionString, Name: "error", Description: "An error code the game shows, e.g. 60000", MaxLength: 12}}}
 
 // helpChoices: the /help topic choices, the same list as the card's select (help_card.go).
@@ -396,8 +396,8 @@ func HelpTopic(g *GuildConfig, topic string) string {
 			"3. Within 15 minutes, add the code you get to your friend roster in the game",
 			"4. Go online from the Wi-Fi menu. You're linked within a minute",
 			"• New console or friend code? Link it the same way, then unlink the old game in **My settings**. Your rating stays.",
-			"• `/code` posts your friend code so others can add you. **My friend code** on the Get started panel shows it only to you.",
-			"• Friend has the other game (US or Japanese)? Each of you runs `/crosscode` and gives the other that code."}, "\n") // batch 132
+			"• `/code` posts your friend codes: one for friends with the US game, one for the Japanese game. **My friend code** on the Get started panel shows them only to you.",
+			"• You must add each other."}, "\n")
 	case HelpBattles: // batch 198: the game server decides the score; Contest instead of reporting
 		return strings.Join([]string{"**Battles and scores**",
 			"• Only **2+ minute** battles between **linked** players count.",

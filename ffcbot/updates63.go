@@ -32,7 +32,7 @@ const FeatureListText = `Here is everything the FFC BOT can do. This post stays 
 ` + featureListPlaying + `• Looking for someone to play? Hop on the **Looking for a battle** board for 30 minutes to 2 hours, or turn on battle pings.
 • Want a specific opponent? Hold their name, then **Apps → Challenge to a battle** (they must be on the board or have battle pings on).
 • Nobody around? ` + battleBotText + ` Or search in **Battle with Anyone**.
-• Friend has the Japanese game? ` + "`" + `/crosscode` + "`" + ` gives you the code they need.
+• ` + "`" + `/code` + "`" + ` gives friends your code, for the US and the Japanese game.
 • **My matches** shows anything still waiting on you.
 
 **Your stats**

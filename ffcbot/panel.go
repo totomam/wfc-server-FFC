@@ -137,7 +137,7 @@ func (b *Bot) onPanelButton(i *discordgo.InteractionCreate, g *GuildConfig, act 
 			b.editReplyComps(i, LinkFirstText("select **My friend code** again"), linkFirstButtons())
 			return
 		}
-		text, _ := CodeText(ps, "")
+		text, _ := CodeText(ps, "", b.bothCodesOn(ctx))
 		b.editReply(i, text)
 	case "conn": // old posts
 		b.openHelp(i, g, HelpConnection)

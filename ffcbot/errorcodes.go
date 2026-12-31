@@ -258,10 +258,10 @@ func ErrorTextOwner(table []ErrorEntry, typed, dnsIP, restoreURL, owner string) 
 	return truncRunes(sb.String(), 1900)
 }
 
-// cmdError answers publicly (help text, no pings). Batch 51 (bot audit R2): a public defer first, then ONE read of
+// cmdError answers privately (batch 198; mods post help for a player from Mod tools). Batch 51 (bot audit R2): a defer first, then ONE read of
 // the table (each read can wait 2 s on a slow database; two of them before the answer missed Discord's 3 s).
 func (b *Bot) cmdError(i *discordgo.InteractionCreate, opts []*discordgo.ApplicationCommandInteractionDataOption) {
-	b.defer_(i, false)
+	b.defer_(i, true)
 	table := b.errorTable()
 	b.countUsage(UsageErrorCode, ErrorCodeUsageName(table, optString(opts, "code"))) // batch 38: code and count only
 	code := optString(opts, "code")

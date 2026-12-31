@@ -127,10 +127,10 @@ var commands = []*discordgo.ApplicationCommand{
 	{Name: "link", Description: "Link your game to Discord (asks for your friend code)", Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionString, Name: "friend_code", Description: "Your in-game friend code (12 digits), e.g. 123456 789012", Required: true},
 	}},
-	{Name: "code", Description: "Show your in-game friend code(s)", Options: []*discordgo.ApplicationCommandOption{
+	{Name: "code", Description: "Show your friend code, for friends with the US and the Japanese game", Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionString, Name: "name", Description: "Which in-game name (if you linked more than one)", Autocomplete: true},
 	}},
-	{Name: "crosscode", Description: "Your friend code for a friend with the other game (US or Japanese)"},
+
 	// Batch 29: /profile absorbs /h2h (player, versus) and /reports (your waiting matches with Report buttons).
 	{Name: "profile", Description: "Your card, or a player's (with your record vs them)", Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionUser, Name: "player", Description: "A player: their card and your record against them"},
@@ -384,10 +384,8 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 		switch d.Name {
 		case "link":
 			b.cmdLink(i, g, d.Options)
-		case "code":
+		case "code", "crosscode": // crosscode is gone since batch 198 (Discord may still show it for a while)
 			b.cmdCode(i, d.Options)
-		case "crosscode":
-			b.cmdCrossCode(i)
 		case "unlink":
 			b.cmdUnlink(i, d.Options)
 		case "profile": // batch 29: with versus, the head-to-head (was /h2h)
@@ -399,11 +397,7 @@ func (b *Bot) onInteraction(s *discordgo.Session, i *discordgo.InteractionCreate
 		case "leaderboard":
 			b.cmdLeaderboardTier(i, g, optString(d.Options, "scope"), int(optInt(d.Options, "page")), optString(d.Options, "tier"))
 		case "help":
-			if code := optString(d.Options, "error"); code != "" { // batch 29: was /error (public, its own cooldown)
-				if wait := b.cool.Allow(i.Member.User.ID, "error", b.now()); wait > 0 {
-					b.replyEphemeral(i, CooldownText("help error", wait))
-					return
-				}
+			if code := optString(d.Options, "error"); code != "" { // batch 29: was /error
 				b.cmdError(i, []*discordgo.ApplicationCommandInteractionDataOption{{Name: "code", Type: discordgo.ApplicationCommandOptionString, Value: code}})
 				return
 			}
@@ -2479,8 +2473,9 @@ func fmtFC(code string) string {
 }
 
 // CodeText: the /code reply for a member's linked profiles. ign "" = all of them; otherwise the profiles whose
-// in-game name matches ign (case-insensitive). ok=false means nothing matched (text explains, shown privately).
-func CodeText(ps []Profile, ign string) (string, bool) {
+// in-game name matches ign (case-insensitive). ok=false means nothing matched (text explains, shown privately). both: also
+// the code for the other version of the game (bothCodes).
+func CodeText(ps []Profile, ign string, both bool) (string, bool) {
 	if len(ps) == 0 {
 		return LinkFirstText("use `/code` again"), false // with linkFirstButtons
 	}
@@ -2502,9 +2497,26 @@ func CodeText(ps []Profile, ign string) (string, bool) {
 	}
 	var lines []string
 	for _, p := range sel {
+		if us, jp, ok := bothCodes(p.FriendCode); both && ok {
+			lines = append(lines, fmt.Sprintf("**%s**\nUS game: `%s`\nJapanese game: `%s`", escapeName(p.Name), fmtFC(us), fmtFC(jp)))
+			continue
+		}
 		lines = append(lines, fmt.Sprintf("**%s**: `%s`", escapeName(p.Name), fmtFC(p.FriendCode)))
 	}
+	if both {
+		lines = append(lines, "-# You must add each other.")
+	}
 	return strings.Join(lines, "\n"), true
+}
+
+// bothCodesOn: battles between the two versions of the game work now, so a friend with the other one can use a code. When they are off
+// (or that can't be read) nobody is handed one: the battle would connect directly and crash.
+func (b *Bot) bothCodesOn(ctx context.Context) bool {
+	on, err := b.api.CrossRegionOn(ctx)
+	if err != nil {
+		log.Printf("friend codes: battles between the versions: %v", err)
+	}
+	return err == nil && on
 }
 
 // cmdCode: /code [ign] posts the member's friend code(s) so they can share them (no pings).
@@ -2519,7 +2531,7 @@ func (b *Bot) cmdCode(i *discordgo.InteractionCreate, opts []*discordgo.Applicat
 		b.replyPrivateAfterPublicDefer(i, "The game server didn't answer. Try again in a minute.")
 		return
 	}
-	text, ok := CodeText(ps, optString(opts, "name"))
+	text, ok := CodeText(ps, optString(opts, "name"), len(ps) > 0 && b.bothCodesOn(ctx))
 	w := b.waitingLine(ctx, i.GuildID, user) // batch 16: privately, never in the public answer
 	if !ok {
 		if w != "" {
@@ -2532,7 +2544,7 @@ func (b *Bot) cmdCode(i *discordgo.InteractionCreate, opts []*discordgo.Applicat
 		b.replyPrivateAfterPublicDefer(i, text)
 		return
 	}
-	b.editReply(i, text+"\n-# Friend has the other game (US or Japanese)? `/crosscode`")
+	b.editReply(i, text)
 	if w != "" {
 		b.followup(i, w)
 	}

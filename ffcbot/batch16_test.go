@@ -163,14 +163,14 @@ func TestCooldowns(t *testing.T) {
 	}
 	b, fd, _ := restoreTestBot(t)
 	b.onInteraction(b.s, slash(testMain, member("1"), "dns"))
-	publicAnswer(t, fd.take())
+	helpAnswer(t, fd.take())
 	b.onInteraction(b.s, slash(testMain, member("1"), "dns"))
 	calls := fd.take()
 	if len(calls) != 1 || !strings.Contains(calls[0].Body, `"flags":64`) || !strings.Contains(calls[0].Body, "Try again in") {
 		t.Fatal(sentText(calls))
 	}
 	b.onInteraction(b.s, slash(testMain, member("2"), "dns")) // someone else isn't affected
-	publicAnswer(t, fd.take())
+	helpAnswer(t, fd.take())
 }
 
 // Batch 16: the command list after the cuts and merges; mod commands are hidden from regular members by default.
@@ -182,8 +182,8 @@ func TestCommandList(t *testing.T) {
 		}
 		byName[c.Name] = c
 	}
-	// Batch 29 (owner: "I like all your suggestions, but keep code and tierlist"): 9 player commands, one mod command.
-	players := []string{"link", "code", "crosscode", "profile", "leaderboard", "vivo", "tierlist", "tournament", "help", "settings"}
+	// Batch 29 (owner: "I like all your suggestions, but keep code and tierlist"): player commands, one mod command.
+	players := []string{"link", "code", "profile", "leaderboard", "vivo", "tierlist", "tournament", "help", "settings"}
 	mods := []string{"mod"}
 	for _, n := range players {
 		if c := byName[n]; c == nil || c.DefaultMemberPermissions != nil {

@@ -99,7 +99,7 @@ func (c ProfileCard) Headline() string {
 	casual := c.Mode == cardCasual && c.Rated == 0
 	switch { // batch 20: how to get on the leaderboard is explained in /help Rating only
 	case casual:
-		rating.WriteString("**Casual** · matches aren't rated (`/settings`: Ranked or Casual)")
+		rating.WriteString("**Casual** · matches aren't rated")
 	case c.Rated == 0:
 		fmt.Fprintf(&rating, "**Rating %d** · no rated match yet", c.Rating)
 	case c.HideXP: // hidden from the leaderboards
@@ -279,10 +279,14 @@ func (b *Bot) cmdProfile(i *discordgo.InteractionCreate, g *GuildConfig, opts []
 		}
 		b.followupComps(i, fitLines(strings.Join(parts, "\n"), 1990), comps)
 	} else {
-		// Batch 56 (U2, U19): the public card has My matches (N); the rated matches left today, the matches waiting
+		// Batch 56 (U2, U19): the public card has one more button for its owner; the rated matches left today, the matches waiting
 		// for your score and your last matches are one private reply (they were public under the card).
 		mine, links := b.waitingMatches(ctx, g.GuildID, target)
-		row = append(row, myMatchesButton(len(mine)))
+		if b.cfg().RatingModes { // batch 198: what My matches shows is in the private message below
+			row = append(row, rankedOrCasualButton())
+		} else {
+			row = append(row, myMatchesButton())
+		}
 		b.editReplyCard(i, "", c.Embed(), []discordgo.MessageComponent{discordgo.ActionsRow{Components: row}})
 		var parts []string
 		if t := WaitingText(mine, links); t != "" { // batch 29 (was /reports)

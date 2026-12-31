@@ -77,7 +77,7 @@ func MyMatchLine(m *Match, viewer, otherName, link string) string {
 
 // myMatchesButton: "My matches" on a /profile card (the presser's own list). No count: the card is public, so
 // anyone may press it and sees their own list, not the card owner's number (ops review of batch 56).
-func myMatchesButton(int) discordgo.MessageComponent {
+func myMatchesButton() discordgo.MessageComponent {
 	return discordgo.Button{Label: "My matches", Style: discordgo.PrimaryButton, CustomID: uxPrefix + "mm"}
 }
 

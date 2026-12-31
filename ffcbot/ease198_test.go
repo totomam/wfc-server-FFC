@@ -423,3 +423,17 @@ func TestLastLinesFit(t *testing.T) {
 		t.Error(s)
 	}
 }
+
+// Your own /profile has the choice while the modes are on, else My matches; somebody else's has neither.
+func TestProfileModeButtonPostgres(t *testing.T) {
+	b, fd, fs, _ := dbBot(t)
+	fs.answers["/api/ffc/bot/playtime"] = answer(200, `{"all":{},"last_7_days":{},"days":{}}`)
+	for _, on := range []bool{true, false} {
+		modesOn(b, on)
+		b.cool.Reset()
+		b.onInteraction(b.s, slash(testMain, member("111"), "profile"))
+		if out := b55Calls(fd.take()); strings.Contains(out, `"ux:p:mode"`) != on || strings.Contains(out, `"ux:mm"`) == on {
+			t.Error(on, out)
+		}
+	}
+}
