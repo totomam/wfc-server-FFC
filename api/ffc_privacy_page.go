@@ -53,8 +53,8 @@ with Nintendo or the game's makers.</p>
 
 <h2 id="what">2. What we collect, why, and for how long</h2>
 <h3>When you connect</h3>
-<div class="item"><b>Profile</b><span>Your profile number (the base of your friend code), your console's Wi-Fi Connection ID, your game's own code and your in-game name.</span><span><i>Why:</i> to log you in and make friend codes and friend lists work.</span><span><i>How long:</i> as long as the server runs, or until you ask us to delete it.</span></div>
-<div class="item"><b>IP address</b><span>The address you connect from.</span><span><i>Why:</i> to connect players, stop abuse and enforce bans.</span><span><i>How long:</i> in log files about 30 days; {{IP_DB}}</span></div>
+<div class="item"><b>Profile</b><span>Your profile number (the base of your friend code), your console's Wi-Fi Connection ID, your game's own code and your in-game name.</span><span><i>Why:</i> to log you in, make friend codes and friend lists work, and choose which battle bot you meet.</span><span><i>How long:</i> as long as the server runs, or until you ask us to delete it.</span></div>
+<div class="item"><b>IP address</b><span>The address you connect from.</span><span><i>Why:</i> to connect players, stop abuse, enforce bans, and choose which battle bot you meet.</span><span><i>How long:</i> in log files about 30 days; {{IP_DB}}</span></div>
 <div class="item"><b>Login history</b><span>When you connect and leave.</span><span><i>Why:</i> to fix problems, help with lost friend codes and stop abuse.</span><span><i>How long:</i> {{LOGINS}}.</span></div>
 <div class="item"><b>Console check</b><span>A scrambled value made from your login details, how often and when it was seen, whether it is a console or an emulator, and whether it has used the patched game.</span><span><i>Why:</i> to notice when somebody else uses your profile.</span><span><i>How long:</i> {{CHECK}}; the note about the patched game is kept.</span></div>
 <div class="item"><b>Scrambled network code</b><span>Made from part of your IP address. Nobody outside the server can turn it back.</span><span><i>Why:</i> to keep ratings fair, for example when someone battles their own second account.</span><span><i>How long:</i> 30 days.</span></div>
@@ -80,7 +80,7 @@ results are added by us. We don't buy or collect data about you anywhere else.</
 <h2 id="legal">4. Our legal reasons</h2>
 <p>Some laws, such as those in the EU and the UK, ask us to name a legal reason:</p>
 <ul><li><b>Because you asked for it:</b> logging you in, connecting battles, giving a friend code back, linking Discord.</li>
-<li><b>Legitimate interest:</b> keeping the server safe and fair (IP addresses, logs, bans, console and network checks), and improving the server, the battle bot and the simulator (battle records, playtime, searches). We only do this where it doesn't outweigh your own interests. You can object; see section 8.</li></ul>
+<li><b>Legitimate interest:</b> keeping the server safe and fair (IP addresses, logs, bans, console and network checks), and improving the server, the battle bot and the simulator (battle records, playtime, searches; for battle bot tests also your profile and IP address). We only do this where it doesn't outweigh your own interests. You can object; see section 8.</li></ul>
 <p>You don't have to give us any of this, but the game can't connect without the profile, IP address and battle data.</p>
 
 <h2 id="public">5. What other people can see</h2>
@@ -123,7 +123,7 @@ permission, we delete the data.</p>
 
 <h2 id="auto">10. Automatic decisions</h2>
 <p>The server refuses some names, limits how often something can be done, and doesn't count a match for the rankings when both players seem to be on the same
-console or home connection. This only affects the game. If you think it got something wrong, ask a moderator and a person will look at it.</p>
+console or home connection. It can also choose a different battle bot for you, for example a stronger one in a test. This only affects the game. If you think it got something wrong, ask a moderator and a person will look at it.</p>
 
 <h2 id="safe">11. Security and cookies</h2>
 <p>Access to the server is limited to its administrators, backups outside the server are encrypted, and IP addresses are removed as described above. No system is perfectly
@@ -156,8 +156,8 @@ const privacyJA = `<h1>プライバシーポリシー</h1>
 
 <h2 id="ja-what">2. 保存する情報、目的、期間</h2>
 <h3>接続したとき</h3>
-<div class="item"><b>プロフィール</b><span>プロフィール番号（「ともだちコード」のもと）、本体の Wi-Fiコネクション ID、ソフトごとのコード、ゲーム内の名前。</span><span><i>目的：</i>ログインと、「ともだちコード」やともだちリストのため。</span><span><i>期間：</i>サーバーが続く間、または削除の依頼があるまで。</span></div>
-<div class="item"><b>IP アドレス</b><span>接続元のアドレス。</span><span><i>目的：</i>プレイヤーどうしの接続、不正の防止、利用停止のため。</span><span><i>期間：</i>ログファイルでは約 30 日。{{IP_DB}}</span></div>
+<div class="item"><b>プロフィール</b><span>プロフィール番号（「ともだちコード」のもと）、本体の Wi-Fiコネクション ID、ソフトごとのコード、ゲーム内の名前。</span><span><i>目的：</i>ログイン、「ともだちコード」やともだちリスト、どの対戦ボットと対戦するかを決めるため。</span><span><i>期間：</i>サーバーが続く間、または削除の依頼があるまで。</span></div>
+<div class="item"><b>IP アドレス</b><span>接続元のアドレス。</span><span><i>目的：</i>プレイヤーどうしの接続、不正の防止、利用停止、どの対戦ボットと対戦するかを決めるため。</span><span><i>期間：</i>ログファイルでは約 30 日。{{IP_DB}}</span></div>
 <div class="item"><b>接続の履歴</b><span>接続と切断の日時。</span><span><i>目的：</i>問題の解決、「ともだちコード」の復旧の手伝い、不正の防止のため。</span><span><i>期間：</i>{{LOGINS}}。</span></div>
 <div class="item"><b>本体の照合</b><span>ログイン情報から作った、元に戻せない照合用の値、その回数と日時、実機かエミュレーターか、改造版のソフトを使ったことがあるか。</span><span><i>目的：</i>ほかの人があなたのプロフィールを使っていないか確かめるため。</span><span><i>期間：</i>{{CHECK}}。改造版についての記録は残します。</span></div>
 <div class="item"><b>ネットワークの符号</b><span>IP アドレスの一部から作った符号。サーバーの外の人が元に戻すことはできません。</span><span><i>目的：</i>自分の 2 つ目のアカウントと対戦した場合などに、レートを公平に保つため。</span><span><i>期間：</i>30 日。</span></div>
@@ -182,7 +182,7 @@ const privacyJA = `<h1>プライバシーポリシー</h1>
 <h2 id="ja-legal">4. 法的な根拠</h2>
 <p>EU や英国などの法律では、情報を使う根拠を示すことが求められています。</p>
 <ul><li><b>あなたの希望に応えるため：</b>ログイン、対戦の接続、「ともだちコード」の復旧、Discord との連携。</li>
-<li><b>正当な利益：</b>サーバーの安全と公平さを守ること（IP アドレス、ログ、利用停止、本体とネットワークの照合）、サーバー・対戦ボット・シミュレーターの改良（対戦の記録、プレイ時間、検索）。あなたの利益を上回らない範囲でのみ行います。反対することもできます（8 をご覧ください）。</li></ul>
+<li><b>正当な利益：</b>サーバーの安全と公平さを守ること（IP アドレス、ログ、利用停止、本体とネットワークの照合）、サーバー・対戦ボット・シミュレーターの改良（対戦の記録、プレイ時間、検索。対戦ボットのテストではプロフィールと IP アドレスも）。あなたの利益を上回らない範囲でのみ行います。反対することもできます（8 をご覧ください）。</li></ul>
 <p>情報の提供は義務ではありませんが、プロフィール、IP アドレス、対戦のデータがないと、ゲームは接続できません。</p>
 
 <h2 id="ja-public">5. ほかの人に見える情報</h2>
@@ -218,7 +218,7 @@ const privacyJA = `<h1>プライバシーポリシー</h1>
 <p>保護者の方は、お子さまの情報の確認や削除、今後の保存の停止を依頼できます。13 歳未満のお子さまが許可なく遊んでいるとわかった場合は、その情報を削除します。</p>
 
 <h2 id="ja-auto">10. 自動的な判断</h2>
-<p>サーバーは、一部の名前を断り、操作の回数を制限し、2 人のプレイヤーが同じ本体や同じ家の回線を使っていると思われる対戦をランキングに数えません。影響があるのはゲームの中だけです。間違いだと思う場合は、モデレーターに伝えてください。人が確認します。</p>
+<p>サーバーは、一部の名前を断り、操作の回数を制限し、2 人のプレイヤーが同じ本体や同じ家の回線を使っていると思われる対戦をランキングに数えません。対戦する対戦ボットを変えること（テストでより強いボットにするなど）もあります。影響があるのはゲームの中だけです。間違いだと思う場合は、モデレーターに伝えてください。人が確認します。</p>
 
 <h2 id="ja-safe">11. 安全対策と Cookie</h2>
 <p>サーバーに入れるのは管理者だけです。サーバーの外にあるバックアップは暗号化し、IP アドレスは上のとおり取り除きます。完全に安全な仕組みはありません。古いゲームのため、本体の通信には古い暗号が使われ、ウェブページは暗号化されていません（http）。ページで求められたこと以外は入力しないでください。情報の漏えいであなたに危険が及ぶ場合は、Discord とウェブページでお知らせします。</p>
@@ -245,18 +245,20 @@ var (
 )
 
 // privacyVersion: the version at the top and the line about the newest change. Version 3 is the one with the battle bot's
-// memory of Battle with Anyone (batch 184), version 4 the one with replay videos.
+// memory of Battle with Anyone (batch 184), version 4 the one with the choice of the battle bot (batch 201), version 5 the one with replay videos.
 func privacyVersion() (en, enNew, ja, jaNew string) {
 	enNew = `
-<p class="mut">Version 3, December 29, 2026: the battle bot also remembers the tier of your last team from Battle with Anyone.</p>`
+<p class="mut">Version 3, December 29, 2026: the battle bot also remembers the tier of your last team from Battle with Anyone.</p>
+<p class="mut">Version 4, December 31, 2026: your profile, console and internet connection can decide which battle bot you meet, for example in a test of a stronger one.</p>`
 	jaNew = `
-<p class="mut">第 3 版、2026 年 12 月 29 日：対戦ボットが「だれとでも Wi-Fi たいせん」で最後に使ったチームのランク帯（ティア）も記憶することを追加しました。</p>`
+<p class="mut">第 3 版、2026 年 12 月 29 日：対戦ボットが「だれとでも Wi-Fi たいせん」で最後に使ったチームのランク帯（ティア）も記憶することを追加しました。</p>
+<p class="mut">第 4 版、2026 年 12 月 31 日：プロフィール、本体、インターネット接続によって、対戦する対戦ボットが変わることがある（より強いボットのテストなど）ことを追加しました。</p>`
 	if !videoStore.Settings().On {
-		return "Version 3 &middot; Last updated December 29, 2026", enNew, "第 3 版 &middot; 最終更新：2026 年 12 月 29 日", jaNew
+		return "Version 4 &middot; Last updated December 31, 2026", enNew, "第 4 版 &middot; 最終更新：2026 年 12 月 31 日", jaNew
 	}
-	return "Version 4 &middot; Last updated December 30, 2026", enNew + `
-<p class="mut">Version 4, December 30, 2026: replay videos added.</p>`, "第 4 版 &middot; 最終更新：2026 年 12 月 30 日", jaNew + `
-<p class="mut">第 4 版、2026 年 12 月 30 日：対戦の動画についての説明を追加しました。</p>`
+	return "Version 5 &middot; Last updated December 31, 2026", enNew + `
+<p class="mut">Version 5, December 31, 2026: replay videos added.</p>`, "第 5 版 &middot; 最終更新：2026 年 12 月 31 日", jaNew + `
+<p class="mut">第 5 版、2026 年 12 月 31 日：対戦の動画についての説明を追加しました。</p>`
 }
 
 // privacyVideo is the part about replay videos (batch 178), empty while they are off. The policy promises to announce a change like
