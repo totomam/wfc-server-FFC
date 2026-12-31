@@ -408,10 +408,10 @@ func HelpTopic(g *GuildConfig, topic string) string {
 			"• Only **2+ minute** battles between **linked** players count.",
 			"• One **match** = every battle until one of you disconnects. Then a post appears in " + battleCh +
 				". It pings you only in your **home server** (where you linked; change it: `/settings home_server`).",
-			"• The game server decides the score by itself, also when someone gave up or left.",
+			"• The game server decides the score, also if someone gives up or leaves.",
 			"• Wrong, or it shouldn't count? Select **Contest** on the post within **24 h** (later: ask a mod). The other player selects **Agree** or **No**.",
-			"• **No**, or no answer in **24 h**: the mods decide. Until then the score stands.",
-			"• No score from the server? The post asks who won. No answer in **24 h**: it's dropped.",
+			"• **No** or no answer in **24 h**: mods decide. Until then the score stands.",
+			"• No score from the server? The post asks who won. After **24 h** one answer counts; none: it's dropped.",
 			"• **My matches** (Get started panel or `/profile`) lists what waits for you."}, "\n") // batch 56 (W105)
 	case HelpRating:
 		return ratingHelp(new(Config))

@@ -168,7 +168,6 @@ var setupCommand = &discordgo.ApplicationCommand{Name: "setup", Description: "Se
 		{Type: discordgo.ApplicationCommandOptionString, Name: "weekly_scope", Description: "Weekly leaderboard: everyone, or only this server's members",
 			Choices: []*discordgo.ApplicationCommandOptionChoice{{Name: "Everyone", Value: ScopeGlobal}, {Name: "This server only", Value: ScopeServer}}},
 		{Type: discordgo.ApplicationCommandOptionChannel, Name: "log_channel", Description: "Mod log: what the mods did, with Undo", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
-		{Type: discordgo.ApplicationCommandOptionBoolean, Name: "post_rules", Description: "Post the rules in the link and battle channels (and pin them if allowed)"},
 		statusChannelOption, // batch 14: status.go
 		panelOption,         // batch 17a: panel.go
 		liveBoardOption,     // batch 17a: livelb.go
@@ -227,7 +226,7 @@ func (b *Bot) onGuildCreate(s *discordgo.Session, g *discordgo.GuildCreate) {
 		b.leaveWithNote(g)
 		return
 	}
-	if _, err := s.ApplicationCommandBulkOverwrite(b.cfg().AppID, g.ID, commands); err != nil {
+	if _, err := s.ApplicationCommandBulkOverwrite(b.cfg().AppID, g.ID, commandList(b.cfg())); err != nil {
 		log.Printf("register commands in %s: %v", g.ID, err)
 	}
 }

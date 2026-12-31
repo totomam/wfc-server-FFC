@@ -58,7 +58,7 @@ func (m *Match) fitReport(now time.Time) {
 	}
 }
 
-// formatTierOf: the format tier of a tier-list label: D* counts as D. ok=false for anything else (Nigo, a label of the
+// formatTierOf: the format tier of a tier-list label: D* counts as D. ok=false for anything else (a label of the
 // mods' own): a team with one has no format tier.
 func formatTierOf(label string) (string, bool) {
 	if strings.TrimSpace(label) == "D*" {

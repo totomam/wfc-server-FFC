@@ -32,7 +32,7 @@ func tierLimitOptions(current string) []discordgo.SelectMenuOption {
 }
 
 // OverLimit: the vivosaurs of rows above limit, as "Name (S tier)", or not in list ("Name (not in the tier list)"), each once.
-// Nigo and other labels outside the format tiers are above every limit.
+// Labels outside the format tiers are above every limit.
 func OverLimit(rows []int32, r *Roster, list map[string]string, limit string) []string {
 	max := slices.Index(FormatTiers, limit)
 	if max < 0 {

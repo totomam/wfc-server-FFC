@@ -135,7 +135,7 @@ func TestBatch20Expiry(t *testing.T) {
 	if !r.Tick(t0.Add(54*time.Hour)) || r.State != StateFinal {
 		t.Fatal(r.State)
 	}
-	if s := HelpTopic(nil, HelpBattles); !strings.Contains(s, "No answer in **24 h**: it's dropped.") ||
+	if s := HelpTopic(nil, HelpBattles); !strings.Contains(s, "After **24 h** one answer counts; none: it's dropped.") ||
 		strings.Contains(s, "7 days") || strings.Contains(s, "48 h") {
 		t.Fatal(s)
 	}

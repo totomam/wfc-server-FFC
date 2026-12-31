@@ -509,7 +509,7 @@ func modQueuePost(m *Match, where, note, nameA, nameB string) (string, []discord
 	if btn, ok := serverScoreButton(m, nameA, nameB); ok {
 		comps = withButton(comps, btn)
 	}
-	return text + "\n-# Another score: Mod tools → **Fix a score**.", comps
+	return text + "\n-# Another score: Mod tools → **A score or tier is wrong**.", comps
 }
 
 // serverScoreButton: the clear score the game server saw, for the mods, when no answer has it (ok=false = none).
