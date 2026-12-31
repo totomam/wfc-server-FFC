@@ -112,7 +112,7 @@ func TestBatch43AdminHandlersRefuseMods(t *testing.T) {
 	}
 	b.onInteraction(b.s, slash(testMain, mod, "admin", subOpt("mod-role", &discordgo.ApplicationCommandInteractionDataOption{Name: "role",
 		Type: discordgo.ApplicationCommandOptionRole, Value: "r"})))
-	if out := sentText(fd.take()); !strings.Contains(out, OwnerAdminText) {
+	if out := sentText(fd.take()); !strings.Contains(out, ModRoleOwnerText) {
 		t.Fatal(out)
 	}
 	ac := slash(testMain, mod, "admin", subOpt("error-edit", focused(intOpt("code", 6))))

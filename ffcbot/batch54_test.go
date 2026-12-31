@@ -105,7 +105,7 @@ func TestBatch54ModRoleOwnerOnly(t *testing.T) {
 			t.Fatal(sentText(calls))
 		}
 	}
-	if ModRoleOwnerText != "Only @totomam and Administrators of the main FFC server can change who is a mod." {
+	if ModRoleOwnerText != "Only an Administrator of this server can choose its mod role." {
 		t.Fatal(ModRoleOwnerText)
 	}
 	// Not offered under /mod.
@@ -128,7 +128,7 @@ func TestBatch54ModRoleOwnerOnly(t *testing.T) {
 	}
 	// Through /admin: a mod is refused at the gate; the owner passes every check (the save then needs the database).
 	b.onInteraction(b.s, slash(testMain, mod, "admin", subOpt("mod-role", roleOpt("role", "r"))))
-	if calls := fd.take(); !b54Refused(calls, OwnerAdminText) {
+	if calls := fd.take(); !b54Refused(calls, ModRoleOwnerText) {
 		t.Fatal(sentText(calls))
 	}
 	adm := member("10")
@@ -212,6 +212,22 @@ func TestBatch54ModSetupPostgres(t *testing.T) {
 	}
 	if set, _ := s.AllGuildSettings(ctx); set[testMain].ModRole != "333444555666777888" {
 		t.Fatalf("%+v", set[testMain])
+	}
+	// An Administrator of another server chooses their own server's, never @everyone, and may not export.
+	b.onInteraction(b.s, slash(testOff, adm, "admin", subOpt("mod-role", roleOpt("role", testOff))))
+	if calls := fd.take(); !b54Refused(calls, EveryoneModText) {
+		t.Fatal(sentText(calls))
+	}
+	b.onInteraction(b.s, slash(testOff, adm, "admin", subOpt("mod-role", roleOpt("role", "444555666777888999"))))
+	if out := sent17(fd.take()); !strings.Contains(out, "changed the setup: `mod_role` → <@&444555666777888999>") {
+		t.Fatal(out)
+	}
+	if set, _ := s.AllGuildSettings(ctx); set[testOff].ModRole != "444555666777888999" || set[testMain].ModRole != "333444555666777888" {
+		t.Fatalf("%+v", set)
+	}
+	b.onInteraction(b.s, slash(testOff, adm, "admin", subOpt("export")))
+	if calls := fd.take(); !b54Refused(calls, OwnerAdminText) {
+		t.Fatal(sentText(calls))
 	}
 }
 

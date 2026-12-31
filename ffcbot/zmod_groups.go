@@ -47,7 +47,7 @@ func botSubcommands() []*discordgo.ApplicationCommandOption {
 }
 
 // setupChannelOptions (batch 54): /mod setup channels' options: the old /setup options without mod_role (who is a mod
-// is the owner's: /admin mod-role) and post_rules (batch 198: the help menu is always current, a posted copy isn't).
+// is chosen with /admin mod-role) and post_rules (batch 198: the help menu is always current, a posted copy isn't).
 func setupChannelOptions() []*discordgo.ApplicationCommandOption {
 	var out []*discordgo.ApplicationCommandOption
 	for _, o := range setupCommand.Options {

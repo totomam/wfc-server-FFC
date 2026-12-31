@@ -2532,7 +2532,7 @@ func (b *Bot) autocompleteCode(i *discordgo.InteractionCreate, typed string) {
 // that was deleted counts as none (dropDeletedModRole).
 func onlyModsText(g *GuildConfig) string {
 	if g == nil || g.ModRole == "" {
-		return "This server has no mod role yet, so only its Administrators can do that. " + DefaultOwnerContactName + " can set one."
+		return "This server has no mod role yet, so only its Administrators can do that. They can set one with `/admin mod-role`."
 	}
 	return "Only members with the <@&" + g.ModRole + "> role can do that. Ask an admin of this server for it."
 }

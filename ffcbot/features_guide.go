@@ -70,7 +70,7 @@ var modMenuTopics = []struct {
 	{"setup", "The bot's channels and posts", "Panel, boards, channels",
 		"You may rename or move the bot's channels and roles: it still finds them. A deleted post comes back by itself.\n" +
 			"A deleted channel: select **Create the missing channels** (or `/mod setup create_channels`). Another channel: `/mod setup channels`.\n" +
-			"Who is a mod: `/admin mod-role`, only for " + adminWho + ".", false},
+			"Who is a mod: an Administrator picks the role with `/admin mod-role`.", false},
 	{"bot", "Bot activity and error texts", "This week, regulars, /help error",
 		"What the bot did in the last 7 days: the button, or `/mod bot stats`. Regulars who went quiet: `/mod bot regulars`.\n" +
 			"The answers to error codes: `/mod bot error-list`. Change one: `/mod bot error-edit`.\n" +

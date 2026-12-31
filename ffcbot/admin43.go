@@ -17,6 +17,9 @@ import (
 //	/admin export     the full data dump (everyone's ratings and matches)
 //	/admin mod-role   who is a mod (the old setup channels mod_role option)
 //
+// Batch 198 (owner: yes): every server's Administrators choose the mod role of their own server (canSetModRole); export
+// stays with the main server's.
+//
 // Discord shows /admin only to members with Administrator (DefaultMemberPermissions); that is only what Discord
 // SHOWS, so the bot checks again (isOwnerAdmin): Administrator in the main server, or that server's owner. The main
 // server is the legacy "main" guild of the config (config.go pickMain; with none flagged, the first configured
@@ -49,14 +52,19 @@ var adminSubs = map[string]bool{"export": true}
 // adminMovedSubs (batch 54): the old /admin subcommands now under /mod bot.
 var adminMovedSubs = map[string]bool{"stats": true, "transfer": true, "regulars": true, "error-edit": true, "error-list": true}
 
-// adminWho: who may use /admin (isOwnerAdmin).
-const adminWho = DefaultOwnerContactName + " and Administrators of the main FFC server"
+// OwnerAdminText: the refusal for /admin export (isOwnerAdmin).
+const OwnerAdminText = "Only " + DefaultOwnerContactName + " and Administrators of the main FFC server can use `/admin export`."
 
-// OwnerAdminText: the refusal for /admin and its buttons.
-const OwnerAdminText = "Only " + adminWho + " can use `/admin`."
+// ModRoleOwnerText: the refusal of a mod-role change (canSetModRole).
+const ModRoleOwnerText = "Only an Administrator of this server can choose its mod role."
 
-// ModRoleOwnerText (batch 54): the refusal of a mod_role (or old head_mod_role) change by anyone else.
-const ModRoleOwnerText = "Only " + adminWho + " can change who is a mod."
+// EveryoneModText: @everyone picked as the mod role.
+const EveryoneModText = "Pick a role that only your mods have. Mods can decide scores in every FFC server."
+
+// canSetModRole: member may choose the mod role of g: an Administrator there, or who may use /admin export.
+func (b *Bot) canSetModRole(g *GuildConfig, member *discordgo.Member) bool {
+	return g != nil && member != nil && member.Permissions&discordgo.PermissionAdministrator != 0 || b.isOwnerAdmin(g, member)
+}
 
 // adminMovedText (batch 54): the answer to an old /admin path of a tool that moved to /mod ("" = not moved).
 func adminMovedText(d discordgo.ApplicationCommandInteractionData) string {
@@ -157,7 +165,7 @@ func (b *Bot) ownerLog(text string) {
 	b.pokeDashboard()
 }
 
-// requireOwnerAdmin: true when the member may use /admin; otherwise answers OwnerAdminText privately.
+// requireOwnerAdmin: true when the member may use /admin export; otherwise answers OwnerAdminText privately.
 func (b *Bot) requireOwnerAdmin(i *discordgo.InteractionCreate, g *GuildConfig) bool {
 	if b.isOwnerAdmin(g, i.Member) {
 		return true
@@ -183,14 +191,18 @@ func (b *Bot) adminGate(i *discordgo.InteractionCreate, g *GuildConfig) bool {
 		}
 		return true
 	}
-	if b.isOwnerAdmin(g, i.Member) {
+	may, refusal := b.isOwnerAdmin, OwnerAdminText
+	if d := i.ApplicationCommandData(); len(d.Options) == 1 && d.Options[0].Name == adminSubModRole {
+		may, refusal = b.canSetModRole, ModRoleOwnerText
+	}
+	if may(g, i.Member) {
 		return false
 	}
 	log.Printf("/admin refused for %s in %s", i.Member.User.ID, i.GuildID)
 	if i.Type == discordgo.InteractionApplicationCommandAutocomplete {
 		b.respondChoices(i, nil)
 	} else {
-		b.replyEphemeral(i, OwnerAdminText)
+		b.replyEphemeral(i, refusal)
 	}
 	return true
 }

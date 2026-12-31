@@ -464,7 +464,7 @@ func TestEqualModerationAndTournaments(t *testing.T) {
 	if s := onlyModsText(&GuildConfig{ModRole: "7"}); !strings.Contains(s, "<@&7>") || !strings.Contains(s, "Ask an admin") {
 		t.Fatal(s)
 	}
-	if s := onlyModsText(&GuildConfig{}); !strings.Contains(s, "no mod role yet") || !strings.Contains(s, DefaultOwnerContactName) {
+	if s := onlyModsText(&GuildConfig{}); !strings.Contains(s, "no mod role yet") || !strings.Contains(s, "/admin mod-role") {
 		t.Fatal(s)
 	}
 }

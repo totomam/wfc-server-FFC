@@ -170,14 +170,22 @@ func setupChangesMods(opts []*discordgo.ApplicationCommandInteractionDataOption)
 const notApprovedText = "This server isn't approved any more."
 
 // cmdSetup: /mod setup (batch 54: every mod; batch 43 had it /admin) sets this server's channels; stored in the bot
-// database. Who is a mod (mod_role, and the old head_mod_role) stays the owner's: /admin mod-role (admin43.go).
+// database. Who is a mod (mod_role, and the old head_mod_role) is for the server's Administrators: /admin mod-role (admin43.go).
 func (b *Bot) cmdSetup(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {
 	if !b.requireBotMod(i, g) {
 		return
 	}
-	if setupChangesMods(opts) && !b.isOwnerAdmin(g, i.Member) {
-		b.replyEphemeral(i, ModRoleOwnerText) // nothing else in the same command is applied
-		return
+	if setupChangesMods(opts) { // refused: nothing else in the same command is applied
+		if !b.canSetModRole(g, i.Member) {
+			b.replyEphemeral(i, ModRoleOwnerText)
+			return
+		}
+		for _, o := range opts {
+			if o.Name == "mod_role" && optID(o) == g.GuildID { // the @everyone role has the server's id
+				b.replyEphemeral(i, EveryoneModText)
+				return
+			}
+		}
 	}
 	if create, _ := optBool(opts, "create_channels"); create { // batch 18: setup_channels.go
 		if len(opts) > 1 {
@@ -306,7 +314,7 @@ func SetupWarnings(g GuildConfig) string {
 	out := ""
 	note := func(text string) { out += "\n" + iconPrefix("ui_warn") + "Note: " + text }
 	if g.ModRole == "" {
-		note("no mod role, so only Administrators are mods here. " + DefaultOwnerContactName + " can set one (`/admin mod-role`).")
+		note("no mod role, so only Administrators are mods here. Set one with `/admin mod-role`.")
 	}
 	if g.ModQueueChannel == "" {
 		note("no channel for notes to the mods, so what needs a mod in tournaments and matches isn't posted here.")

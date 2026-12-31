@@ -130,7 +130,7 @@ const nameKey = "status_channel_name"
 func (v *serverView) channelNotes(cur map[string]string, modRole string, pings bool) []string {
 	var out []string
 	if r := v.roles[modRole]; modRole != "" && r == nil {
-		out = append(out, "the mod role was deleted, so only Administrators are mods here. "+DefaultOwnerContactName+" can set a new one (`/admin mod-role`).")
+		out = append(out, "the mod role was deleted, so only Administrators are mods here. Set a new one with `/admin mod-role`.")
 	} else if r != nil && v.serverPerms(modRole)&discordgo.PermissionManageMessages == 0 {
 		out = append(out, "<@&"+modRole+"> may not see `/mod`: give that role **Manage Messages** (Server Settings > Roles).")
 	}

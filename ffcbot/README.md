@@ -15,7 +15,8 @@ database. No privileged gateway intents; it cannot read chat.
 - **Mods** (the server's mod role, or Administrator): everything under `/mod`, also in the parts below that say "head mods" or
   "owner": transfers, unlinking, entering and correcting matches, restores, error texts, this server's channels. A mod never decides
   their own match, pair or tournament set, and can't unlink their own banned game.
-- **Owner and Administrators of the main server only**: `/admin export` and `/admin mod-role`.
+- **Administrators**: `/admin mod-role` in their own server (its mods can then decide scores of every server). `/admin export`: only the owner and
+  Administrators of the main server.
 - **Add a server**: 1. add `{"guild_id": "<id>", "linked_role": "Fighter"}` to `guilds` in /etc/ffcbot/ffcbot.json; 2. `sudo systemctl kill -s HUP
   ffcbot`; 3. only then send the invite link (before step 2 the bot leaves again and names the id):
   `https://discord.com/oauth2/authorize?client_id=<app_id>&scope=bot+applications.commands&permissions=<bits>` with the permissions in `permNames`
