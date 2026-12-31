@@ -20,7 +20,7 @@ import (
 // tier, and the same score with a different tier is a mismatch that goes the usual way (Fix mine, Send to mods,
 // the window, the mods' Decide). The final outcome carries the match's tier; matches.tier mirrors it for queries.
 //
-// The odd tier-list values (Nigo, D*) are vivosaur tiers, not formats: FormatTiers is the one list.
+// The odd tier-list value D* is a vivosaur tier, not a format: FormatTiers is the one list.
 
 // FormatTiers: the tiers a match can be played in, best first (batch 44, owner-approved).
 var FormatTiers = []string{"S+", "S", "A", "B", "C", "D", "E", "F"}
@@ -42,7 +42,7 @@ func ValidFormatTier(t string) bool {
 }
 
 // NormalizeFormatTier reads a tier as people write it ("a", "A tier", " s+ "); ok=false for anything that isn't a
-// format tier (Nigo, D*, Any tier, typed text).
+// format tier (D*, Any tier, typed text).
 func NormalizeFormatTier(s string) (string, bool) {
 	s = strings.TrimSpace(s)
 	if low := strings.ToLower(s); strings.HasSuffix(low, " tier") {
@@ -130,7 +130,7 @@ func tierChoices(noneName string) []*discordgo.ApplicationCommandOptionChoice {
 }
 
 // BoardTierPrefill: the tier both players were looking for on the board (each entry's stored tier, "A tier" or a
-// typed "a"), when it is the same format tier for both; "" otherwise (any tier, Other… text, Nigo, D*, different).
+// typed "a"), when it is the same format tier for both; "" otherwise (any tier, Other… text, D*, different).
 func BoardTierPrefill(a, b string) string {
 	ta, oka := NormalizeFormatTier(a)
 	tb, okb := NormalizeFormatTier(b)

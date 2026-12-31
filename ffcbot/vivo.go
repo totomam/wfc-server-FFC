@@ -273,10 +273,7 @@ func VivoStatsEmbed(d *VivoData, v Vivosaur, st VivoState, tier *VivoTier, icons
 
 // tierMeaning: what a tier on the card says, for somebody who doesn't know the list.
 func tierMeaning(tier string) string {
-	switch tier {
-	case "Nigo":
-		return "Nigo: a tier of its own, above S+."
-	case "D*":
+	if tier == "D*" {
 		return "D\\*: rated without its Infection skill. Tiers go from S+ (strongest) to F."
 	}
 	return "Tiers go from S+ (strongest) to F, set by the mods."

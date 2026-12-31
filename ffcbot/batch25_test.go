@@ -102,7 +102,7 @@ func TestBatch25AllCards(t *testing.T) {
 				for _, f := range d.Fossils() {
 					for _, ic := range []VivoIcons{nil, icons} {
 						st := VivoState{Page: page, Row: v.Row, Rank: rank, Fossil: f}
-						e, comps, files, err := VivoCard(d, v, st, &VivoTier{Name: v.Short, Tier: "Nigo", Note: strings.Repeat("n", vivoNoteMax)}, ic)
+						e, comps, files, err := VivoCard(d, v, st, &VivoTier{Name: v.Short, Tier: "S+", Note: strings.Repeat("n", vivoNoteMax)}, ic)
 						if err != nil || len(files) == 0 {
 							t.Fatal(v.Short, err)
 						}

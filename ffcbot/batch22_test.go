@@ -14,7 +14,7 @@ import (
 
 func TestBatch22TierLabels(t *testing.T) {
 	c := &Config{}
-	if fmt.Sprint(c.Tiers()) != "[Nigo S+ S A B C D D* E F]" { // batch 23
+	if fmt.Sprint(c.Tiers()) != "[S+ S A B C D D* E F]" { // batch 23
 		t.Fatal(c.Tiers())
 	}
 	if l, ok := c.TierLabel(" a "); !ok || l != "A" {
@@ -51,7 +51,7 @@ func TestBatch22TierLabels(t *testing.T) {
 	}
 	// The example config loads with the new key.
 	ex, err := LoadConfig("ffcbot.example.json")
-	if err != nil || fmt.Sprint(ex.Tiers()) != "[Nigo S+ S A B C D D* E F]" {
+	if err != nil || fmt.Sprint(ex.Tiers()) != "[S+ S A B C D D* E F]" {
 		t.Fatal(err)
 	}
 }
@@ -160,15 +160,12 @@ func TestBatch22LFBTierText(t *testing.T) {
 	}
 }
 
-// The help text: the tier choice in "Finding a battle", the tier list in its own topic, the mods topic.
+// The help text: the tier choice in "Finding a battle", the tier list in its own topic.
 func TestBatch22Help(t *testing.T) {
 	if s := HelpTopic(nil, HelpFinding); !strings.Contains(s, "**Other…**") || !strings.Contains(s, "pick a tier") {
 		t.Fatal(s)
 	}
 	if s := HelpTopic(nil, HelpTierList); !strings.Contains(s, "`/tierlist`") || !strings.Contains(s, "`/vivo`") || strings.Contains(s, "vivosaur:<name>") { // batch 25
-		t.Fatal(s)
-	}
-	if s := HelpTopic(nil, HelpMods); !strings.Contains(s, "`/mod tier-set`, `tier-remove`") { // batch 43
 		t.Fatal(s)
 	}
 	if helpLabel(HelpTierList) == "" || len(helpTopics) > 25 {

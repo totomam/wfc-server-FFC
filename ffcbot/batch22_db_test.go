@@ -135,7 +135,7 @@ func TestBatch22TierListCommandsPostgres(t *testing.T) {
 	}
 	// A tier that isn't a label is refused; a name is sanitised (no mentions).
 	b.onInteraction(b.s, slash(testMain, mod, "mod", subOpt("tier-set", strOpt("vivosaur", "Spinax"), strOpt("tier", "Q"))))
-	if out := g.out21(); !strings.Contains(out, `Pick a tier from the list: Nigo, S+, S, A, B, C, D, D\\*, E, F.`) {
+	if out := g.out21(); !strings.Contains(out, `Pick a tier from the list: S+, S, A, B, C, D, D\\*, E, F.`) {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, slash(testMain, mod, "mod", subOpt("tier-set", strOpt("vivosaur", "<@99>  Spi   nax"), strOpt("tier", "B"))))
@@ -185,7 +185,7 @@ func TestBatch22TierListCommandsPostgres(t *testing.T) {
 		t.Fatal(cs)
 	}
 	b.onInteraction(b.s, autocomplete22(testMain, mod, "mod", subOpt("tier-set", strOpt("vivosaur", "x"), focused(strOpt("tier", "")))))
-	if cs := choicesOf(t, g.calls21()); len(cs) != 10 || cs[0] != [2]string{"Nigo tier", "Nigo"} || cs[7] != [2]string{"D* tier", "D*"} {
+	if cs := choicesOf(t, g.calls21()); len(cs) != 9 || cs[0] != [2]string{"S+ tier", "S+"} || cs[6] != [2]string{"D* tier", "D*"} {
 		t.Fatal(cs)
 	}
 

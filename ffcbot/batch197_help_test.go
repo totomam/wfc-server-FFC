@@ -97,7 +97,7 @@ func TestVivoCardExplains(t *testing.T) {
 	d, v, _ := VivoByName("Krypto")
 	st := VivoState{Page: "stats", Row: v.Row, Rank: 20, Fossil: d.DefaultFossil}
 	text := func(tier *VivoTier) string { return VivoStatsEmbed(d, v, st, tier, nil).Description }
-	for tier, want := range map[string]string{"D*": "\n-# D\\*: rated without its Infection skill.", "Nigo": "\n-# Nigo: a tier of its own", "A": "\n-# Tiers go from S+"} {
+	for tier, want := range map[string]string{"D*": "\n-# D\\*: rated without its Infection skill.", "A": "\n-# Tiers go from S+"} {
 		if s := text(&VivoTier{Tier: tier}); !strings.Contains(s, want) {
 			t.Error(s)
 		}
