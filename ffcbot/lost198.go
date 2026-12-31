@@ -17,7 +17,7 @@ const metaSetupLost = "setup_lost:"
 
 // setupCheck: what the last look at a server found.
 type setupCheck struct {
-	at    time.Time
+	at    time.Time // zero: look again
 	notes []string
 }
 
@@ -40,32 +40,36 @@ func (b *Bot) noteLost(ctx context.Context, key string) {
 // forgetSetupCheck: guild's setup is looked at again with the next refresh of its dashboard, soon.
 func (b *Bot) forgetSetupCheck(guild string) {
 	b.dash.mu.Lock()
-	delete(b.dash.setup, guild)
+	if last, ok := b.dash.setup[guild]; ok {
+		b.dash.setup[guild] = setupCheck{notes: last.notes}
+	}
 	b.dash.mu.Unlock()
 	b.pokeDashboard()
 }
 
-// setupFound keeps what a look at guild found (v nil: Discord didn't answer, what was known stays).
-func (b *Bot) setupFound(guild string, v *serverView, notes []string) []string {
+// setupFound keeps what a look at guild found. v nil: Discord didn't answer; what was known stays, and the next refresh looks
+// again (ok=false: nothing is known).
+func (b *Bot) setupFound(guild string, v *serverView, notes []string) (known []string, ok bool) {
 	b.dash.mu.Lock()
 	defer b.dash.mu.Unlock()
 	if v == nil {
-		notes = b.dash.setup[guild].notes
+		last, ok := b.dash.setup[guild]
+		return last.notes, ok
 	}
 	if b.dash.setup == nil {
 		b.dash.setup = map[string]setupCheck{}
 	}
 	b.dash.setup[guild] = setupCheck{b.now(), notes}
-	return notes
+	return notes, true
 }
 
-// lostIn: the lines for g's dashboard.
-func (b *Bot) lostIn(ctx context.Context, g *GuildConfig) []string {
+// lostIn: the lines for g's dashboard (ok=false: nobody knows now).
+func (b *Bot) lostIn(ctx context.Context, g *GuildConfig) (lines []string, ok bool) {
 	b.dash.mu.Lock()
-	last, ok := b.dash.setup[g.GuildID]
+	last := b.dash.setup[g.GuildID]
 	b.dash.mu.Unlock()
-	if ok && b.now().Sub(last.at) < dashCheckEvery {
-		return last.notes
+	if !last.at.IsZero() && b.now().Sub(last.at) < dashCheckEvery {
+		return last.notes, true
 	}
 	v := b.viewServer(g.GuildID, b.botUserID(nil))
 	return b.setupFound(g.GuildID, v, b.lostLines(ctx, g, v, b.createState(ctx, g)))

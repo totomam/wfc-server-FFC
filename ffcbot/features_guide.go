@@ -118,7 +118,8 @@ func ModMenu(cur string) discordgo.MessageComponent {
 	}}}
 }
 
-// withModMenu: comps with the menu below them, when a message still has room for it.
+// withModMenu (cur: as ModMenu's; only a text page marks its entry: Discord sends nothing when the marked one is picked again,
+// and a tool's entry must open it anew): comps with the menu below them, when a message still has room for it.
 func withModMenu(comps []discordgo.MessageComponent, cur string) []discordgo.MessageComponent {
 	if len(comps) >= 5 {
 		return comps
@@ -185,7 +186,7 @@ func (b *Bot) openModTool(i *discordgo.InteractionCreate, g *GuildConfig, tool s
 	case "missing":
 		b.addMatchStart(i)
 	case "lookup":
-		b.respondComps(i, LookupStartText+modHint("lookup"), withModMenu(LookupStartComps(i.Member.User.ID), "lookup"))
+		b.respondComps(i, LookupStartText+modHint("lookup"), withModMenu(LookupStartComps(i.Member.User.ID), ""))
 	case "board":
 		b.deferPrivate(i)
 		b.showBoard(i, g, "", 0)
@@ -201,7 +202,7 @@ func (b *Bot) openModTool(i *discordgo.InteractionCreate, g *GuildConfig, tool s
 	case "setup":
 		b.deferPrivate(i)
 		text, comps := b.setupAnswer(g)
-		b.editReplyComps(i, truncRunes(text, 1990), withModMenu(comps, "setup"))
+		b.editReplyComps(i, truncRunes(text, 1990), withModMenu(comps, ""))
 	case "create":
 		b.cmdCreateChannels(i, g)
 	case "off":
@@ -231,5 +232,5 @@ func (b *Bot) showActivity(i *discordgo.InteractionCreate) {
 			text = StatsText(counts)
 		}
 	}
-	b.editReplyComps(i, text, withModMenu(nil, "bot"))
+	b.editReplyComps(i, text, withModMenu(nil, ""))
 }

@@ -190,6 +190,15 @@ func (b *Bot) cmdSetup(i *discordgo.InteractionCreate, g *GuildConfig, opts []*d
 				return
 			}
 		}
+		ctx, cancel := b.ctx()
+		bots := slices.ContainsFunc(opts, func(o *discordgo.ApplicationCommandInteractionDataOption) bool {
+			return o.Name == "mod_role" && b.isBotRole(ctx, g.GuildID, optID(o))
+		})
+		cancel()
+		if bots {
+			b.replyEphemeral(i, BotRoleModText)
+			return
+		}
 	}
 	if create, _ := optBool(opts, "create_channels"); create { // batch 18: setup_channels.go
 		if len(opts) > 1 {

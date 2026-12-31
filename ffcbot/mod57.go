@@ -778,7 +778,8 @@ func (b *Bot) onB57Component(i *discordgo.InteractionCreate, g *GuildConfig, id 
 	rest := strings.TrimPrefix(id, b57Prefix)
 	parts := strings.Split(rest, ":")
 	user := i.Member.User.ID
-	undo := parts[0] == "u" || parts[0] == "uy" || parts[0] == "uk"            // also for who runs tournaments without the mod role: undoFor
+	undo := parts[0] == "u" || parts[0] == "uy" || parts[0] == "uk" // also for who runs tournaments without the mod role: undoFor
+	undo = undo || rest == "go:tournament"
 	if !CanModerate(g, i.Member) && !(undo && CanRunTournament(g, i.Member)) { // every batch 57 tool is for mods; checked again on each press
 		b.replyEphemeral(i, onlyModsText(g))
 		return

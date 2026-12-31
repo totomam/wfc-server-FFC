@@ -24,7 +24,11 @@ const (
 	dashKeyLost    = "l" // the setup, whatever is wrong with it: one key, so it moves the dashboard once
 )
 
-const metaDashItems = "dashboard_items:"
+const (
+	metaDashItems = "dashboard_items:"
+	// metaDashDue: "1" = something new is on the dashboard and its move hasn't happened yet (kept, so a restart doesn't lose it).
+	metaDashDue = "dashboard_due:"
+)
 
 // dashRetry: how long after a move that Discord refused the next try comes.
 const dashRetry = 5 * time.Minute
@@ -50,6 +54,13 @@ func dashKeys(d DashData) []string {
 // dashNews saves what guild's dashboard shows and, when something in it is new, asks for the move. posted: it was posted just now,
 // so it is at the bottom already.
 func (b *Bot) dashNews(ctx context.Context, guild, ch string, d DashData, posted bool) {
+	if posted {
+		if due, err := b.store.Meta(ctx, metaDashDue+guild); err != nil || due != "" {
+			if err := b.store.SetMeta(ctx, metaDashDue+guild, ""); err != nil {
+				log.Printf("mod dashboard of %s: %v", guild, err)
+			}
+		}
+	}
 	was, err := b.store.Meta(ctx, metaDashItems+guild)
 	if err != nil {
 		return
@@ -68,10 +79,39 @@ func (b *Bot) dashNews(ctx context.Context, guild, ch string, d DashData, posted
 		return
 	}
 	if news && was != "" && !posted {
-		b.stickyFresh(ch, b.now())
+		if err := b.store.SetMeta(ctx, metaDashDue+guild, "1"); err != nil {
+			log.Printf("mod dashboard of %s: %v", guild, err)
+			return // still new at the next refresh
+		}
+		b.stickyMark(ch, b.now())
 	}
 	if err := b.store.SetMeta(ctx, metaDashItems+guild, is); err != nil {
 		log.Printf("mod dashboard items in %s: %v", guild, err)
+	}
+}
+
+// dashDue: r is a dashboard with something new that hasn't moved yet (asked again later when that can't be read now).
+func (b *Bot) dashDue(ctx context.Context, r stickyRef) bool {
+	due, err := b.store.Meta(ctx, metaDashDue+r.guildID)
+	if err != nil {
+		b.stickyMark(r.channel, b.now().Add(dashRetry))
+	}
+	return due != ""
+}
+
+// sweepAtStart: sweepDashboards for guild when the bot starts. Under the dashboard's lock and with the id read again: the first
+// refresh runs at the same time and may just have posted a new one.
+func (b *Bot) sweepAtStart(guild string) {
+	b.dash.run.Lock()
+	defer b.dash.run.Unlock()
+	ctx, cancel := b.ctx()
+	defer cancel()
+	ch, err := b.store.Meta(ctx, "dashboard_channel:"+guild)
+	if err != nil || ch == "" {
+		return
+	}
+	if id, err := b.store.Meta(ctx, "dashboard_msg:"+guild); err == nil {
+		b.sweepDashboards(ch, id)
 	}
 }
 

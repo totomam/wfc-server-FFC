@@ -53,7 +53,7 @@ func (b *Bot) onModTools198(i *discordgo.InteractionCreate, g *GuildConfig, part
 			b.replyEphemeral(i, OwnPairText)
 		default:
 			b.respondComps(i, fmt.Sprintf("**%s and %s**\nTwo people: their matches are rated. One person: they aren't.", mention(pa), mention(pb)),
-				withModMenu([]discordgo.MessageComponent{discordgo.ActionsRow{Components: pairChoice(pa, pb, mod, "Two people", "One person")}}, "pairs"))
+				withModMenu([]discordgo.MessageComponent{discordgo.ActionsRow{Components: pairChoice(pa, pb, mod, "Two people", "One person")}}, ""))
 		}
 	case "pa", "ps":
 		pa, pb := parts[1], parts[2]
@@ -200,7 +200,7 @@ func (b *Bot) markedOne(pa, pb string) bool {
 // addMatchStart: the tool: who played.
 func (b *Bot) addMatchStart(i *discordgo.InteractionCreate) {
 	b.respondComps(i, "**Add a match**\nWho played? Both need to be **Ranked**. Up to 7 days ago."+modHint("missing"),
-		withModMenu([]discordgo.MessageComponent{twoAccountsRow("ma", i.Member.User.ID)}, "missing"))
+		withModMenu([]discordgo.MessageComponent{twoAccountsRow("ma", i.Member.User.ID)}, ""))
 }
 
 // enterTimes: the times to pick from: the command's suggestions, then 8 PM of the days before.
@@ -227,7 +227,7 @@ func (b *Bot) addMatchWhen(i *discordgo.InteractionCreate, pa, pb string) {
 	}
 	b.respondComps(i, fmt.Sprintf("**Add a match: %s vs %s**\nWhen did they play? About is fine; the day counts.", mention(pa), mention(pb)),
 		withModMenu([]discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.SelectMenu{
-			MenuType: discordgo.StringSelectMenu, CustomID: fmt.Sprintf("%smw:%s:%s:%s", b57Prefix, pa, pb, i.Member.User.ID), Placeholder: "When did they play?", Options: opts}}}}, "missing"))
+			MenuType: discordgo.StringSelectMenu, CustomID: fmt.Sprintf("%smw:%s:%s:%s", b57Prefix, pa, pb, i.Member.User.ID), Placeholder: "When did they play?", Options: opts}}}}, ""))
 }
 
 // ---------------------------------------------------------------- taking back a move or a friend code

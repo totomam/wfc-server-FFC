@@ -354,7 +354,10 @@ func (b *Bot) dashData(ctx context.Context, g *GuildConfig) DashData {
 		log.Printf("mod dashboard: restore requests: %v", err)
 		d.Unread = append(d.Unread, dashKeyRestore)
 	}
-	d.Lost = b.lostIn(ctx, g)
+	lost, ok := b.lostIn(ctx, g)
+	if d.Lost = lost; !ok {
+		d.Unread = append(d.Unread, dashKeyLost)
+	}
 	if cfg := b.cfg(); cfg.Integrity.On() {
 		if ms, err := b.unhandledMatches(ctx, b.now().Add(-7*24*time.Hour)); err == nil {
 			r := Integrity(ms, cfg.Integrity.Thresholds())
@@ -419,6 +422,7 @@ func (b *Bot) dashboardTick() {
 	b.dash.loaded, b.dash.any = true, any
 	b.dash.mu.Unlock()
 	b.refreshDashboard()
+	b.restoreNotes()
 }
 
 // refreshDashboard refreshes every server's dashboard (refreshDashboardIn).

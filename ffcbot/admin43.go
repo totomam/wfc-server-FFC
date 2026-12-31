@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"log"
+	"slices"
 
 	"github.com/bwmarrin/discordgo"
 )
@@ -60,6 +62,27 @@ const ModRoleOwnerText = "Only an Administrator of this server can choose its mo
 
 // EveryoneModText: @everyone picked as the mod role.
 const EveryoneModText = "Pick a role that only your mods have. Mods can decide scores in every FFC server."
+
+// BotRoleModText: one of the bot's own roles picked as the mod role.
+const BotRoleModText = "The bot gives that role to players, so they would all be mods. Pick a role that only your mods have."
+
+// isBotRole: the bot gives role to players of server guild (levels, linked, Ranked, Casual, pings, news, tournament, champion,
+// rating roles).
+func (b *Bot) isBotRole(ctx context.Context, guild, role string) bool {
+	if b.store == nil || role == "" {
+		return false
+	}
+	ids := append(b.givenRoles(ctx, guild), b.guildSettings(guild).ChampionRole)
+	for _, key := range []string{"lfb_role:", "news_role:", "tournament_role:"} {
+		id, _ := b.store.Meta(ctx, key+guild)
+		ids = append(ids, id)
+	}
+	tiers, _ := b.store.TierRoles(ctx, guild)
+	for _, id := range tiers {
+		ids = append(ids, id)
+	}
+	return slices.Contains(ids, role)
+}
 
 // canSetModRole: member may choose the mod role of g: an Administrator there, or who may use /admin export.
 func (b *Bot) canSetModRole(g *GuildConfig, member *discordgo.Member) bool {

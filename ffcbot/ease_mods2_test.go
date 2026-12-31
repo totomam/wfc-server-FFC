@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -29,6 +30,7 @@ func dashBot(t *testing.T) (*Bot, *stickyDiscord, *Store, *stickyClock) {
 		}
 	}
 	set(metaDashItems+testMain, "")
+	set(metaDashDue+testMain, "")
 	set("dashboard_msg:"+testMain, "")
 	set("dashboard_channel:"+testMain, "dash")
 	t.Cleanup(func() {
@@ -41,6 +43,14 @@ func dashBot(t *testing.T) (*Bot, *stickyDiscord, *Store, *stickyClock) {
 	b.stickyDue()
 	sd.take()
 	return b, sd, s, clk
+}
+
+// restoreAPI: a game server whose restore requests are body.
+func restoreAPI(b *Bot, t *testing.T, body string) {
+	fs := &fakeServer{answers: map[string]func(http.ResponseWriter){"/api/ffc/bot/restore_reviews": answer(200, body)}}
+	srv := httptest.NewServer(fs)
+	t.Cleanup(srv.Close)
+	b.api = NewServerAPI(srv.URL, "k")
 }
 
 func dispute(t *testing.T, s *Store, id int64, at time.Time) {

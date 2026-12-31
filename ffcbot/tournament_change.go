@@ -729,6 +729,9 @@ func (b *Bot) undoTournament(ctx context.Context, g *GuildConfig, a ModAction, m
 		if a.Before.TFull == nil {
 			return "That action can't be undone with a button.", nil
 		}
+		if s := a.Before.TFull.T.State; g.TournamentsOff && s != TStateFinished && s != TStateCancelled { // it would be open again
+			return TournamentsOffText, nil
+		}
 		now := b.fullSnap(ctx, t)
 		det, msg := b.restoreFull(ctx, st, *a.Before.TFull)
 		if msg != "" || now == nil {

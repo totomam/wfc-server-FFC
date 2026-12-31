@@ -802,8 +802,8 @@ func SeasonEndText(season int, rs []SeasonResult, names, best map[string]string)
 	if n == 0 {
 		b.WriteString("Nobody earned XP this season.\n")
 	}
-	fmt.Fprintf(&b, "-# Season %d has started: levels began again at 1. Ratings stay.", season+1)
-	return b.String()
+	foot := fmt.Sprintf("-# Season %d has started: levels began again at 1. Ratings stay.", season+1)
+	return fitLines(strings.TrimSuffix(b.String(), "\n"), 1989-runeLen(foot)) + "\n" + foot // Discord's limit; the last places go first
 }
 
 // eventLabels: plain-English names for /stats.

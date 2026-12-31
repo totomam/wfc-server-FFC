@@ -6,6 +6,7 @@ import (
 	"log"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/bwmarrin/discordgo"
 )
@@ -88,11 +89,11 @@ func (b *Bot) turnOffCard(g *GuildConfig, mod, head string) (string, []discordgo
 		head += "\n"
 	}
 	if len(opts) == 0 {
-		return head + "Nothing that can be turned off is on here.", withModMenu(nil, "setup")
+		return head + "Nothing that can be turned off is on here.", withModMenu(nil, "")
 	}
 	return head + "**Turn something off**\nMatch posts, notes for mods and the mod log always stay on.", withModMenu([]discordgo.MessageComponent{
 		discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.SelectMenu{MenuType: discordgo.StringSelectMenu,
-			CustomID: b57Prefix + "to:" + mod, Placeholder: "What should stop?", Options: opts}}}}, "setup")
+			CustomID: b57Prefix + "to:" + mod, Placeholder: "What should stop?", Options: opts}}}}, "")
 }
 
 // turnOffPicked: a pick on the card (deferred).
@@ -139,12 +140,8 @@ func (b *Bot) turnOff(g *GuildConfig, mod, key string) (refusal, left string) {
 			return "**" + escapeName(t.Name) + "** is in sign-ups or running. Finish or cancel it first.", ""
 		}
 	}
-	off := append(b.metaList(ctx, metaSetupOff+g.GuildID), key)
-	if err := b.setMetaList(ctx, metaSetupOff+g.GuildID, off); err != nil {
-		return failed, ""
-	}
 	if m, ok := setupMeta[key]; ok {
-		gone, err := b.clearSetupPost(ctx, g.GuildID, key, m)
+		gone, err := b.clearSetupPost(g.GuildID, key, m)
 		if err != nil {
 			log.Printf("turn off %s in %s: %v", key, g.GuildID, err)
 			return failed, ""
@@ -168,6 +165,11 @@ func (b *Bot) turnOff(g *GuildConfig, mod, key string) (refusal, left string) {
 		}
 		b.reloadGuilds(ctx)
 	}
+	ctx, done := b.ctx() // the lock of the post may have used the other one up
+	defer done()
+	if err := b.setMetaList(ctx, metaSetupOff+g.GuildID, append(b.metaList(ctx, metaSetupOff+g.GuildID), key)); err != nil {
+		log.Printf("turn off %s in %s: %v (create-channels will offer it again)", key, g.GuildID, err)
+	}
 	if err := b.setMetaList(ctx, metaSetupLost+g.GuildID, slices.DeleteFunc(lost, func(k string) bool { return k == key })); err != nil {
 		log.Printf("turn off %s in %s: %v", key, g.GuildID, err)
 	}
@@ -178,20 +180,31 @@ func (b *Bot) turnOff(g *GuildConfig, mod, key string) (refusal, left string) {
 	}
 	b.modAct(ctx, false, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActSetup}, mention(mod)+" turned off: "+setupLabel(key)+where+".")
 	if key == "mod_dashboard" { // what waited there is a note for the mods now
-		if ms, err := b.store.DisputedMatches(ctx); err == nil {
-			b.mu.Lock()
-			for _, m := range ms {
-				b.postModQueue(ctx, m)
-			}
-			b.mu.Unlock()
-		}
+		b.scoreNotes()
+		b.restoreNotes()
 	}
 	return "", left
 }
 
+// scoreNotes posts the open scores that have no note yet, where there is no dashboard.
+func (b *Bot) scoreNotes() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second) // after the lock
+	defer cancel()
+	ms, err := b.store.DisputedMatches(ctx)
+	if err != nil {
+		log.Printf("notes for open scores: %v", err)
+		return
+	}
+	for _, m := range ms {
+		b.postModQueue(ctx, m)
+	}
+}
+
 // clearSetupPost forgets the channel of key and deletes its post, under the lock of the code that keeps that post up to date.
 // gone=false: Discord refused the delete.
-func (b *Bot) clearSetupPost(ctx context.Context, guild, key string, m [2]string) (gone bool, err error) {
+func (b *Bot) clearSetupPost(guild, key string, m [2]string) (gone bool, err error) {
 	var store kv = b.store
 	switch key {
 	case "panel", "leaderboard_live":
@@ -210,6 +223,8 @@ func (b *Bot) clearSetupPost(ctx context.Context, guild, key string, m [2]string
 		b.dash.run.Lock()
 		defer b.dash.run.Unlock()
 	}
+	ctx, cancel := b.ctx() // after the lock: a slow refresh can hold it for long
+	defer cancel()
 	ch, err := store.Meta(ctx, m[0]+guild)
 	if err != nil {
 		return false, err

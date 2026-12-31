@@ -177,7 +177,7 @@ func (b *Bot) showMatchPick(i *discordgo.InteractionCreate, g *GuildConfig, canc
 		if cancelling {
 			none = fmt.Sprintf("**A match shouldn't count**\nNo match%s of the last %d days counts. Older: `/mod match cancel` and type its number.", of, pickerMatchDays)
 		}
-		b.editReplyComps(i, none+hint, withModMenu([]discordgo.MessageComponent{who}, topic))
+		b.editReplyComps(i, none+hint, withModMenu([]discordgo.MessageComponent{who}, ""))
 		return
 	}
 	var opts []discordgo.SelectMenuOption
@@ -186,7 +186,7 @@ func (b *Bot) showMatchPick(i *discordgo.InteractionCreate, g *GuildConfig, canc
 	}
 	b.editReplyComps(i, head+" Newest first. Your own aren't here: another mod decides those."+hint,
 		withModMenu([]discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
-			discordgo.SelectMenu{MenuType: discordgo.StringSelectMenu, CustomID: id, Placeholder: "Pick the match", Options: opts}}}, who}, topic))
+			discordgo.SelectMenu{MenuType: discordgo.StringSelectMenu, CustomID: id, Placeholder: "Pick the match", Options: opts}}}, who}, ""))
 }
 
 // pickable: cs without the matches the card would refuse mod.
@@ -536,7 +536,7 @@ func (b *Bot) showLookup(i *discordgo.InteractionCreate, g *GuildConfig, player 
 	ctx, cancel := b.ctx()
 	defer cancel()
 	d := b.lookupData(ctx, g, player, i.Member.User.ID)
-	b.editReplyComps(i, LookupText(d), withModMenu(LookupButtons(d, i.Member.User.ID), "lookup"))
+	b.editReplyComps(i, LookupText(d), withModMenu(LookupButtons(d, i.Member.User.ID), ""))
 }
 
 // lookupForm: Find by name or friend code (a one-field form).
@@ -627,7 +627,7 @@ func (b *Bot) showFound(i *discordgo.InteractionCreate, g *GuildConfig, q string
 			head = fmt.Sprintf("Many players match **%s**. Pick one, or type more of the name:", escapeName(q))
 			comps = append(comps, LookupStartComps(mod)[1])
 		}
-		b.editReplyComps(i, head+"\n"+strings.Join(lines, "\n"), withModMenu(comps, "lookup"))
+		b.editReplyComps(i, head+"\n"+strings.Join(lines, "\n"), withModMenu(comps, ""))
 	}
 }
 
@@ -896,7 +896,7 @@ func (b *Bot) showPairs(i *discordgo.InteractionCreate, g *GuildConfig, page int
 	} else {
 		comps = append(comps, twoAccountsRow("pk", i.Member.User.ID))
 	}
-	b.editReplyComps(i, text, withModMenu(comps, "pairs"))
+	b.editReplyComps(i, text, withModMenu(comps, ""))
 }
 
 // removePair57: Remove on the list (logged, with Undo; never the mod's own pair).
@@ -1007,7 +1007,7 @@ func (b *Bot) showBoard(i *discordgo.InteractionCreate, g *GuildConfig, head str
 	if undo > 0 {
 		comps = append(UndoRow(undo), comps...)
 	}
-	b.editReplyComps(i, BoardListText(es, names, head), withModMenu(comps, "board"))
+	b.editReplyComps(i, BoardListText(es, names, head), withModMenu(comps, ""))
 }
 
 // removeFromBoard: Remove on the list or the card (logged, with Undo).
@@ -1084,7 +1084,7 @@ func (b *Bot) showModLog(i *discordgo.InteractionCreate) {
 		b.editReplyComps(i, "Couldn't read the mod log. Try again.", nil)
 		return
 	}
-	b.editReplyComps(i, ModLogText(as)+modHint("log"), withModMenu(ModLogButtons(as, b.now()), "log"))
+	b.editReplyComps(i, ModLogText(as)+modHint("log"), withModMenu(ModLogButtons(as, b.now()), ""))
 }
 
 // ---------------------------------------------------------------- Post this help for a player (M68)
@@ -1146,7 +1146,7 @@ func (b *Bot) helpPostWho(i *discordgo.InteractionCreate, topic string) {
 	b.respondComps(i, "**Post this help for a player**\nPick the player. Next you pick the channel: the bot posts the help there and mentions only them.",
 		[]discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.SelectMenu{
 			MenuType: discordgo.UserSelectMenu, CustomID: fmt.Sprintf("%shu:%s:%s", b57Prefix, topic, i.Member.User.ID), Placeholder: "The player"}}},
-			ModMenu(topic)})
+			ModMenu("")})
 }
 
 // helpPostWhere: step 2, the channel.
@@ -1159,7 +1159,7 @@ func (b *Bot) helpPostWhere(i *discordgo.InteractionCreate, topic, player string
 		[]discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.SelectMenu{
 			MenuType: discordgo.ChannelSelectMenu, CustomID: fmt.Sprintf("%shc:%s:%s:%s", b57Prefix, topic, player, i.Member.User.ID),
 			Placeholder: "The channel", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}}}},
-			ModMenu(topic)})
+			ModMenu("")})
 }
 
 // helpPostDo: step 3, the post.
@@ -1173,7 +1173,7 @@ func (b *Bot) helpPostDo(i *discordgo.InteractionCreate, g *GuildConfig, topic, 
 		b.respondComps(i, fmt.Sprintf("The bot couldn't post in <#%s>. Pick another channel.", ch), nil)
 		return
 	}
-	b.respondComps(i, fmt.Sprintf("Posted in <#%s> for %s.", ch, mention(player)), []discordgo.MessageComponent{ModMenu(topic)})
+	b.respondComps(i, fmt.Sprintf("Posted in <#%s> for %s.", ch, mention(player)), []discordgo.MessageComponent{ModMenu("")})
 }
 
 // ---------------------------------------------------------------- /mod player (M10; U25)

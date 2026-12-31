@@ -44,8 +44,8 @@ type stickyState struct {
 	mu      sync.Mutex
 	dirty   map[string]time.Time // channel -> time of the last bot post there
 	started bool                 // the start-up check ran
-	fresh   map[string]bool      // batch 198: channels whose mod dashboard is posted again even when it is the last message
-	runMu   sync.Mutex           // one stickyLoop at a time
+
+	runMu sync.Mutex // one stickyLoop at a time
 	// chans (batch 52, bot audit UX-14): the channels that hold a sticky message, read at chansAt (wall clock);
 	// nil = read them again. Was: about 6 meta reads per server on every bot post.
 	chans   map[string]bool
@@ -151,18 +151,6 @@ func (b *Bot) stickyMark(ch string, at time.Time) {
 	b.sticky.dirty[ch] = at
 }
 
-// stickyFresh marks ch for a move of its mod dashboard that also happens when the dashboard is the last message already: an edit
-// doesn't make the channel unread, a new post does (batch 198).
-func (b *Bot) stickyFresh(ch string, at time.Time) {
-	b.stickyMark(ch, at)
-	b.sticky.mu.Lock()
-	defer b.sticky.mu.Unlock()
-	if b.sticky.fresh == nil {
-		b.sticky.fresh = map[string]bool{}
-	}
-	b.sticky.fresh[ch] = true
-}
-
 // stickyLoop (every stickyPollEvery, main.go): the start-up check once, then the due moves.
 func (b *Bot) stickyLoop() {
 	b.sticky.mu.Lock()
@@ -184,7 +172,7 @@ func (b *Bot) stickyStartup() {
 			b.stickyMark(r.channel, time.Time{}) // due now (the stickyEvery limit still applies)
 		}
 		if r.dash {
-			b.sweepDashboards(r.channel, r.msgID)
+			b.sweepAtStart(r.guildID)
 		}
 	}
 }
@@ -256,22 +244,19 @@ func (b *Bot) stickyMove(ctx context.Context, ch string, now time.Time) {
 		}
 		return
 	}
-	b.sticky.mu.Lock()
-	fresh := b.sticky.fresh[ch]
-	delete(b.sticky.fresh, ch)
-	b.sticky.mu.Unlock()
 	if slices.ContainsFunc(refs, func(r stickyRef) bool { return c.LastMessageID == r.msgID }) { // already at the bottom
-		if !fresh {
+		// Batch 198: a mod dashboard with news is posted again all the same: an edit doesn't make the channel unread, a post does.
+		refs = slices.DeleteFunc(refs, func(r stickyRef) bool { return !r.dash || !b.dashDue(ctx, r) })
+		if len(refs) == 0 {
 			return
 		}
-		refs = slices.DeleteFunc(refs, func(r stickyRef) bool { return !r.dash })
 	}
 	if kv := b.uxKV(); kv != nil {
 		_ = kv.SetMeta(ctx, metaStickyMoved+ch, strconv.FormatInt(now.Unix(), 10))
 	}
 	for _, r := range refs {
 		if r.dash {
-			b.moveDashboard(ctx, r)
+			b.moveDashboard(r)
 		} else if r.board {
 			b.moveBoard(ctx, r)
 		} else {
@@ -372,10 +357,17 @@ func (b *Bot) moveBoard(ctx context.Context, r stickyRef) {
 
 // moveDashboard: a fresh dashboard (the current state) at the bottom of #mod, its id stored (later edits go there),
 // then the old one deleted (batch 29). Never pings.
-func (b *Bot) moveDashboard(ctx context.Context, r stickyRef) {
+func (b *Bot) moveDashboard(r stickyRef) {
 	b.dash.run.Lock()
 	defer b.dash.run.Unlock()
-	if cur, _ := b.store.Meta(ctx, "dashboard_msg:"+r.guildID); cur != r.msgID {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second) // after the lock: a refresh can hold it for long
+	defer cancel()
+	cur, err := b.store.Meta(ctx, "dashboard_msg:"+r.guildID)
+	if err != nil {
+		b.stickyMark(r.channel, b.now().Add(dashRetry))
+		return
+	}
+	if cur != r.msgID {
 		return
 	}
 	g := b.guild(r.guildID)
@@ -389,13 +381,13 @@ func (b *Bot) moveDashboard(ctx context.Context, r stickyRef) {
 	if err != nil {
 		log.Printf("sticky: dashboard post in %s: %v", r.guildID, err)
 		b.forgetGoneChannel(ctx, "dashboard_channel:"+r.guildID, err)
-		b.stickyFresh(r.channel, b.now().Add(dashRetry))
+		b.stickyMark(r.channel, b.now().Add(dashRetry))
 		return
 	}
 	if err := b.store.SetMeta(ctx, "dashboard_msg:"+r.guildID, msg.ID); err != nil {
 		log.Printf("sticky: dashboard id in %s: %v (keeping the old one)", r.guildID, err)
 		_ = b.s.ChannelMessageDelete(r.channel, msg.ID)
-		b.stickyFresh(r.channel, b.now().Add(dashRetry))
+		b.stickyMark(r.channel, b.now().Add(dashRetry))
 		return
 	}
 	b.dashNews(ctx, r.guildID, r.channel, d, true)

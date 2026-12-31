@@ -2,6 +2,7 @@ package main
 
 import (
 	"log"
+	"slices"
 	"strings"
 
 	"github.com/bwmarrin/discordgo"
@@ -133,7 +134,7 @@ func (b *Bot) helpCard(g *GuildConfig, member *discordgo.Member, topic string) *
 		if current == helpStart && b.store != nil {
 			ctx, cancel := b.ctx()
 			defer cancel()
-			if !b.hasDashboard(ctx, g.GuildID) {
+			if !b.hasDashboard(ctx, g.GuildID) && !slices.Contains(b.metaList(ctx, metaSetupOff+g.GuildID), "mod_dashboard") {
 				comps = append(comps, discordgo.ActionsRow{Components: []discordgo.MessageComponent{setupButton("Set up channels")}})
 			}
 		}
