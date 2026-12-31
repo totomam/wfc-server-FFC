@@ -508,7 +508,12 @@ func (b *Bot) onUndo(i *discordgo.InteractionCreate, g *GuildConfig, id int64) {
 		}
 		text = CorrectionPreviewText(head, changes, cur[0].TID != 0, cur[0].A, cur[0].B)
 	} else {
-		text = withLines(head, append(b.undoTournamentLines(ctx, g, a, mod), "Nothing changes until you select **Yes**."))
+		lines, no := b.undoTournamentLines(ctx, g, a, mod)
+		if no != "" {
+			b.editReplyComps(i, no, undoneRow(g, a, mod))
+			return
+		}
+		text = withLines(head, append(lines, "Nothing changes until you select **Yes**."))
 	}
 	b.editReplyComps(i, text, undoPrompt(g, a, mod))
 }

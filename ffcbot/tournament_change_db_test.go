@@ -231,7 +231,7 @@ func TestUndoStartAndCancelPostgres(t *testing.T) {
 	c.changed(m, false)
 	was := results198(c.state())
 	out := sent17(c.press(fmt.Sprintf("x57:u:%d", started.ID)))
-	if !strings.Contains(out, "goes back to: sign-ups, with 4 players") || !strings.Contains(out, "1 result goes with the bracket") {
+	if !strings.Contains(out, "goes back to: sign-ups.") || !strings.Contains(out, "1 result goes with the bracket") {
 		t.Fatal(out)
 	}
 	c.press(fmt.Sprintf("x57:uy:%d:9", started.ID))

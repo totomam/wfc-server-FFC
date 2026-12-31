@@ -56,6 +56,7 @@ type TFullSnap struct {
 	Sets     []*TMatch  `json:"sets,omitempty"`
 	StartsAt time.Time  `json:"starts_at"`
 	Detached []int64    `json:"detached,omitempty"`
+	Finish   string     `json:"finish,omitempty"` // its end, when it had one before (finishKey)
 }
 
 func resSnap(t *Tournament, m *TMatch) *ActSnap {
@@ -514,38 +515,153 @@ func (b *Bot) fullSnap(ctx context.Context, t *Tournament) *ActSnap {
 		log.Printf("tournament %d: read for undo: %v", t.ID, err)
 		return nil
 	}
-	return &ActSnap{TFull: &TFullSnap{T: st.T, Players: st.Ps, Sets: st.Ms, StartsAt: b.startsAt(ctx, t)}}
+	fin, _ := b.store.Meta(ctx, finishKey(t.ID))
+	return &ActSnap{TFull: &TFullSnap{T: st.T, Players: st.Ps, Sets: st.Ms, StartsAt: b.startsAt(ctx, t), Finish: fin}}
 }
 
-// restoreFull puts a whole tournament back to want (cur = as it is now): its settings, players and sets. Matches played in sets
-// that go are kept in det. Its bracket post stays. Open sets get their time again from now. Caller holds b.mu.
+// sameBracket: cur and the snapshot want are of the same start (or both of before it).
+func sameBracket(cur *Tournament, want TFullSnap) bool {
+	return cur.StartedAt.Truncate(time.Microsecond).Equal(want.T.StartedAt.Truncate(time.Microsecond))
+}
+
+// undoStateRefusal: why the undo of a start, a check-in or a cancel can't do anything ("" = it can).
+func undoStateRefusal(cur *Tournament, want TFullSnap) string {
+	name := "**" + escapeName(cur.Name) + "**"
+	switch {
+	case !sameBracket(cur, want):
+		return ""
+	case cur.State == want.T.State:
+		return name + " is already how it was then (" + stateWord(cur.State) + "), so there's nothing to undo."
+	case cur.State == TStateFinished:
+		return name + " has ended since, so this can't be undone."
+	}
+	return ""
+}
+
+// backBefore: cur as it is before its start, in the state of want: the bracket goes. Who left since stays out; people and settings
+// that were added or changed since stay. The start left out who hadn't checked in: they are on the list again.
+func backBefore(cur TState, want TFullSnap) TState {
+	st := cur.clone()
+	t, w := &st.T, &want.T
+	started := !cur.T.StartedAt.IsZero()
+	st.Ms, st.Ps, st.Champ = nil, nil, ""
+	t.State, t.Round, t.StartedAt, t.FinishedAt, t.Champion = w.State, w.Round, time.Time{}, w.FinishedAt, ""
+	t.CheckInEnds, t.CheckInChannel, t.CheckInMsg = w.CheckInEnds, w.CheckInChannel, w.CheckInMsg
+	if n := len(want.Players); started && w.SwissRounds == 0 {
+		if w.State == TStateCheckIn {
+			n = len(CheckedIn(want.Players))
+		}
+		if t.SwissRounds == SwissRounds(n) {
+			t.SwissRounds = 0 // the start worked it out
+		}
+	}
+	seed, listed := map[string]int{}, map[string]bool{}
+	for _, p := range want.Players {
+		seed[p.ID] = p.Seed
+	}
+	for _, p := range cur.Ps {
+		listed[p.ID] = true
+		if p.Dropped {
+			continue
+		}
+		if started {
+			p.Seed = seed[p.ID]
+		}
+		p.CheckedIn = p.CheckedIn && w.State != TStateSignup
+		st.Ps = append(st.Ps, p)
+	}
+	for _, p := range want.Players {
+		if started && w.State == TStateCheckIn && !p.CheckedIn && !listed[p.ID] {
+			st.Ps = append(st.Ps, p)
+		}
+	}
+	return st
+}
+
+// sinceThen: base, a bracket that is back after its start was undone, with what changed in cur meanwhile: who left is out, who came
+// is in, and the settings are the ones of now.
+func sinceThen(base, cur TState, now time.Time, sessions map[int][]*Match) (TState, bool) {
+	st, changed := base, false
+	do := func(op TOp) {
+		if x, msg := PlanChange(st, now, op); msg == "" {
+			st, changed = x, true
+		}
+	}
+	in := map[string]bool{}
+	for _, p := range cur.Ps {
+		in[p.ID] = !p.Dropped
+	}
+	for _, p := range base.Ps {
+		if !p.Dropped && !in[p.ID] {
+			do(opDrop(p.ID))
+		}
+	}
+	for _, p := range cur.Ps {
+		if !p.Dropped && st.player(p.ID) == nil {
+			do(opAdd(TPlayer{ID: p.ID, Rating: p.Rating, CheckedIn: true}))
+		}
+	}
+	c := confOf(&cur.T, time.Time{})
+	if c.SwissRounds == 0 {
+		c.SwissRounds = st.T.SwissRounds
+	}
+	if x, msg := PlanChange(st, now, opConf(c, sessions)); msg == "" && !SameConf(confOf(&x.T, time.Time{}), confOf(&st.T, time.Time{})) {
+		st, changed = x, true
+	}
+	return st, changed
+}
+
+// restoreFull takes a start, a check-in or a cancel back (cur = as it is now, want = as it was): the bracket and the state only.
+// Matches of a bracket that goes are kept in det. Its bracket post stays. Caller holds b.mu.
 func (b *Bot) restoreFull(ctx context.Context, cur TState, want TFullSnap) (det []int64, msg string) {
+	now, same := b.now(), sameBracket(&cur.T, want)
 	st := TState{T: want.T, Ps: want.Players, Ms: want.Sets}.clone()
+	switch {
+	case want.T.StartedAt.IsZero():
+		st = backBefore(cur, want)
+	case same:
+		st = cur.clone()
+		st.T.State, st.T.FinishedAt, st.T.Champion = want.T.State, want.T.FinishedAt, want.T.Champion
+	}
 	t := &st.T
 	t.ID, t.GuildID, t.BracketChannel, t.BracketMsg = cur.T.ID, cur.T.GuildID, cur.T.BracketChannel, cur.T.BracketMsg
-	now := b.now()
 	if t.State == TStateCheckIn && !t.CheckInEnds.After(now) {
 		t.CheckInEnds = now.Add(time.Duration(max(t.CheckInMinutes, 5)) * time.Minute)
 	}
-	for _, m := range st.Ms {
-		m.MsgHash = "" // the post is written again
-		if m.State == TMPlayable {
-			m.PlayableAt, m.Deadline, m.Flagged, m.NoShowFlagged, m.RemindHalf, m.RemindHour, m.ReadyA, m.ReadyB = time.Time{}, time.Time{}, false, false, false, false, false, false
+	if t.State == TStateRunning { // it stood still
+		for _, m := range st.Ms {
+			m.MsgHash = "" // the post is written again
+			if m.State == TMPlayable {
+				m.PlayableAt, m.Deadline, m.Flagged, m.NoShowFlagged, m.RemindHalf, m.RemindHour, m.ReadyA, m.ReadyB = time.Time{}, time.Time{}, false, false, false, false, false, false
+			}
 		}
 	}
 	if err := b.store.SaveTState(ctx, st); err != nil {
 		log.Printf("tournament %d: restore: %v", t.ID, err)
 		return nil, "Couldn't save that. Try again."
 	}
-	if len(st.Ms) == 0 && len(cur.Ms) > 0 {
+	if !same {
 		var err error
 		if det, err = b.store.DetachSessions(ctx, t.ID); err != nil {
 			log.Printf("tournament %d: take its matches off: %v", t.ID, err)
 		}
-	}
-	if len(want.Detached) > 0 {
-		if err := b.store.AttachSessions(ctx, t.ID, want.Detached); err != nil {
-			log.Printf("tournament %d: put its matches back: %v", t.ID, err)
+		if len(want.Detached) > 0 {
+			if err := b.store.AttachSessions(ctx, t.ID, want.Detached); err != nil {
+				log.Printf("tournament %d: put its matches back: %v", t.ID, err)
+			}
+		}
+		// The other bracket's end and champion go with it.
+		b.dropCancelledChampion(ctx, &cur.T)
+		if want.Finish == "" {
+			err = b.store.DeleteMeta(ctx, finishKey(t.ID))
+		} else {
+			err = b.store.SetMeta(ctx, finishKey(t.ID), want.Finish)
+		}
+		if err != nil {
+			log.Printf("tournament %d: its end: %v", t.ID, err)
+		}
+		if t.State == TStateFinished {
+			b.giveChampionIfNewest(ctx, t)
 		}
 	}
 	bctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
@@ -554,9 +670,25 @@ func (b *Bot) restoreFull(ctx context.Context, cur TState, want TFullSnap) (det 
 	if cur.T.CheckInMsg != "" && t.State != TStateCheckIn { // no Check in button any more
 		b.closeCheckInPost(&cur.T, st.Ps, t.State)
 	}
-	if t.State == TStateRunning {
+	switch t.State {
+	case TStateRunning:
+		if !same {
+			ss, err := b.store.TournamentSessions(ctx, t.ID)
+			if err != nil {
+				log.Printf("tournament %d: its matches: %v", t.ID, err)
+			}
+			if x, changed := sinceThen(st, cur, now, ss); changed && b.applyChange(bctx, st, x) == "" {
+				return det, ""
+			}
+		}
 		b.advance(bctx, t)
-	} else {
+	case TStateCancelled:
+		b.closeCancelled(bctx, t)
+		if same {
+			b.dropCancelledChampion(bctx, t)
+		}
+		b.renderTournament(bctx, t)
+	default:
 		b.refreshTournamentPosts(bctx, t)
 	}
 	return det, ""
@@ -674,37 +806,105 @@ func (b *Bot) undoStarted(ctx context.Context, a ModAction, st TState, mod strin
 	return nil, -1, ""
 }
 
-// undoTournamentLines: what else an undo of a changes, for its prompt.
-func (b *Bot) undoTournamentLines(ctx context.Context, g *GuildConfig, a ModAction, mod string) []string {
-	if !tournamentKind[a.Kind] || a.Guild != g.GuildID {
-		return nil
+// undoEditRefusal: why the undo of an edit can't do anything: cur the settings of now, want what it would put back, got what of that
+// can still change ("" = something does).
+func undoEditRefusal(t *Tournament, cur, want, got TConfSnap) string {
+	switch {
+	case SameConf(cur, want):
+		return "**" + escapeName(t.Name) + "** has those settings already, so there's nothing to undo."
+	case SameConf(cur, got):
+		return "**" + escapeName(t.Name) + "** has started since, so those settings stay. Undo its start first."
+	}
+	return ""
+}
+
+// moreTimeRefusal: why the undo of more time isn't possible any more.
+func moreTimeRefusal(st TState, a ModAction) string {
+	s, now := a.Before.TSet, a.After.TSet
+	if s == nil || now == nil || s.Key < 0 || s.Key >= len(st.Ms) || st.T.State != TStateRunning || st.Ms[s.Key].State != TMPlayable {
+		return "That set isn't open any more, so its time no longer matters."
+	}
+	if m := st.Ms[s.Key]; !samePair(m.A, m.B, a.A, a.B) || !sameTime(m.Deadline, now.Deadline) || m.MoreTime != now.MoreTime {
+		return "That set has other players or another time by now, so this can't be undone."
+	}
+	return ""
+}
+
+// undoTournamentLines: what else an undo of a changes, for its prompt; no != "": it can't be undone, and why.
+func (b *Bot) undoTournamentLines(ctx context.Context, g *GuildConfig, a ModAction, mod string) (lines []string, no string) {
+	if !tournamentKind[a.Kind] || a.Guild != g.GuildID || a.Before == nil || a.After == nil {
+		return nil, ""
 	}
 	tid, _ := strconv.ParseInt(a.Target, 10, 64)
-	st, msg := b.startedT(ctx, g, tid)
-	if msg != "" {
-		return nil
+	t, err := b.store.Tournament(ctx, tid)
+	if err != nil {
+		return nil, "That tournament can't be found."
+	}
+	st, err := b.loadT(ctx, t)
+	if err != nil {
+		return nil, "Couldn't read the tournament. Try again."
 	}
 	if a.Kind == ActTState {
+		if a.Before.TFull == nil {
+			return nil, "That action can't be undone with a button."
+		}
+		want := *a.Before.TFull
+		if no = undoStateRefusal(t, want); no != "" {
+			return nil, no
+		}
 		n := 0
 		for _, m := range st.Ms {
 			if m.played() {
 				n++
 			}
 		}
-		if a.Before != nil && a.Before.TFull != nil && len(a.Before.TFull.Sets) == 0 && n > 0 {
-			return []string{plural(n, "result goes", "results go") + " with the bracket. To get them back, undo the undo in the mod log."}
+		if n > 0 && !sameBracket(t, want) {
+			lines = append(lines, plural(n, "result goes", "results go")+" with the bracket. To get them back, undo the undo in the mod log.")
 		}
-		return nil
+		if want.T.StartedAt.IsZero() && t.State != TStateCancelled {
+			lines = append(lines, plural(len(backBefore(st, want).Ps), "player stays", "players stay")+" on the list. Who left since stays out.")
+		}
+		return lines, ""
 	}
-	op, key, _ := b.undoStarted(ctx, a, st, mod)
-	if op == nil {
-		return nil
+	if t.State == TStateCancelled {
+		return nil, "**" + escapeName(t.Name) + "** was cancelled. Undo that first."
 	}
-	after, msg := PlanChange(st, b.now(), op)
-	if msg != "" {
-		return []string{msg}
+	if a.Kind == ActTMoreTime {
+		return nil, moreTimeRefusal(st, a)
 	}
-	return PlanLines(st, after, key, b.tName(g.GuildID))
+	edit := a.Kind == ActTEdit && a.Before.TConf != nil && a.After.TConf != nil
+	cur := confOf(t, b.startsAt(ctx, t))
+	var want TConfSnap
+	if edit {
+		want = undoneConf(cur, *a.Before.TConf, *a.After.TConf)
+	}
+	if t.State != TStateRunning && t.State != TStateFinished {
+		if edit {
+			no = undoEditRefusal(t, cur, want, want)
+		}
+		return nil, no
+	}
+	op, key, no := b.undoStarted(ctx, a, st, mod)
+	if no != "" || op == nil {
+		if no == "" {
+			no = "**" + escapeName(t.Name) + "** has started since, so that no longer matters."
+		}
+		return nil, no
+	}
+	after, no := PlanChange(st, b.now(), op)
+	if no != "" {
+		return nil, no
+	}
+	if edit {
+		got := confOf(&after.T, cur.StartsAt)
+		if no = undoEditRefusal(t, cur, want, got); no != "" {
+			return nil, no
+		}
+		if !SameConf(want, got) {
+			lines = append(lines, "What only counts before the start stays as it is.")
+		}
+	}
+	return append(lines, PlanLines(st, after, key, b.tName(g.GuildID))...), ""
 }
 
 // undoTournament puts a tournament action back (msg "" = done, else why not) and returns the undo as an action that can itself
@@ -728,6 +928,9 @@ func (b *Bot) undoTournament(ctx context.Context, g *GuildConfig, a ModAction, m
 	if err != nil {
 		return "Couldn't read the tournament. Try again.", nil
 	}
+	if _, no := b.undoTournamentLines(ctx, g, a, mod); no != "" {
+		return no, nil
+	}
 	if a.Kind == ActTState {
 		if a.Before.TFull == nil {
 			return "That action can't be undone with a button.", nil
@@ -743,9 +946,6 @@ func (b *Bot) undoTournament(ctx context.Context, g *GuildConfig, a ModAction, m
 		now.TFull.Detached = det
 		redo.Before, redo.After = now, &ActSnap{}
 		return "", redo
-	}
-	if t.State == TStateCancelled {
-		return "**" + escapeName(t.Name) + "** was cancelled. Undo that first.", nil
 	}
 	if a.Kind == ActTMoreTime {
 		return b.undoMoreTime(ctx, st, a), redo
@@ -855,16 +1055,10 @@ func (b *Bot) undoBeforeStart(ctx context.Context, st TState, a ModAction, mod s
 	return ""
 }
 
-// undoMoreTime: a set's old time comes back.
+// undoMoreTime: a set's old time comes back (moreTimeRefusal has been asked).
 func (b *Bot) undoMoreTime(ctx context.Context, st TState, a ModAction) string {
 	s := a.Before.TSet
-	if s == nil || s.Key < 0 || s.Key >= len(st.Ms) || st.T.State != TStateRunning || st.Ms[s.Key].State != TMPlayable {
-		return "That set isn't open any more, so its time no longer matters."
-	}
 	m := st.Ms[s.Key]
-	if now := a.After.TSet; !samePair(m.A, m.B, a.A, a.B) || now == nil || !sameTime(m.Deadline, now.Deadline) || m.MoreTime != now.MoreTime {
-		return "That set has other players or another time by now, so this can't be undone."
-	}
 	m.Deadline, m.Flagged, m.NoShowFlagged, m.TieFlagged = s.Deadline, s.Flagged, s.NoShowFlagged, s.TieFlagged
 	m.RemindHalf, m.RemindHour, m.MoreTime = s.RemindHalf, s.RemindHour, s.MoreTime
 	if err := b.store.SaveTMatches(ctx, st.T.ID, st.Ms); err != nil {

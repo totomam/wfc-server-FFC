@@ -123,3 +123,189 @@ func TestSetsComeBackRightPostgres(t *testing.T) {
 		t.Fatalf("%+v", x)
 	}
 }
+
+// at8 undoes action a (the prompt and its Yes) and returns both answers.
+func (c *cup100) at8(a ModAction) string {
+	c.t.Helper()
+	return sent17(c.press(fmt.Sprintf("x57:u:%d", a.ID))) + sent17(c.press(fmt.Sprintf("x57:uy:%d:9", a.ID)))
+}
+
+func (c *cup100) ids8() string {
+	var out []string
+	for _, p := range c.state().Ps {
+		s := p.ID
+		if p.Dropped {
+			s += "-"
+		}
+		out = append(out, s)
+	}
+	return strings.Join(out, " ")
+}
+
+// The undo of a check-in and of a start: who left since stays out, who came and what was edited since stays, who hadn't checked in is on
+// the list again. The undo of that undo brings the bracket back, without who left and with who came.
+func TestUndoStartKeepsWhatCameSincePostgres(t *testing.T) {
+	ctx := context.Background()
+	b, rd, fs, s := b17cBot(t)
+	fs.answers["/api/ffc/bot/banned"] = answer(200, `{"banned":[]}`)
+	mod := member("9", testModRole)
+	b.onInteraction(b.s, tCreate(b, testOff, mod, tConf("Cup", FormatSwiss, 3, func(c *TConfSnap) { c.CheckIn = 30 })))
+	tr, _ := s.ActiveTournament(ctx, testOff)
+	c := &cup100{t: t, b: b, rd: rd, s: s, tr: tr, id: 9100}
+	for k, id := range []string{"1001", "1002", "1003", "1004", "1005", "1006"} {
+		_, _ = s.AddPlayer(ctx, tr.ID, id, 1100-float64(k))
+	}
+	c.press(fmt.Sprintf("x17:ts:%d:signup:9", tr.ID))
+	open := lastAction(t, s)
+	leave := func(id string) {
+		b.onInteraction(b.s, button(testOff, member(id), fmt.Sprintf("x17:lv:%d:%s", tr.ID, id)))
+		rd.take()
+	}
+	leave("1006")
+	c.pick(fmt.Sprintf("x59:pa:%d:9", tr.ID), "1007")
+	c.edit8(func(conf *TConfSnap) { conf.BestOf = 5 })
+	if out := c.at8(open); !strings.Contains(out, "6 players stay on the list.") || !strings.Contains(out, "Undone.") {
+		t.Fatal(out)
+	}
+	if c.reload(); c.tr.State != TStateSignup || c.tr.BestOf != 5 || c.ids8() != "1001 1002 1003 1004 1005 1007" || len(CheckedIn(c.state().Ps)) != 0 {
+		t.Fatalf("%+v %s", c.tr, c.ids8())
+	}
+	// Again, with a start: 1005 doesn't check in; 1004 leaves after it.
+	c.press(fmt.Sprintf("x17:ts:%d:signup:9", tr.ID))
+	for _, id := range []string{"1001", "1002", "1003", "1004", "1007"} {
+		_, _ = s.SetCheckedIn(ctx, tr.ID, id, true)
+	}
+	c.press(fmt.Sprintf("x17:ts:%d:checkin:9", tr.ID))
+	start := lastAction(t, s)
+	m := c.report(c.state().Ms[0], StateFinal, sc(3, 0, 0), time.Minute)
+	c.changed(m, false)
+	leave("1004")
+	c.edit8(func(conf *TConfSnap) { conf.Name = "Cup B" })
+	if out := c.at8(start); !strings.Contains(out, "Undone.") {
+		t.Fatal(out)
+	}
+	if c.reload(); c.tr.State != TStateCheckIn || c.tr.Name != "Cup B" || c.tr.SwissRounds != 0 || len(c.state().Ms) != 0 || c.ids8() != "1001 1002 1003 1007 1005" && c.ids8() != "1005 1001 1002 1003 1007" {
+		t.Fatalf("%+v %s", c.tr, c.ids8())
+	}
+	back := lastAction(t, s)
+	leave("1003")
+	c.pick(fmt.Sprintf("x59:pa:%d:9", tr.ID), "1008")
+	if out := c.at8(back); !strings.Contains(out, "Undone.") {
+		t.Fatal(out)
+	}
+	st := c.state()
+	check198(t, "the bracket is back", st)
+	if st.T.State != TStateRunning || !st.player("1003").Dropped || !st.player("1004").Dropped || st.player("1008") == nil || st.player("1008").Dropped || st.Ms[0].AWins+st.Ms[0].BWins != 3 {
+		t.Fatal(dump198(st), c.ids8())
+	}
+}
+
+// Cancel, undo, play on: the undo of that undo cancels it again and keeps what was played; nothing goes back to old results.
+func TestCancelTwiceKeepsResultsPostgres(t *testing.T) {
+	c := cup198(t, FormatRoundRobin)
+	c.press(fmt.Sprintf("x17:tc:%d:9", c.tr.ID))
+	c.undo()
+	un := lastAction(t, c.s)
+	c.changed(c.report(c.state().Ms[0], StateFinal, sc(2, 0, 0), time.Minute), false)
+	was := results198(c.state())
+	if out := c.at8(un); !strings.Contains(out, "Undone.") || c.reload().State != TStateCancelled {
+		t.Fatal(out, c.tr.State)
+	}
+	c.undo()
+	c.same("played on in between", was)
+	if c.tr.State != TStateRunning {
+		t.Fatal(c.tr.State)
+	}
+}
+
+// An undone start and a new one: the matches of each count for its own bracket, and its end is its own.
+func TestTwoStartsPostgres(t *testing.T) {
+	c := cup198(t, FormatRoundRobin)
+	start := lastAction(t, c.s)
+	c.changed(c.report(c.state().Ms[0], StateFinal, sc(1, 0, 0), time.Hour), false)
+	first := results198(c.state())
+	c.at8(start)
+	back := lastAction(t, c.s)
+	c.press(fmt.Sprintf("x17:ts:%d:signup:9", c.tr.ID))
+	second := c.report(c.state().Ms[0], StateFinal, sc(1, 0, 0), time.Minute)
+	c.changed(second, false)
+	if x := c.state().Ms[0]; x.AWins != 1 || x.State != TMPlayable {
+		t.Fatalf("%+v", x)
+	}
+	if out := c.at8(back); !strings.Contains(out, "Undone.") {
+		t.Fatal(out)
+	}
+	if got := c.reload(); got.State != TStateRunning || results198(c.state()) != first {
+		t.Fatal(results198(c.state()), "\nwant\n", first)
+	}
+	all, _ := c.s.SetSessions(context.Background(), c.tr.ID, 0)
+	if len(all) != 1 || all[0].ID == second.ID {
+		t.Fatal(len(all), "matches")
+	}
+	// Played to its end, the start undone, played again: a new end, told as one.
+	c = cup198(t, FormatRoundRobin)
+	start = lastAction(t, c.s)
+	played8(c)
+	ended := c.tr.FinishedAt
+	role := c.b.guildSettings(testOff).ChampionHolder
+	if out := c.at8(start); role == "" || !strings.Contains(out, "Undone.") {
+		t.Fatal(role, out)
+	}
+	if h := c.b.guildSettings(testOff).ChampionHolder; h != "" {
+		t.Fatal("the role stayed with ", h)
+	}
+	back = lastAction(t, c.s)
+	c.rd.take()
+	c.press(fmt.Sprintf("x17:ts:%d:signup:9", c.tr.ID))
+	wins := ""
+	for n := 0; n < 9 && c.reload().State == TStateRunning; n++ {
+		for _, m := range c.state().Ms {
+			if m.State == TMPlayable {
+				wins += c.changed(c.report(m, StateFinal, sc(2, 0, 0), time.Minute), false)
+				break
+			}
+		}
+	}
+	if !strings.Contains(wins, "wins **Winter Cup**") || strings.Contains(wins, "Correction") || !c.tr.FinishedAt.After(ended) {
+		t.Fatal(wins, c.tr.FinishedAt)
+	}
+	// The first end back: its champion has the role, its end is the old one.
+	if out := c.at8(back); !strings.Contains(out, "Undone.") || c.reload().State != TStateFinished || !c.tr.FinishedAt.Equal(ended) || c.b.guildSettings(testOff).ChampionHolder != c.tr.Champion {
+		t.Fatal(out, c.tr.State, c.tr.FinishedAt)
+	}
+}
+
+// An undo that can't do anything says why, and works once it can.
+func TestUndoWithoutEffectPostgres(t *testing.T) {
+	ctx := context.Background()
+	b, rd, _, s := b17cBot(t)
+	mod := member("9", testModRole)
+	b.onInteraction(b.s, tCreate(b, testOff, mod, tConf("Cup", FormatSwiss, 3)))
+	tr, _ := s.ActiveTournament(ctx, testOff)
+	c := &cup100{t: t, b: b, rd: rd, s: s, tr: tr, id: 9500}
+	for _, id := range []string{"1001", "1002", "1003", "1004"} {
+		_, _ = s.AddPlayer(ctx, tr.ID, id, 1000)
+	}
+	c.edit8(func(conf *TConfSnap) { conf.Format = FormatDoubleElim })
+	format := lastAction(t, s)
+	c.edit8(func(conf *TConfSnap) { conf.Rules.MaxPlayers, conf.BestOf = 8, 5 })
+	both := lastAction(t, s)
+	c.press(fmt.Sprintf("x17:ts:%d:signup:9", tr.ID))
+	start := lastAction(t, s)
+	if out := c.at8(format); strings.Contains(out, "Undo this?") || strings.Contains(out, "Undone.") || strings.Count(out, "Undo its start first.") != 2 {
+		t.Fatal(out)
+	}
+	if out := c.at8(both); !strings.Contains(out, "What only counts before the start stays as it is.") || !strings.Contains(out, "Undone.") || c.reload().BestOf != 3 || c.tr.Rules.MaxPlayers != 8 {
+		t.Fatal(out)
+	}
+	c.at8(start)
+	if out := c.at8(format); !strings.Contains(out, "Undone.") || c.reload().Format != FormatSwiss {
+		t.Fatal(out)
+	}
+	c.edit8(func(conf *TConfSnap) { conf.Name = "Other" })
+	name := lastAction(t, s)
+	c.edit8(func(conf *TConfSnap) { conf.Name = "Cup" })
+	if out := c.at8(name); !strings.Contains(out, "has those settings already") || strings.Contains(out, "Undone.") {
+		t.Fatal(out)
+	}
+}

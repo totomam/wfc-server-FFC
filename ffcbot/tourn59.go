@@ -2054,7 +2054,7 @@ func UndoTournamentLine(a ModAction) string {
 		return "The seeds go back to how they were."
 	case ActTState:
 		if f := a.Before.TFull; f != nil {
-			return fmt.Sprintf("**%s** goes back to: %s, with %s.", escapeName(f.T.Name), stateWord(f.T.State), plural(len(f.Players), "player", "players"))
+			return fmt.Sprintf("**%s** goes back to: %s.", escapeName(f.T.Name), stateWord(f.T.State))
 		}
 	case ActTMoreTime:
 		if s := a.Before.TSet; s != nil {

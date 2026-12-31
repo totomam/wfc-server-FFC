@@ -139,6 +139,11 @@ func (s *Store) Meta(ctx context.Context, key string) (string, error) {
 	return v, err
 }
 
+func (s *Store) DeleteMeta(ctx context.Context, key string) error {
+	_, err := s.pool.Exec(ctx, `DELETE FROM meta WHERE key = $1`, key)
+	return err
+}
+
 func (s *Store) SetMeta(ctx context.Context, key, value string) error {
 	_, err := s.pool.Exec(ctx, `INSERT INTO meta (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, key, value)
 	return err
