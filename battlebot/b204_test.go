@@ -102,9 +102,9 @@ func TestWeakerTeamsByLevel(t *testing.T) {
 	memorySetup(t, 30, false)
 	path := filepath.Join(t.TempDir(), "tiers.json")
 	k := `"kaseki":[904,904,904,904,904]`
-	if err := os.WriteFile(path, []byte(`{"limit_D":[{"rows":[3,4,13,14,19],`+k+`}],"limit_B":[{"rows":[2,6,10,33,45],`+k+`}],
+	if err := os.WriteFile(path, []byte(`{"limit_D":[{"rows":[3,4,11,14,19],`+k+`}],"limit_B":[{"rows":[2,6,10,33,45],`+k+`}],
 		"ladder_D":[{"rows":[20,21,24,26,31],`+k+`,"levels":[1,9]},{"rows":[34,35,51,54,70],`+k+`,"levels":[10,16]},
-			{"rows":[1,4,13,14,19],`+k+`,"levels":[1,16]},{"rows":[3,4,13,14,20],`+k+`,"levels":[9]},{"rows":[3,4,13,14,20],`+k+`}]}`), 0o644); err != nil {
+			{"rows":[1,4,11,14,19],`+k+`,"levels":[1,16]},{"rows":[3,4,11,14,20],`+k+`,"levels":[9]},{"rows":[3,4,11,14,20],`+k+`}]}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	c := ffcmatch.GetConfig()
@@ -117,7 +117,7 @@ func TestWeakerTeamsByLevel(t *testing.T) {
 		t.Fatal("weaker D teams", n) // the one with an A tier vivosaur and those without levels are left out
 	}
 	rng := rand.New(rand.NewSource(1))
-	five := [5]int{3, 4, 13, 40, 42}
+	five := [5]int{3, 4, 11, 40, 42}
 	first := func(host uint32, anyone bool) string {
 		t.Helper()
 		tm, extras, err := PickTeamFor(host, rng, anyone)
@@ -186,7 +186,7 @@ func TestSameTierTeamIsMet(t *testing.T) {
 	memorySetup(t, 30, false)
 	path := filepath.Join(t.TempDir(), "tiers.json")
 	k := `"kaseki":[904,904,904,904,904]}`
-	if err := os.WriteFile(path, []byte(`{"limit_D":[{"rows":[3,4,13,14,19],`+k+`,{"rows":[20,21,24,26,31],`+k+`,{"rows":[34,35,51,54,70],`+k+`]}`), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(`{"limit_D":[{"rows":[3,4,11,14,19],`+k+`,{"rows":[20,21,24,26,31],`+k+`,{"rows":[34,35,51,54,70],`+k+`]}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	c := ffcmatch.GetConfig()
@@ -195,7 +195,7 @@ func TestSameTierTeamIsMet(t *testing.T) {
 	ResetMemoryForTest()
 	t.Cleanup(ResetMemoryForTest)
 	rng := rand.New(rand.NewSource(1))
-	five := [5]int{3, 4, 13, 40, 42}
+	five := [5]int{3, 4, 11, 40, 42}
 	for host := uint32(1900000300); host < 1900000360; host++ {
 		got, _, ok := SameTier(host, five, Team{}, rng)
 		if !ok {
