@@ -131,6 +131,8 @@ type botSession struct {
 	// AI (batch 84)
 	ai                       *aiDriver
 	team                     battlebot.Team
+	extras                   [2]battlebot.Extra
+	tier                     string // batch 204: the tier the host plays, with a level for each tier
 	level                    string
 	teamWanted, bundleWanted bool // the host is waiting for the bot's lobby team / setup, the AI is still building it
 	aiDown                   bool // an AI failure has been acted on
@@ -186,7 +188,7 @@ func (r *Relay) ExpectBot(cookie uint32, hostPid uint32, hostIP net.IP, reg xpla
 	p := &pair{pidA: hostPid, pidB: botPid, regA: reg, regB: xplay.US, created: time.Now(), cookie: cookie, hasCookie: true,
 		ipA: append(net.IP(nil), hostIP...)}
 	b := &botSession{r: r, p: p, m: m, rng: rng, started: time.Now(), maxBattles: c.BattleBotBattlesPerSession(),
-		team: team, level: battlebot.LevelFor(hostPid), person: person}
+		team: team, extras: extras, level: battlebot.LevelFor(hostPid), person: person}
 	if person != nil {
 		b.level, b.maxBattles = personLevel, personBattles
 	}
@@ -341,7 +343,10 @@ func (b *botSession) game(out *[]outPacket, id uint32, body []byte, now time.Tim
 			if b.person != nil {
 				b.askThree(body)
 			} else if opp, ok := battlebot.LobbyRows(body); ok {
-				b.sameTier(opp) // batch 190
+				named := b.tierLevel(opp)      // batch 204
+				if !b.sameTier(opp) && named { // batch 190
+					b.ai.newTeam(b.team, b.extras) // the same team again: the lobby message has the name in it
+				}
 				if !b.m.Anyone {
 					b.ai.pick(b.p.pidA, opp)
 				}
@@ -510,11 +515,11 @@ func (b *botSession) startBattle(out *[]outPacket, setup []byte) {
 		b.ai.reset()
 	}
 	if b.person == nil {
-		if b.battles > 1 { // batch 203: the team is built, so this battle's level is known
-			b.level = b.ai.levelNow()
-			if rc := b.p.rec; rc != nil && len(rc.botLevels) < 64 {
-				rc.botLevels = append(rc.botLevels, b.level)
-			}
+		b.level = b.ai.levelNow() // batch 203: the team is built, so this battle's level is known
+		if rc := b.p.rec; rc != nil && b.battles == 1 && len(rc.botLevels) == 1 {
+			rc.botLevel, rc.botLevels[0] = b.level, b.level // batch 204: the host's tier may have changed it
+		} else if rc != nil && len(rc.botLevels) < 64 {
+			rc.botLevels = append(rc.botLevels, b.level)
 		}
 		attack := b.level != battlebot.SeerLevel && battlebot.LadderOf(b.level) == 0 && rand.Intn(100) < ffcmatch.GetConfig().BattleBotAttackRules
 		b.ai.attackRules.Store(attack)
@@ -524,7 +529,7 @@ func (b *botSession) startBattle(out *[]outPacket, setup []byte) {
 		}
 	}
 	b.ai.msg(0, setup)
-	logging.Info("RELAY", b.label(), aurora.Cyan(b.p.pidB), "battle", aurora.Cyan(b.battles), "with host", aurora.Cyan(b.p.pidA))
+	logging.Info("RELAY", b.label(), aurora.Cyan(b.p.pidB), "battle", aurora.Cyan(b.battles), "with host", aurora.Cyan(b.p.pidA), "level", b.level, "tier", b.tier)
 }
 
 // sendWanted sends the lobby team and the battle setup the host is waiting for, once the AI has built them.
@@ -684,16 +689,16 @@ func (b *botSession) endBattle(out *[]outPacket, body []byte) {
 // moveLevel (batch 203): the player's level follows the battle. A draw and a battle the bot ended for a fault move nothing. left: the
 // player's console left or went silent in the middle of it, which is a loss, as in Ranked matches (else quitting would be a way up).
 func (b *botSession) moveLevel(body []byte, left bool) {
-	host, level := b.p.pidA, battlebot.LadderOf(b.level)
+	host, tier, level := b.p.pidA, b.tier, battlebot.LadderOf(b.level)
 	if level == 0 || b.person != nil {
 		return
 	}
 	if won, known := b.hostWon(body); known {
-		battlebot.LadderResult(host, level, won)
+		battlebot.LadderResult(host, tier, level, won)
 	} else if !b.gaveUp && !b.simOver {
 		b.ai.whoWon(func(winner int) {
 			if winner >= 0 || left {
-				battlebot.LadderResult(host, level, winner == 0)
+				battlebot.LadderResult(host, tier, level, winner == 0)
 			}
 		})
 	}
@@ -784,9 +789,9 @@ func (b *botSession) nextTeam() {
 		logging.Warn("RELAY", b.label(), aurora.Cyan(b.p.pidB), "keeps its team:", err.Error())
 		return
 	}
-	b.team = team
+	b.team, b.extras = team, extras
 	if b.person == nil { // batch 203: the level may have moved, and the name with it
-		b.ai.become(b.p.pidA, b.p.pidB)
+		b.ai.become(b.p.pidA, b.p.pidB, b.tier)
 	}
 	b.ai.newTeam(team, extras)
 	if rc := b.p.rec; rc != nil {
@@ -796,14 +801,25 @@ func (b *botSession) nextTeam() {
 	logging.Info("RELAY", b.label(), aurora.Cyan(b.p.pidB), "brings team", team.ID, "for the rematch")
 }
 
+// tierLevel (batch 204) gives the bot the level and the name for the tier of five, which the host has just shown, where a player has a level
+// for each tier. true: the lobby team has to be built after it.
+func (b *botSession) tierLevel(five [5]int) bool {
+	if !battlebot.TierLadder(b.p.pidA) || battlebot.LadderOf(b.level) == 0 {
+		return false
+	}
+	b.tier = battlebot.TierOf(five[:]...)
+	b.ai.become(b.p.pidA, b.p.pidB, b.tier)
+	return true
+}
+
 // sameTier brings a team of the tier of five, which the host has just shown, if the one that is ready is of another.
-func (b *botSession) sameTier(five [5]int) {
+func (b *botSession) sameTier(five [5]int) bool {
 	team, extras, ok := battlebot.SameTier(b.p.pidA, five, b.team, b.rng)
 	if !ok {
-		return
+		return false
 	}
 	logging.Info("RELAY", b.label(), aurora.Cyan(b.p.pidB), "brings team", team.ID, "instead of", b.team.ID+": the host's tier")
-	b.team = team
+	b.team, b.extras = team, extras
 	b.ai.newTeam(team, extras)
 	if rc := b.p.rec; rc != nil {
 		if n := len(rc.botTeams); n > 0 {
@@ -814,6 +830,7 @@ func (b *botSession) sameTier(five [5]int) {
 		}
 		rc.botRows, rc.botLobby, rc.botRoster = append([]int(nil), team.Rows[:]...), append([]int(nil), team.Lobby[:]...), team.Roster
 	}
+	return true
 }
 
 // closeLater ends the session with a GT2 Close after botCloseDelay.

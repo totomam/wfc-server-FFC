@@ -62,7 +62,8 @@ func TestBattleBotRealAI(t *testing.T) {
 	}
 	ladder, _ := strconv.Atoi(os.Getenv("FFC_BOT_TEST_LADDER")) // batch 203: start at this level (ffc_replay 1.23)
 	setBotTimingForTest(t)
-	ffcmatch.SetConfigForTest(ffcmatch.Config{BattleBot: true, BattleBotLadder: ladder > 0, BattleBotLadderStart: ladder, BattleBotRememberDays: 30, BattleBotProfiles: []uint32{testBot}, BattleBotBattles: 2,
+	ffcmatch.SetConfigForTest(ffcmatch.Config{BattleBot: true, BattleBotLadder: ladder > 0, BattleBotLadderStart: ladder, BattleBotLadderTiers: os.Getenv("FFC_BOT_TEST_TIERS") != "", BattleBotTierTeams: os.Getenv("FFC_BOT_TEST_TIERS"), // batch 204: a team file
+		BattleBotRememberDays: 30, BattleBotProfiles: []uint32{testBot}, BattleBotBattles: 2,
 		BattleBotAISocket: os.Getenv("FFC_BOT_TEST_SOCKET"), // batch 159: through the AI's own service
 		BattleBotTeams:    []string{pool}, BattleBotDecisionMs: 8000,
 		BattleBotSim: sim, BattleBotPack: pack, BattleBotSeerHosts: seerHosts})

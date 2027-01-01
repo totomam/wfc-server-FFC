@@ -28,9 +28,10 @@ const (
 )
 
 // topTier are the species of the S+, S and A tiers (row numbers).
-var topTier = idSet(1, 8, 16, 22, 23, 25, 36, 47, 48, 56, 57, 58, 60, 63, 64, 65, 66, 72, 73, 77, 79, 90, 92, 93, 94, 98, 99, 101, 102, 104,
-	111, 113, 115, 116, 117, 119, 120, 121, 123, 128, 129, 132, 133, 135, 136, 137, 141, 142, 143, 145, 150, 152, 153, 154,
-	155, 156, 157, 158, 160, 161, 162, 163, 164, 165, 166, 167, 172, 173, 174, 175, 176, 177, 178, 179, 180, 190, 201, 210)
+var topTier = idSet(1, 8, 16, 22, 23, 25, 47, 48, 56, 57, 58, 60, 63, 64, 65, 66, 72, 73, 77, 79, 90, 92, 93, 94, 98, 99, 101,
+	102, 104, 111, 113, 114, 115, 116, 117, 119, 120, 121, 123, 128, 129, 132, 133, 135, 136, 137, 140, 141, 142, 143, 145, 150,
+	152, 153, 154, 155, 156, 157, 158, 160, 161, 162, 163, 164, 165, 166, 167, 172, 173, 174, 175, 176, 177, 178, 179, 180, 190,
+	196, 201, 210)
 
 // memory is what the bot knows about one player.
 type memory struct {
@@ -41,7 +42,10 @@ type memory struct {
 	Met    []string `json:"met,omitempty"`     // Team.ID of the rosters brought since all good ones were used
 	Level  int      `json:"level,omitempty"`   // batch 203: the bot's level against this player (ladder.go), 0 = none yet
 	Row    int      `json:"row,omitempty"`     // batch 203: battles won (above 0) or lost (below) in a row since the level last moved
-	best   []Team   // the rosters that do best against Five; not saved
+	// batch 204: the level in each tier (battle_bot_ladder_tiers). A tier without one starts at Level.
+	Tiers map[string]tierLevel `json:"tiers,omitempty"`
+	best  []Team               // the rosters that do best against Five; not saved
+	level int                  // batch 204: the level best is for; not saved
 }
 
 var (
@@ -169,14 +173,15 @@ func Remember(host uint32, five [5]int) {
 		return
 	}
 	tier := TierOf(five[:]...)
-	best := rostersAgainst(five, tier)
+	level := levelOr0(host, tier)
+	best := rostersAgainst(host, five, tier)
 	memMu.Lock()
 	readMemories()
 	m := memoryOf(host)
 	if n := len(m.Met); n > 1 && !sameFive(m.Five, five) {
 		m.Met = slices.Clone(m.Met[n-1:]) // other rosters now, but not the last one twice in a row
 	}
-	m.Five, m.Tier, m.At, m.best = five, tier, Now().Unix(), best
+	m.Five, m.Tier, m.At, m.best, m.level = five, tier, Now().Unix(), best, level
 	m.FiveAt = m.At
 	forgetOld()
 	memMu.Unlock()
@@ -194,6 +199,21 @@ func memoryOf(host uint32) *memory {
 		memories[host] = m
 	}
 	return m
+}
+
+// met keeps that host meets the team id, chosen outside rememberedTeam, so that the rematch brings another one (batch 204). Saved with the rest.
+func met(host uint32, id string) {
+	if ffcmatch.GetConfig().BattleBotRememberDays <= 0 {
+		return
+	}
+	memMu.Lock()
+	defer memMu.Unlock()
+	readMemories()
+	m := memoryOf(host)
+	if m.At == 0 {
+		m.At = Now().Unix()
+	}
+	m.Met = append(slices.DeleteFunc(m.Met, func(o string) bool { return o == id }), id)
 }
 
 // Saw keeps the tier of the vivosaurs host fielded in Battle with Anyone, for the bot's next team against them. Only the tier is kept.
@@ -284,11 +304,12 @@ func rememberedTeam(host uint32, rng *rand.Rand) (t Team, ok bool) {
 		memMu.Unlock()
 		return t, false
 	}
-	five, tier, best := m.Five, m.tier(), m.best
+	five, tier, best, bestLevel := m.Five, m.tier(), m.best, m.level
 	rest := resting(host)
 	memMu.Unlock()
-	if best == nil { // after a restart
-		best = rostersAgainst(five, tier)
+	level := levelOr0(host, tier)
+	if best == nil || bestLevel != level { // after a restart, or the level moved
+		best = rostersAgainst(host, five, tier)
 	}
 	if len(best) == 0 {
 		return t, false
@@ -299,7 +320,7 @@ func rememberedTeam(host uint32, rng *rand.Rand) (t Team, ok bool) {
 		return t, false
 	}
 	if sameFive(m.Five, five) && m.tier() == tier {
-		m.best = best
+		m.best, m.level = best, level
 	}
 	best = rested(best, rest) // batch 194
 	var left []Team
@@ -328,7 +349,7 @@ func rememberedTeam(host uint32, rng *rand.Rand) (t Team, ok bool) {
 // rostersAgainst are the rosters of five whose best three have the highest worst case against five, best first: of the teams of
 // tier (batch 184), else of the pool, or of the stronger sets when five has several top tier vivosaurs. nil = no model, no pool or an
 // unreadable preview.
-func rostersAgainst(five [5]int, tier string) []Team {
+func rostersAgainst(host uint32, five [5]int, tier string) []Team {
 	m, err := LoadTrioModel(ffcmatch.GetConfig().BattleBotCounterPickPath())
 	if err != nil || len(trios(five)) == 0 {
 		return nil
@@ -343,7 +364,7 @@ func rostersAgainst(five [5]int, tier string) []Team {
 			top++
 		}
 	}
-	if s := teamsOfTier(tier); len(s) > 0 {
+	if s := teamsFor(host, tier); len(s) > 0 {
 		teams = s
 	} else if top >= strongTier {
 		if s := strongPool(); len(s) > 0 {

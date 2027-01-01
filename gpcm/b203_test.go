@@ -12,7 +12,7 @@ import (
 func TestBotNameFollowsTheLadder(t *testing.T) {
 	botOn(t, true)
 	c := ffcmatch.GetConfig()
-	c.BattleBotLadder, c.BattleBotRememberDays, c.BattleBotLadderStart = true, 30, 4
+	c.BattleBotLadder, c.BattleBotLadderRow, c.BattleBotRememberDays, c.BattleBotLadderStart = true, 2, 30, 4
 	ffcmatch.SetConfigForTest(c)
 	g := botPlayer(t, 800861, 600000861)
 	addBot(g)
@@ -20,8 +20,8 @@ func TestBotNameFollowsTheLadder(t *testing.T) {
 		t.Fatalf("at the start: %q", g.WriteBuffer)
 	}
 	takeSent(800861)
-	battlebot.LadderResult(600000861, 4, true)
-	battlebot.LadderResult(600000861, 4, true)
+	battlebot.LadderResult(600000861, "", 4, true)
+	battlebot.LadderResult(600000861, "", 4, true)
 	botNameChanged(600000861)
 	if sent := strings.Join(takeSent(800861), ""); !strings.Contains(sent, "NAME=Bot Lv5|") {
 		t.Fatalf("after two wins: %q", sent)
