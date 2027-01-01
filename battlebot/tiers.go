@@ -93,6 +93,36 @@ func teamsOfTier(tier string) []Team {
 	return tierTeams[tier]
 }
 
+// weakList is the list of weaker teams of tier for the levels below the ladder's top (batch 204): "ladder_F" to "ladder_S+", each team with the
+// "levels" [from, to] it is for. A file may have none.
+func weakList(tier string) string { return "ladder_" + tier }
+
+// teamsFor are the teams of tier for host: at a level of the ladder that has weaker ones those, else the tier's own.
+func teamsFor(host uint32, tier string) []Team {
+	level := levelOr0(host, tier)
+	if level == 0 {
+		return teamsOfTier(tier)
+	}
+	var out []Team
+	for _, t := range teamsOfTier(weakList(tier)) {
+		if t.Levels[0] <= level && level <= t.Levels[1] {
+			out = append(out, t)
+		}
+	}
+	if len(out) == 0 {
+		return teamsOfTier(tier)
+	}
+	return out
+}
+
+// levelOr0 is host's level in tier, 0 for a player who is not on the ladder.
+func levelOr0(host uint32, tier string) int {
+	if !OnLadder(host) {
+		return 0
+	}
+	return LadderLevel(host, tier)
+}
+
 func readTierTeams(path string) map[string][]Team {
 	data, err := os.ReadFile(path)
 	var lists map[string]json.RawMessage
@@ -107,7 +137,7 @@ func readTierTeams(path string) map[string][]Team {
 	if err != nil {
 		m = nil // the first three of each team then
 	}
-	out, n := map[string][]Team{}, 0
+	out, n, weaker := map[string][]Team{}, 0, 0
 	for _, tr := range tierRows {
 		var sets []struct{ Rows, Kaseki []int }
 		if json.Unmarshal(lists["limit_"+tr.tier], &sets) != nil {
@@ -130,10 +160,28 @@ func readTierTeams(path string) map[string][]Team {
 				n++
 			}
 		}
+		var weak []struct{ Rows, Kaseki, Levels []int }
+		if raw := lists[weakList(tr.tier)]; raw == nil || json.Unmarshal(raw, &weak) != nil {
+			continue
+		}
+		for i, s := range weak {
+			if len(s.Rows) != 5 || TierOf(s.Rows...) != tr.tier || len(s.Levels) != 2 || s.Levels[0] < 1 || s.Levels[1] < s.Levels[0] {
+				logging.Warn("BATTLEBOT", "Tier teams:", weakList(tr.tier), "entry", i+1, "is not a team of five of that tier with its levels; skipped")
+				continue
+			}
+			if t, ok := strongTeam(s.Rows, s.Kaseki, bestThree(m, [5]int(s.Rows), fives[:min(len(fives), weakFives)])); ok {
+				t.ID, t.Levels = weakList(tr.tier)+"/"+strconv.Itoa(i+1), [2]int(s.Levels)
+				out[weakList(tr.tier)] = append(out[weakList(tr.tier)], t)
+				weaker++
+			}
+		}
 	}
-	logging.Notice("BATTLEBOT", "Tier teams:", n)
+	logging.Notice("BATTLEBOT", "Tier teams:", n, "and for the lower levels", weaker)
 	return out
 }
+
+// weakFives: against so many teams of the tier a weaker team's first three are chosen.
+const weakFives = 10
 
 // bestThree are the three of five, in its order, that do best on average against every three of fives: what the bot fields where it has
 // no preview to go by (Battle with Anyone). Without a model: the first three. rest: see restThree.
@@ -180,7 +228,7 @@ func tierTeam(host uint32, rng *rand.Rand, anyone bool) (Team, bool) {
 	if tier == "" && anyone {
 		tier = anyoneTier
 	}
-	teams := teamsOfTier(tier)
+	teams := teamsFor(host, tier)
 	if len(teams) == 0 {
 		return Team{}, false
 	}
@@ -188,20 +236,28 @@ func tierTeam(host uint32, rng *rand.Rand, anyone bool) (Team, bool) {
 }
 
 // SameTier is a team of the tier of five, the vivosaurs host has just shown, to bring instead of ready. ok = false: ready is of that
-// tier, or the file has no such team, or battle_bot_tier_teams is off.
+// tier and for host's level, or the file has no such team, or battle_bot_tier_teams is off.
 func SameTier(host uint32, five [5]int, ready Team, rng *rand.Rand) (t Team, extras [2]Extra, ok bool) {
 	if Seer(host) {
 		return t, extras, false // batch 200: always its own team
 	}
 	tier := TierOf(five[:]...)
-	if tier == "" || tier == TierOf(ready.Lobby[:]...) {
+	if tier == "" {
 		return t, extras, false
 	}
-	teams := teamsOfTier(tier)
+	teams := teamsFor(host, tier)
 	if len(teams) == 0 {
 		return t, extras, false
 	}
+	if tier == TierOf(ready.Lobby[:]...) {
+		// batch 204: of that tier, but for another level? The level in this tier was not known when it was chosen.
+		byLevel := levelOr0(host, tier) != 0 && len(teamsOfTier(weakList(tier))) > 0
+		if !byLevel || slices.ContainsFunc(teams, func(o Team) bool { return o.ID == ready.ID }) {
+			return t, extras, false
+		}
+	}
 	t = nextFor(host, teams, rng)
+	met(host, t.ID)
 	extras = [2]Extra{t.Bench[0], t.Bench[1]}
 	t.Lobby = [5]int{t.Rows[0], t.Rows[1], t.Rows[2], extras[0].Row, extras[1].Row}
 	return t, extras, true

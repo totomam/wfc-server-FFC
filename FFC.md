@@ -320,6 +320,9 @@ relay), `relay/bot.go` + `relay/bot_ai.go` (the bot itself, side 1). Everything 
   five before the bot has to, so the bot takes the level, the name and a team of that tier then: "S+ Lv12", "S+12" in the Japanese game. In
   the friend list it has its usual name (`battle_bot_name`): the tier is not known there yet. A tier without a level starts at the one
   the player had before this was on, else at `battle_bot_ladder_start`. Switched off, the one level for all tiers is as it was.
+- Weaker teams for the lower levels (batch 204): the file of `battle_bot_tier_teams` may have lists `ladder_F` to `ladder_S+`, each team with
+  `"levels": [from, to]`. A player on the ladder meets those whose levels hold theirs; above them (17 to 20 in ffc-assets
+  `replay/bot_sets5_tiers.json`), and with a file without such lists, the tier's `limit_` teams as before.
 - Attack rules (batch 155, a trial): in `battle_bot_attack_rules_pct` percent of its battles (0 = none, the default; read live
   at the start of a battle) a status move without damage (poison moves excepted) gives way to a damaging attack while two or more
   opponents are left, and when the AI ends a turn in which the bot has not attacked, the normal level's attack is played instead,
