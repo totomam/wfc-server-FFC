@@ -1,6 +1,7 @@
 package relay
 
 import (
+	"bytes"
 	"net"
 	"os"
 	"path/filepath"
@@ -38,6 +39,7 @@ func TestB190SameTierInTheSameBattle(t *testing.T) {
 				botConfigForTest(t, 3)
 				conf := ffcmatch.GetConfig()
 				conf.BattleBotAnyone, conf.BattleBotRememberDays, conf.BattleBotTierTeams = true, 30, path
+				conf.BattleBotLadder, conf.BattleBotLadderTiers = true, true
 				ffcmatch.SetConfigForTest(conf)
 				battlebot.ResetMemoryForTest()
 				defer battlebot.ResetMemoryForTest()
@@ -63,6 +65,7 @@ func TestB190SameTierInTheSameBattle(t *testing.T) {
 				}
 				ds := &simDS{simConsole: dialConsole(t, r.LocalAddr(), host, 7)}
 				defer ds.conn.Close()
+				ds.named = func(string) bool { return true }
 				ds.handshake()
 				ds.dwcHandshake()
 				ds.sendApp(dsf("ready"))
@@ -70,6 +73,9 @@ func TestB190SameTierInTheSameBattle(t *testing.T) {
 				ds.sendApp(shows(c.five))
 				shown := func() (rows []int) {
 					f := ds.expect(idTeam)
+					if name := string(bytes.ReplaceAll(f[0].body[8:0x1a], []byte{0}, nil)); name != c.tier+" Lv10" { // batch 204
+						t.Errorf("name %q in tier %s", name, c.tier)
+					}
 					for i := 0; i < 5; i++ {
 						rows = append(rows, int(f[0].body[0xf8+0x60*i+0x58]))
 						if list := int(f[0].body[0xd6+4*i]); list != 0 && battlebot.TierOf(list) == "" {

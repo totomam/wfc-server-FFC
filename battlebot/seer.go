@@ -36,24 +36,34 @@ func SeerTeam() (Team, [2]Extra) {
 	return t, extras
 }
 
-// LevelFor is the AI level against host.
-func LevelFor(host uint32) string {
+// LevelFor is the AI level against host, before the host has shown a team.
+func LevelFor(host uint32) string { return LevelIn(host, "") }
+
+// LevelIn is the AI level against host in tier (batch 204).
+func LevelIn(host uint32, tier string) string {
 	if Seer(host) {
 		return SeerLevel
 	}
 	if OnLadder(host) {
-		return "l" + strconv.Itoa(LadderLevel(host)) // batch 203
+		return "l" + strconv.Itoa(LadderLevel(host, tier)) // batch 203
 	}
 	return Level()
 }
 
-// SeatNameFor is the bot's name in a battle with host.
-func SeatNameFor(host, bot uint32, jp bool) string {
+// SeatNameFor is the bot's name for host before the host has shown a team: in the friend list too.
+func SeatNameFor(host, bot uint32, jp bool) string { return SeatNameIn(host, bot, "", jp) }
+
+// SeatNameIn is the bot's name in a battle with host in tier. With a level for each tier and no tier yet it has its usual name.
+func SeatNameIn(host, bot uint32, tier string, jp bool) string {
 	switch {
 	case !Listed(bot):
 		return SeatName(bot, jp)
+	case TierLadder(host) && tier == "":
+		return SeatName(bot, jp)
+	case TierLadder(host):
+		return tierLadderName(tier, LadderLevel(host, tier), jp)
 	case OnLadder(host):
-		return ladderName(LadderLevel(host), jp)
+		return ladderName(LadderLevel(host, ""), jp)
 	case !Seer(host):
 		return SeatName(bot, jp)
 	case jp:

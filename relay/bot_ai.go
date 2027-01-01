@@ -59,6 +59,7 @@ type aiOp struct {
 	extras [2]battlebot.Extra
 	// aiLevel
 	bot  uint32           // the seat; host as for aiPick
+	tier string           // the host's tier, "" = not known
 	told func(winner int) // aiEnd
 	then func()           // aiClose
 	trio *[3]int          // aiPick: the person's own three (positions in the five) instead of a counter-pick
@@ -464,7 +465,7 @@ func (d *aiDriver) do(op aiOp) error {
 		op.told(winner)
 	case aiLevel:
 		d.mu.Lock()
-		d.level, d.name = battlebot.LevelFor(op.host), battlebot.SeatNameFor(op.host, op.bot, d.jp)
+		d.level, d.name = battlebot.LevelIn(op.host, op.tier), battlebot.SeatNameIn(op.host, op.bot, op.tier, d.jp)
 		d.mu.Unlock()
 	case aiTeam:
 		d.mu.Lock()
@@ -813,9 +814,11 @@ func (d *aiDriver) newTeam(team battlebot.Team, extras [2]battlebot.Extra) {
 // going on. Not called after a draw, or if the AI cannot say.
 func (d *aiDriver) whoWon(told func(winner int)) { d.queue(aiOp{kind: aiEnd, told: told}) }
 
-// become gives the bot the level and the name host now meets; newTeam follows. They are looked up in the queue, after the result of the last
+// become gives the bot the level and the name host now meets in tier; newTeam follows. They are looked up in the queue, after the result of the last
 // battle (whoWon), so that a rematch in the same connection never misses it.
-func (d *aiDriver) become(host, bot uint32) { d.queue(aiOp{kind: aiLevel, host: host, bot: bot}) }
+func (d *aiDriver) become(host, bot uint32, tier string) {
+	d.queue(aiOp{kind: aiLevel, host: host, bot: bot, tier: tier})
+}
 
 // levelNow is the level the bot plays at.
 func (d *aiDriver) levelNow() string {

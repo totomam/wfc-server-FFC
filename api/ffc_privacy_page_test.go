@@ -88,4 +88,10 @@ func TestPrivacyLadder(t *testing.T) {
 	if strings.Count(on, "the level (1 to 20) you have reached") != 1 || strings.Count(on, "Version 5") != 2 || strings.Count(on, "第 5 版") != 2 || !strings.Contains(on, "到達したレベル（1") || strings.Contains(on, "{{") {
 		t.Error("missing while on")
 	}
+	ffcmatch.SetConfigForTest(ffcmatch.Config{BattleBotLadder: true, BattleBotLadderTiers: true}) // batch 204
+	tiers := ffcPrivacyPage(365)
+	if strings.Count(tiers, "the level (1 to 20) you have reached against it in each tier") != 1 || strings.Count(tiers, "Version 6") != 2 || strings.Count(tiers, "第 6 版") != 2 ||
+		strings.Count(tiers, "Version 5") != 1 || !strings.Contains(tiers, "ランク帯ごとに到達したレベル（1") || strings.Contains(tiers, "{{") {
+		t.Error("the levels for each tier are missing")
+	}
 }

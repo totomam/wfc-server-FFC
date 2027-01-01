@@ -28,9 +28,10 @@ const (
 )
 
 // topTier are the species of the S+, S and A tiers (row numbers).
-var topTier = idSet(1, 8, 16, 22, 23, 25, 36, 47, 48, 56, 57, 58, 60, 63, 64, 65, 66, 72, 73, 77, 79, 90, 92, 93, 94, 98, 99, 101, 102, 104,
-	111, 113, 115, 116, 117, 119, 120, 121, 123, 128, 129, 132, 133, 135, 136, 137, 141, 142, 143, 145, 150, 152, 153, 154,
-	155, 156, 157, 158, 160, 161, 162, 163, 164, 165, 166, 167, 172, 173, 174, 175, 176, 177, 178, 179, 180, 190, 201, 210)
+var topTier = idSet(1, 8, 16, 22, 23, 25, 47, 48, 56, 57, 58, 60, 63, 64, 65, 66, 72, 73, 77, 79, 90, 92, 93, 94, 98, 99, 101,
+	102, 104, 111, 113, 114, 115, 116, 117, 119, 120, 121, 123, 128, 129, 132, 133, 135, 136, 137, 140, 141, 142, 143, 145, 150,
+	152, 153, 154, 155, 156, 157, 158, 160, 161, 162, 163, 164, 165, 166, 167, 172, 173, 174, 175, 176, 177, 178, 179, 180, 190,
+	196, 201, 210)
 
 // memory is what the bot knows about one player.
 type memory struct {
@@ -41,7 +42,9 @@ type memory struct {
 	Met    []string `json:"met,omitempty"`     // Team.ID of the rosters brought since all good ones were used
 	Level  int      `json:"level,omitempty"`   // batch 203: the bot's level against this player (ladder.go), 0 = none yet
 	Row    int      `json:"row,omitempty"`     // batch 203: battles won (above 0) or lost (below) in a row since the level last moved
-	best   []Team   // the rosters that do best against Five; not saved
+	// batch 204: the level in each tier (battle_bot_ladder_tiers). A tier without one starts at Level.
+	Tiers map[string]tierLevel `json:"tiers,omitempty"`
+	best  []Team               // the rosters that do best against Five; not saved
 }
 
 var (

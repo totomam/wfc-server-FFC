@@ -16,7 +16,7 @@ func TestBattleBotLadder(t *testing.T) {
 	setBotTimingForTest(t)
 	botConfigForTest(t, 5)
 	c := ffcmatch.GetConfig()
-	c.BattleBotLadder, c.BattleBotRememberDays = true, 30
+	c.BattleBotLadder, c.BattleBotLadderRow, c.BattleBotRememberDays = true, 2, 30
 	ffcmatch.SetConfigForTest(c)
 	const host = 600000201
 	r, m, ds := startBotMatch(t, host)
@@ -56,7 +56,7 @@ func TestBattleBotLadder(t *testing.T) {
 	}
 	ds.sendReliable(gt2.TypeClose, nil)
 	waitFor(t, func() bool { return m.Ended() && battlebot.Active() == 0 })
-	if n := battlebot.LadderLevel(host); n != 8 { // the fifth is the first of the next two
+	if n := battlebot.LadderLevel(host, ""); n != 8 { // the fifth is the first of the next two
 		t.Error("in the end level", n)
 	}
 }
@@ -93,15 +93,15 @@ func TestLadderAfterLeaving(t *testing.T) {
 		setBotTimingForTest(t)
 		botConfigForTest(t, 2, c.env...)
 		cfg := ffcmatch.GetConfig()
-		cfg.BattleBotLadder, cfg.BattleBotRememberDays = true, 30
+		cfg.BattleBotLadder, cfg.BattleBotLadderRow, cfg.BattleBotRememberDays = true, 2, 30
 		ffcmatch.SetConfigForTest(cfg)
 		host := uint32(600000210 + i)
-		battlebot.LadderResult(host, 10, true) // one of each does not move it; a second in a row does
+		battlebot.LadderResult(host, "", 10, true) // one of each does not move it; a second in a row does
 		if c.want == 9 {
-			battlebot.LadderResult(host, 10, false)
+			battlebot.LadderResult(host, "", 10, false)
 		}
 		shown := make(chan int, 1)
-		battlebot.SetLevelHook(func(h uint32) { shown <- battlebot.LadderLevel(h) })
+		battlebot.SetLevelHook(func(h uint32) { shown <- battlebot.LadderLevel(h, "") })
 		t.Cleanup(func() { battlebot.SetLevelHook(nil) })
 		r, m, ds := startBotMatch(t, host)
 		ds.named = func(string) bool { return true }
@@ -112,7 +112,7 @@ func TestLadderAfterLeaving(t *testing.T) {
 		ds.sendApp(dsf("menuOpen"))
 		ds.sendReliable(gt2.TypeClose, nil)
 		waitFor(t, func() bool { return m.Ended() && battlebot.Active() == 0 && battlebot.SimsRunning() == 0 })
-		if n := battlebot.LadderLevel(host); n != c.want {
+		if n := battlebot.LadderLevel(host, ""); n != c.want {
 			t.Errorf("%v: level %d, want %d", c.env, n, c.want)
 		}
 		select { // the friend list gets the name of the new level, not of the old one

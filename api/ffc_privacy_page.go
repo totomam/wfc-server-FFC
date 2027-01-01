@@ -320,6 +320,16 @@ func ffcPrivacyPage(days int) string {
 		ja["VERSION"] = "第 " + strconv.Itoa(n) + " 版 &middot; 最終更新：2026 年 12 月 31 日"
 		ja["VERSION_NEW"] += `
 <p class="mut">第 ` + strconv.Itoa(n) + ` 版、2026 年 12 月 31 日：対戦ボットが、ボットに対して到達したレベルも記憶することを追加しました。</p>`
+		if ffcmatch.GetConfig().BattleBotLadderTiers { // batch 204: one version more again
+			en["LADDER"] = " Also the level (1 to 20) you have reached against it in each tier, and whether you won or lost since it last changed."
+			ja["LADDER"] = "ボットに対してランク帯ごとに到達したレベル（1 ～ 20）と、レベルが最後に変わってからの勝ち負けも含みます。"
+			en["VERSION"] = "Version " + strconv.Itoa(n+1) + " &middot; Last updated January 1, 2027"
+			en["VERSION_NEW"] += `
+<p class="mut">Version ` + strconv.Itoa(n+1) + `, January 1, 2027: the battle bot remembers a level for each tier.</p>`
+			ja["VERSION"] = "第 " + strconv.Itoa(n+1) + " 版 &middot; 最終更新：2027 年 1 月 1 日"
+			ja["VERSION_NEW"] += `
+<p class="mut">第 ` + strconv.Itoa(n+1) + ` 版、2027 年 1 月 1 日：対戦ボットが、ランク帯ごとにレベルを記憶することを追加しました。</p>`
+		}
 	}
 	if days > 0 {
 		e, j := strconv.Itoa(days)+" days", strconv.Itoa(days)+" 日"

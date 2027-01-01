@@ -10,7 +10,7 @@ id	short name	long name	tier	form	row
 9	Shanshan	Shanshanosaurus	C	base	9
 10	Allo	Allosaurus	B	base	10
 11	Metria	Metriacanthosaurus	D	base	11
-12	Megalo	Megalosaurus	C	base	12
+12	Megalo	Megalosaurus	D	base	12
 13	Venator	Afrovenator	D	base	13
 14	S-Raptor	Sinraptor	D	base	14
 15	Giganto	Giganotosaurus	C	base	15
@@ -30,11 +30,11 @@ id	short name	long name	tier	form	row
 29	V-Raptor	Velociraptor	E	base	29
 30	Breme	Bradycneme	E	base	30
 31	Aopteryx	Archaeopteryx	D	base	31
-32	Coelo	Coelophysis	E	base	32
+32	Coelo	Coelophysis	C	base	32
 33	Dilopho	Dilophosaurus	B	base	33
 34	Spino	Spinosaurus	D	base	34
 35	Angato	Angaturama	D	base	35
-36	Sucho	Suchomimus	A	base	36
+36	Sucho	Suchomimus	B	base	36
 37	Onyx	Baryonyx	C	base	37
 38	Cerato	Ceratosaurus	C	base	38
 39	Carno	Carnotaurus	C	base	39
@@ -42,7 +42,7 @@ id	short name	long name	tier	form	row
 41	Cheirus	Deinocheirus	C	base	41
 42	O-Raptor	Oviraptor	F	base	42
 43	Zino	Therizinosaurus	F	base	43
-44	Brachio	Brachiosaurus	C	base	44
+44	Brachio	Brachiosaurus	B	base	44
 45	Salto	Saltasaurus	B	base	45
 46	Shuno	Shunosaurus	B	base	46
 47	Perso	Supersaurus	A	base	47
@@ -50,7 +50,7 @@ id	short name	long name	tier	form	row
 49	Apato	Apatosaurus	B	base	49
 50	Amargo	Amargasaurus	B	base	50
 51	Stego	Stegosaurus	D	base	51
-52	Yango	Huayangosaurus	D	base	52
+52	Yango	Huayangosaurus	C	base	52
 53	Jiango	Tuojiangosaurus	B	base	53
 54	Kentro	Kentrosaurus	D	base	54
 55	Lexo	Lexovisaurus	B	base	55
@@ -81,7 +81,7 @@ id	short name	long name	tier	form	row
 80	Ptera	Pteranodon	B	base	80
 81	Coatlus	Quetzalcoatlus	B	base	81
 82	Jara	Tapejara	C	base	82
-83	Dimorph	Dimorphodon	D	base	83
+83	Dimorph	Dimorphodon	C	base	83
 84	Guera	Anhanguera	C	base	84
 85	Krona	Kronosaurus	B	base	85
 86	Futabi	Futabasaurus	D	base	86
@@ -94,7 +94,7 @@ id	short name	long name	tier	form	row
 93	Hoplo	Hoplophoneus	S+	base	93
 94	Andrarch	Andrewsarchus	A	base	94
 95	Paki	Pakicetus	C	base	95
-96	Smilo	Smilodon	D	base	96
+96	Smilo	Smilodon	C	base	96
 97	Mammoth	Mammuthus	B	base	97
 98	Tryma	Diatryma	A	base	98
 99	Megath	Megatherium	A	base	99
@@ -108,7 +108,7 @@ id	short name	long name	tier	form	row
 107	Epidex	Epidexipteryx	C	base	107
 108	Lagia	Unenlagia	C	base	108
 135	Titanis	Titanis	B	base	109
-109	E-Raptor	Eoraptor	D*	base	110
+109	E-Raptor	Eoraptor	C	base	110
 112	Camara	Camarasaurus	A	base	111
 110	Toba	Toba Titanosaur	B	base	112
 115	Argento	Argentinosaurus	S	base	113
@@ -138,7 +138,7 @@ id	short name	long name	tier	form	row
 132	Parium	Paraceratherium	S+	base	137
 133	Ceros	Megaloceros Giganteus	B	base	138
 134	Synthos	Synthetoceras	B	base	139
-141	Coelanth	Coelacanth	B	base	140
+141	Coelanth	Coelacanth	A	base	140
 142	Dunkle	Dunkleosteus	A	base	141
 143	Parapu	Parapuzosia	S	base	142
 140	Tophis	Gigantophis	A	base	143
@@ -156,7 +156,7 @@ id	short name	long name	tier	form	row
 51	Barbaros	Barbarosaurus	A	super evolution of Stego	155
 52	Dydomio	Dydomiosaurus	S	super evolution of Yango	156
 137	Geneos	Genesaurus	A	super evolution of Edapho	157
-136	Lugmos	Lugmorius	S	super evolution of Dimetro	158
+136	Lugmos	Lugmorius	A	super evolution of Dimetro	158
 121	Blitzigon	Blitzigon	B	super evolution of Chasmo	159
 73	Heracles	Heracletius	S+	super evolution of Tricera	160
 123	Nycto Ace	Nyctoaserius	S	super evolution of Nycto	161
@@ -164,8 +164,8 @@ id	short name	long name	tier	form	row
 115	Shenliu	Shenliusaurus	A	super evolution of Argento	163
 44	Ryden	Rydentrodon	A	super evolution of Brachio	164
 50	Omias	Omiastrimus	A	super evolution of Amargo	165
-110	Equinas	Equinasaurus	A	super evolution of Toba	166
-57	Galgaron	Galgaronosus	A	super evolution of Ankylo	167
+110	Equinas	Equinasaurus	S	super evolution of Toba	166
+57	Galgaron	Galgaronosus	S	super evolution of Ankylo	167
 63	Hibigon	Hibiguanadon	D	super evolution of Igua	168
 117	Bulgon	Bulguanadon	D	super evolution of Tsintao	169
 88	Marple	Marplesiosaur	D	super evolution of Plesio	170
@@ -185,11 +185,11 @@ id	short name	long name	tier	form	row
 151	B-Rex	Boney Tyrannosaurus	E	base	184
 152	B-Brachio	Boney Brachiosaurus	F	base	185
 153	B-Lambeo	Boney Lambeosaurus	F	base	186
-156	B-Tricera	Boney Triceratops	E	base	187
+156	B-Tricera	Boney Triceratops	D	base	187
 154	B-Ptera	Boney Pteranodon	F	base	188
 157	B-Jara	Boney Tapejara	F	base	189
 155	B-Plesio	Boney Plesiosaurus	A	base	190
-162	Zongazonga	Zongazonga	D	base	191
+162	Zongazonga	Zongazonga	C	base	191
 150	Tonzilla	Lord Tonzilla	E	base	192
 171	Dinomaton	Dinaurian Roboguard	D	base	199
 172	Duna	Duna	C	base	200
