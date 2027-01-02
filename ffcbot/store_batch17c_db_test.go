@@ -607,9 +607,19 @@ func TestModDashboardPostgres(t *testing.T) {
 	if strings.Contains(out, "123456") || strings.Contains(out, "Nate") {
 		t.Fatal("friend code or typed name on the dashboard", out)
 	}
-	ids := customIDs(calls)
-	want := []string{"x57:go:create", "x17:dd:31", fmt.Sprintf("x17:dt:%d:1", tr.ID), "x17:dr:12", "x57:mt"}
-	if strings.Join(ids, ",") != strings.Join(want, ",") {
+	var post, answer []discordCall // the post runs in the background: it may be sent before the command's answer or after it
+	for _, c := range calls {
+		if c.Method == "POST" && strings.Contains(c.Path, "/channels/dash/messages") {
+			post = append(post, c)
+		} else {
+			answer = append(answer, c)
+		}
+	}
+	want := []string{"x17:dd:31", fmt.Sprintf("x17:dt:%d:1", tr.ID), "x17:dr:12", "x57:mt"}
+	if ids := customIDs(post); strings.Join(ids, ",") != strings.Join(want, ",") {
+		t.Fatal(ids)
+	}
+	if ids := customIDs(answer); strings.Join(ids, ",") != "x57:go:create" {
 		t.Fatal(ids)
 	}
 	// Nothing changed: no edit.
@@ -625,7 +635,7 @@ func TestModDashboardPostgres(t *testing.T) {
 	mod := member(testMod, testModRole)
 	b.onInteraction(b.s, button(testMain, mod, "x17:dd:31"))
 	calls = rd.take()
-	ids = customIDs(calls)
+	ids := customIDs(calls)
 	// Batch 58 (U7, U12): + [Another score] (the mods' who-won card), for this mod only.
 	if len(ids) != 4 || ids[0] != "x17:ds:31:a" || ids[3] != "x58:o:31:"+testMod || !strings.Contains(sent17(calls), `"flags":64`) {
 		t.Fatal(sent17(calls))
