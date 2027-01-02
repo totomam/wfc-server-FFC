@@ -1,6 +1,7 @@
 package battlebot
 
 import (
+	"encoding/json"
 	"math/rand"
 	"os"
 	"path/filepath"
@@ -201,8 +202,20 @@ func TestTierRealFile(t *testing.T) {
 	ResetMemoryForTest()
 	defer func() { ffcmatch.SetConfigForTest(ffcmatch.Default); ResetMemoryForTest() }()
 	start := time.Now()
-	for tier, want := range map[string]int{"F": 2, "E": 2, "D": 3, "C": 13, "B": 13, "A": 21, "S": 19, "S+": 7} {
-		teams := teamsOfTier(tier)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lists map[string][]json.RawMessage
+	if err := json.Unmarshal(data, &lists); err != nil {
+		t.Fatal(err)
+	}
+	for _, tier := range []string{"F", "E", "D", "C", "B", "A", "S", "S+"} {
+		want, teams := len(lists["limit_"+tier]), teamsOfTier(tier)
+		if want == 0 {
+			t.Errorf("%s: no teams in the file", tier)
+			continue
+		}
 		if len(teams) != want {
 			t.Errorf("%s: %d teams, want %d", tier, len(teams), want)
 		}

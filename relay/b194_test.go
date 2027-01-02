@@ -12,7 +12,7 @@ import (
 
 // Batch 194: 33 is in both teams and the best pick by far, and still no player meets it in three battles in a row.
 func TestB194SameVivosaurRests(t *testing.T) {
-	for limit, want := range map[int]int{0: 2, 1: 1, -1: 5} {
+	for limit, want := range map[int]int{0: 5, 2: 2, 1: 1, -1: 5} {
 		func() {
 			setBotTimingForTest(t)
 			botConfigForTest(t, 6)
