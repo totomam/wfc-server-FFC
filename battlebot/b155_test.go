@@ -83,7 +83,6 @@ var weakFive = [5]int{10, 11, 12, 13, 14}
 
 func TestB155RemembersTheLastFive(t *testing.T) {
 	clock := memorySetup(t, 30, false)
-	plainModel(t)
 	rng := rand.New(rand.NewSource(1))
 	seen := map[string]int{}
 	for i := 0; i < 60; i++ { // an unknown player: all teams in turn

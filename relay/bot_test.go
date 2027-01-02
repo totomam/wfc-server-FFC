@@ -886,7 +886,6 @@ func TestBattleBotCounterPicks(t *testing.T) {
 	model := writeTrioModelForTest(t, map[int]float32{33: 5, 140: 5, 128: 1, 93: -5})
 	c := ffcmatch.GetConfig()
 	c.BattleBotTeams, c.BattleBotCounterPick, c.BattleBotRememberDays = []string{pool}, model, 30
-	c.BattleBotClauseOff = true // the made-up model alone, without clauseCostOf
 	ffcmatch.SetConfigForTest(c)
 	battlebot.MemoryFile = filepath.Join(t.TempDir(), "fives.json")
 	defer func() { battlebot.MemoryFile = ""; battlebot.ResetMemoryForTest() }()
