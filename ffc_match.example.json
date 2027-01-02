@@ -39,6 +39,7 @@
   "battle_bot_name": "FFC Bot",
   "battle_bot_level": "hard",
   "battle_bot_seer_hosts": [],
+  "battle_bot_practice_teams": {},
   "battle_bot_ladder": false,
   "battle_bot_ladder_start": 0,
   "battle_bot_ladder_hosts": [],

@@ -241,6 +241,9 @@ func SameTier(host uint32, five [5]int, ready Team, rng *rand.Rand) (t Team, ext
 	if Seer(host) {
 		return t, extras, false // batch 200: always its own team
 	}
+	if len(practiceTeams(host)) > 0 {
+		return t, extras, false // batch 208: only the teams of their list
+	}
 	tier := TierOf(five[:]...)
 	if tier == "" {
 		return t, extras, false

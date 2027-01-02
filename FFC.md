@@ -312,6 +312,11 @@ relay), `relay/bot.go` + `relay/bot_ai.go` (the bot itself, side 1). Everything 
   battle. Not a fair opponent, so never for everybody: `battle_bot_level` does not take "seer". Needs ffc_replay 1.22 (an older one plays
   "hard" instead, with a warning at each move). Records say `battle_bot_level: seer`: leave them out of win rates. A match that has
   started keeps its level. Never put a player's id into this public repository.
+- `battle_bot_practice_teams` (batch 208; {} = nobody, read live): `{"<host profile id>": "<file>"}`, the player meets only the teams of that
+  file, `{"teams": [{"rows": [5 row numbers], "kaseki": [5 fossils]}]}`, for example those of their next tournament opponent
+  (`battlebot/practice.go`). Level, name and the choice of three are as against anybody, by the tier the player shows; the seer goes before
+  it. The records name the team "<file>/<place>". A file that can't be used counts as not set. Never put a player's id into this
+  public repository.
 - `battle_bot_ladder` (batch 203; false, read live): the bot has 20 levels and follows the player (`battlebot/ladder.go`): one up after three
   wins in a row against it, one down after three losses in a row (`battle_bot_ladder_row`, 0 = 3; then the count starts again), over friend battles and Battle with Anyone. It
   changes within a connection too: a rematch has the new level and name. Level 1 is the game's own AI, 20 is "hard";

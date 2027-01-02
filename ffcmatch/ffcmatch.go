@@ -195,6 +195,9 @@ type Config struct {
 	// BattleBotSeerHosts (batch 200, a test): only against these host profile ids the bot plays as the "seer" (battlebot/seer.go): the AI
 	// knows the battle's coming random numbers and always brings the same S+ team. Empty = nobody. Needs ffc_replay 1.22.
 	BattleBotSeerHosts []uint32 `json:"battle_bot_seer_hosts"`
+	// BattleBotPractice (batch 208): against these host profile ids the bot brings only the teams of this file, whatever tier they play; its
+	// level follows them as usual (battlebot/practice.go).
+	BattleBotPractice map[uint32]string `json:"battle_bot_practice_teams"`
 	// BattleBotLadder (batch 203): the bot's strength follows the player over 20 levels (battlebot/ladder.go): one up after three wins in a row
 	// against it, one down after three losses in a row. Needs battle_bot_remember_days and ffc_replay 1.23. It goes before battle_bot_level.
 	BattleBotLadder bool `json:"battle_bot_ladder"`
