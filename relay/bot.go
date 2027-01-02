@@ -343,8 +343,12 @@ func (b *botSession) game(out *[]outPacket, id uint32, body []byte, now time.Tim
 			if b.person != nil {
 				b.askThree(body)
 			} else if opp, ok := battlebot.LobbyRows(body); ok {
-				named := b.tierLevel(opp)      // batch 204
-				if !b.sameTier(opp) && named { // batch 190
+				named := b.tierLevel(opp)  // batch 204
+				changed := b.sameTier(opp) // batch 190
+				if b.m.Anyone {
+					changed = b.front(opp) || changed // batch 205
+				}
+				if !changed && named {
 					b.ai.newTeam(b.team, b.extras) // the same team again: the lobby message has the name in it
 				}
 				if !b.m.Anyone {
@@ -829,6 +833,21 @@ func (b *botSession) sameTier(five [5]int) bool {
 			rc.botTeam = team.ID
 		}
 		rc.botRows, rc.botLobby, rc.botRoster = append([]int(nil), team.Rows[:]...), append([]int(nil), team.Lobby[:]...), team.Roster
+	}
+	return true
+}
+
+// front (batch 205, Battle with Anyone) puts the three that do best against five, which the host has just shown, in front.
+func (b *botSession) front(five [5]int) bool {
+	team, extras, note, ok := battlebot.Front(b.p.pidA, b.team, b.extras, five)
+	if !ok {
+		return false
+	}
+	logging.Info("RELAY", b.label(), aurora.Cyan(b.p.pidB), "team", team.ID+":", note)
+	b.team, b.extras = team, extras
+	b.ai.newTeam(team, extras)
+	if rc := b.p.rec; rc != nil {
+		rc.botRows, rc.botLobby = append([]int(nil), team.Rows[:]...), append([]int(nil), team.Lobby[:]...)
 	}
 	return true
 }
