@@ -280,7 +280,8 @@ relay), `relay/bot.go` + `relay/bot_ai.go` (the bot itself, side 1). Everything 
   against the five this player showed in their last friend battle, if that was at most so many days ago; none twice before all 10
   were used. `battle_bot_strong_teams` (""; ffc-assets `replay/bot_sets5.json`, lists "boss" and "daily") = when that five had two or
   more S or A tier vivosaurs, from the 10 best of these sets instead. The first battle with a player and Battle with Anyone go
-  through all teams as before; the preview of the coming battle is never used for this. The fives are in
+  through all teams as before; the preview of the coming battle is never used for this. With `battle_bot_tier_teams` on no five
+  is kept (batch 207), and those in the file go at the next start or within an hour: only the tier, the levels and the date stay. The fives are in
   `state/bot_last_fives.json` (profile id, row numbers, date; private). To forget a player (a deletion request), stop the server
   and remove the entry; with `battle_bot_remember_days` at 0 the file is deleted within an
   hour (not when the settings file could not be read). Entries older than the setting go every hour. Another

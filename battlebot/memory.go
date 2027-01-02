@@ -85,10 +85,14 @@ func readMemories() { // under memMu
 	}
 }
 
-// forgetOld drops what is older than the setting allows and keeps the list short; true = something went. Under memMu. The five have
-// their own age: Battle with Anyone keeps only the tier fresh.
+// keepsFive reports whether the bot remembers the five of a friend battle: only without battle_bot_tier_teams, which takes nothing but the tier
+// from the last battle (batch 207).
+func keepsFive() bool { return ffcmatch.GetConfig().BattleBotTierTeams == "" }
+
+// forgetOld drops what is older than the setting allows, and every five while they are not used, and keeps the list short; true = something
+// went. Under memMu. The five have their own age: Battle with Anyone keeps only the tier fresh.
 func forgetOld() bool {
-	before, fives := len(memories), 0
+	before, fives, keep := len(memories), 0, keepsFive()
 	oldest := Now().AddDate(0, 0, -ffcmatch.GetConfig().BattleBotRememberDays).Unix()
 	var hosts []uint32
 	for host, m := range memories {
@@ -97,7 +101,7 @@ func forgetOld() bool {
 			continue
 		}
 		hosts = append(hosts, host)
-		if m.Five != [5]int{} && m.FiveAt != 0 && m.FiveAt < oldest {
+		if m.Five != [5]int{} && (!keep || m.FiveAt != 0 && m.FiveAt < oldest) || !keep && len(m.Met) > 0 {
 			m.Tier = m.tier()
 			m.Five, m.FiveAt, m.Met, m.best = [5]int{}, 0, nil, nil
 			fives++
@@ -166,10 +170,15 @@ func saveMemories() {
 	}
 }
 
-// Remember keeps the five host showed in a friend battle and works out the rosters for the next one (about 50 ms: not under a lock).
+// Remember keeps the five host showed in a friend battle and works out the rosters for the next one (about 50 ms: not under a lock). With
+// battle_bot_tier_teams it keeps only their tier, as Saw does.
 func Remember(host uint32, five [5]int) {
 	if ffcmatch.GetConfig().BattleBotRememberDays <= 0 {
 		forgetAll()
+		return
+	}
+	if !keepsFive() {
+		Saw(host, five[:]...)
 		return
 	}
 	tier := TierOf(five[:]...)
@@ -201,22 +210,8 @@ func memoryOf(host uint32) *memory {
 	return m
 }
 
-// met keeps that host meets the team id, chosen outside rememberedTeam, so that the rematch brings another one (batch 204). Saved with the rest.
-func met(host uint32, id string) {
-	if ffcmatch.GetConfig().BattleBotRememberDays <= 0 {
-		return
-	}
-	memMu.Lock()
-	defer memMu.Unlock()
-	readMemories()
-	m := memoryOf(host)
-	if m.At == 0 {
-		m.At = Now().Unix()
-	}
-	m.Met = append(slices.DeleteFunc(m.Met, func(o string) bool { return o == id }), id)
-}
-
-// Saw keeps the tier of the vivosaurs host fielded in Battle with Anyone, for the bot's next team against them. Only the tier is kept.
+// Saw keeps the tier of the vivosaurs host fielded in Battle with Anyone, or showed in a friend battle, for the bot's next team against them.
+// Only the tier is kept.
 func Saw(host uint32, rows ...int) {
 	c := ffcmatch.GetConfig()
 	tier := TierOf(rows...)

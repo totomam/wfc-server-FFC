@@ -63,8 +63,8 @@ func TestBattleBotRealAI(t *testing.T) {
 	ladder, _ := strconv.Atoi(os.Getenv("FFC_BOT_TEST_LADDER")) // batch 203: start at this level (ffc_replay 1.23)
 	setBotTimingForTest(t)
 	ffcmatch.SetConfigForTest(ffcmatch.Config{BattleBot: true, BattleBotLadder: ladder > 0, BattleBotLadderStart: ladder, BattleBotLadderTiers: os.Getenv("FFC_BOT_TEST_TIERS") != "", BattleBotTierTeams: os.Getenv("FFC_BOT_TEST_TIERS"), // batch 204: a team file
-		BattleBotCounterPick:  os.Getenv("FFC_BOT_TEST_MODEL"), // batch 205: the pick model
-		BattleBotRememberDays: 30, BattleBotProfiles: []uint32{testBot}, BattleBotBattles: 2,
+		BattleBotCounterPick: os.Getenv("FFC_BOT_TEST_MODEL"), // batch 205: the pick model
+		BattleBotAnyone:      os.Getenv("FFC_BOT_TEST_ANYONE") != "", BattleBotRememberDays: 30, BattleBotProfiles: []uint32{testBot}, BattleBotBattles: 2,
 		BattleBotAISocket: os.Getenv("FFC_BOT_TEST_SOCKET"), // batch 159: through the AI's own service
 		BattleBotTeams:    []string{pool}, BattleBotDecisionMs: 8000,
 		BattleBotSim: sim, BattleBotPack: pack, BattleBotSeerHosts: seerHosts})
@@ -136,7 +136,11 @@ func TestBattleBotRealAI(t *testing.T) {
 	}
 	defer r.Close()
 	const host = 600000140
-	m, err := battlebot.Begin(host, testBot)
+	begin, anyone := battlebot.Begin, os.Getenv("FFC_BOT_TEST_ANYONE") != "" // batch 207
+	if anyone {
+		begin = battlebot.BeginAnyone
+	}
+	m, err := begin(host, testBot)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,10 +204,13 @@ func TestBattleBotRealAI(t *testing.T) {
 		for _, fr := range f {
 			feed(1, fr.body)
 		}
+		var fields []int
 		for i := 0; i < 3; i++ {
-			if r := int(binary.LittleEndian.Uint16(f[1+i].body[0x10:])); r < 0 {
-				t.Fatal("bad record")
-			}
+			fields = append(fields, setupRow(f[1+i].body))
+		}
+		t.Logf("battle %d: the bot fields %v", battle, fields)
+		if anyone && !slices.Equal(fields, lobbyRows[:3]) { // no pick screen: the first three it showed
+			t.Fatalf("showed %v, fields %v", lobbyRows, fields)
 		}
 		ds.sendApp(dsf("sideReady"))
 		expect(idSideReady)
