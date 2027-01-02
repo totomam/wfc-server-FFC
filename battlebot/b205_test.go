@@ -96,3 +96,25 @@ func TestB205LowLevels(t *testing.T) {
 		}
 	}
 }
+
+// Every level of the ladder draws from all its teams, also in a friend battle with a player whose last five is known.
+func TestB205RandomTeamAtEveryLevel(t *testing.T) {
+	tierSetup(t)
+	c := ffcmatch.GetConfig()
+	c.BattleBotLadder = true
+	for level := 1; level <= LadderLevels; level++ {
+		c.BattleBotLadderStart = level
+		ffcmatch.SetConfigForTest(c)
+		for _, anyone := range []bool{false, true} {
+			ResetMemoryForTest()
+			Remember(7, [5]int{2, 6, 40, 42, 43})
+			rng, seen, n := rand.New(rand.NewSource(int64(level))), map[string]bool{}, len(teamsFor(7, "B"))
+			for range 2 * n {
+				seen[pickFor(t, 7, rng, anyone).ID] = true
+			}
+			if n < 2 || len(seen) != n {
+				t.Errorf("level %d, anyone %v: %d of %d teams", level, anyone, len(seen), n)
+			}
+		}
+	}
+}
