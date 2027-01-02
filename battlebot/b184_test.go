@@ -131,18 +131,21 @@ func TestTierTeamsForgotten(t *testing.T) {
 	only(t, "after 31 days", from(t, 7, true, 2), "limit_B")
 }
 
-// Battle with Anyone doesn't make the five of an old friend battle last longer, also not five kept before batch 184.
+// A battle that only moves the level doesn't make the five of an old friend battle last longer, also not five kept before batch 184. (With the
+// tier teams on no five is kept at all, batch 207.)
 func TestTierFiveHasItsOwnAge(t *testing.T) {
 	for _, old := range []bool{false, true} {
 		memorySetup(t, 30, false)
 		start := Now()
-		tierSetup(t)
+		c := ffcmatch.GetConfig()
+		c.BattleBotLadder = true
+		ffcmatch.SetConfigForTest(c)
 		Remember(7, [5]int{23, 2, 6, 10, 33})
 		if old {
 			memories[7].FiveAt, memories[7].Tier = 0, ""
 		}
 		Now = func() time.Time { return start.AddDate(0, 0, 20) }
-		Saw(7, 1, 2, 40)
+		LadderResult(7, "", 10, true)
 		if forgottenFive(7) || memories[7].Five[0] != 23 {
 			t.Error(old, "the five are gone too early")
 		}
@@ -150,7 +153,9 @@ func TestTierFiveHasItsOwnAge(t *testing.T) {
 		if !forgetOld() || !forgottenFive(7) {
 			t.Error(old, "the five are still there after 31 days:", memories[7])
 		}
-		only(t, "the tier stays", from(t, 7, false, 3), "limit_A")
+		if memories[7].Tier != "S+" {
+			t.Error(old, "the tier went too:", memories[7])
+		}
 		if forgetOld() {
 			t.Error(old, "something went twice")
 		}

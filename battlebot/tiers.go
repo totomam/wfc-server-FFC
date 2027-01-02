@@ -257,7 +257,6 @@ func SameTier(host uint32, five [5]int, ready Team, rng *rand.Rand) (t Team, ext
 		}
 	}
 	t = nextFor(host, teams, rng)
-	met(host, t.ID)
 	extras = [2]Extra{t.Bench[0], t.Bench[1]}
 	t.Lobby = [5]int{t.Rows[0], t.Rows[1], t.Rows[2], extras[0].Row, extras[1].Row}
 	return t, extras, true
