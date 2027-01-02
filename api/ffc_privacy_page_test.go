@@ -95,3 +95,23 @@ func TestPrivacyLadder(t *testing.T) {
 		t.Error("the levels for each tier are missing")
 	}
 }
+
+// Batch 207: with a team file for each tier the bot keeps no fives, and the policy says so, one version more.
+func TestPrivacyBotMemory(t *testing.T) {
+	setPrivacy(t, "", false)
+	t.Cleanup(func() { ffcmatch.SetConfigForTest(ffcmatch.Default) })
+	ffcmatch.SetConfigForTest(ffcmatch.Config{BattleBotLadder: true, BattleBotLadderTiers: true})
+	old := ffcPrivacyPage(365)
+	ffcmatch.SetConfigForTest(ffcmatch.Config{BattleBotLadder: true, BattleBotLadderTiers: true, BattleBotTierTeams: "x"})
+	page := ffcPrivacyPage(365)
+	for what, both := range map[string][2]int{"The five vivosaurs you showed": {1, 0}, "見せた 5 体の組み合わせ": {1, 0}, "The tier of the last team you used against our bot": {0, 1},
+		"「だれとでも Wi-Fi たいせん」の両方が対象です": {0, 1}, "Version 7": {0, 2}, "第 7 版": {0, 2}, "Version 6": {2, 1}, "January 2, 2027": {0, 2}, "{{": {0, 0}} {
+		if a, b := strings.Count(old, what), strings.Count(page, what); a != both[0] || b != both[1] {
+			t.Errorf("%q: %d without the file, %d with it, want %v", what, a, b, both)
+		}
+	}
+	ffcmatch.SetConfigForTest(ffcmatch.Config{BattleBotTierTeams: "x"})
+	if p := ffcPrivacyPage(365); strings.Count(p, "Version 5") != 2 || strings.Contains(p, "{{") {
+		t.Error("the version without the levels")
+	}
+}
