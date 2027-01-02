@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"math/rand"
 	"os"
+	"regexp"
 	"slices"
 	"strconv"
 	"sync"
@@ -97,6 +98,48 @@ func teamsOfTier(tier string) []Team {
 // "levels" [from, to] it is for. A file may have none.
 func weakList(tier string) string { return "ladder_" + tier }
 
+// tierSteps (batch 208) is how the AI plays at each level of the ladder in each tier: "ladder_ai" of the team file, a policy of ffc_replay for
+// levels 1 to 20. The teams get stronger with the level too, in some tiers faster than in others; these make up for it, so that every level
+// beats the one below about as often. A tier that is missing plays ffc_replay's own levels. Guarded by tierMu like tierTeams.
+var tierSteps map[string][]string
+
+var policyName = regexp.MustCompile(`^[a-z0-9_]+(~[a-z0-9_]+~[0-9]{1,3})?$`)
+
+func readSteps(raw json.RawMessage) map[string][]string {
+	if raw == nil {
+		return nil
+	}
+	var steps map[string][]string
+	if err := json.Unmarshal(raw, &steps); err != nil {
+		logging.Warn("BATTLEBOT", "Tier teams: ladder_ai:", err)
+		return nil
+	}
+	for tier, s := range steps {
+		// 95 characters are all that ffc_replay takes
+		if len(s) != LadderLevels || slices.ContainsFunc(s, func(p string) bool { return len(p) > 95 || !policyName.MatchString(p) }) {
+			logging.Warn("BATTLEBOT", "Tier teams: ladder_ai:", tier, "is not a policy for each level; skipped")
+			delete(steps, tier)
+		}
+	}
+	return steps
+}
+
+// Policy is how the AI plays at level with a team of these vivosaurs, "" = as ffc_replay's level of that name.
+func Policy(level string, rows ...int) string {
+	n := ladderOf(level)
+	if n == 0 || ffcmatch.GetConfig().BattleBotTierTeams == "" {
+		return ""
+	}
+	tier := TierOf(rows...)
+	teamsOfTier(tier) // reads the file when it is new
+	tierMu.Lock()
+	defer tierMu.Unlock()
+	if s := tierSteps[tier]; s != nil {
+		return s[n-1]
+	}
+	return ""
+}
+
 // teamsFor are the teams of tier for host: at a level of the ladder that has weaker ones those, else the tier's own.
 func teamsFor(host uint32, tier string) []Team {
 	level := levelOr0(host, tier)
@@ -138,6 +181,7 @@ func readTierTeams(path string) map[string][]Team {
 		m = nil // the first three of each team then
 	}
 	out, n, weaker := map[string][]Team{}, 0, 0
+	tierSteps = readSteps(lists["ladder_ai"])
 	for _, tr := range tierRows {
 		var sets []struct{ Rows, Kaseki []int }
 		if json.Unmarshal(lists["limit_"+tr.tier], &sets) != nil {

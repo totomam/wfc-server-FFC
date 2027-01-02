@@ -481,6 +481,10 @@ func (d *aiDriver) do(op aiOp) error {
 		start := time.Now()
 		ask := map[string]any{"op": "choose", "side": botSide, "level": d.level,
 			"time_ms": thinkTime(d.timeout, int(aiFighting.Load())).Milliseconds()}
+		five := d.five()
+		if p := battlebot.Policy(d.level, five[:]...); p != "" {
+			ask["policy"] = p // batch 208: the level's own way to play in this tier; it goes before "level"
+		}
 		if d.person {
 			ask["verbose"] = true // what happened, for the page
 		}

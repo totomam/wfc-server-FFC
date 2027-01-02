@@ -324,6 +324,10 @@ relay), `relay/bot.go` + `relay/bot_ai.go` (the bot itself, side 1). Everything 
   test. The level is kept in `state/bot_last_fives.json` and goes after `battle_bot_remember_days` without a battle; that setting at 0 = no
   ladder. While it is on the privacy page says so, with a version of its own. An ffc_replay before 1.23 plays "hard" instead (level 1:
   "easy"), with a warning at each move: update it first. Records: `battle_bot_levels`, one per battle; count win rates per level.
+- `ladder_ai` in the file of `battle_bot_tier_teams` (batch 208): how the AI plays at levels 1 to 20 in each tier, as policies of ffc_replay
+  (`"policy"` of `choose`), in place of its own "l1" to "l20". Teams and picks get stronger with the level too, in some tiers faster than in
+  others; these settings make up for it, so that each level beats the one below about as often. Without the key, or for a tier that
+  is not in it, the levels are as before. No new ffc_replay is needed.
 - `battle_bot_ladder_tiers` (batch 204; false, read live): with the ladder, a player has a level for each tier they play. The console shows its
   five before the bot has to, so the bot takes the level, the name and a team of that tier then: "S+ Lv12", "S+12" in the Japanese game. In
   the friend list it has its usual name (`battle_bot_name`): the tier is not known there yet. A tier without a level starts at the one
