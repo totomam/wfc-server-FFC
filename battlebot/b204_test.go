@@ -171,6 +171,9 @@ func TestTierFileReal(t *testing.T) {
 	got := readTierTeams(path)
 	t.Logf("read in %v", time.Since(start))
 	for _, tr := range tierRows {
+		if s := tierSteps[tr.tier]; len(s) != LadderLevels || s[0] != "rom" { // batch 208: level 1 is the game's own AI
+			t.Errorf("%s: steps %v", tr.tier, s)
+		}
 		t.Logf("%s: %d teams, %d weaker", tr.tier, len(got[tr.tier]), len(got[weakList(tr.tier)]))
 		for n := 1; n <= LadderLevels; n++ {
 			LadderResult(1900000216, tr.tier, n, true) // 3 in a row are needed: the level stays

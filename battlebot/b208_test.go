@@ -2,6 +2,7 @@ package battlebot
 
 import (
 	"encoding/json"
+	"math/rand"
 	"os"
 	"strings"
 	"testing"
@@ -57,5 +58,60 @@ func TestPolicy(t *testing.T) {
 	ffcmatch.SetConfigForTest(c)
 	if got := Policy("l5", 2, 6, 10); got != "" {
 		t.Error("switched off:", got)
+	}
+}
+
+// Batch 208: the seer brings the team of the player's tier that does best against the five shown, in the friend battle's way or against the
+// first three alone.
+func TestSeerTeamFor(t *testing.T) {
+	tierSetup(t)
+	c := ffcmatch.GetConfig()
+	c.BattleBotSeerHosts = []uint32{7}
+	if v := os.Getenv("FFC_BOT_TEST_MODEL"); v != "" {
+		c.BattleBotCounterPick = v
+	}
+	ffcmatch.SetConfigForTest(c)
+	m, err := LoadTrioModel(c.BattleBotCounterPickPath())
+	if err != nil {
+		if _, _, _, ok := SeerTeamFor([5]int{2, 6, 10, 33, 9}, seerTeam, false); ok {
+			t.Error("a team without a model")
+		}
+		t.Skip("no model in this test setup")
+	}
+	five := [5]int{45, 2, 49, 9, 12}
+	for _, anyone := range []bool{false, true} {
+		got, extras, note, ok := SeerTeamFor(five, seerTeam, anyone)
+		if !ok || TierOf(got.Lobby[:]...) != "B" || got.Lobby[3] != extras[0].Row || got.Lobby[4] != extras[1].Row {
+			t.Fatalf("anyone %v: %+v %v %q", anyone, got, ok, note)
+		}
+		if _, _, _, again := SeerTeamFor(five, got, anyone); again {
+			t.Error("the team that is ready was brought again")
+		}
+		if !anyone {
+			continue
+		}
+		best := func(t Team) (p float64) {
+			for _, a := range trios(fiveOf(t)) {
+				p = max(p, m.Predict(a, [3]int(five[:3])))
+			}
+			return p
+		}
+		for _, o := range teamsOfTier("B") {
+			if best(o) > best(got)+1e-9 {
+				t.Errorf("%s does better than %s", o.ID, got.ID)
+			}
+		}
+		if f, _, _, ok := Front(7, got, extras, five, rand.New(rand.NewSource(1))); !ok || m.Predict(f.Rows, [3]int(five[:3])) < best(got)-1e-9 {
+			t.Errorf("front: %v, %v", ok, f.Rows)
+		}
+	}
+	if _, _, _, ok := SeerTeamFor([5]int{40, 42, 43, 0, 0}, seerTeam, false); ok {
+		t.Error("a tier without teams") // F is not in the test's file
+	}
+	if _, _, _, ok := SeerTeamFor([5]int{}, seerTeam, false); ok {
+		t.Error("nothing readable")
+	}
+	if _, _, _, ok := SeerTeamFor([5]int{2, 6, 45, 0, 0}, seerTeam, false); !ok {
+		t.Error("a player with three")
 	}
 }

@@ -72,7 +72,7 @@ func Place(three [3]int) [3]int {
 // Front is t with the three that do best against five in front, placed (Battle with Anyone: there is no pick screen, both sides field
 // the first three they show). five is in the order shown. ok = false: t stays as it is.
 func Front(host uint32, t Team, extras [2]Extra, five [5]int, rng *rand.Rand) (Team, [2]Extra, string, bool) {
-	if Seer(host) || !Adapts(host, five, rng) || slices.Contains(five[:3], 0) {
+	if !Seer(host) && !Adapts(host, five, rng) || slices.Contains(five[:3], 0) {
 		return t, extras, "", false
 	}
 	c := ffcmatch.GetConfig()

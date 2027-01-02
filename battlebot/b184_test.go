@@ -211,12 +211,17 @@ func TestTierRealFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var lists map[string][]json.RawMessage
+	var lists map[string]json.RawMessage
 	if err := json.Unmarshal(data, &lists); err != nil {
 		t.Fatal(err)
 	}
 	for _, tier := range []string{"F", "E", "D", "C", "B", "A", "S", "S+"} {
-		want, teams := len(lists["limit_"+tier]), teamsOfTier(tier)
+		var list []json.RawMessage
+		if err := json.Unmarshal(lists["limit_"+tier], &list); err != nil {
+			t.Errorf("%s: %v", tier, err)
+			continue
+		}
+		want, teams := len(list), teamsOfTier(tier)
 		if want == 0 {
 			t.Errorf("%s: no teams in the file", tier)
 			continue

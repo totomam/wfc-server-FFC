@@ -819,10 +819,14 @@ func (b *botSession) tierLevel(five [5]int) bool {
 // sameTier brings a team of the tier of five, which the host has just shown, if the one that is ready is of another.
 func (b *botSession) sameTier(five [5]int) bool {
 	team, extras, ok := battlebot.SameTier(b.p.pidA, five, b.team, b.rng)
+	why := "the host's tier"
+	if battlebot.Seer(b.p.pidA) { // batch 208
+		team, extras, why, ok = battlebot.SeerTeamFor(five, b.team, b.m.Anyone)
+	}
 	if !ok {
 		return false
 	}
-	logging.Info("RELAY", b.label(), aurora.Cyan(b.p.pidB), "brings team", team.ID, "instead of", b.team.ID+": the host's tier")
+	logging.Info("RELAY", b.label(), aurora.Cyan(b.p.pidB), "brings team", team.ID, "instead of", b.team.ID+":", why)
 	b.team, b.extras = team, extras
 	b.ai.newTeam(team, extras)
 	if rc := b.p.rec; rc != nil {
