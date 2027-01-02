@@ -15,7 +15,7 @@ import (
 )
 
 // Batch 21 database tests (FFCBOT_TEST_PG): home-server pings, dispute routing, first decision wins, the mod-log
-// fan-out, head-mod gating, the home-server backfill and /settings home_server.
+// fan-out, head-mod gating, the home-server backfill and the home server menu.
 
 // gate21: the fake Discord with per-server membership and roles (GET /guilds/<g>/members/<u>).
 type gate21 struct {
@@ -347,11 +347,11 @@ func TestBatch21RestoreFirstWinsPostgres(t *testing.T) {
 	if len(callsTo(calls, "POST", "/channels/"+testModLog+"/messages")) != 1 || len(callsTo(calls, "POST", "/channels/offlog/messages")) != 1 {
 		t.Fatal("every mod log:", sentText(calls))
 	}
-	b.onInteraction(b.s, slash(testMain, member("777", testModRole), "restore", subOpt("dismiss", strOpt("ref", "R-12"))))
+	b.onInteraction(b.s, button(testMain, member("777", testModRole), "x17:rd:12"))
 	if reqs := fs.take(); len(reqs) != 0 {
 		t.Fatal("the second decision reached the game server:", reqs)
 	}
-	if out := g.out21(); !strings.Contains(out, "Already decided by <@"+testMod+"> in **Offshoot**: R-12 was resolved") {
+	if out := g.out21(); !strings.Contains(out, "Already decided by <@"+testMod+"> in **Offshoot**: R-12 was given back") {
 		t.Fatal(out)
 	}
 	// A refused call releases the claim: the next mod can try.
@@ -394,7 +394,7 @@ func TestBatch21HeadModCorrectionsPostgres(t *testing.T) {
 	}
 	// A player can't.
 	b.onInteraction(b.s, slash(testOff, member("500"), "match", subOpt("void", intOpt("match", 921))))
-	if out := g.out21(); !strings.Contains(out, "Only mods") || strings.Contains(out, "x17:cf:") {
+	if out := g.out21(); !strings.Contains(out, "Only members with the") || strings.Contains(out, "x17:cf:") {
 		t.Fatal(out)
 	}
 	offMod := member("501", testModRole)
@@ -405,12 +405,12 @@ func TestBatch21HeadModCorrectionsPostgres(t *testing.T) {
 		t.Fatal("an offshoot mod got no preview")
 	}
 	b.onInteraction(b.s, button(testOff, offMod, cf))
-	if got, _ := s.Match(ctx, 921); got.Report.State != StateVoid || got.DecidedIn != testOff {
+	if got, _ := s.Match(ctx, 921); !got.Report.takenOut() || got.DecidedIn != testOff {
 		t.Fatalf("%+v", got.Report)
 	}
 	g.take()
 	// ... and settles the live dispute, logged in every server.
-	b.onInteraction(b.s, slash(testOff, offMod, "match", subOpt("set-score", intOpt("match", 922), intOpt("a_wins", 2), intOpt("b_wins", 0))))
+	b.onInteraction(b.s, fixScoreForm(testOff, offMod, "922", "2", "0"))
 	if cf = confirmOf(); cf == "" {
 		t.Fatal("no preview for a live dispute")
 	}
@@ -430,7 +430,7 @@ func TestBatch21HeadModCorrectionsPostgres(t *testing.T) {
 	final(923)
 	g.take()
 	b.onInteraction(b.s, slash(testOff, member("502", testModRole), "match", subOpt("void", intOpt("match", 923))))
-	if out := g.out21(); !strings.Contains(out, "x17:cf:v:502:") {
+	if out := g.out21(); !strings.Contains(out, "x17:cf:s:502:") {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, slash(testOff, member("503", "heads"), "match", subOpt("void", intOpt("match", 923))))
@@ -440,7 +440,7 @@ func TestBatch21HeadModCorrectionsPostgres(t *testing.T) {
 	// A stale Confirm by someone who isn't a mod (any more) is refused at Confirm.
 	stale := fmt.Sprintf("x17:cf:v:504:%d:923:-", time.Now().Unix())
 	b.onInteraction(b.s, button(testOff, member("504"), stale))
-	if out := g.out21(); !strings.Contains(out, "Only mods") {
+	if out := g.out21(); !strings.Contains(out, "Only members with the") {
 		t.Fatal(out)
 	}
 	if got, _ := s.Match(ctx, 923); got.Report.State != StateFinal {
@@ -535,42 +535,35 @@ func TestBatch21BackfillIdempotentPostgres(t *testing.T) {
 	}
 }
 
-// /settings home_server: approved servers you're in are offered; another one, or one you aren't in, is refused.
+// The home server menu on the settings card: approved servers you're in are offered; another one, or one you aren't in, is refused.
 func TestBatch21SettingsHomeServerPostgres(t *testing.T) {
 	b, g, fs, s := b21Bot(t)
 	ctx := context.Background()
 	g.take()
-	b.onInteraction(b.s, autocomplete(testMain, member("111"), "settings", focused(strOpt("home_server", ""))))
-	cs := choicesOf(t, g.take())
-	if len(cs) != 2 || cs[0] != [2]string{"FFC Main", testMain} || cs[1] != [2]string{"Offshoot", testOff} {
+	if cs := b.homeChoices("111"); len(cs) != 2 || cs[0].Name != "FFC Main" || cs[0].Value != testMain || cs[1].Name != "Offshoot" || cs[1].Value != testOff {
 		t.Fatal(cs)
 	}
 	g.absent[testOff+":333"] = true
-	b.onInteraction(b.s, autocomplete(testMain, member("333"), "settings", focused(strOpt("home_server", ""))))
-	if cs := choicesOf(t, g.take()); len(cs) != 1 || cs[0][1] != testMain {
+	if cs := b.homeChoices("333"); len(cs) != 1 || cs[0].Value != testMain {
 		t.Fatal("only servers you're in", cs)
-	}
-	b.onInteraction(b.s, autocomplete(testMain, member("111"), "settings", focused(strOpt("home_server", "off"))))
-	if cs := choicesOf(t, g.take()); len(cs) != 1 || cs[0][1] != testOff {
-		t.Fatal("typed filter", cs)
 	}
 	// Default: the legacy main server (no row yet).
 	b.onInteraction(b.s, slash(testOff, member("111"), "settings"))
 	if out := g.out21(); !strings.Contains(out, "Home server: FFC Main") || !strings.Contains(out, `"flags":64`) {
 		t.Fatal(out)
 	}
-	b.onInteraction(b.s, slash(testMain, member("111"), "settings", strOpt("home_server", testOff)))
+	b.onInteraction(b.s, selectMenu(testMain, member("111"), "ux:st:home:111", true, testOff))
 	if out := g.out21(); !strings.Contains(out, "**Saved.**") || !strings.Contains(out, "Home server: Offshoot") {
 		t.Fatal(out)
 	}
 	if gid, src, _ := s.Home(ctx, "111"); gid != testOff || src != HomeFromUser {
 		t.Fatal(gid, src)
 	}
-	b.onInteraction(b.s, slash(testMain, member("333"), "settings", strOpt("home_server", testOff)))
+	b.onInteraction(b.s, selectMenu(testMain, member("333"), "ux:st:home:333", true, testOff))
 	if out := g.out21(); !strings.Contains(out, "You aren't a member of that server") {
 		t.Fatal(out)
 	}
-	b.onInteraction(b.s, slash(testMain, member("333"), "settings", strOpt("home_server", "123456789012345678")))
+	b.onInteraction(b.s, selectMenu(testMain, member("333"), "ux:st:home:333", true, "123456789012345678"))
 	if out := g.out21(); !strings.Contains(out, "isn't an approved FFC server") {
 		t.Fatal(out)
 	}

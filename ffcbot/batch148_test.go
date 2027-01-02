@@ -85,7 +85,7 @@ func TestOneRankedRolePostgres(t *testing.T) {
 	b, rd, _, s := bot17b(t)
 	ctx := context.Background()
 	modesOn(b, true)
-	for _, k := range []string{rankedRoleKey + testMain, rankedRoleKey + testOff, modesShownKey} {
+	for _, k := range []string{rankedRoleKey + testMain, rankedRoleKey + testOff, casualRoleKey + testMain, casualRoleKey + testOff, modesShownKey} {
 		if err := s.SetMeta(ctx, k, ""); err != nil {
 			t.Fatal(err)
 		}
@@ -98,7 +98,7 @@ func TestOneRankedRolePostgres(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if id, err := b.rankedRole(ctx, testMain, true); err != nil || id != "77" {
+			if id, err := b.modeRole(ctx, testMain, true, true); err != nil || id != "77" {
 				t.Errorf("role %q, %v", id, err)
 			}
 		}()

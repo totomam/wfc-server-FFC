@@ -66,8 +66,8 @@ func TestNoShowTick(t *testing.T) {
 		t.Fatal("flagged twice")
 	}
 	calls := sentText(fd.take())
-	if !strings.Contains(calls, "/channels/"+testModLog+"/messages") || !strings.Contains(calls, "no-show") ||
-		!strings.Contains(calls, "/channels/modq/messages") || !strings.Contains(calls, "double no-show") {
+	if !strings.Contains(calls, "/channels/"+testModLog+"/messages") || !strings.Contains(calls, "didn't select **Ready** within") ||
+		!strings.Contains(calls, "/channels/modq/messages") || !strings.Contains(calls, ": neither ") || strings.Count(calls, `"label":"Decide set"`) != 3 {
 		t.Fatal(calls)
 	}
 	if strings.Contains(calls, "/users/@me/channels") {
@@ -75,7 +75,7 @@ func TestNoShowTick(t *testing.T) {
 	}
 	// The pairing posts' new text (edited by postPairings, which uses noMentions for edits).
 	txt := PairingText(tr, ms[0], nil)
-	if !strings.Contains(txt, "<@p04> advances") || !strings.Contains(txt, "within 15 minutes (no-show)") {
+	if !strings.Contains(txt, "<@p04> wins the set") || !strings.Contains(txt, "within 15 minutes (no-show)") {
 		t.Fatal(txt)
 	}
 	if txt := PairingText(tr, ms[1], nil); !strings.Contains(txt, "Neither player selected **Ready** within 15 minutes") {
@@ -93,9 +93,6 @@ func TestNoShowTick(t *testing.T) {
 	}
 	// The bracket moves on from a no-show like from any forfeit; a mod's result undoes it.
 	ResolveDoubleElim(ms, players(4), nil)
-	if ok, _ := CanRollback(ms, ms[0].Key, false, nil); !ok {
-		t.Fatal("nothing played after it")
-	}
 	SetResult(ms[0], 2, 1, "mod:x")
 	if ms[0].Forfeit || ms[0].Winner != "p01" {
 		t.Fatalf("%+v", ms[0])

@@ -120,8 +120,11 @@ func TestChannelOverwrites(t *testing.T) {
 	if o := overwriteOf(trn, "G"); o.Deny&discordgo.PermissionSendMessagesInThreads != 0 {
 		t.Fatal("players must be able to write in their set threads", o)
 	}
-	if o := overwriteOf(ChannelOverwrites("battles", false, "G", "BOT", "", true, basic), "BOT"); o.Allow&discordgo.PermissionMentionEveryone == 0 {
+	if o := overwriteOf(ChannelOverwrites("battles", false, "G", "BOT", "", true, basic|discordgo.PermissionMentionEveryone), "BOT"); o.Allow&discordgo.PermissionMentionEveryone == 0 {
 		t.Fatal(o)
+	}
+	if o := overwriteOf(ChannelOverwrites("battles", false, "G", "BOT", "", true, basic), "BOT"); o.Allow&discordgo.PermissionMentionEveryone != 0 {
+		t.Fatal("a permission the bot doesn't have", o)
 	}
 	if o := overwriteOf(ChannelOverwrites("battles", false, "G", "BOT", "", false, basic), "BOT"); o.Allow&discordgo.PermissionMentionEveryone != 0 {
 		t.Fatal(o)
@@ -160,7 +163,7 @@ func TestMissingCreatePerms(t *testing.T) {
 		t.Fatal("administrator", m)
 	}
 	m := MissingCreatePerms(main, all&^(discordgo.PermissionManageRoles|discordgo.PermissionMentionEveryone), "G", "BOT", "MOD", true)
-	if !reflect.DeepEqual(m, []string{"Manage Roles", "Mention @everyone, @here, and All Roles"}) {
+	if !reflect.DeepEqual(m, []string{"Manage Roles"}) { // the pings can wait
 		t.Fatal(m)
 	}
 	// A server whose board doesn't ping (lfb.pings false): no Mention All Roles needed.
@@ -175,34 +178,21 @@ func TestMissingCreatePerms(t *testing.T) {
 	}
 }
 
-// The preview lists only what is missing, what stays, and says when no mod role is set.
+// The preview: a line per new channel, what an existing one gets, and when no mod role is set.
 func TestCreatePreviewText(t *testing.T) {
-	p := PlanChannels(map[string]string{"battle_channel": "B", "log_channel": "LOG"})
-	txt := CreatePreviewText(p, "", false, true)
-	for _, want := range []string{"a new category **FFC BOT**", "#start-here: Get-started panel with the live status", "#mod: mod queue (score disagreements), mod dashboard",
-		"link announcements: uses the existing <#B>", "looking-for-battle board: uses the existing <#B>", "battle reports <#B>", "mod log <#LOG>",
-		"No mod role is set", "only admins", "15 minutes"} {
+	txt := CreatePreviewText(PlanChannels(map[string]string{"battle_channel": "B", "log_channel": "LOG"}), "")
+	for _, want := range []string{"**Create 2 channels?**", "• #start-here: how to join", "• #mod: notes for mods, Mod dashboard. Only mods and admins see it",
+		"• <#B> as it is, now also: link posts, Monday leaderboard, tournaments, Looking for a battle board", "Members can read #start-here;", "No mod role yet"} {
 		if !strings.Contains(txt, want) {
 			t.Fatalf("%q missing:\n%s", want, txt)
 		}
 	}
-	if strings.Contains(txt, "#battles:") {
-		t.Fatalf("#battles listed:\n%s", txt)
-	}
-	txt = CreatePreviewText(PlanChannels(nil), "MOD", true, true)
-	if !strings.Contains(txt, "the existing category") || !strings.Contains(txt, "<@&MOD>") || strings.Contains(txt, "No mod role") ||
-		!strings.Contains(txt, "#battles: battle reports, link announcements") || !strings.Contains(txt, "Battle pings") {
+	if strings.Contains(txt, "#battles") || strings.Contains(txt, "roles without") {
 		t.Fatal(txt)
 	}
-	if strings.Contains(CreatePreviewText(PlanChannels(nil), "MOD", true, false), "Battle pings") {
-		t.Fatal("pings")
-	}
-}
-
-// /help For mods names the command and still fits a message.
-func TestHelpModsCreateChannels(t *testing.T) {
-	h := HelpTopic(nil, HelpMods)
-	if !strings.Contains(h, "`/mod setup`") || len([]rune(h)) > 1900 { // batch 54: setup is /mod's again
-		t.Fatal(len([]rune(h)), h)
+	txt = CreatePreviewText(PlanChannels(nil), "MOD")
+	if !strings.Contains(txt, "**Create 3 channels?**") || strings.Contains(txt, "No mod role") || !strings.Contains(txt, "• #battles: matches, leaderboard") ||
+		!strings.Contains(txt, "roles without any permissions") || len([]rune(txt)) > 460 {
+		t.Fatal(len([]rune(txt)), txt)
 	}
 }

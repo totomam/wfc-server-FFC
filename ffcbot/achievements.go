@@ -135,9 +135,8 @@ func ComputeAchievements(in AchInputs) Earned {
 		at := m.EndedAt
 		// The #1 BEFORE this match: the highest rating among established players (batch 42).
 		no1 := numberOne(rating, est, rules)
-		// Batch 48 (ideas 1.4): no badge at all from a same console / network match mods haven't allowed or a
-		// "same person" pair; the skill badges (opponents, streak, Beat #1) only from rated matches.
-		noBadge := rules.samePerson(m.A, m.B) || (m.SameOrigin && !rules.allowed(m.A, m.B))
+		// Batch 48: the skill badges (opponents, streak, Beat #1) come only from rated matches.
+		noBadge := noBadgeMatch(m, rules)
 		for _, side := range []struct {
 			me, other string
 			won, lost int
@@ -188,8 +187,9 @@ func ComputeAchievements(in AchInputs) Earned {
 			}
 		}
 	}
-	// Every week of an ended season: the season split into 7-day weeks from its start (the last one may be shorter),
-	// at least one scored match started in each.
+	// Every week of an ended season: the season split into 7-day weeks from its start, at least one scored match started
+	// in each. A quarter isn't a whole number of weeks: the days left over belong to the last week, or a season of 13 weeks
+	// and 1 day would ask for a match on that day.
 	first := time.Time{}
 	if len(ms) > 0 {
 		first = ms[0].StartedAt
@@ -202,13 +202,13 @@ func ComputeAchievements(in AchInputs) Earned {
 		if start.IsZero() || !start.Before(s.End) {
 			continue
 		}
-		weeks := int((s.End.Sub(start) + 7*24*time.Hour - 1) / (7 * 24 * time.Hour))
+		weeks := max(int(s.End.Sub(start)/(7*24*time.Hour)), 1)
 		played := map[string]map[int]bool{}
 		for _, m := range ms {
-			if m.StartedAt.Before(start) || !m.StartedAt.Before(s.End) {
+			if m.StartedAt.Before(start) || !m.StartedAt.Before(s.End) || noBadgeMatch(m, rules) {
 				continue
 			}
-			w := int(m.StartedAt.Sub(start) / (7 * 24 * time.Hour))
+			w := min(int(m.StartedAt.Sub(start)/(7*24*time.Hour)), weeks-1)
 			for _, id := range []string{m.A, m.B} {
 				if played[id] == nil {
 					played[id] = map[int]bool{}
@@ -232,6 +232,12 @@ func ComputeAchievements(in AchInputs) Earned {
 		}
 	}
 	return out
+}
+
+// noBadgeMatch (batch 48, ideas 1.4): no badge at all from a same console / network match mods haven't allowed or a
+// "same person" pair.
+func noBadgeMatch(m *Match, r RatingRules) bool {
+	return r.samePerson(m.A, m.B) || (m.SameOrigin && !r.allowed(m.A, m.B))
 }
 
 // numberOne: the id holding the #1 rating among the established players (batch 42, rules42.go; ties by id; "" when
@@ -274,9 +280,9 @@ func TournamentFinalists(t *Tournament, ps []TPlayer, ms []*TMatch) []string {
 	}
 	var st []Standing
 	if t.Format == FormatRoundRobin {
-		st = RoundRobinStandings(ids, rating, ms)
+		st = RoundRobinStandings(ids, rating, ms, t.Rules.Ties)
 	} else {
-		st = SwissStandings(ids, rating, ms)
+		st = SwissStandings(ids, rating, ms, t.Rules.Ties)
 	}
 	var out []string
 	for _, s := range st {

@@ -11,7 +11,7 @@ import (
 )
 
 // Weekly integrity summary (batch 14, owner): once a week, at the weekly_post time (or Monday 13:00
-// America/New_York when the weekly post is off), every server's mod log (batch 21) gets COUNTS ONLY over the sessions that
+// America/New_York when the weekly post is off), every server's mod log (batch 21) gets counts over the matches that
 // started in the last 7 days (skipped sessions left out): pairs who played many sessions together, one-sided pair
 // records, players whose sessions were mostly against one opponent, and report bursts (many sessions first
 // reported within a short time). Players are shown as mentions, which never ping (the mod log allows no mentions).
@@ -81,7 +81,7 @@ type IntegrityReport struct {
 	Pairs, OneSided, Focus, Bursts []IntegrityRow
 	Disputes, LostDisputes         []IntegrityRow
 	Sessions                       int
-	SameOrigin                     int // batch 42: sessions from one console or home connection (a count only)
+	SameOrigin                     []IntegrityRow // batch 42: pairs with matches from one console or home connection
 }
 
 // DisputeSides: who disputed session m (both players for a disagreement; only the disputer of a modded result) and
@@ -126,14 +126,12 @@ func Integrity(ms []*Match, th IntegrityThresholds) IntegrityReport {
 	total := map[string]int{}
 	reported := map[string][]time.Time{}
 	disputes, lost := map[string]int{}, map[string]int{}
+	origin := map[string]int{}
 	for _, m := range ms {
 		if m.Report.State == StateSkipped || m.A == m.B || IsTombstone(m.A) || IsTombstone(m.B) {
 			continue
 		}
 		r.Sessions++
-		if m.SameOrigin {
-			r.SameOrigin++
-		}
 		in, lo := DisputeSides(m)
 		for _, id := range in {
 			disputes[id]++
@@ -142,6 +140,9 @@ func Integrity(ms []*Match, th IntegrityThresholds) IntegrityReport {
 			lost[id]++
 		}
 		k := pairKey(m.A, m.B)
+		if m.SameOrigin {
+			origin[k]++
+		}
 		p := pairs[k]
 		if p == nil {
 			a, b := m.A, m.B
@@ -167,18 +168,22 @@ func Integrity(ms []*Match, th IntegrityThresholds) IntegrityReport {
 				p.bWon++
 			}
 		}
-		for _, x := range [][2]string{{m.A, m.B}, {m.B, m.A}} {
+		auto := m.Report.DisputedBy != "" || m.Report.FinalBy == FinalByServer || m.Report.FinalBy == FinalByModded // no player gave this score
+		for _, x := range [][3]string{{m.A, m.B, m.Report.ClaimA}, {m.B, m.A, m.Report.ClaimB}} {
 			if opp[x[0]] == nil {
 				opp[x[0]] = map[string]int{}
 			}
 			opp[x[0]][x[1]]++
 			total[x[0]]++
-			if !m.Report.FirstAt.IsZero() {
+			if !m.Report.FirstAt.IsZero() && x[2] != ClaimNone && !auto {
 				reported[x[0]] = append(reported[x[0]], m.Report.FirstAt)
 			}
 		}
 	}
-	for _, p := range pairs {
+	for k, p := range pairs {
+		if n := origin[k]; n > 0 {
+			r.SameOrigin = append(r.SameOrigin, IntegrityRow{A: p.a, B: p.b, N: n, Of: p.n})
+		}
 		if p.n >= th.PairSessions {
 			r.Pairs = append(r.Pairs, IntegrityRow{A: p.a, B: p.b, N: p.n, Of: p.n})
 		}
@@ -231,7 +236,7 @@ func Integrity(ms []*Match, th IntegrityThresholds) IntegrityReport {
 			r.LostDisputes = append(r.LostDisputes, IntegrityRow{A: id, N: n, Of: disputes[id]})
 		}
 	}
-	for _, rows := range [][]IntegrityRow{r.Pairs, r.OneSided, r.Focus, r.Bursts, r.Disputes, r.LostDisputes} {
+	for _, rows := range [][]IntegrityRow{r.SameOrigin, r.Pairs, r.OneSided, r.Focus, r.Bursts, r.Disputes, r.LostDisputes} {
 		sort.Slice(rows, func(i, j int) bool {
 			if rows[i].N != rows[j].N {
 				return rows[i].N > rows[j].N
@@ -245,10 +250,11 @@ func Integrity(ms []*Match, th IntegrityThresholds) IntegrityReport {
 // integrityMaxRows: per section, the rest is "…and N more".
 const integrityMaxRows = 5
 
-// IntegrityText: the mod-log post (mentions render as names and never ping there).
-func IntegrityText(r IntegrityReport, th IntegrityThresholds, from, to time.Time) string {
+// IntegrityText: the week's unusual matches, for the dashboard's answer and the mod-log post (mentions render as names and
+// never ping there).
+func IntegrityText(r IntegrityReport, from, to time.Time) string {
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "**Unusual matches this week** · matches started %s – %s (%d) · counts only, nothing was changed\n",
+	fmt.Fprintf(&sb, "**Unusual matches this week** · matches started %s – %s (%d) · for you to look at, nothing was changed\n",
 		ts(from, "d"), ts(to, "d"), r.Sessions)
 	section := func(title string, rows []IntegrityRow, line func(IntegrityRow) string) {
 		if len(rows) == 0 {
@@ -263,31 +269,66 @@ func IntegrityText(r IntegrityReport, th IntegrityThresholds, from, to time.Time
 			sb.WriteString("• " + line(row) + "\n")
 		}
 	}
-	section(fmt.Sprintf("**Played each other unusually often** (%d+ matches):", th.PairSessions), r.Pairs, func(x IntegrityRow) string {
+	section("**Same console or home Wi-Fi** (not rated until you allow the pair):", r.SameOrigin, func(x IntegrityRow) string {
+		return fmt.Sprintf("%s & %s: %s", mention(x.A), mention(x.B), plural(x.N, "match", "matches"))
+	})
+	if len(r.SameOrigin) > 0 {
+		sb.WriteString("Siblings or friends: allow them. One person with two accounts: mark them as one person.\n")
+	}
+	section("**Played each other unusually often**:", r.Pairs, func(x IntegrityRow) string {
 		return fmt.Sprintf("%s & %s: %d matches", mention(x.A), mention(x.B), x.N)
 	})
-	section(fmt.Sprintf("**One player always wins** (%d+ decided matches, one side %d%%+):", th.OneSidedMin, th.OneSidedPct), r.OneSided, func(x IntegrityRow) string {
+	section("**One player wins nearly every match**:", r.OneSided, func(x IntegrityRow) string {
 		return fmt.Sprintf("%s won %d of %d vs %s", mention(x.A), x.N, x.Of, mention(x.B))
 	})
-	section(fmt.Sprintf("**Plays almost only one opponent** (%d+ matches, %d%%+ vs one player):", th.FocusMin, th.FocusPct), r.Focus, func(x IntegrityRow) string {
+	section("**Plays almost only one opponent**:", r.Focus, func(x IntegrityRow) string {
 		return fmt.Sprintf("%s: %d of %d vs %s", mention(x.A), x.N, x.Of, mention(x.B))
 	})
-	section(fmt.Sprintf("**Reported many matches within minutes** (%d+ first reported within %d min):", th.BurstCount, int(th.Burst/time.Minute)), r.Bursts, func(x IntegrityRow) string {
+	section("**Gave many scores within minutes**:", r.Bursts, func(x IntegrityRow) string {
 		return fmt.Sprintf("%s: %d matches (of %d this week)", mention(x.A), x.N, x.Of)
 	})
-	section(fmt.Sprintf("**In many score disagreements** (%d+):", th.DisputeMin), r.Disputes, func(x IntegrityRow) string {
-		return fmt.Sprintf("%s: %d disagreements (of %d matches)", mention(x.A), x.N, x.Of)
+	section("**Several of their scores went to the mods**:", r.Disputes, func(x IntegrityRow) string {
+		return fmt.Sprintf("%s: %d of %d matches", mention(x.A), x.N, x.Of)
 	})
-	section(fmt.Sprintf("**Often reports the wrong score** (%d+ disagreements where a mod used the other report):", th.DisputeMin), r.LostDisputes, func(x IntegrityRow) string {
-		return fmt.Sprintf("%s: lost %d of %d disagreements", mention(x.A), x.N, x.Of)
+	section("**Gave a score the mods didn't use**:", r.LostDisputes, func(x IntegrityRow) string {
+		return fmt.Sprintf("%s: %d of %d decided scores", mention(x.A), x.N, x.Of)
 	})
-	if r.SameOrigin > 0 { // batch 42: a count only (rules42.go)
-		fmt.Fprintf(&sb, "**Same console or home Wi-Fi:** %s (not rated unless the pair is allowed)\n", plural(r.SameOrigin, "match", "matches"))
-	}
-	if len(r.Pairs)+len(r.OneSided)+len(r.Focus)+len(r.Bursts)+len(r.Disputes)+len(r.LostDisputes)+r.SameOrigin == 0 {
-		sb.WriteString("Nothing over the thresholds this week.")
+	if !r.Flagged() {
+		sb.WriteString("Nothing unusual this week.")
 	}
 	return sb.String()
+}
+
+// Flagged: there is something for the mods to look at.
+func (r IntegrityReport) Flagged() bool {
+	return len(r.Pairs)+len(r.OneSided)+len(r.Focus)+len(r.Bursts)+len(r.Disputes)+len(r.LostDisputes)+len(r.SameOrigin) > 0
+}
+
+// unhandledMatches: the matches since then without what the mods have settled: a pair marked as one person is left out
+// (batch 48), and an allowed pair may share a console.
+func (b *Bot) unhandledMatches(ctx context.Context, since time.Time) ([]*Match, error) {
+	ms, err := b.store.MatchesStartedSince(ctx, since)
+	if err != nil {
+		return nil, err
+	}
+	same, err := b.store.SamePersonPairs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	allowed, err := b.store.AllowedPairs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	kept := ms[:0]
+	for _, m := range ms {
+		k := pairKey(m.A, m.B)
+		if same[k] {
+			continue
+		}
+		m.SameOrigin = m.SameOrigin && !allowed[k]
+		kept = append(kept, m)
+	}
+	return kept, nil
 }
 
 // SplitLines cuts text into parts of at most n characters at line ends (a single longer line is cut by truncRunes).
@@ -326,7 +367,7 @@ func (c *Config) integritySchedule() WeeklyPost {
 	return WeeklyPost{Enabled: true, Weekday: "Monday", loc: loc, hour: DefaultWeeklyHour}
 }
 
-// integrityWeekly posts the summary once a week (meta integrity_last = that local date). Batch 51 (bot audit M7):
+// integrityWeekly posts the summary once a week, when something is flagged (meta integrity_last = that local date). Batch 51 (bot audit M7):
 // the date is saved BEFORE the posts, with its own context, and nothing is posted when that fails (was: saved
 // last, error ignored, so a failed save reposted the summary every minute); a failed post is a missed week.
 func (b *Bot) integrityWeekly() {
@@ -346,22 +387,18 @@ func (b *Bot) integrityWeekly() {
 	}
 	to := b.now()
 	from := WeekBefore(to, sched.loc) // DST audit: same clock time a week ago (was to-168 h)
-	ms, err := b.store.MatchesStartedSince(ctx, from)
+	ms, err := b.unhandledMatches(ctx, from)
 	if err != nil {
 		log.Printf("integrity summary: %v", err)
 		return
 	}
-	if same, err := b.store.SamePersonPairs(ctx); err == nil && len(same) > 0 { // batch 48: already handled by mods
-		kept := ms[:0]
-		for _, m := range ms {
-			if !same[pairKey(m.A, m.B)] {
-				kept = append(kept, m)
-			}
-		}
-		ms = kept
-	}
 	th := cfg.Integrity.Thresholds()
-	parts := SplitLines(IntegrityText(Integrity(ms, th), th, from, to), 1900) // batch 16: six sections can need two posts
+	report := Integrity(ms, th)
+	text := IntegrityText(report, from, to)
+	if len(report.SameOrigin) > 0 {
+		text += "Both: `/help` → **Mod tools** → **" + pairsLabel + "**."
+	}
+	parts := SplitLines(text, 1900) // batch 16: six sections can need two posts
 	mctx, mcancel := b.ctx()
 	err = b.store.SetMeta(mctx, "integrity_last", today)
 	mcancel()
@@ -369,9 +406,17 @@ func (b *Bot) integrityWeekly() {
 		log.Printf("integrity summary: save the date: %v (not posted; retried next minute)", err)
 		return
 	}
+	if !report.Flagged() {
+		return
+	}
 	pctx, pcancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer pcancel()
-	for _, part := range parts {
-		b.modLogAll(pctx, part)
+	for _, g := range b.guildList() {
+		if b.hasDashboard(pctx, g.GuildID) { // the Mod dashboard shows the same week all the time
+			continue
+		}
+		for _, part := range parts {
+			b.modLog(pctx, g.GuildID, part)
+		}
 	}
 }

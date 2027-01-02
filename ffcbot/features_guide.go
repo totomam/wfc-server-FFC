@@ -1,116 +1,236 @@
 package main
 
 import (
+	"fmt"
+	"log"
 	"strings"
+	"time"
 
 	"github.com/bwmarrin/discordgo"
 )
 
-// Feature guides (owner 2026-12-15: "add a features section of the start here page? Then a separate one on the mod
-// page for mod features"; batch 40: "it should be a button like the other ones"): shown privately by the panel's
-// Features button (players) and the mod dashboard's How to mod button (mods only; batch 43). Plain text, no Unicode emoji (emoji_policy.go); each line names the command so it can be typed directly.
+// The mods' one menu, "Mod tools" (batch 198): on the Mod dashboard post and under every private answer it opens. An
+// entry is a situation, not a command. It opens the tool with its hints (a match list, the player lookup, the pairs, the
+// board, the mod log), or a page that says what to do, with a button when there is a tool. Every /mod command is named
+// where it helps (features_guide_test.go checks that). The menus before it ("How to mod", the old Mod tools values)
+// open the same pages: modMenuAlias.
+//
+// The "Mod dashboard" is named without its channel: a server can have it anywhere. Game-server matters: "@totomam" as plain text. Mods only.
 
-// The players' guide is the "What else can I do?" menu since batch 56 (U4: the 10-bullet wall became a menu like
-// How to mod; players56.go WhatElsePage).
-
-// How to mod (batch 50, owner: "This is a giant wall of text and some stuff is worded poorly"; the rewrite and the
-// menu approved with "Yes"): a short guide with a "What happened?" menu. Picking a situation shows only its answer,
-// with the menu kept below so another can be picked. Situations, not commands. "Mod dashboard" is always named as
-// the post in #mod (owner: "What dashboard?"). Game-server matters are the owner's: "@totomam" as plain text (batch
-// 54: the bot's own tools are every mod's, /mod bot and /mod setup).
-// Shown privately, mods only.
-
-// howToModPick: the menu's custom id (mod_dashboard.go routes it with the dashboard's other components).
-const howToModPick = b17Prefix + "dh"
-
-// howToModTopics: the menu, in order. Answer lines use {DNS} for the configured DNS.
-var howToModTopics = []struct{ Value, Label, Answer string }{
-	{"scores", "Players reported different scores",
-		"On the **Mod dashboard** post in #mod, select **Decide score** and pick the right score.\n" +
-			"It shows what the server saw. **That's wrong** on a finished score comes here too."},
-	{"fix", "A score or tier is wrong",
-		// Batch 58 (U12, M20, M24): the who-won card, from the post itself.
-		"Battle post → **Apps → " + FixMatchMenu + "**, or `/mod match fix-score`.\nWrong tier: pick the tier, then the same winner."},
-	{"missing", "A match is missing",
-		"Both players linked, both **Ranked**, 2+ minutes? `/mod match enter`.\nNot linked? It can't be posted. A post pings a player only in their home server."},
-	{"cancel", "A match shouldn't count",
-		"`/mod match cancel` and pick it (type a player's name). Results up to 7 days old."},
-	{"tournament", "Tournament no-show or time ran out",
-		"It shows on the **Mod dashboard** post in #mod. Select **Decide set**."},
-	{"restore", "Someone lost their friend code",
-		"Send them `/help error:60000` (the restore page). When they've filled it in, select **Review** on the **Mod dashboard** post in #mod.\nNot sure the save is theirs? `/mod restore check`."},
-	{"pair", "Two accounts, one console or Wi-Fi",
-		"Siblings or housemates: `/mod rating allow-pair` so their matches are rated.\nOne person with two accounts: `/mod rating same-person`, then `/mod rating cancel-pair` to cancel their recent matches."},
-	// Batch 53 (wording audit M9): the missing situations.
-	{"cheat", "Cheating or alt accounts",
-		"On the **Mod dashboard** post in #mod, select **Suspicious matches: details** for the unusual matches.\nOne person with two accounts: `/mod rating same-person`."},
-	{"tset", "Tournament: a player leaves or a set is wrong",
-		"Mod tools → **Tournament**: sets, players.\nWrong set result: `/mod tournament set-result`. Over the tier limit: a note in #mod."}, // batch 59, 177
-	{"tiers", "Tier list changes",
-		"One vivosaur: `/mod tier-set` or `/mod tier-remove`.\nNew picture: `/mod tier-image`."},
-	{"connect", "Player can't connect or has an error code",
-		"`/help` → **Connection help** has the DNS ({DNS}) and the steps for each system.\nError code: `/help error:<code>`, or hold (phone) or right-click the message → **Apps → " + ExplainErrorMenu + "**."},
-	{"link", "Player can't link",
-		"They select **Link my game** (or `/link`) and type their own friend code. Then, within 15 minutes, they add the code the bot gives them in the game and go online.\n\"Linked to another account\"? See **Game linked to the wrong account**."},
-	// Batch 54: mods move games (/mod bot transfer), so these no longer say "ask @totomam". Batch 57 (U18): from the
-	// player lookup.
-	{"wrong", "Game linked to the wrong account",
-		"Look up the account it's on (the member's **Apps → " + LookupMenuName + "**) and select **Move games to another account**, or `/mod bot transfer`."},
-	{"move", "Move a game to a new account",
-		"New Discord account? Look up the old one and select **Move games to another account**, or `/mod bot transfer old:@old new:@new`.\n" +
-			"Check first that both are the same person. It shows what moves; then select **Move it**."},
-	{"unlink", "Player wants to unlink",
-		"They can do it themselves: `/settings unlink`.\nLeft the server or lost the account? `/mod unlink-player`."},
-	// Batch 57 (M69, U25): a topic for each new tool; "Post this help for a player" (M68) is under connect, link,
-	// restore and unlink.
-	{"undo", "A mod made a mistake",
-		"Select **Undo** under its mod log line (24 hours). It shows what changes back first.\n" +
-			"Or **Mod tools → Mod log** on the **Mod dashboard** post in #mod."},
-	{"lookup", "Who is this player?",
-		"Hold or right-click the member → **Apps → " + LookupMenuName + "**, or `/mod player lookup` (also by name or friend code)."},
-	{"board", "Someone shouldn't be on the board",
-		"**Mod tools → Looking for a battle board** on the **Mod dashboard** post in #mod, or `/mod player board`. Select **Remove**."},
-	{"ban", "Someone should be banned",
-		"Mods can't ban from the game server. Send @totomam the player's friend code and what happened; **Who is this player?** says how to find the code.\n" +
-			"A player can see their own ban and its reason on the ban lookup page."},
-	{"pairs", "Which pairs are allowed or one player?",
-		"`/mod player pairs` or **Mod tools → Pairs**, then select **Remove**."},
+// modMenuTopics: the menu, grouped by what happened: matches, players, tournament and lists, the bot. Text uses {DNS} for the
+// configured DNS. Tool: the entry opens its tool, which shows Text above it.
+var modMenuTopics = []struct {
+	Value, Label, Desc, Text string
+	Tool                     bool
+}{
+	{"fix", "A score or tier is wrong", "Pick the match, set the score",
+		"On the match post itself: **Apps → " + FixMatchMenu + "**. Wrong tier: pick the tier, then the same winner.", true},
+	{"cancel", "A match shouldn't count", "Take it out, at any age", "On the match post itself: **Apps → " + FixMatchMenu + " → " + contestDNFLabel + "**.", true},
+	{"missing", "A match is missing", "Add one the server missed",
+		"Everybody starts as Casual: those matches aren't posted and can't be added.\nAnother time than the list has: `/mod match enter`.", true},
+	{"scores", "A player contests a score", "What happens then",
+		"The game server decides the scores. With **Contest** a player asks the other one to correct it.\n" +
+			"No, or no answer for 24 hours? It shows on the **Mod dashboard**: select **Decide score**. Another mod decides your own matches.", false},
+	{"connect", "Player can't connect or has an error code", "DNS, steps, error codes",
+		"`/help` → **Connection help** has the DNS ({DNS}) and the steps for each system.\n" +
+			"Error code: `/help error:<code>`, or hold (phone) or right-click the message → **Apps → " + ExplainErrorMenu + "**.", false},
+	{"link", "Player can't link", "The steps",
+		"They must have been online on our server once. Then: **Link my game** (or `/link`), their own friend code, and within 15 minutes the code from the bot goes into the game.\n" +
+			"\"Linked to another account\"? See **Wrong or new Discord account, unlink a game**.", false},
+	{"restore", "Someone lost their friend code", "The restore page, requests",
+		"Send them the help below: the restore page usually works by itself.\n" +
+			"If not, select **Review** on the **Mod dashboard** (or `/mod restore list`).\n" +
+			"Given to the wrong save? **Undo** is in the mod log, or `/mod restore undo`.", false},
+	{"lookup", LookupMenuName, "Games, rating, matches, marks",
+		"Also on the member: hold or right-click → **Apps → " + LookupMenuName + "**, or `/mod player lookup`.", true},
+	{"account", "Wrong or new Discord account, unlink a game", "Move or unlink a game",
+		"**Look up a player**, then **Move games to another account**. " +
+			"Check first that both are the same person. It shows what moves; then select **Move it**.\n" +
+			"Unlink: players do it themselves in `/settings`. Left the server or lost the account? **Unlink a game…** in the lookup.", false},
+	{"pairs", pairsLabel, "Siblings, or one person",
+		"Pick the two accounts below, then say if they're two people (siblings, housemates) or one person.\n" +
+			"Marked by mistake? Select **Remove**.", true},
+	{"cheat", "Cheating, or someone should be banned", "What to send to whom",
+		"Unusual matches show on the **Mod dashboard**: select **" + UnusualLabel + "**. One person with two accounts? See **" + pairsLabel + "**.\n" +
+			"Mods can't ban from the game server. Send @totomam the friend code (**" + LookupMenuName + "** shows it) and what happened.\n" +
+			"A player can look up their own ban: <" + bansURL(DefaultRestoreURL) + ">", false},
+	{"board", "Someone shouldn't be on the board", "The Looking for a battle board", "", true},
+	{"tournament", "Tournament", "Create, edit, players, sets",
+		"Wrong result, also after the end: **Change a result…**. Files: `/mod tournament export`.", true},
+	{"tiers", "Tier list changes", "A vivosaur's tier, the picture",
+		"One vivosaur, as `/vivo` shows it: `/mod tier-set` or `/mod tier-remove`.\n" +
+			"The `/tierlist` picture doesn't change by itself: upload a new one with `/mod tier-image`.", false},
+	{"log", "A mod made a mistake, mod log", "Recent mod actions, with Undo",
+		"**Undo** works for 24 hours (tournaments: any time). It shows what changes back first.\n" +
+			"No **Undo**? An added match: say that it doesn't count. An unlinked game: the player links it again.", true},
+	{"roles", "What do the bot's roles mean?", "Fighter, Ranked, levels",
+		fmt.Sprintf("**Fighter**: linked a game. **Ranked** or **Casual**: their choice. **FFC Level 1–%d**: XP this season; levels start again at 1 each season.\n", MaxRank) +
+			"**Battle pings**, **Tournament news**: they want those pings. **In tournament**: still in one. **日本語**: reads the bot in Japanese.\n" +
+			"You may rename them all. Deleted ones come back. Keep them below the bot's own role.", false},
+	{"setup", "The bot's channels and posts", "Panel, boards, channels",
+		"You may rename or move the bot's channels and roles: it still finds them. A deleted post comes back by itself; to stop one, select **Turn something off** (or `/mod setup turn-off`).\n" +
+			"A deleted channel: select **Create the missing channels** (or `/mod setup create-channels`). Another channel: `/mod setup channels`.\n" +
+			"Who is a mod: an Administrator picks the roles with `/admin mod-role`.", false},
+	{"bot", "Bot activity and error texts", "This week, regulars, /help error",
+		"What the bot did in the last 7 days: the button. Regulars who went quiet: `/mod bot regulars`.\n" +
+			"The answers to error codes: `/mod bot error-list`. Change one: `/mod bot error-edit`.\n" +
+			"Problems with the game server: ask @totomam.", false},
 }
 
-// HowToModIntro: the guide's text above the menu.
-const HowToModIntro = "**How to mod**\nPick what happened. Most things also show on the **Mod dashboard** post in #mod, with a button and the **Mod tools** menu.\n" +
-	"Bot tools: `/mod bot`. This server's channels: `/mod setup`. Problems with the game server: ask @totomam."
+// pairsLabel: the entry for two accounts on one console.
+const pairsLabel = "Two accounts, one console or Wi-Fi"
 
-// HowToModAnswer: the answer for a menu value (ok=false for an unknown one). dns: the configured DNS ("" = default).
-func HowToModAnswer(value, dns string) (title, text string, ok bool) {
-	for _, t := range howToModTopics {
-		if t.Value == value {
-			return t.Label, strings.ReplaceAll(t.Answer, "{DNS}", DNSPadded(dns)), true
+// modMenuAlias: the values of the menus before batch 198 and the entry that has their content now.
+var modMenuAlias = map[string]string{
+	"wrong": "account", "move": "account", "unlink": "account", "pair": "pairs", "ban": "cheat", "tset": "tournament", "undo": "log", // How to mod
+	"help": "bot", "posts": "setup", "activity": "bot", // Mod tools
+}
+
+func modTopicOf(v string) string {
+	if t, ok := modMenuAlias[v]; ok {
+		return t
+	}
+	return v
+}
+
+// ModMenuIntro: the page without a pick (the old How to mod button).
+const ModMenuIntro = "**Mod tools**\nPick what happened. What waits for a mod also shows on the **Mod dashboard**.\n" +
+	"Problems with the game server: ask @totomam."
+
+// modTopic: a menu value's title, text (dns: the configured DNS, "" = default) and whether it opens a tool.
+func modTopic(value, dns string) (title, text string, tool, ok bool) {
+	for _, t := range modMenuTopics {
+		if t.Value == modTopicOf(value) {
+			return t.Label, strings.ReplaceAll(t.Text, "{DNS}", DNSPadded(dns)), t.Tool, true
 		}
 	}
-	return "", "", false
+	return "", "", false, false
 }
 
-// HowToModMenu: the "What happened?" menu (cur: the picked value, shown as selected).
-func HowToModMenu(cur string) []discordgo.MessageComponent {
+// ModMenu: the menu (cur: the picked entry, shown as selected; "" = none).
+func ModMenu(cur string) discordgo.MessageComponent {
 	var opts []discordgo.SelectMenuOption
-	for _, t := range howToModTopics {
-		opts = append(opts, discordgo.SelectMenuOption{Label: t.Label, Value: t.Value, Default: t.Value == cur})
+	for _, t := range modMenuTopics {
+		opts = append(opts, discordgo.SelectMenuOption{Label: t.Label, Value: t.Value, Description: t.Desc, Default: cur != "" && t.Value == modTopicOf(cur)})
 	}
-	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
-		discordgo.SelectMenu{CustomID: howToModPick, Placeholder: "What happened?", Options: opts},
+	return discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.SelectMenu{
+		MenuType: discordgo.StringSelectMenu, CustomID: ModToolsMenuID, Placeholder: "Mod tools: what happened?", Options: opts,
 	}}}
 }
 
-// HowToModPage: the guide's message: the intro, or the picked answer, with the menu below.
-func HowToModPage(value, dns string) *discordgo.InteractionResponseData {
-	text := HowToModIntro
-	if title, ans, ok := HowToModAnswer(value, dns); ok {
+// withModMenu (cur: as ModMenu's; only a text page marks its entry: Discord sends nothing when the marked one is picked again,
+// and a tool's entry must open it anew): comps with the menu below them, when a message still has room for it.
+func withModMenu(comps []discordgo.MessageComponent, cur string) []discordgo.MessageComponent {
+	if len(comps) >= 5 {
+		return comps
+	}
+	return append(comps, ModMenu(cur))
+}
+
+// modTopicButtons: the tools under a page's text.
+var modTopicButtons = map[string][]struct{ Tool, Label string }{
+	"account": {{"lookup", LookupMenuName}},
+	"setup":   {{"setup", "Show the setup"}, {"create", "Create the missing channels"}, {"off", "Turn something off"}},
+	"bot":     {{"activity", "The last 7 days"}},
+}
+
+// ModMenuPage: a page of the menu: the intro, or the picked entry's text with its buttons.
+func ModMenuPage(value, dns string) *discordgo.InteractionResponseData {
+	text, comps := ModMenuIntro, []discordgo.MessageComponent{}
+	title, ans, _, ok := modTopic(value, dns)
+	if !ok {
+		value = ""
+	} else {
 		text = "**" + title + "**\n" + ans
+		value = modTopicOf(value)
+		var row []discordgo.MessageComponent
+		for _, t := range modTopicButtons[value] {
+			row = append(row, discordgo.Button{Label: t.Label, Style: discordgo.PrimaryButton, CustomID: b57Prefix + "go:" + t.Tool})
+		}
+		if t := helpPostOf(value); t != "" {
+			row = append(row, HelpPostButton(t))
+		}
+		if len(row) > 0 {
+			comps = append(comps, discordgo.ActionsRow{Components: row})
+		}
 	}
-	comps := HowToModMenu(value)
-	if row := HelpPostRow(value); row != nil { // batch 57 (M68): tools57.go
-		comps = append(comps, row)
+	return &discordgo.InteractionResponseData{Content: text, Components: withModMenu(comps, value), Embeds: []*discordgo.MessageEmbed{}}
+}
+
+// modHint: a tool's hint lines, small, under its first line.
+func modHint(value string) string {
+	_, text, _, _ := modTopic(value, "")
+	if text == "" {
+		return ""
 	}
-	return &discordgo.InteractionResponseData{Content: text, Components: comps, Embeds: []*discordgo.MessageEmbed{}}
+	return "\n-# " + strings.ReplaceAll(text, "\n", "\n-# ")
+}
+
+// openModMenu: an entry picked in the menu, or in one of the menus it replaced: privately, a private answer turns.
+func (b *Bot) openModMenu(i *discordgo.InteractionCreate, g *GuildConfig, v string) {
+	if _, _, tool, ok := modTopic(v, ""); ok && tool {
+		b.openModTool(i, g, modTopicOf(v))
+		return
+	}
+	if err := b.respondPrivate(i, ModMenuPage(v, b.cfg().DNSIP)); err != nil {
+		log.Printf("mod tools: %v", err)
+	}
+}
+
+// openModTool: one of the tools the menu and its pages open.
+func (b *Bot) openModTool(i *discordgo.InteractionCreate, g *GuildConfig, tool string) {
+	switch tool {
+	case "fix", "cancel":
+		b.deferPrivate(i)
+		b.showMatchPick(i, g, tool == "cancel", "")
+	case "missing":
+		b.addMatchStart(i)
+	case "lookup":
+		b.respondComps(i, LookupStartText+modHint("lookup"), withModMenu(LookupStartComps(i.Member.User.ID), ""))
+	case "board":
+		b.deferPrivate(i)
+		b.showBoard(i, g, "", 0)
+	case "pairs":
+		b.deferPrivate(i)
+		b.showPairs(i, g, 0, "", "", 0)
+	case "log":
+		b.deferPrivate(i)
+		b.showModLog(i)
+	case "activity":
+		b.deferPrivate(i)
+		b.showActivity(i)
+	case "setup":
+		b.deferPrivate(i)
+		text, comps := b.setupAnswer(g)
+		b.editReplyComps(i, truncRunes(text, 1990), withModMenu(comps, ""))
+	case "create":
+		b.cmdCreateChannels(i, g)
+	case "off":
+		b.deferPrivate(i)
+		text, comps := b.turnOffCard(g, i.Member.User.ID, "")
+		b.editReplyComps(i, text, comps)
+	case "tournament": // batch 59: the tournament card, step by step (tourn59.go)
+		if !CanRunTournament(g, i.Member) {
+			b.replyEphemeral(i, onlyModsText(g))
+			return
+		}
+		b.showTCard(i, g, tcardHint())
+	default:
+		b.replyEphemeral(i, StaleButtonText)
+	}
+}
+
+// showActivity answers the deferred interaction with the bot's last 7 days.
+func (b *Bot) showActivity(i *discordgo.InteractionCreate) {
+	text := "Couldn't read the stats. Try again."
+	if b.store != nil {
+		ctx, cancel := b.ctx()
+		defer cancel()
+		if counts, err := b.store.EventCounts(ctx, b.now().Add(-7*24*time.Hour)); err != nil {
+			log.Printf("bot activity: %v", err)
+		} else {
+			text = StatsText(counts)
+		}
+	}
+	b.editReplyComps(i, text, withModMenu(nil, ""))
 }

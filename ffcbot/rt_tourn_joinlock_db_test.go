@@ -13,7 +13,7 @@ import (
 func TestRTTournJoinHoldsGlobalLockDuringAPIPostgres(t *testing.T) {
 	b, rd, fs, s := b17cBot(t)
 	ctx := context.Background()
-	b.onInteraction(b.s, slash(testOff, member("9", testModRole), "tournament-admin", subOpt("create", strOpt("name", "Cup"), strOpt("format", FormatSwiss), intOpt("best_of", 1))))
+	b.onInteraction(b.s, tCreate(b, testOff, member("9", testModRole), tConf("Cup", FormatSwiss, 1)))
 	tr, err := s.ActiveTournament(ctx, testOff)
 	if err != nil || tr == nil {
 		t.Fatal(err, sent17(rd.take()))

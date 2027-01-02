@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -55,11 +56,17 @@ func TestBattleBotRealAI(t *testing.T) {
 		log.SetOutput(os.Stderr)
 		defer log.SetOutput(io.Discard)
 	}
+	var seerHosts []uint32
+	if os.Getenv("FFC_BOT_TEST_SEER") != "" { // batch 200: the host of this test meets the seer (ffc_replay 1.22)
+		seerHosts = []uint32{600000140}
+	}
+	ladder, _ := strconv.Atoi(os.Getenv("FFC_BOT_TEST_LADDER")) // batch 203: start at this level (ffc_replay 1.23)
 	setBotTimingForTest(t)
-	ffcmatch.SetConfigForTest(ffcmatch.Config{BattleBot: true, BattleBotProfiles: []uint32{testBot}, BattleBotBattles: 2,
+	ffcmatch.SetConfigForTest(ffcmatch.Config{BattleBot: true, BattleBotLadder: ladder > 0, BattleBotLadderStart: ladder, BattleBotLadderTiers: os.Getenv("FFC_BOT_TEST_TIERS") != "", BattleBotTierTeams: os.Getenv("FFC_BOT_TEST_TIERS"), // batch 204: a team file
+		BattleBotRememberDays: 30, BattleBotProfiles: []uint32{testBot}, BattleBotBattles: 2,
 		BattleBotAISocket: os.Getenv("FFC_BOT_TEST_SOCKET"), // batch 159: through the AI's own service
 		BattleBotTeams:    []string{pool}, BattleBotDecisionMs: 8000,
-		BattleBotSim: sim, BattleBotPack: pack})
+		BattleBotSim: sim, BattleBotPack: pack, BattleBotSeerHosts: seerHosts})
 	battlebot.ResetForTest()
 	battlebot.ResetPoolForTest()
 	t.Cleanup(func() {
@@ -137,6 +144,7 @@ func TestBattleBotRealAI(t *testing.T) {
 		t.Fatal(err)
 	}
 	ds := &simDS{simConsole: dialConsole(t, r.LocalAddr(), host, 9), jp: reg == xplay.JP}
+	ds.named = func(string) bool { return ladder > 0 }
 	ds.wait = 20 * time.Second // the host runs two simulators and the live server: allow for a stall under load
 	defer ds.conn.Close()
 	ds.handshake()
@@ -313,8 +321,8 @@ func TestBattleBotRealAI(t *testing.T) {
 			battleLog = nil
 		}
 	}
-	if slices.Equal(shown[0], shown[1]) {
-		t.Fatalf("the rematch had the same team %v", shown[0])
+	if slices.Equal(shown[0], shown[1]) != (seerHosts != nil) { // the seer always brings the same one
+		t.Fatalf("teams %v", shown)
 	}
 	for {
 		fr, ok := ds.readFrame()

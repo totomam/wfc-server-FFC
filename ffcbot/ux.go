@@ -25,6 +25,12 @@ func (b *Bot) onUXComponent(i *discordgo.InteractionCreate, g *GuildConfig, id s
 		b.onHelpSelect(i, g)
 	case helpBtnKind: // batch 20: a help topic button (help_card.go)
 		b.onHelpButton(i, g, rest)
+	case "lang": // batch 202: lang.go
+		b.onLang(i, rest)
+	case "ec": // batch 198: errorcodes.go
+		b.openErrorForm(i)
+	case "ans": // batch 198: contest.go
+		b.openContestAnswer(i, rest)
 	case "p":
 		b.onPanelButton(i, g, rest)
 	case "q":
@@ -55,6 +61,8 @@ func (b *Bot) onUXModal(i *discordgo.InteractionCreate, g *GuildConfig, d discor
 	switch d.CustomID {
 	case linkModalID:
 		b.onLinkModal(i, g, d)
+	case errorFormID:
+		b.onErrorForm(i, d)
 	}
 }
 
@@ -74,7 +82,7 @@ func (b *Bot) respondPrivate(i *discordgo.InteractionCreate, data *discordgo.Int
 	if data.AllowedMentions == nil {
 		data.AllowedMentions = noMentions()
 	}
-	return b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{Type: typ, Data: data})
+	return b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{Type: typ, Data: b.sayData(i, data)})
 }
 
 // deferPrivate: a deferred private answer to a component: the ephemeral message it is on is updated later, else a
@@ -141,5 +149,9 @@ func (b *Bot) uxTick() {
 	lcancel()
 	if due {
 		b.syncLinkedRoles(full)
+		if full {
+			b.syncModeRoles()
+			b.syncJARoles()
+		}
 	}
 }

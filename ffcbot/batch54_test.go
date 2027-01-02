@@ -39,7 +39,7 @@ func TestBatch54MovedToolsModCheck(t *testing.T) {
 	b, fd, _ := restoreTestBot(t)
 	g := b.guild(testOff)
 	plain := member("5454", testModRole) // a mod of the offshoot only
-	refusals := []string{"Only mods", OwnerAdminText, ModRoleOwnerText, HeadModActionText}
+	refusals := []string{"Only members with the", OwnerAdminText, ModRoleOwnerText, "Only members with the"}
 	for name, run := range map[string]func(m *discordgo.Member){
 		"stats": func(m *discordgo.Member) {
 			b.onInteraction(b.s, slash(testOff, m, "mod", groupOpt("bot", subOpt("stats"))))
@@ -59,7 +59,7 @@ func TestBatch54MovedToolsModCheck(t *testing.T) {
 			})
 		},
 		"transfer": func(m *discordgo.Member) {
-			b.onInteraction(b.s, slash(testOff, m, "mod", groupOpt("bot", subOpt("transfer", userOpt("old", "1"), userOpt("new", "2")))))
+			b.onInteraction(b.s, moveAsk(testOff, m, "1", "2"))
 		},
 		"xfer button": func(m *discordgo.Member) {
 			b54Run(func() { b.onTransferConfirm(button(testOff, m, ""), g, transferPrefix+"1:2:"+m.User.ID) })
@@ -68,20 +68,14 @@ func TestBatch54MovedToolsModCheck(t *testing.T) {
 			b.onInteraction(b.s, slash(testOff, m, "mod", groupOpt("setup", subOpt("channels", chanOpt("links_channel", "L")))))
 		},
 		"create_channels": func(m *discordgo.Member) {
-			b.onInteraction(b.s, slash(testOff, m, "mod", groupOpt("setup", subOpt("create_channels"))))
-		},
-		"consolidate": func(m *discordgo.Member) {
-			b.onInteraction(b.s, slash(testOff, m, "mod", groupOpt("setup", subOpt("consolidate"))))
+			b.onInteraction(b.s, slash(testOff, m, "mod", groupOpt("setup", subOpt("create-channels"))))
 		},
 		"create button": func(m *discordgo.Member) {
 			b.onCreateChannelsButton(button(testOff, m, ""), g, createChannelsPrefix+"go:"+m.User.ID+":1")
 		},
-		"consolidate button": func(m *discordgo.Member) {
-			b.onConsolidateButton(button(testOff, m, ""), g, consolidatePrefix+"go:"+m.User.ID+":1")
-		},
 	} {
 		run(member("5455"))
-		if calls := fd.take(); !b54Refused(calls, "Only mods") {
+		if calls := fd.take(); !b54Refused(calls, "Only members with the") {
 			t.Fatalf("%s by a player: %s", name, sentText(calls))
 		}
 		run(plain)
@@ -111,7 +105,7 @@ func TestBatch54ModRoleOwnerOnly(t *testing.T) {
 			t.Fatal(sentText(calls))
 		}
 	}
-	if ModRoleOwnerText != "Only @totomam can change who is a mod." {
+	if ModRoleOwnerText != "Only an Administrator of this server can choose its mod role." {
 		t.Fatal(ModRoleOwnerText)
 	}
 	// Not offered under /mod.
@@ -134,7 +128,7 @@ func TestBatch54ModRoleOwnerOnly(t *testing.T) {
 	}
 	// Through /admin: a mod is refused at the gate; the owner passes every check (the save then needs the database).
 	b.onInteraction(b.s, slash(testMain, mod, "admin", subOpt("mod-role", roleOpt("role", "r"))))
-	if calls := fd.take(); !b54Refused(calls, OwnerAdminText) {
+	if calls := fd.take(); !b54Refused(calls, ModRoleOwnerText) {
 		t.Fatal(sentText(calls))
 	}
 	adm := member("10")
@@ -145,30 +139,27 @@ func TestBatch54ModRoleOwnerOnly(t *testing.T) {
 	}
 }
 
-// The texts: players ask a mod to move a game; How to mod has the move topic; /help mods names /mod bot and /mod setup.
+// The texts: players ask a mod to move a game; the mods' menu has the move topic, /mod bot and /mod setup.
 func TestBatch54Texts(t *testing.T) {
 	if s := linkErrors["linked_to_other_account"]; !strings.Contains(s, "ask a mod") || strings.Contains(s, "totomam") {
 		t.Fatal(s)
 	}
-	title, ans, ok := HowToModAnswer("move", "")
-	if !ok || !strings.Contains(title, "new account") || !strings.Contains(ans, "/mod bot transfer") || !strings.Contains(ans, "select **Move it**") {
+	title, ans, _, ok := modTopic("move", "")
+	if !ok || !strings.Contains(title, "new Discord account") || !strings.Contains(ans, "**Move games to another account**") || !strings.Contains(ans, "select **Move it**") {
 		t.Fatal(title, ans)
 	}
-	if _, ans, _ := HowToModAnswer("wrong", ""); !strings.Contains(ans, "/mod bot transfer") || strings.Contains(ans, "totomam") {
+	if ans := modAnswer("wrong"); !strings.Contains(ans, "**Move games to another account**") || strings.Contains(ans, "totomam") {
 		t.Fatal(ans)
 	}
-	if len(howToModTopics) > 25 {
-		t.Fatal("menu over 25")
-	}
-	help := HelpTopic(&GuildConfig{}, HelpMods)
-	for _, want := range []string{"/mod bot transfer", "/mod setup", "@totomam"} {
+	help := modMenuAll("")
+	for _, want := range []string{"/mod bot regulars", "/mod setup channels", "@totomam"} {
 		if !strings.Contains(help, want) {
 			t.Fatal(want, help)
 		}
 	}
-	for _, s := range []string{help, HowToModIntro, ans, ModRoleOwnerText} {
-		for _, bad := range []string{"head mod", "press", "click", "DM", "<@"} {
-			if strings.Contains(strings.ToLower(s), strings.ToLower(bad)) {
+	for _, s := range []string{help, ModMenuIntro, ans, ModRoleOwnerText} {
+		for _, bad := range []string{"head mod", "press", "click", " DM", "<@"} {
+			if strings.Contains(strings.ReplaceAll(strings.ToLower(s), "right-click", ""), strings.ToLower(bad)) {
 				t.Fatalf("%q in %q", bad, s)
 			}
 		}
@@ -187,10 +178,10 @@ func TestBatch54ModSetupPostgres(t *testing.T) {
 	plain := member("5454", testModRole)
 	b.onInteraction(b.s, slash(testOff, plain, "mod", groupOpt("setup", subOpt("channels", chanOpt("links_channel", "111222333444555666")))))
 	out := sentText(fd.take())
-	if !strings.Contains(out, "Link channel: \\u003c#111222333444555666") || strings.Contains(out, "Only") {
+	if !strings.Contains(out, "\\u003c#111222333444555666\\u003e: link posts") || strings.Contains(out, "Only") {
 		t.Fatal(out)
 	}
-	if !strings.Contains(out, "POST /api/v9/channels/offlog/messages") || !strings.Contains(out, "changed this server's FFC BOT settings") {
+	if !strings.Contains(out, "POST /api/v9/channels/offlog/messages") || !strings.Contains(out, "changed the setup: `links_channel` → \\u003c#111222333444555666\\u003e.") {
 		t.Fatal("no mod-log line:", out)
 	}
 	set, err := s.AllGuildSettings(ctx)
@@ -209,7 +200,7 @@ func TestBatch54ModSetupPostgres(t *testing.T) {
 	}
 	for _, sub := range []string{"stats", "error-list"} {
 		b.onInteraction(b.s, slash(testOff, plain, "mod", groupOpt("bot", subOpt(sub))))
-		if out := sentText(fd.take()); strings.Contains(out, "Only mods") || strings.Contains(out, "Couldn't read") || strings.Contains(out, "went wrong") {
+		if out := sentText(fd.take()); strings.Contains(out, "Only members with the") || strings.Contains(out, "Couldn't read") || strings.Contains(out, "went wrong") {
 			t.Fatal(sub, out)
 		}
 	}
@@ -219,8 +210,24 @@ func TestBatch54ModSetupPostgres(t *testing.T) {
 	if out := sentText(fd.take()); strings.Contains(out, "Only") {
 		t.Fatal(out)
 	}
-	if set, _ := s.AllGuildSettings(ctx); set[testMain].ModRole != "333444555666777888" {
+	if set, _ := s.AllGuildSettings(ctx); !strings.HasSuffix(set[testMain].ModRoles, ",333444555666777888") {
 		t.Fatalf("%+v", set[testMain])
+	}
+	// An Administrator of another server chooses their own server's, never @everyone, and may not export.
+	b.onInteraction(b.s, slash(testOff, adm, "admin", subOpt("mod-role", roleOpt("role", testOff))))
+	if calls := fd.take(); !b54Refused(calls, EveryoneModText) {
+		t.Fatal(sentText(calls))
+	}
+	b.onInteraction(b.s, slash(testOff, adm, "admin", subOpt("mod-role", roleOpt("role", "444555666777888999"))))
+	if out := sent17(fd.take()); !strings.Contains(out, "changed the setup: mod role added: <@&444555666777888999>") {
+		t.Fatal(out)
+	}
+	if set, _ := s.AllGuildSettings(ctx); !strings.HasSuffix(set[testOff].ModRoles, ",444555666777888999") || !strings.HasSuffix(set[testMain].ModRoles, ",333444555666777888") {
+		t.Fatalf("%+v", set)
+	}
+	b.onInteraction(b.s, slash(testOff, adm, "admin", subOpt("export")))
+	if calls := fd.take(); !b54Refused(calls, OwnerAdminText) {
+		t.Fatal(sentText(calls))
 	}
 }
 
@@ -230,7 +237,7 @@ func TestBatch54NoOwnTransfer(t *testing.T) {
 	g := b.guild(testOff)
 	mod := member("5454", testModRole)
 	for _, opts := range [][2]string{{"5454", "2"}, {"1", "5454"}} {
-		b.cmdTransfer(slash(testOff, mod, "mod"), g, []*discordgo.ApplicationCommandInteractionDataOption{userOpt("old", opts[0]), userOpt("new", opts[1])})
+		b.onInteraction(b.s, moveAsk(testOff, mod, opts[0], opts[1]))
 		if calls := fd.take(); !b54Refused(calls, OwnTransferText) {
 			t.Fatal(sentText(calls))
 		}

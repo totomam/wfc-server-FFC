@@ -191,11 +191,20 @@ func (b *Bot) ratingRules(ctx context.Context) (RatingRules, error) {
 
 // NewPlayerLine: the /profile line of a player who isn't established yet, with the NEW icon: "New: on the
 // leaderboard after rated games vs 5 different players (3/5)" ("" once established).
-func NewPlayerLine(opponents, need int) string {
+// minS: how long a match must last to count for it (0 = not said).
+func NewPlayerLine(opponents, need, minS int) string {
 	if (RatingRules{EstOpponents: need}).Established(opponents) { // batch 43: the one helper (the board's mark too)
 		return ""
 	}
-	return fmt.Sprintf("%sNew player: on the leaderboard after rated matches vs %d different players (%d of %d so far)", iconPrefix("ui_new"), need, opponents, need)
+	return fmt.Sprintf("%sNew player: on the leaderboard after rated matches%s vs %d different players (%d of %d so far)", iconPrefix("ui_new"), minLengthText(minS), need, opponents, need)
+}
+
+// minLengthText: " (10+ min)", how long a match must last to count towards being established ("" for 0).
+func minLengthText(seconds int) string {
+	if seconds <= 0 {
+		return ""
+	}
+	return fmt.Sprintf(" (%d+ min)", seconds/60)
 }
 
 // ReducedLine: the result card's line when the established player's change was scaled down (batch 42 option 1):

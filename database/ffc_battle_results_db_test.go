@@ -121,3 +121,54 @@ func TestBattleResultsPostgres(t *testing.T) {
 		t.Fatalf("%+v", rows)
 	}
 }
+
+// Batch 198: results stored before their session get it when the session is stored (with the file, or when the file comes later);
+// then they have a new seq and computed_at. The battle feed says which sessions have no recording. record_battles is kept.
+func TestB198LateSessionPostgres(t *testing.T) {
+	if os.Getenv("FFC_TEST_PG") != "1" {
+		t.Skip("FFC_TEST_PG != 1")
+	}
+	db := Start(common.Config{Username: "wwfc", Password: "CHANGEME", DatabaseAddress: testPGAddr(t), DatabaseName: "wwfc"})
+	defer db.Close()
+	db.UpdateTables()
+	const host, guest = 900000895, 900000896
+	files := []string{"20261230-040123_900000895_900000896.jsonl.gz", "20261230-050123_900000895_900000896.jsonl.gz"}
+	clean := func() {
+		db.pool.Exec(db.ctx, `DELETE FROM ffc_battles WHERE host_pid = 900000895`)                                     //nolint:errcheck
+		db.pool.Exec(db.ctx, `DELETE FROM ffc_battle_results WHERE record_file LIKE '%_900000895_900000896.jsonl.gz'`) //nolint:errcheck
+	}
+	clean()
+	defer clean()
+	now, one := time.Now().UTC().Truncate(time.Second), 1
+	for _, f := range files {
+		if _, err := db.UpsertBattleResult(BattleResult{Idx: 1, RecordFile: f, HostPID: host, GuestPID: guest, EndType: EndQuit, SimOK: true,
+			RecordBattles: &one, ComputedAt: now.Add(-time.Hour)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	insert := func(state, file string, cookie uint32) int64 {
+		id, err := db.InsertBattle(Battle{HostPID: host, GuestPID: guest, MType: 3, ReservedAt: now, NatnegResult: &one, Connected: true, EndedAt: &now,
+			RelayState: state, NatnegCookie: cookie, RecordFile: file})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	before, _ := db.BattleResultsSince(0, MaxBattleResultsPage)
+	last := before[len(before)-1].Seq
+	first := insert(RelayStateRelayed, files[0], 0x1981)
+	second := insert(RelayStateRelayed, "", 0x1982)
+	direct := insert(RelayStateNotSelected, "", 0x1983)
+	if n, err := db.SetBattleRecordFile(0x1982, guest, host, files[1], 0); n != 1 || err != nil {
+		t.Fatal(n, err)
+	}
+	rs, err := db.BattleResultsSince(last, 10)
+	if err != nil || len(rs) != 2 || rs[0].SessionID == nil || *rs[0].SessionID != first || rs[1].SessionID == nil || *rs[1].SessionID != second ||
+		!rs[0].ComputedAt.After(now.Add(-time.Minute)) || rs[0].RecordBattles == nil || *rs[0].RecordBattles != 1 {
+		t.Fatalf("%+v %v", rs, err)
+	}
+	bs, err := db.BattlesSince(first-1, 10)
+	if err != nil || len(bs) != 3 || bs[0].NoRecord || bs[1].NoRecord || !bs[2].NoRecord || bs[2].ID != direct {
+		t.Fatalf("%+v %v", bs, err)
+	}
+}

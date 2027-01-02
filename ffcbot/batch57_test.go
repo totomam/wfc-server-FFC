@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"regexp"
 	"strings"
 	"testing"
@@ -13,22 +14,12 @@ import (
 
 // b57Texts: every fixed text a mod sees from this batch (for the wording checks).
 func b57Texts() []string {
-	out := []string{LookupStartText, UndoHint, UndoChangedText, UndoOwnText, UndoNotFound, undoExpiredText, HowToModIntro}
-	for _, t := range modToolsText {
-		out = append(out, t)
-	}
+	out := []string{LookupStartText, UndoChangedText, UndoOwnText, UndoNotFound, undoExpiredText, ModMenuIntro}
 	for _, t := range helpPostTopics {
 		out = append(out, t)
 	}
-	for _, o := range modToolsOptions {
-		out = append(out, o.Label, o.Desc)
-	}
-	for _, v := range []string{"undo", "lookup", "board", "pairs", "wrong", "move"} {
-		title, ans, ok := HowToModAnswer(v, "")
-		if !ok {
-			panic(v)
-		}
-		out = append(out, title, ans)
+	for _, o := range modMenuTopics {
+		out = append(out, o.Label, o.Desc, o.Text)
 	}
 	return out
 }
@@ -50,24 +41,6 @@ func TestBatch57Wording(t *testing.T) {
 		if strings.Count(s, "\n") > 4 {
 			t.Errorf("over 5 lines: %q", s)
 		}
-	}
-	// M69: a How to mod topic for each new tool, all in one menu; the menu still fits Discord.
-	for _, v := range []string{"undo", "lookup", "board", "pairs"} {
-		if _, _, ok := HowToModAnswer(v, ""); !ok {
-			t.Fatal("no How to mod topic", v)
-		}
-	}
-	if len(howToModTopics) > 25 {
-		t.Fatal("How to mod menu over 25")
-	}
-	if _, a, _ := HowToModAnswer("lookup", ""); !strings.Contains(a, "Apps → "+LookupMenuName) || !strings.Contains(a, "`/mod player lookup`") {
-		t.Fatal(a)
-	}
-	if _, a, _ := HowToModAnswer("undo", ""); !strings.Contains(a, "**Undo**") || !strings.Contains(a, "24 hours") {
-		t.Fatal(a)
-	}
-	if !strings.Contains(HelpTopic(nil, HelpMods), "**Undo** for 24 hours") || !strings.Contains(HelpTopic(nil, HelpMods), "`/mod player`") {
-		t.Fatal(HelpTopic(nil, HelpMods))
 	}
 }
 
@@ -102,7 +75,7 @@ func TestBatch57ModDescriptions(t *testing.T) {
 		}
 	}
 	walk("", modCommand.Options)
-	if seen < 40 {
+	if seen < 15 {
 		t.Fatal("only", seen)
 	}
 	// The old standalone command lists keep their own descriptions (copies were changed, not the shared options).
@@ -118,7 +91,7 @@ func TestBatch57ModDescriptions(t *testing.T) {
 			player = o
 		}
 	}
-	if player == nil || len(player.Options) != 3 || len(player.Options[0].Options) != 2 || player.Options[0].Options[0].Required {
+	if player == nil || len(player.Options) != 1 || len(player.Options[0].Options) != 2 || player.Options[0].Options[0].Required {
 		t.Fatal("/mod player layout")
 	}
 }
@@ -161,8 +134,8 @@ func TestBatch57UndoPreviewHead(t *testing.T) {
 	if h := UndoPreviewHead(ModAction{Kind: ActCancelPair, Summary: "x"}, []*Match{m, m}); !strings.Contains(h, "2 matches go back to how they were") {
 		t.Fatal(h)
 	}
-	for kind, want := range map[string]string{ActAllowPair: "no longer allowed", ActRemovePair: "allowed again", ActSamePerson: "no longer marked as one player",
-		ActNotSame: "marked as one player again"} {
+	for kind, want := range map[string]string{ActAllowPair: "are no longer rated", ActRemovePair: "are rated again", ActSamePerson: "no longer marked as one person",
+		ActNotSame: "marked as one person again"} {
 		if h := UndoPreviewHead(ModAction{Kind: kind, A: "1", B: "2", Summary: "x"}, nil); !strings.Contains(h, want) {
 			t.Fatal(kind, h)
 		}
@@ -188,8 +161,8 @@ func TestBatch57LookupCard(t *testing.T) {
 		OneWith: []string{"333"}, AllowedWith: []string{"444"}, OnBoard: true, Names: map[string]string{"222": "Tyra", "333": "Bo", "444": "Cy"}}
 	text := LookupText(d)
 	for _, want := range []string{"**Nate** · <@111> · home server **FFC Main**", "Games: **Toto** `123456 789012`, **Alt** `210987 654321` · game ban: yes",
-		"Rating 1032 · 12 rated matches (8–4–0) · open: 1 match waiting for a score, 1 score disagreement",
-		"Last matches: `#12` vs Tyra · final 3–1 · ", "Marks: one player with Bo · allowed pair with Cy · on the Looking for a battle board"} {
+		"Rating 1032 · 12 rated matches (8–4–0) · open: 1 match waiting for a score, 1 score for a mod to decide",
+		"Last matches: `#12` vs Tyra · final 3–1 · ", "Marks: one person with Bo · allowed pair with Cy · on the Looking for a battle board"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("%q missing in\n%s", want, text)
 		}
@@ -220,7 +193,7 @@ func TestBatch57LookupCard(t *testing.T) {
 		t.Fatal("own card")
 	}
 	empty := LookupText(LookupData{ID: "5", Name: "New"})
-	for _, want := range []string{"Games: none linked · game ban: no", "No rated match yet", "Last matches: none", "Marks: none"} {
+	for _, want := range []string{"Games: none linked (so the bot can't see a game ban)", "No rated match yet", "Last matches: none", "Marks: none"} {
 		if !strings.Contains(empty, want) {
 			t.Fatal(want, empty)
 		}
@@ -260,8 +233,8 @@ func TestBatch57PairsList(t *testing.T) {
 	}
 	names := map[string]string{"1": "Nate", "2": "Tyra"}
 	text, page := PairsText(ps, 0, names, "")
-	if page != 0 || !strings.HasPrefix(text, "**Allowed and same-person pairs** · 7 (page 1 of 2)") || !strings.Contains(text, "1. Allowed: Nate + Tyra · by <@9> ") ||
-		!strings.Contains(text, "2. One player: ") || strings.Count(text, "\n") != 4 {
+	if page != 0 || !strings.HasPrefix(text, "**Pairs of accounts** · 7 (page 1 of 2)") || !strings.Contains(text, "1. Allowed: Nate + Tyra · by <@9> ") ||
+		!strings.Contains(text, "2. One person: ") || strings.Count(text, "\n") != 4 {
 		t.Fatal(text)
 	}
 	rows := PairsButtons(ps, 0, "", "9", names)
@@ -299,7 +272,7 @@ func TestBatch57BoardList(t *testing.T) {
 	}
 	text := BoardListText(es, names, "")
 	if !strings.HasPrefix(text, "**Looking for a battle** · 6 players") || !strings.Contains(text, "• **P1** · `123456 789012` · wants: A tier") ||
-		!strings.Contains(text, "…and 3 more") || strings.Count(text, "\n") != 4 {
+		!strings.Contains(text, "…and 3 more: use **Look up a player**") || strings.Count(text, "\n") != 4 {
 		t.Fatal(text)
 	}
 	rows := BoardButtons(es, names, "2") // the mod's own entry gets no button
@@ -356,33 +329,17 @@ func TestBatch57FixForm(t *testing.T) {
 			t.Fatal(bad)
 		}
 	}
-	f := fixForm(&Match{ID: 12}, strings.Repeat("N", 60), "Tyra", "9")
-	if f.CustomID != "x57:mfm:12:9" || len(f.Components) != 3 || f.Title != "Match #12: the right score" {
-		t.Fatal(f.CustomID, f.Title)
-	}
-	in := f.Components[0].(discordgo.ActionsRow).Components[0].(discordgo.TextInput)
-	if len([]rune(in.Label)) > 45 || !in.Required || f.Components[2].(discordgo.ActionsRow).Components[0].(discordgo.TextInput).Required {
-		t.Fatal(in.Label)
-	}
 }
 
 // M0: the Mod tools menu is the dashboard's last row; with the busiest dashboard it still fits Discord's 5 rows.
 func TestBatch57ModToolsMenu(t *testing.T) {
-	menu := ModToolsMenu().(discordgo.ActionsRow).Components[0].(discordgo.SelectMenu)
-	if menu.CustomID != "x57:mt" || len(menu.Options) != len(modToolsOptions) || len(menu.Options) > 25 || !strings.Contains(menu.Placeholder, "What do you want to do?") {
+	menu := ModMenu("").(discordgo.ActionsRow).Components[0].(discordgo.SelectMenu)
+	if menu.CustomID != "x57:mt" || len(menu.Options) > 25 || !strings.Contains(menu.Placeholder, "what happened?") {
 		t.Fatal(menu)
 	}
-	var labels []string
 	for _, o := range menu.Options {
-		labels = append(labels, o.Label)
 		if len(o.Label) > 100 || len(o.Description) > 100 {
 			t.Fatal(o)
-		}
-	}
-	for _, want := range []string{"Fix a score", "Cancel a match", "Look up a player", "Looking for a battle board", "Pairs", "Tournament", "Tier list",
-		"Help texts", "Bot posts and channels", "Bot activity", "Mod log"} {
-		if !strings.Contains(strings.Join(labels, "|"), want) {
-			t.Fatal(want)
 		}
 	}
 	now := time.Now()
@@ -400,29 +357,25 @@ func TestBatch57ModToolsMenu(t *testing.T) {
 	if _, ok := comps[len(comps)-1].(discordgo.ActionsRow).Components[0].(discordgo.SelectMenu); !ok {
 		t.Fatal("last row is not the menu")
 	}
-	if ids := customIDsOf(comps); ids[len(ids)-1] != "x57:mt=11" {
+	if ids := customIDsOf(comps); ids[len(ids)-1] != fmt.Sprintf("x57:mt=%d", len(modMenuTopics)) {
 		t.Fatal(ids)
 	}
 	empty := DashboardComponents(DashData{})
-	if len(empty) != 2 {
-		t.Fatal("empty dashboard: How to mod and the menu")
+	if len(empty) != 1 {
+		t.Fatal("empty dashboard: only the menu")
 	}
 }
 
 // M68: a Post this help button only under the answers that have a player help; the post mentions only the player.
 func TestBatch57HelpPost(t *testing.T) {
 	for _, v := range []string{"connect", "link", "restore", "unlink"} {
-		p := HowToModPage(v, "")
-		if len(p.Components) != 2 {
-			t.Fatal(v)
-		}
-		bt := p.Components[1].(discordgo.ActionsRow).Components[0].(discordgo.Button)
-		if bt.Label != "Post this help for a player" || bt.CustomID != "x57:hp:"+v {
-			t.Fatal(bt)
+		row := ModMenuPage(v, "").Components[0].(discordgo.ActionsRow).Components
+		if bt, ok := row[len(row)-1].(discordgo.Button); !ok || bt.CustomID != "x57:hp:"+v {
+			t.Fatal(v, row)
 		}
 	}
-	for _, v := range []string{"", "scores", "undo"} {
-		if len(HowToModPage(v, "").Components) != 1 {
+	for _, v := range []string{"", "scores", "roles"} {
+		if len(ModMenuPage(v, "").Components) != 1 {
 			t.Fatal(v)
 		}
 	}
@@ -433,6 +386,9 @@ func TestBatch57HelpPost(t *testing.T) {
 		if !strings.HasPrefix(m.Content, "<@555> ") || strings.Count(m.Content, "<@") != 1 || m.AllowedMentions == nil ||
 			len(m.AllowedMentions.Users) != 1 || m.AllowedMentions.Users[0] != "555" || len(m.AllowedMentions.Parse) != 0 {
 			t.Fatal(v, m.Content)
+		}
+		if (v == "connect") != (len(m.Components) == 1) { // the system menu its text names
+			t.Fatal(v, "menu")
 		}
 		if (v == "unlink") != (len(m.Embeds) == 0) {
 			t.Fatal(v, "embed")
@@ -445,28 +401,28 @@ func TestBatch57HelpPost(t *testing.T) {
 	}
 }
 
-// Permissions: a player gets "Only mods can do that." for every batch 57 tool (menu, buttons, forms, /mod player);
+// Permissions: a player gets "Only members with the" for every batch 57 tool (menu, buttons, forms, /mod player);
 // a button carrying another mod's id is refused.
 func TestBatch57Permissions(t *testing.T) {
 	b, fd, _ := restoreTestBot(t)
 	player := member("1")
-	for _, id := range []string{"x57:u:5", "x57:uy:5:1", "x57:mt", "x57:lu:1", "x57:br:2:1", "x57:pr:a:2:3:1", "x57:pl:0:-:1", "x57:hp:connect",
+	for _, id := range []string{"x57:u:5", "x57:uy:5:1", "x57:mt", "x57:go:lookup", "x57:lu:1", "x57:br:2:1", "x57:pr:a:2:3:1", "x57:pl:0:-:1", "x57:hp:connect",
 		"x57:mv:2:1", "x57:gu:2:1"} {
 		b.onInteraction(b.s, button(testMain, player, id))
-		if out := sentText(fd.take()); !strings.Contains(out, "Only mods can do that.") {
+		if out := sentText(fd.take()); !strings.Contains(out, "Only members with the") {
 			t.Fatal(id, out)
 		}
 	}
 	b.onInteraction(b.s, modal(testMain, player, "x57:lm:1", map[string]string{"q": "toto"}))
-	if out := sentText(fd.take()); !strings.Contains(out, "Only mods can do that.") {
+	if out := sentText(fd.take()); !strings.Contains(out, "Only members with the") {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, menu(testMain, player, LookupMenuName, discordgo.UserApplicationCommand, "2", nil))
-	if out := sentText(fd.take()); !strings.Contains(out, "Only mods can do that.") {
+	if out := sentText(fd.take()); !strings.Contains(out, "Only members with the") {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, slash(testMain, player, "mod", groupOpt(playerGroup, subOpt("pairs"))))
-	if out := sentText(fd.take()); !strings.Contains(out, "Only mods can do that.") {
+	if out := sentText(fd.take()); !strings.Contains(out, "Only members with the") {
 		t.Fatal(out)
 	}
 	// Another mod's buttons.

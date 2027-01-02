@@ -23,9 +23,9 @@ const (
 )
 
 var panelOption = &discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionChannel, Name: "panel",
-	Description: "Post the \"Get started\" panel here", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}}
+	Description: "Get started panel: how to join, with buttons", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}}
 
-// PanelMessage: the panel post (an embed, buttons, no pings). Batch 29 (owner: "I like all your suggestions"): the
+// PanelMessage: the panel post (an embed, buttons, no pings). Batch 29: the
 // panel lives in #start-here and carries the live status line ("N online · M battling", the separate status embed is
 // optional now) and a Leaderboard button; no emoji. statusLine "" = not known yet (left out). No season line: see
 // PanelMessageSeason.
@@ -37,15 +37,15 @@ func PanelMessage(statusLine string) *discordgo.MessageSend {
 // Discord time, so it counts down by itself; a zero season = no line).
 //
 // Batch 56 (U3, WR-W3): phone-width rows of three: [Link my game] [My matches] [Find a battle], then [My friend
-// code] [Leaderboard] [My settings], then a "Help…" menu (How it works, Connection help, Levels and seasons,
-// Tournaments, Vivosaurs and tier list, What the bot keeps, What else can I do?). The old buttons' ids (conn, how,
-// feat) still answer, for panels not edited yet.
+// code] [Leaderboard] [My settings], then the help menu (help_card.go). The old buttons' ids (conn, how, feat) still
+// answer, for old posts.
 func PanelMessageSeason(statusLine string, s Season) *discordgo.MessageSend {
+	// Linking needs a friend code the server has seen, so connecting is step 1.
 	// Batch 53 (wording audit W1): step 2 names the key step (adding the bot's code); "friend" suggested they must
 	// already be friends.
-	desc := "1. Select **Link my game**\n" +
-		"2. Add the code it gives you in the game, then go online\n" +
-		"3. Battle a linked player and report who won"
+	desc := "1. Connect the game to our server once: **Connection help**\n" +
+		"2. Select **Link my game**. Add the code it gives you in the game, then go online\n" +
+		"3. Battle a linked player. The score shows by itself"
 	if statusLine != "" {
 		desc = "**" + statusLine + "**\n" + desc
 	}
@@ -72,16 +72,32 @@ func PanelMessageSeason(statusLine string, s Season) *discordgo.MessageSend {
 				btn("Leaderboard", "lb", discordgo.SecondaryButton),
 				btn("My settings", "set", discordgo.SecondaryButton),
 			}},
-			PanelHelpMenu(),
+			discordgo.ActionsRow{Components: []discordgo.MessageComponent{HelpButton(HelpConnection)}},
+			HelpMenu(""),
 		},
 		AllowedMentions: noMentions(),
 	}
 }
 
-// panelMessage: the panel as it is now (status line and season).
+// panelMessage: the panel as it is now (status line and season), with the way to Japanese (lang.go).
 func (b *Bot) panelMessage(statusLine string) *discordgo.MessageSend {
+	if b.cfg().JapaneseOff {
+		return b.panelIn(statusLine)
+	}
+	m := b.panelIn(statusLine, langButton(true))
+	m.Embeds[0].Description += "\n" + panelJALine
+	return m
+}
+
+// panelIn: the panel with more buttons next to **Connection help**.
+func (b *Bot) panelIn(statusLine string, more ...discordgo.MessageComponent) *discordgo.MessageSend {
 	m := PanelMessageSeason(statusLine, b.cfg().SeasonRule().At(b.now()))
 	m.Embeds[0].Description = b.modesText(m.Embeds[0].Description)
+	row := []discordgo.MessageComponent{HelpButton(HelpConnection)}
+	if b.cfg().RatingModes { // batch 198: the choice in plain sight, above the help menu
+		row = append(row, rankedOrCasualButton())
+	}
+	m.Components[len(m.Components)-2] = discordgo.ActionsRow{Components: append(row, more...)}
 	return m
 }
 
@@ -129,27 +145,24 @@ func (b *Bot) onPanelButton(i *discordgo.InteractionCreate, g *GuildConfig, act 
 			b.editReply(i, "The game server didn't answer. Try again in a minute.")
 			return
 		}
-		text, _ := CodeText(ps, "")
 		if len(ps) == 0 {
-			text = "No game linked yet. Select **Link my game** first."
+			b.editReplyComps(i, LinkFirstText("select **My friend code** again"), linkFirstButtons())
+			return
 		}
+		text, _ := CodeText(ps, "", b.bothCodesOn(ctx))
 		b.editReply(i, text)
-	case "conn": // batch 20: the connection topic; DNS and Wi-Fi tips behind its button
-		if err := b.respondPrivate(i, b.helpCard(g, i.Member, HelpConnection)); err != nil {
-			log.Printf("panel connection help: %v", err)
-		}
-	case "how":
-		if err := b.respondPrivate(i, b.helpCard(g, i.Member, "")); err != nil {
-			log.Printf("panel help: %v", err)
-		}
-	case "feat": // batch 40; batch 56 (U4): the "What else can I do?" menu
-		if err := b.respondPrivate(i, WhatElsePage("")); err != nil {
-			log.Printf("panel features: %v", err)
-		}
+	case "conn": // old posts
+		b.openHelp(i, g, HelpConnection)
+	case "how", "feat": // old posts
+		b.openHelp(i, g, "")
 	case "mm": // batch 56 (U2): the matches waiting for your score
 		b.showMyMatches(i, g)
 	case "lfb": // batch 56 (U3): the board, privately, with its buttons
 		b.showBoardPrivately(i, g)
+	case "mode": // batch 198: modes.go
+		b.showModeCard(i)
+	case "mode:ranked", "mode:casual": // batch 198: the choice on that card
+		b.pickMode(i, act == "mode:ranked")
 	case "set": // batch 56 (U1): the settings card
 		b.showSettingsCard(i, g)
 	case "lb": // batch 29: the leaderboard, privately (the leaderboard channel is gone from the default layout)
@@ -233,18 +246,4 @@ func (b *Bot) checkPanel(ctx context.Context) {
 		}
 		b.postPanel(ctx, g.GuildID, ch)
 	}
-}
-
-// panelSetupLine: the /setup reply line for the panel.
-func (b *Bot) panelSetupLine(g *GuildConfig) string {
-	store := b.uxKV()
-	if store == nil {
-		return ""
-	}
-	ctx, cancel := b.ctx()
-	defer cancel()
-	if ch, _ := store.Meta(ctx, metaPanelChannel+g.GuildID); ch != "" {
-		return "\nGet-started panel: <#" + ch + ">"
-	}
-	return "\nGet-started panel: not set"
 }

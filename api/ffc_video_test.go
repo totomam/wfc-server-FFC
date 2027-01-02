@@ -522,8 +522,9 @@ func TestPrivacyVideo(t *testing.T) {
 		!strings.Contains(on, "<b>Anyone with the link of a replay video:</b>") || !strings.Contains(on, "<b>対戦の動画のリンクを知っている人：</b>") || strings.Contains(on, "{{") {
 		t.Error("missing while on", n)
 	}
-	if strings.Count(off, "Version 3") != 2 || strings.Contains(off, "Version 4") || strings.Contains(off, "第 4 版") || strings.Count(on, "Version 4") != 2 ||
-		strings.Count(on, "第 4 版") != 2 || !strings.Contains(on, "Version 3, December 29") || !strings.Contains(on, "Version 2, December 26") {
+	if strings.Count(off, "Version 4") != 2 || strings.Contains(off, "Version 5") || strings.Contains(off, "第 5 版") || strings.Count(on, "Version 5") != 2 ||
+		strings.Count(on, "第 5 版") != 2 || !strings.Contains(on, "Version 3, December 29") || !strings.Contains(on, "Version 2, December 26") ||
+		!strings.Contains(off, "which battle bot you meet, for example in a test") {
 		t.Error("the version of the policy")
 	}
 	cfg.On, cfg.Keep = true, 30*time.Hour

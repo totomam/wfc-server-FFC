@@ -14,8 +14,8 @@ func TestBatch63FeatureList(t *testing.T) {
 	if hasEmoji(e.Title + e.Description) {
 		t.Fatal("emoji")
 	}
-	for _, want := range []string{"**Getting started**", "**Playing**", "**Your stats**", "**Tournaments**", "**Help and info**", "**Fair play**", "**For mods**",
-		"`/link`", "**My matches**", "Challenge to a battle", "`/settings`", "FFC mod actions", "The bot never DMs you."} {
+	for _, want := range []string{"**Getting started**", "**Playing**", "**Your stats**", "**Tournaments**", "**Help and info**", "**Fair play**",
+		"`/link`", "**My matches**", "Challenge to a battle", "The bot never DMs you."} {
 		if !strings.Contains(e.Description, want) {
 			t.Errorf("missing %q", want)
 		}

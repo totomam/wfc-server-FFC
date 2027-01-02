@@ -29,6 +29,8 @@ import (
 
 // Team is one pool entry.
 type Team struct {
+	Levels [2]int // batch 204: for the ladder's levels from, to (tiers.go weakList); zeros = any
+
 	ID     string // "<file>/<list>/<position in the list, from 1>", for records and logs
 	Rows   [3]int // the fielded three
 	Kaseki [3]int

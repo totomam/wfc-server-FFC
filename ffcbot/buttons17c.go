@@ -20,6 +20,8 @@ func (b *Bot) onB17Button(i *discordgo.InteractionCreate, g *GuildConfig, custom
 		b.onConfirm55(i, g, rest)
 	case isDashboardID(rest):
 		b.onDashboardButton(i, g, rest)
+	default:
+		b.replyEphemeral(i, StaleButtonText)
 	}
 }
 
@@ -30,7 +32,7 @@ func isDashboardID(rest string) bool {
 	case "di", "df", "dh":
 		return true
 	}
-	for _, p := range []string{"dd:", "ds:", "dt:", "ta:", "dr:", "rr:", "rd:"} { // batch 43: rd = "Not theirs"
+	for _, p := range []string{"dd:", "ds:", "dt:", "dr:", "rr:", "rd:"} { // batch 43: rd = "Not theirs"
 		if strings.HasPrefix(rest, p) {
 			return true
 		}

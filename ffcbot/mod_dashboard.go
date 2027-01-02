@@ -28,7 +28,7 @@ import (
 // Batch 43 (owner: "A lot of mod stuff is weird and confusing for them ... Ease of use and understanding is key"):
 // "Nothing needs you right now." when empty; otherwise a count and only the non-empty sections in plain words (Score
 // disagreements, Tournament matches needing a decision, Neither player showed up, Friend-code restore requests,
-// Suspicious matches), one line per item, Decide/Review buttons, the "How to mod" guide. No regulars count (owner:
+// Unusual matches), one line per item, Decide/Review buttons, the Mod tools menu. No regulars count (owner:
 // /mod bot regulars), no "Updated" line, no "didn't answer" line.
 //
 // Edits are debounced: a mod action (anything posted to the mod log) or a new dispute asks for a refresh, which runs
@@ -36,6 +36,9 @@ import (
 // about (new R-codes, deadlines). The message is edited only when what it shows changed; when it was deleted a new
 // one is posted. Kept in meta (`dashboard_channel:<guild>`, `dashboard_msg:<guild>`); no schema change. Each
 // server's dashboard lists that server's tournament (tournaments stay single-server). Never pings.
+//
+// Batch 198 (owner: yes): an edit doesn't make the channel unread, so when something new needs a mod, the dashboard also moves
+// to the bottom of its channel, once for everything within a minute (dash_move.go, sticky.go).
 
 const (
 	dashDebounce = 10 * time.Second
@@ -57,6 +60,8 @@ type dashState struct {
 	run    sync.Mutex        // one refresh at a time
 
 	seen map[string]time.Time // guild -> when its dashboard message was last seen to exist (batch 52, UX-7)
+
+	setup map[string]setupCheck // guild -> what the bot lost there (lost198.go)
 }
 
 // DashSet is a tournament set waiting on the mods.
@@ -72,8 +77,10 @@ type DashData struct {
 	Disputes  []*Match
 	Sets      []DashSet
 	Reviews   []RestoreReview
+	Lost      []string          // what the bot lost in this server (lost198.go)
 	Integrity *IntegrityReport  // nil = the summary is off
 	Names     map[string]string // batch 43: Discord id -> display name (plain text); missing = a mention
+	Unread    []string          // the kinds of item (dashKeys) whose source didn't answer: what they had stays known
 	Now       time.Time
 }
 
@@ -85,6 +92,8 @@ func DashSets(t *Tournament, ms []*TMatch) []DashSet {
 			continue
 		}
 		switch {
+		case m.NoShowFlagged && m.ReadyA != m.ReadyB: // a mod decides these when the tournament says so
+			out = append(out, DashSet{t, m, "only one player was ready", "wait"})
 		case m.NoShowFlagged:
 			out = append(out, DashSet{t, m, "neither player showed up", "noshow"})
 		case m.TieFlagged:
@@ -96,21 +105,30 @@ func DashSets(t *Tournament, ms []*TMatch) []DashSet {
 	return out
 }
 
-// suspiciousLines: the integrity flags as plain sentences, one per kind (nil = nothing flagged). Batch 43 (owner:
-// "ease of use and understanding is key"): what was seen and what to look for.
-func suspiciousLines(r IntegrityReport) []string {
+// originShown: how many pairs on one console or home Wi-Fi the dashboard names.
+const originShown = 3
+
+// suspiciousLines: the integrity flags as plain sentences (nil = nothing flagged). Batch 43 (owner:
+// "ease of use and understanding is key"): what was seen and what to look for. name: a player's name for the line.
+func suspiciousLines(r IntegrityReport, name func(string) string) []string {
 	var out []string
+	for k, p := range r.SameOrigin {
+		if k == originShown {
+			out = append(out, plural(len(r.SameOrigin)-k, "more pair", "more pairs")+" on one console or home Wi-Fi")
+			break
+		}
+		out = append(out, fmt.Sprintf("%s and %s: %s from one console or home Wi-Fi", name(p.A), name(p.B), plural(p.N, "match", "matches")))
+	}
 	for _, c := range []struct {
 		n         int
 		one, many string
 	}{
-		{r.SameOrigin, "1 match between players on one console or home Wi-Fi: siblings, or one person?", "%d matches between players on one console or home Wi-Fi: siblings, or one person?"},
 		{len(r.Pairs), "1 pair played each other unusually often", "%d pairs played each other unusually often"},
-		{len(r.OneSided), "1 pair where one player always wins", "%d pairs where one player always wins"},
+		{len(r.OneSided), "1 pair where one player wins nearly every match", "%d pairs where one player wins nearly every match"},
 		{len(r.Focus), "1 player plays almost only one opponent", "%d players play almost only one opponent"},
-		{len(r.Bursts), "1 player reported many matches within minutes", "%d players reported many matches within minutes"},
-		{len(r.Disputes), "1 player in many score disagreements", "%d players in many score disagreements"},
-		{len(r.LostDisputes), "1 player often reports the wrong score", "%d players often report the wrong score"},
+		{len(r.Bursts), "1 player gave many scores within minutes", "%d players gave many scores within minutes"},
+		{len(r.Disputes), "1 player with several scores that went to the mods", "%d players with several scores that went to the mods"},
+		{len(r.LostDisputes), "1 player whose score the mods didn't use, several times", "%d players whose score the mods didn't use, several times"},
 	} {
 		switch {
 		case c.n == 1:
@@ -121,9 +139,6 @@ func suspiciousLines(r IntegrityReport) []string {
 	}
 	return out
 }
-
-// integrityCounts: the flags on one line ("" = nothing flagged).
-func integrityCounts(r IntegrityReport) string { return strings.Join(suspiciousLines(r), " · ") }
 
 // name: a player's display name as plain text (a mention when the name isn't known).
 func (d DashData) name(id string) string {
@@ -170,7 +185,7 @@ func dashSections(d DashData) []dashSection {
 	}
 	var items []dashItem
 	for _, m := range d.Disputes {
-		l := d.name(m.A) + " and " + d.name(m.B) + " reported " + DisagreeWhat(m.Report.ClaimA, m.Report.ClaimB) // batch 44: or tiers
+		l := d.name(m.A) + " and " + d.name(m.B) + " gave " + DisagreeWhat(m.Report.ClaimA, m.Report.ClaimB) // batch 44: or tiers
 		if m.Report.DisputedBy != "" {
 			other := m.A
 			if m.Report.DisputedBy == m.A {
@@ -187,7 +202,7 @@ func dashSections(d DashData) []dashSection {
 		items = append(items, dashItem{l, &discordgo.Button{Label: decideLabel("Decide score", d.label(m.A), d.label(m.B)),
 			Style: discordgo.PrimaryButton, CustomID: fmt.Sprintf("%sdd:%d", b17Prefix, m.ID)}})
 	}
-	add("Score disagreements", items)
+	add("**Scores to decide**", items)
 	for _, kind := range []struct{ kind, title string }{{"wait", "Tournament sets to decide"}, {"noshow", "Neither player showed up"}} {
 		items = nil
 		for _, s := range d.Sets {
@@ -201,39 +216,47 @@ func dashSections(d DashData) []dashSection {
 			items = append(items, dashItem{l, &discordgo.Button{Label: decideLabel("Decide set", d.label(s.M.A), d.label(s.M.B)),
 				Style: discordgo.PrimaryButton, CustomID: fmt.Sprintf("%sdt:%d:%d", b17Prefix, s.T.ID, s.M.Key)}})
 		}
-		add(kind.title, items)
+		add("**"+kind.title+"**", items)
 	}
 	items = nil
-	for k, r := range d.Reviews { // the typed in-game name stays off this (persistent) message: it is the player's claim
+	for _, r := range d.Reviews { // the typed in-game name stays off this (persistent) message: it is the player's claim
 		line, lbl := "A player lost their friend code (new save) · "+ts(r.CreatedAt, "R"), "Review"
-		if len(d.Reviews) > 1 {
-			line, lbl = fmt.Sprintf("Request %d: a player lost their friend code (new save) · %s", k+1, ts(r.CreatedAt, "R")), fmt.Sprintf("Review request %d", k+1)
+		if len(d.Reviews) > 1 { // the number the player got tells them apart
+			line, lbl = fmt.Sprintf("%s: a player lost their friend code (new save) · %s", refText(r.ID), ts(r.CreatedAt, "R")), "Review "+refText(r.ID)
 		}
 		items = append(items, dashItem{line, &discordgo.Button{Label: lbl, Style: discordgo.SecondaryButton,
 			CustomID: fmt.Sprintf("%sdr:%d", b17Prefix, r.ID)}})
 	}
-	add("Friend-code restore requests", items)
+	add("**Friend-code restore requests**", items)
+	items = nil
+	for k, l := range d.Lost {
+		it := dashItem{line: l}
+		if k == 0 {
+			it.button = &discordgo.Button{Label: "Check the setup", Style: discordgo.SecondaryButton, CustomID: b57Prefix + "go:setup"}
+		}
+		items = append(items, it)
+	}
+	add("**The bot's setup**", items)
 	if d.Integrity != nil {
 		items = nil
-		for k, l := range suspiciousLines(*d.Integrity) {
+		for k, l := range suspiciousLines(*d.Integrity, d.name) {
 			it := dashItem{line: l}
 			if k == 0 {
-				it.button = &discordgo.Button{Label: "Suspicious matches: details", Style: discordgo.SecondaryButton, CustomID: b17Prefix + "di"}
+				it.button = &discordgo.Button{Label: UnusualLabel, Style: discordgo.SecondaryButton, CustomID: b17Prefix + "di"}
 			}
 			items = append(items, it)
 		}
-		add("Suspicious matches", items)
+		add("**Unusual matches this week** (only to look at)", items)
 	}
 	return out
 }
 
-// dashCount: how many things need the mods (every item; the suspicious matches count once).
+// UnusualLabel: the button for the week's unusual matches.
+const UnusualLabel = "Unusual matches: details"
+
+// dashCount: how many things need the mods; the setup is one. The unusual matches don't count: nobody can clear them.
 func dashCount(d DashData) int {
-	n := len(d.Disputes) + len(d.Sets) + len(d.Reviews)
-	if d.Integrity != nil && len(suspiciousLines(*d.Integrity)) > 0 {
-		n++
-	}
-	return n
+	return len(d.Disputes) + len(d.Sets) + len(d.Reviews) + min(1, len(d.Lost))
 }
 
 // DashEmptyText: the whole dashboard when nothing needs the mods (batch 43).
@@ -241,16 +264,16 @@ const DashEmptyText = "**Mod dashboard**\nNothing needs you right now."
 
 // DashboardText: the dashboard message. Batch 43 (owner: "ease of use and understanding is key"): the empty state is
 // two lines; otherwise a count, then only the sections that have something, one plain line per item (names and how
-// long ago; no match numbers, profile numbers or R-codes). The buttons are DashboardButtons.
+// long ago; no match or save numbers). The buttons are DashboardButtons.
 func DashboardText(d DashData) string {
-	n := dashCount(d)
-	if n == 0 {
-		return DashEmptyText
-	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "**Mod dashboard · %s**", plural(n, "thing needs you", "things need you"))
+	if n := dashCount(d); n == 0 {
+		b.WriteString(DashEmptyText)
+	} else {
+		fmt.Fprintf(&b, "**Mod dashboard · %s**", plural(n, "thing needs you", "things need you"))
+	}
 	for _, sec := range dashSections(d) {
-		b.WriteString("\n\n**" + sec.title + "**")
+		b.WriteString("\n\n" + sec.title)
 		for k, it := range sec.items {
 			if k == dashShown {
 				fmt.Fprintf(&b, "\n… and %d more", len(sec.items)-dashShown)
@@ -262,11 +285,10 @@ func DashboardText(d DashData) string {
 	return truncRunes(b.String(), 1900)
 }
 
-// DashboardButtons: one button per item, in the text's order (Decide, Review, details), at most dashButtons; the
-// "How to mod" guide is always last.
+// DashboardButtons: one button per item, in the text's order (Decide, Review, details), at most dashButtons.
 //
 // Batch 52 (bot audit UX-6): only items whose line is shown (the first dashShown of a section) get a button, and
-// the dashButtons-1 places are shared out one per section in turn, so a busy section can't take every button.
+// the dashButtons places are shared out one per section in turn, so a busy section can't take every button.
 func DashboardButtons(d DashData) []discordgo.MessageComponent {
 	var per [][]discordgo.Button
 	for _, sec := range dashSections(d) {
@@ -282,7 +304,7 @@ func DashboardButtons(d DashData) []discordgo.MessageComponent {
 		per = append(per, bs)
 	}
 	take := make([]int, len(per))
-	for left, more := dashButtons-1, true; left > 0 && more; {
+	for left, more := dashButtons, true; left > 0 && more; {
 		more = false
 		for k := range per {
 			if left > 0 && take[k] < len(per[k]) {
@@ -296,8 +318,6 @@ func DashboardButtons(d DashData) []discordgo.MessageComponent {
 	for k := range per {
 		bs = append(bs, per[k][:take[k]]...)
 	}
-	// batch 40: the guide behind a button, always present; batch 43: "How to mod" (was "Mod features")
-	bs = append(bs, discordgo.Button{Label: "How to mod", Style: discordgo.SecondaryButton, CustomID: b17Prefix + "df"})
 	rows := []discordgo.MessageComponent{}
 	for k := 0; k < len(bs); k += 5 {
 		var row []discordgo.MessageComponent
@@ -316,19 +336,30 @@ func (b *Bot) dashData(ctx context.Context, g *GuildConfig) DashData {
 	if ms, err := b.store.DisputedMatches(ctx); err == nil {
 		sort.Slice(ms, func(i, j int) bool { return ms[i].Report.DisputedAt.Before(ms[j].Report.DisputedAt) })
 		d.Disputes = ms
+	} else {
+		d.Unread = append(d.Unread, dashKeyScore)
 	}
-	if t, err := b.store.ActiveTournament(ctx, g.GuildID); err == nil && t != nil && t.State == TStateRunning {
+	if t, err := b.store.ActiveTournament(ctx, g.GuildID); err != nil {
+		d.Unread = append(d.Unread, dashKeySet)
+	} else if t != nil && t.State == TStateRunning {
 		if ms, err := b.store.TMatches(ctx, t.ID); err == nil {
 			d.Sets = DashSets(t, ms)
+		} else {
+			d.Unread = append(d.Unread, dashKeySet)
 		}
 	}
 	if rs, err := b.api.RestoreReviews(ctx, restoreReviewsShown); err == nil {
 		d.Reviews = rs
 	} else if !notOffered(err) {
 		log.Printf("mod dashboard: restore requests: %v", err)
+		d.Unread = append(d.Unread, dashKeyRestore)
+	}
+	lost, ok := b.lostIn(ctx, g)
+	if d.Lost = lost; !ok {
+		d.Unread = append(d.Unread, dashKeyLost)
 	}
 	if cfg := b.cfg(); cfg.Integrity.On() {
-		if ms, err := b.store.MatchesStartedSince(ctx, b.now().Add(-7*24*time.Hour)); err == nil {
+		if ms, err := b.unhandledMatches(ctx, b.now().Add(-7*24*time.Hour)); err == nil {
 			r := Integrity(ms, cfg.Integrity.Thresholds())
 			d.Integrity = &r
 		}
@@ -345,6 +376,12 @@ func (b *Bot) dashData(ctx context.Context, g *GuildConfig) DashData {
 	for _, s := range d.Sets {
 		known(s.M.A)
 		known(s.M.B)
+	}
+	if d.Integrity != nil {
+		for _, p := range d.Integrity.SameOrigin[:min(originShown, len(d.Integrity.SameOrigin))] {
+			known(p.A)
+			known(p.B)
+		}
 	}
 	return d
 }
@@ -385,6 +422,7 @@ func (b *Bot) dashboardTick() {
 	b.dash.loaded, b.dash.any = true, any
 	b.dash.mu.Unlock()
 	b.refreshDashboard()
+	b.restoreNotes()
 }
 
 // refreshDashboard refreshes every server's dashboard (refreshDashboardIn).
@@ -428,6 +466,7 @@ func (b *Bot) refreshDashboardIn(g *GuildConfig) {
 			b.dash.mu.Lock()
 			b.dash.seen[g.GuildID] = b.now()
 			b.dash.mu.Unlock()
+			b.sweepDashboards(ch, msgID) // a copy that couldn't be deleted when this one was posted
 		} else if isNotFound(err) {
 			same = false
 		} else {
@@ -435,6 +474,7 @@ func (b *Bot) refreshDashboardIn(g *GuildConfig) {
 		}
 	}
 	if same {
+		b.dashNews(ctx, g.GuildID, ch, d, false)
 		return
 	}
 	full := text // batch 43: no "Updated …" line (the hash above keeps unchanged dashboards untouched)
@@ -445,6 +485,7 @@ func (b *Bot) refreshDashboardIn(g *GuildConfig) {
 			b.dash.mu.Lock()
 			b.dash.hash[g.GuildID], b.dash.seen[g.GuildID] = hash, b.now()
 			b.dash.mu.Unlock()
+			b.dashNews(ctx, g.GuildID, ch, d, false)
 			return
 		}
 		var re *discordgo.RESTError
@@ -461,7 +502,10 @@ func (b *Bot) refreshDashboardIn(g *GuildConfig) {
 	}
 	if err := b.store.SetMeta(ctx, "dashboard_msg:"+g.GuildID, msg.ID); err != nil {
 		log.Printf("mod dashboard id: %v", err)
+		_ = b.s.ChannelMessageDelete(ch, msg.ID) // posted again at the next refresh: never two
+		return
 	}
+	b.dashNews(ctx, g.GuildID, ch, d, true)
 	b.dash.mu.Lock()
 	b.dash.hash[g.GuildID], b.dash.seen[g.GuildID] = hash, b.now()
 	b.dash.mu.Unlock()
@@ -485,7 +529,7 @@ func customIDsOf(comps []discordgo.MessageComponent) []string {
 }
 
 var modDashboardOption = &discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionChannel, Name: "mod_dashboard",
-	Description: "The self-updating mod dashboard (keep the channel mods-only)", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}}
+	Description: "Mod dashboard: what needs a mod (use a mods-only channel)", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}}
 
 // setupDashboard (/setup mod_dashboard, Manage Server already checked): any approved server (batch 21). Stores the
 // channel, removes the old message (best effort) and posts the new one right away. Returns a refusal text, "" when
@@ -518,34 +562,25 @@ func (b *Bot) setupDashboard(g *GuildConfig, ch string) string {
 	return ""
 }
 
-// dashboardSetupLine: the /setup reply line.
-func (b *Bot) dashboardSetupLine(g *GuildConfig) string {
-	ctx, cancel := b.ctx()
-	defer cancel()
-	if ch, _ := b.store.Meta(ctx, "dashboard_channel:"+g.GuildID); ch != "" {
-		return "\nMod dashboard: <#" + ch + ">"
-	}
-	return "\nMod dashboard: not set"
-}
-
 // ---------------------------------------------------------------- the buttons
 
 // replyEphemeralComps answers privately with buttons.
 func (b *Bot) replyEphemeralComps(i *discordgo.InteractionCreate, text string, comps []discordgo.MessageComponent) {
+	text, comps = b.say(i, text, comps)
 	if err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{Type: discordgo.InteractionResponseChannelMessageWithSource,
 		Data: &discordgo.InteractionResponseData{Content: text, Components: comps, Flags: discordgo.MessageFlagsEphemeral, AllowedMentions: noMentions()}}); err != nil {
 		log.Printf("dashboard answer: %v", err)
 	}
 }
 
-// onDashboardButton: dd:<match>, ds:<match>:<pick>, dt:<tournament>:<set>, ta:<tournament>:<set>:<a|b>:<mod>, dr:<ref>,
-// rr:<ref>:<profile>, rd:<ref> (batch 43: "Not theirs"), di, df.
+// onDashboardButton: dd:<match>, ds:<match>:<pick>, dt:<tournament>:<set>, dr:<ref>,
+// rr:<ref>:<profile> (or rr:<ref>, a menu), rd:<ref> (batch 43: "Not theirs"), di, df.
 func (b *Bot) onDashboardButton(i *discordgo.InteractionCreate, g *GuildConfig, rest string) {
 	parts := strings.Split(rest, ":")
 	switch parts[0] {
-	case "dt", "ta":
+	case "dt":
 		if !CanRunTournament(g, i.Member) {
-			b.replyEphemeral(i, "Only this server's mods can do that.")
+			b.replyEphemeral(i, onlyModsText(g))
 			return
 		}
 	default:
@@ -571,19 +606,13 @@ func (b *Bot) onDashboardButton(i *discordgo.InteractionCreate, g *GuildConfig, 
 		b.dashSettle(i, g, rest)
 	case "dt":
 		b.dashSet(i, g, num(1), int(num(2)))
-	case "ta":
-		if len(parts) != 5 || (parts[3] != "a" && parts[3] != "b") {
-			return
-		}
-		if parts[4] != i.Member.User.ID {
-			b.replyEphemeral(i, "That button isn't yours.")
-			return
-		}
-		b.dashSetDecide(i, g, num(1), int(num(2)), parts[3])
 	case "dr":
 		b.dashReview(i, num(1))
 	case "rr":
 		ref, pid := num(1), num(2)
+		if len(parts) == 2 { // picked from more than a row of saves
+			pid, _ = strconv.ParseInt(pickedValue(i), 10, 64)
+		}
 		if ref <= 0 || pid <= 0 || pid > 0xFFFFFFFF {
 			return
 		}
@@ -591,12 +620,13 @@ func (b *Bot) onDashboardButton(i *discordgo.InteractionCreate, g *GuildConfig, 
 		ctx, cancel := b.ctx()
 		cs, offered := b.reviewChecks(ctx, []int64{ref})
 		msg := b.ownRestoreRefusal(ctx, g, i.Member, cs, ref, uint32(pid)) // batch 36 (red team)
+		why := b.restoreReason(ctx, ref)
 		cancel()
 		if msg != "" {
 			b.editReply(i, msg)
 			return
 		}
-		b.confirmRestoreDeferred(i, "**Give the old friend code to this save?**\n"+RestoreConfirmText+restoreCheckSummary(cs, ref, uint32(pid), offered),
+		b.confirmRestoreDeferred(i, "**Give the old friend code to this save?**"+why+"\n"+RestoreConfirmText+restoreCheckSummary(cs, ref, uint32(pid), offered),
 			"Yes, give it", restoreConfirmID("resolve", ref, uint32(pid), i.Member.User.ID, b.now()))
 	case "rd": // batch 43: "Not theirs: close the request" (a dismiss; the player can ask again, so no confirm)
 		ref := num(1)
@@ -609,18 +639,8 @@ func (b *Bot) onDashboardButton(i *discordgo.InteractionCreate, g *GuildConfig, 
 		b.replaceComponentMessage(i, b.dismissRestore(ctx, g, i.Member.User.ID, ref))
 	case "di":
 		b.dashIntegrity(i)
-	case "df": // batch 40: the guide, privately (mods only: checked above); batch 43: "How to mod"; batch 50: the menu
-		if err := b.respondPrivate(i, HowToModPage("", b.cfg().DNSIP)); err != nil {
-			log.Printf("dashboard how to mod: %v", err)
-		}
-	case "dh": // batch 50: a situation picked in the How to mod menu
-		value := ""
-		if vs := i.MessageComponentData().Values; len(vs) == 1 {
-			value = vs[0]
-		}
-		if err := b.respondPrivate(i, HowToModPage(value, b.cfg().DNSIP)); err != nil {
-			log.Printf("dashboard how to mod: %v", err)
-		}
+	case "df", "dh": // the How to mod button and menu of older posts (dh: a pick)
+		b.openModMenu(i, g, pickedValue(i))
 	}
 }
 
@@ -633,7 +653,7 @@ func (b *Bot) dashDispute(i *discordgo.InteractionCreate, g *GuildConfig, id int
 		return
 	}
 	if m.Report.State != StateDisputed {
-		b.replyEphemeral(i, "Already decided: "+ModQueueText(m))
+		b.replyEphemeral(i, AlreadyDecidedText(m, b.serverLabel(m.DecidedIn)))
 		return
 	}
 	if PlayedIn(i.Member.User.ID, m.A, m.B) {
@@ -652,69 +672,33 @@ func (b *Bot) dashDispute(i *discordgo.InteractionCreate, g *GuildConfig, id int
 			}
 		}
 	}
+	if btn, ok := serverScoreButton(m, b.quickName(g.GuildID, m.A), b.quickName(g.GuildID, m.B)); ok {
+		btn.CustomID = b17Prefix + "ds:" + strings.TrimPrefix(btn.CustomID, "mod:")
+		comps = withButton(comps, btn)
+	}
 	comps = append(comps, AnotherScoreRow(m.ID, i.Member.User.ID)) // batch 58 (U7, U12): any other score, the who-won card (fix58.go)
-	b.replyEphemeralComps(i, ModQueueText(m), comps)
+	b.replyEphemeralComps(i, ModQueueText(m)+b.contestNote(ctx, m), comps)
 }
 
 // dashSettle: a mod-queue choice pressed on the dashboard's private answer ("ds:<match>:<pick>"): batch 55 (U5) the
 // same prompt as the mod queue's (the effect, then Yes), in place of this answer.
 func (b *Bot) dashSettle(i *discordgo.InteractionCreate, g *GuildConfig, rest string) {
-	_, id, pick, ok := parseCustomID("mod:" + strings.TrimPrefix(rest, "ds:"))
-	if !ok || (pick != ClaimA && pick != ClaimB && pick != StateVoid) {
-		b.replyEphemeral(i, StaleButtonText)
-		return
-	}
-	b.promptSettle(i, g, id, pick)
-}
-
-// dashTSet: tournament tid (of this server, running) and its set key.
-func (b *Bot) dashTSet(ctx context.Context, g *GuildConfig, tid int64, key int) (*Tournament, []*TMatch, *TMatch, string) {
-	t, err := b.store.Tournament(ctx, tid)
-	if err != nil || t.GuildID != g.GuildID || t.State != TStateRunning {
-		return nil, nil, nil, "That tournament isn't running any more."
-	}
-	ms, err := b.store.TMatches(ctx, tid)
-	if err != nil || key < 0 || key >= len(ms) {
-		return nil, nil, nil, "That set can't be found."
-	}
-	if ms[key].State != TMPlayable {
-		return nil, nil, nil, fmt.Sprintf("Set %d is already decided.", key+1)
-	}
-	return t, ms, ms[key], ""
+	b.onModButton(i, g, "mod:"+strings.TrimPrefix(rest, "ds:"))
 }
 
 // dashSet: Decide set on the dashboard: batch 59 (U13, M43, M44) the set card (tourn59.go): one button per score
-// the set can end on, +24 hours, Nudge and Remove a player… (was: two "wins" buttons, the winner 2–0; their old
-// ta: ids still work).
+// the set can end on, +24 hours, Send a reminder and Remove a player….
 func (b *Bot) dashSet(i *discordgo.InteractionCreate, g *GuildConfig, tid int64, key int) {
 	b.showSetCard(i, g, tid, key, "")
 }
 
-func (b *Bot) dashSetDecide(i *discordgo.InteractionCreate, g *GuildConfig, tid int64, key int, side string) {
-	b.ackUpdate(i)
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	ctx, cancel := b.ctx() // Batch 51 (bot audit T1): after b.mu, so the wait for the lock doesn't use it up
-	defer cancel()
-	t, ms, _, msg := b.dashTSet(ctx, g, tid, key)
-	if msg != "" {
-		b.replaceComponentMessage(i, msg)
-		return
-	}
-	aw, bw := Need(t.BestOf), 0
-	if side == "b" {
-		aw, bw = 0, Need(t.BestOf)
-	}
-	b.replaceComponentMessage(i, b.applySetResult(ctx, g, i.Member.User.ID, t, ms, key+1, aw, bw))
-}
-
 func (b *Bot) dashReview(i *discordgo.InteractionCreate, ref int64) {
-	b.defer_(i, true)
+	b.deferPrivate(i)
 	ctx, cancel := b.ctx()
 	defer cancel()
 	rs, err := b.api.RestoreReviews(ctx, restoreReviewsShown)
 	if err != nil {
-		b.editReply(i, restoreErrorText(err, ref, 0))
+		b.editReplyComps(i, restoreErrorText(err, ref, 0), nil)
 		return
 	}
 	for _, r := range rs {
@@ -726,7 +710,7 @@ func (b *Bot) dashReview(i *discordgo.InteractionCreate, ref int64) {
 		b.editReplyComps(i, text, comps)
 		return
 	}
-	b.editReply(i, "That request is already closed (the code was given back, or a mod closed it).")
+	b.editReplyComps(i, RestoreClosedText, nil)
 }
 
 // RestoreDecide: the Review answer of the dashboard (batch 43, owner: plain choices). Who asks, for which friend
@@ -735,7 +719,10 @@ func (b *Bot) dashReview(i *discordgo.InteractionCreate, ref int64) {
 func RestoreDecide(r RestoreReview, checks []OwnerCheck) (string, []discordgo.MessageComponent) {
 	who := escapeName(strings.TrimSpace(r.InGameName))
 	var b strings.Builder
-	fmt.Fprintf(&b, "**%s wants their old friend code back** (%s) · asked %s\n", who, strings.ReplaceAll(fmtFC(r.FriendCode), "`", ""), ts(r.CreatedAt, "R"))
+	fmt.Fprintf(&b, "**%s wants their old friend code back** (%s) · request %s · asked %s\n", who, strings.ReplaceAll(fmtFC(r.FriendCode), "`", ""), refText(r.ID), ts(r.CreatedAt, "R"))
+	if line := RestoreReasonLine(r); line != "" {
+		b.WriteString(line + "\n")
+	}
 	type pick struct {
 		n   int
 		pid uint32
@@ -750,7 +737,7 @@ func RestoreDecide(r RestoreReview, checks []OwnerCheck) (string, []discordgo.Me
 		case c.HasPlayed:
 			line += "has played matches, so it can't get the code"
 		default:
-			line += "started " + ts(*c.ProfileCreatedAt, "R")
+			line += "started " + ts(*c.ProfileCreatedAt, "d") + " (" + ts(*c.ProfileCreatedAt, "R") + ")"
 			if c.BattleSessions > 0 {
 				line += fmt.Sprintf(", %s", plural(int(c.BattleSessions), "battle", "battles"))
 			}
@@ -761,12 +748,15 @@ func RestoreDecide(r RestoreReview, checks []OwnerCheck) (string, []discordgo.Me
 		}
 		b.WriteString(line + "\n")
 	}
-	b.WriteString("Giving it moves the old friend code onto that save; the player then just connects again.\n")
-	b.WriteString("-# Not sure which save is theirs? `/mod restore check` lets them prove it.")
+	b.WriteString("Giving it moves the old friend code onto that save; the player then just connects again.")
 	var row []discordgo.MessageComponent
+	var many []discordgo.SelectMenuOption
 	for _, p := range picks {
-		if len(row) == 4 {
-			break
+		if len(picks) > 4 { // more than a row of buttons
+			if len(many) < 25 {
+				many = append(many, discordgo.SelectMenuOption{Label: fmt.Sprintf("Save %d", p.n), Value: fmt.Sprint(p.pid)})
+			}
+			continue
 		}
 		lbl := fmt.Sprintf("Give code to save %d", p.n) // batch 53 (wording audit M22): short on phones
 		if len(picks) == 1 {
@@ -775,7 +765,16 @@ func RestoreDecide(r RestoreReview, checks []OwnerCheck) (string, []discordgo.Me
 		row = append(row, discordgo.Button{Label: lbl, Style: discordgo.PrimaryButton, CustomID: fmt.Sprintf("%srr:%d:%d", b17Prefix, r.ID, p.pid)})
 	}
 	row = append(row, discordgo.Button{Label: "Not theirs: close", Style: discordgo.SecondaryButton, CustomID: fmt.Sprintf("%srd:%d", b17Prefix, r.ID)})
-	return truncRunes(b.String(), 1900), []discordgo.MessageComponent{discordgo.ActionsRow{Components: row}}
+	comps := []discordgo.MessageComponent{discordgo.ActionsRow{Components: row}}
+	if len(many) > 0 {
+		comps = append([]discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.SelectMenu{
+			MenuType: discordgo.StringSelectMenu, CustomID: fmt.Sprintf("%srr:%d", b17Prefix, r.ID), Placeholder: "Give code to…", Options: many}}}}, comps...)
+	}
+	if len(picks) > 0 {
+		comps = append(comps, discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.Button{Label: "Ask for proof",
+			Style: discordgo.SecondaryButton, CustomID: fmt.Sprintf("%srp:%d", b57Prefix, r.ID)}}})
+	}
+	return truncRunes(b.String(), 1900), comps
 }
 
 func (b *Bot) dashIntegrity(i *discordgo.InteractionCreate) {
@@ -785,18 +784,16 @@ func (b *Bot) dashIntegrity(i *discordgo.InteractionCreate) {
 	cfg := b.cfg()
 	to := b.now()
 	from := to.Add(-7 * 24 * time.Hour)
-	ms, err := b.store.MatchesStartedSince(ctx, from)
+	ms, err := b.unhandledMatches(ctx, from)
 	if err != nil {
 		b.editReply(i, "Couldn't read the matches. Try again.")
 		return
 	}
 	th := cfg.Integrity.Thresholds()
-	parts := SplitLines(IntegrityText(Integrity(ms, th), th, from, to), 1900)
-	if len(parts) == 0 {
-		b.editReply(i, "Nothing to show.")
-		return
-	}
-	b.editReply(i, parts[0])
+	r := Integrity(ms, th)
+	parts := SplitLines(IntegrityText(r, from, to), 1900)
+	rows := SameOriginButtons(r, i.Member.User.ID, func(id string) string { return b.quickName(i.GuildID, id) })
+	b.editReplyComps(i, parts[0], rows)
 	for _, p := range parts[1:] {
 		b.followup(i, p)
 	}

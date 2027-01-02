@@ -77,17 +77,17 @@ func TestBatch44FlowPostgres(t *testing.T) {
 
 	// /leaderboard tier:A answers with the tier board (nobody established in A yet).
 	b.onInteraction(b.s, slash(testMain, member("111"), "leaderboard", strOpt("tier", "A")))
-	if out := sentText(g.calls21()); !strings.Contains(out, "Nobody on the A tier board yet") {
+	if out := sentText(g.calls21()); !strings.Contains(out, "Nobody on the A tier leaderboard yet") {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, slash(testMain, member("222"), "leaderboard", strOpt("tier", boardCombined)))
-	if out := sentText(g.calls21()); !strings.Contains(out, "No one on the board yet") || strings.Contains(out, "tier board") {
+	if out := sentText(g.calls21()); !strings.Contains(out, "Nobody on the leaderboard yet") || strings.Contains(out, "tier leaderboard") {
 		t.Fatal(out)
 	}
 
 	// A head mod fixes the tier (same score): B, the A rating is gone, the B one is there.
 	cur, _ := s.Match(ctx, 4401)
-	if msg := b.applySetScore(testMod, testMain, true, 4401, ClaimWithTier(sc(1, 0, 0), FixTier(cur, "B"))); !strings.Contains(msg, "(B tier)") {
+	if msg, _ := b.applySetScore(testMod, testMain, true, 4401, ClaimWithTier(sc(1, 0, 0), FixTier(cur, "B"))); !strings.Contains(msg, "(B tier)") {
 		t.Fatal(msg)
 	}
 	if err := s.pool.QueryRow(ctx, `SELECT tier FROM matches WHERE id = 4401`).Scan(&tier); err != nil || tier != "B" {

@@ -48,18 +48,13 @@ type social17b struct {
 
 // setupOptions17b: the /setup options this batch adds.
 var setupOptions17b = []*discordgo.ApplicationCommandOption{
-	{Type: discordgo.ApplicationCommandOptionChannel, Name: "lfb_channel", Description: "The \"Looking for a battle\" board (one message with buttons, kept at the bottom)",
+	{Type: discordgo.ApplicationCommandOptionChannel, Name: "lfb_channel", Description: "Looking for a battle board (one post with buttons, kept at the bottom)",
 		ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}},
 	statusNameOption, // status17b.go
 }
 
 func init() {
 	setupCommand.Options = append(setupCommand.Options, setupOptions17b...) // batch 29; batch 54: /mod setup channels
-	for _, c := range commands {
-		if c.Name == "settings" {
-			c.Options = append(c.Options, tierSettingOption) // tiers.go
-		}
-	}
 	// errorSubcommands17b (errorcodes_db.go): batch 54: /mod bot error-edit and error-list (zmod_groups.go).
 	commands = append(commands, contextMenus17b...) // contextmenu.go
 }
@@ -108,7 +103,6 @@ func (b *Bot) tick17b() {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	b.achievementsTick(ctx)
-	b.seasonRecapPosts(ctx)
 }
 
 // setup17b applies this batch's /setup options (Manage Server already checked) and returns lines for the reply.

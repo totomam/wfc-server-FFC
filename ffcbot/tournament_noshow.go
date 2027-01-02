@@ -20,7 +20,7 @@ const DecidedNoShow = "noshow"
 // both ready, already flagged, the players already played: a session is attached or being reported, or a mod gave
 // the set more time: batch 59, M43).
 func NoShowAction(m *TMatch, now time.Time, minutes int, busy bool) string {
-	if minutes <= 0 || m.MoreTime > 0 || m.State != TMPlayable || m.PlayableAt.IsZero() || busy || m.NoShowFlagged ||
+	if minutes <= 0 || m.MoreTime != 0 || m.State != TMPlayable || m.PlayableAt.IsZero() || busy || m.NoShowFlagged ||
 		m.SessionID != 0 || m.AWins+m.BWins > 0 || now.Before(NoShowAt(m, minutes)) {
 		return ""
 	}
@@ -43,23 +43,31 @@ func NoShowAt(m *TMatch, minutes int) time.Time {
 // noShow applies NoShowAction to one set during the tournament tick. It reports whether the set changed (the caller
 // saves, advances the bracket and edits the pairing post). Caller holds b.mu.
 func (b *Bot) noShow(ctx context.Context, t *Tournament, m *TMatch, now time.Time, busy bool) bool {
-	switch act := NoShowAction(m, now, t.NoShowMinutes, busy); act {
+	act := NoShowAction(m, now, t.NoShowMinutes, busy)
+	if act != "" && t.Rules.TimeOut == TimeOutMods {
+		act = "flag"
+	}
+	switch act {
 	case ClaimA, ClaimB:
 		w, l := m.A, m.B
 		if act == ClaimB {
 			w, l = m.B, m.A
 		}
 		m.State, m.Winner, m.Loser, m.Forfeit, m.DecidedBy = TMDone, w, l, true, DecidedNoShow
-		log.Printf("tournament %d: match %d no-show, %s advances", t.ID, m.Key+1, w)
+		log.Printf("tournament %d: set %d no-show, %s wins", t.ID, m.Key+1, w)
 		b.eventData(ctx, EventTNoShow, 0, t.GuildID, map[string]any{"tournament": t.ID, "set": m.Key, "double": false}) // batch 38
-		b.modLog(ctx, t.GuildID, iconPrefix("ui_timer")+fmt.Sprintf("**%s** set %d (%s): %s advances; %s didn't select Ready within %d minutes (no-show). Undo with `/mod tournament set-result`.",
-			escapeName(t.Name), m.Key+1, RoundLabel(m), mention(w), mention(l), t.NoShowMinutes))
+		b.modLogC(ctx, t.GuildID, iconPrefix("ui_timer")+fmt.Sprintf("**%s** set %d (%s): %s wins the set; %s didn't select **Ready** within %d minutes.",
+			escapeName(t.Name), m.Key+1, RoundLabel(m), mention(w), mention(l), t.NoShowMinutes), decideSetRow(t.ID, m.Key))
 		return true
 	case "flag":
 		m.NoShowFlagged = true
 		b.eventData(ctx, EventTNoShow, 0, t.GuildID, map[string]any{"tournament": t.ID, "set": m.Key, "double": true}) // batch 38
-		b.modQueueNote(ctx, t.GuildID, iconPrefix("ui_timer")+fmt.Sprintf("**%s** set %d (%s): neither %s nor %s selected Ready within %d minutes (double no-show). Not decided automatically: use `/mod tournament set-result` or `/mod tournament forfeit`.",
-			escapeName(t.Name), m.Key+1, RoundLabel(m), mention(m.A), mention(m.B), t.NoShowMinutes))
+		what := "neither %s nor %s selected **Ready** within %d minutes."
+		if only := readyNote(m); only != "" {
+			what = "%s vs %s didn't both select **Ready** within %d minutes." + only
+		}
+		b.modQueueNote(ctx, t.GuildID, iconPrefix("ui_timer")+fmt.Sprintf("**%s** set %d (%s): "+what,
+			escapeName(t.Name), m.Key+1, RoundLabel(m), mention(m.A), mention(m.B), t.NoShowMinutes), decideSetRow(t.ID, m.Key))
 		return true
 	}
 	return false

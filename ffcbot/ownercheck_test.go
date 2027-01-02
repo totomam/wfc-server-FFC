@@ -17,7 +17,8 @@ func withoutCheckReads(reqs []string) []string {
 	var out []string
 	for _, r := range reqs {
 		// Batch 54: the own-restore check reads the mod's profiles too.
-		if !strings.HasPrefix(r, "GET /api/ffc/bot/owner_checks") && !strings.HasPrefix(r, "GET /api/ffc/bot/profiles") {
+		if !strings.HasPrefix(r, "GET /api/ffc/bot/owner_checks") && !strings.HasPrefix(r, "GET /api/ffc/bot/profiles") &&
+			!strings.HasPrefix(r, "GET /api/ffc/bot/restore_reviews") { // the prompt's reason (restoreReason)
 			out = append(out, r)
 		}
 	}
@@ -62,26 +63,26 @@ func TestRestoreCheck(t *testing.T) {
 	exp := time.Now().Add(10 * time.Minute).UTC().Format(time.RFC3339)
 	mod := member(testMod, testModRole)
 	check := func(m *discordgo.Member, guild string, opts ...*discordgo.ApplicationCommandInteractionDataOption) {
-		all := append([]*discordgo.ApplicationCommandInteractionDataOption{strOpt("ref", "R-12")}, opts...)
+		all := append([]*discordgo.ApplicationCommandInteractionDataOption{strOpt("request", "R-12")}, opts...)
 		b.onInteraction(b.s, slash(guild, m, "restore", subOpt("check", all...)))
 	}
 
 	// Not a mod (of the server it is run in): refused before the game server.
-	check(member("111"), testMain, intOpt("profile", 1900000001), userOpt("player", "111"))
-	check(member("111"), testOff, intOpt("profile", 1900000001), userOpt("player", "111"))
+	check(member("111"), testMain, intOpt("save", 1900000001), userOpt("player", "111"))
+	check(member("111"), testOff, intOpt("save", 1900000001), userOpt("player", "111"))
 	if reqs := fs.take(); len(reqs) != 0 {
 		t.Fatal("non-mod reached the server:", reqs)
 	}
 	fd.take()
 	// Missing player.
-	check(mod, testMain, intOpt("profile", 1900000001))
-	if out := sentText(fd.take()); !strings.Contains(out, "needs `profile:`") {
+	check(mod, testMain, intOpt("save", 1900000001))
+	if out := sentText(fd.take()); !strings.Contains(out, "Pick the save in `save:`") {
 		t.Fatal(out)
 	}
 
 	fs.answers["/api/ffc/bot/owner_check/start"] = answer(200, `{"check_id":8,"kind":"restore","profile_id":1900000001,"challenge_code":"9991-0000-0002","expires_at":"`+exp+`"}`)
 	fs.answers["/api/ffc/bot/owner_check/status"] = answer(200, `{"check_id":8,"state":"pending"}`)
-	check(mod, testMain, intOpt("profile", 1900000001), userOpt("player", "111"))
+	check(mod, testMain, intOpt("save", 1900000001), userOpt("player", "111"))
 	calls := waitFor(t, fd, "Posted the steps")
 	noDM(t, calls)
 	reqs := fs.take()
@@ -101,7 +102,7 @@ func TestRestoreCheck(t *testing.T) {
 	if strings.Contains(public, "1900000001") || strings.Contains(public, "123456 789012") {
 		t.Fatal("mod-only data in the public post:", public)
 	}
-	if posts := modLogPosts(calls); len(posts) != 1 || strings.Contains(posts[0], "1900000001") {
+	if posts := modLogPosts(calls); len(posts) != 0 {
 		t.Fatal("mod log:", posts)
 	}
 	// The console connects (stuck in 60000): the public post is edited, without a ping.
@@ -121,17 +122,17 @@ func TestRestoreCheck(t *testing.T) {
 
 	// Server refusals map to the restore texts.
 	fs.answers["/api/ffc/bot/owner_check/start"] = answer(409, `{"error":"not_a_candidate"}`)
-	check(mod, testMain, intOpt("profile", 5), userOpt("player", "111"))
-	if out := sentText(fd.take()); !strings.Contains(out, "isn't one of R-12's candidates") {
+	check(mod, testMain, intOpt("save", 5), userOpt("player", "111"))
+	if out := sentText(fd.take()); !strings.Contains(out, "isn't one of R-12's saves") {
 		t.Fatal(out)
 	}
 	fs.answers["/api/ffc/bot/owner_check/start"] = answer(409, `{"error":"too_many_checks"}`)
-	check(mod, testMain, intOpt("profile", 1900000001), userOpt("player", "111"))
+	check(mod, testMain, intOpt("save", 1900000001), userOpt("player", "111"))
 	if out := sentText(fd.take()); !strings.Contains(out, "has 5 checks open") {
 		t.Fatal(out)
 	}
 	fs.answers["/api/ffc/bot/owner_check/start"] = nil // older server: 404 without a code
-	check(mod, testMain, intOpt("profile", 1900000001), userOpt("player", "111"))
+	check(mod, testMain, intOpt("save", 1900000001), userOpt("player", "111"))
 	if out := sentText(fd.take()); !strings.Contains(out, "can't do this yet") || strings.Contains(out, "batch") {
 		t.Fatal(out)
 	}
@@ -146,8 +147,8 @@ func TestRestoreCheckExpires(t *testing.T) {
 	exp := time.Now().Add(time.Minute).UTC().Format(time.RFC3339)
 	fs.answers["/api/ffc/bot/owner_check/start"] = answer(200, `{"check_id":8,"kind":"restore","profile_id":1900000001,"challenge_code":"9991-0000-0002","expires_at":"`+exp+`"}`)
 	fs.answers["/api/ffc/bot/owner_check/status"] = answer(200, `{"check_id":8,"state":"expired"}`)
-	b.onInteraction(b.s, slash(testMain, member(testMod, testModRole), "restore", subOpt("check", strOpt("ref", "R-12"),
-		intOpt("profile", 1900000001), userOpt("player", "111"))))
+	b.onInteraction(b.s, slash(testMain, member(testMod, testModRole), "restore", subOpt("check", strOpt("request", "R-12"),
+		intOpt("save", 1900000001), userOpt("player", "111"))))
 	noDM(t, waitFor(t, fd, "ended without seeing your console"))
 }
 
@@ -167,13 +168,13 @@ func TestRestoreReviewsShowChecks(t *testing.T) {
 	calls := fd.take()
 	checkPrivate(t, calls)
 	out := sentText(calls)
-	for _, want := range []string{"added the check code", "their console only connected, 2 times", "typed friend code's profile", "expired: nothing seen"} {
+	for _, want := range []string{"added the check code", "their console only connected, 2 times", "asked for the friend code they typed", "expired: nothing seen"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("list lacks %q: %s", want, out)
 		}
 	}
 	// The resolve prompt names the latest check of that candidate.
-	b.onInteraction(b.s, slash(testMain, member(testMod, testModRole), "restore", subOpt("resolve", strOpt("ref", "R-12"), intOpt("profile", 1900000002))))
+	b.onInteraction(b.s, button(testMain, member(testMod, testModRole), "x17:rr:12:1900000002"))
 	if out := sentText(fd.take()); !strings.Contains(out, "Proof: check expired") { // batch 43: plain words
 		t.Fatal(out)
 	}

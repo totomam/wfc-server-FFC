@@ -1,5 +1,5 @@
-// Package ffcresults imports the replay results job's per-battle summaries into ffc_battle_results (batch 89, bot
-// overhaul phase 1: shadow data, nothing rates from it yet).
+// Package ffcresults imports the replay results job's per-battle summaries into ffc_battle_results (batch 89).
+// Since batch 198 the Discord bot decides Ranked matches with them.
 //
 // The job (/usr/local/sbin/ffc-replay-results, outside this repo) replays each relay record with the decomp's battle
 // simulator and writes, per record, <record>.summary.json (record, legs [{leg, pid, region, role}], sim_exit, battles
@@ -9,6 +9,11 @@
 // reports by battle SIDE (the side in each console's 0x100ba), which is NOT the relay leg: in about half the records
 // leg 0 plays side 1. Each summary battle carries side_legs [leg of side 0, leg of side 1] (ffc-replay-export, batch
 // 89); a battle without it gets no winner, quit, teams, KOs or damage and is flagged side_unknown.
+//
+// Batch 198: the job also settles what the simulator can't know (its comments say how) and writes it as the battle's reason:
+// "quit" with a winner when the recording ends because one console vanished (the relay's rule), and, for a knockout the consoles
+// didn't see (false_ko), what really ended the battle. A give-up whose message doesn't fit has give_up_ok false: no winner then.
+// battles_total is the number of battles in the record; the ones the simulator gave nothing for are listed without a reason.
 //
 // Run as `wwfc import-battle-results [-dir DIR] [FILE.summary.json ...]`; importing a file again changes nothing unless
 // its content changed (upsert on record_file + idx). A record with a battle bot leg is skipped: results against a bot
@@ -57,6 +62,8 @@ type summaryBattle struct {
 	Sim         string   `json:"sim"`
 	Warnings    []any    `json:"warnings"`
 	Warning     any      `json:"warning"`
+	GiveUpOK    *bool    `json:"give_up_ok"` // false: the give-up message is missing, doubled or from the wrong console
+	FalseKO     bool     `json:"false_ko"`   // the simulator said knockout, but the battle went on
 }
 
 // Summary is one <record>.summary.json.
@@ -65,6 +72,7 @@ type Summary struct {
 	Legs    []summaryLeg    `json:"legs"`
 	SimExit *int            `json:"sim_exit"`
 	Battles []summaryBattle `json:"battles"`
+	Total   *int            `json:"battles_total"` // batch 198
 }
 
 // detail is what the simulator output adds for one battle: each side's team, KOs scored and damage dealt.
@@ -319,7 +327,7 @@ func Build(s Summary, details []detail, link *database.BattleLink, now time.Time
 	for i, b := range s.Battles {
 		r := database.BattleResult{SessionID: sessionID, NatnegCookie: cookie, RecordFile: file, Idx: i + 1,
 			HostPID: pids[0], HostRegion: regions[0], GuestPID: pids[1], GuestRegion: regions[1],
-			TStartMS: i64(b.StartMS), TEndMS: i64(b.EndMS), Turns: b.Turns, SimVersion: b.Sim, ComputedAt: now}
+			TStartMS: i64(b.StartMS), TEndMS: i64(b.EndMS), Turns: b.Turns, SimVersion: b.Sim, ComputedAt: now, RecordBattles: s.Total}
 		if b.Index != nil {
 			r.Idx = *b.Index
 		}
@@ -329,6 +337,15 @@ func Build(s Summary, details []detail, link *database.BattleLink, now time.Time
 		}
 		var flags []string
 		r.EndType, flags, r.SimOK = endType(b.Reason)
+		if b.FalseKO {
+			flags = append(flags, "false_ko")
+		}
+		if r.EndType == database.EndKO && (len(b.Warnings) > 0 || b.Warning != nil && b.Warning != "" || s.SimExit != nil && *s.SimExit != 0) {
+			r.SimOK = false // batch 198: a knockout rests on the simulator alone, and it had a problem
+		}
+		if r.EndType == database.EndGiveUp && b.GiveUpOK != nil && !*b.GiveUpOK {
+			r.SimOK, flags = false, append(flags, "give_up_unclear")
+		}
 		r.Flags = append(append([]string{}, common...), flags...)
 		// sideRole[side] -> host (0) or guest (1), through the leg that played the side
 		var sideRole [2]int
@@ -341,6 +358,7 @@ func Build(s Summary, details []detail, link *database.BattleLink, now time.Time
 		}
 		side := -1 // the simulator side that won
 		switch {
+		case !r.SimOK: // nobody won: not known
 		case b.Winner != nil:
 			side = *b.Winner
 		case b.WinnerGuess != nil && r.EndType == database.EndGiveUp:
@@ -350,7 +368,7 @@ func Build(s Summary, details []detail, link *database.BattleLink, now time.Time
 		if sidesKnown && (side == 0 || side == 1) {
 			w := pids[sideRole[side]]
 			r.WinnerPID = &w
-			if r.EndType == database.EndGiveUp {
+			if r.EndType == database.EndGiveUp || r.EndType == database.EndQuit {
 				q := pids[sideRole[1-side]]
 				r.QuitPID = &q
 			}
@@ -367,6 +385,11 @@ func Build(s Summary, details []detail, link *database.BattleLink, now time.Time
 			r.Flags = append(r.Flags, "no_detail")
 		}
 		out = append(out, r)
+	}
+	if len(s.Battles) == 0 && s.Total != nil && *s.Total == 0 {
+		out = append(out, database.BattleResult{SessionID: sessionID, NatnegCookie: cookie, RecordFile: file, HostPID: pids[0], HostRegion: regions[0],
+			GuestPID: pids[1], GuestRegion: regions[1], EndType: database.EndIncomplete, Flags: append(append([]string{}, common...), "no_battle"),
+			ComputedAt: now, RecordBattles: s.Total})
 	}
 	return out, nil
 }
@@ -385,7 +408,9 @@ type Stats struct {
 }
 
 // Import imports each summary file. A file that fails is reported on out and counted; the others still import.
-func Import(st Store, paths []string, out io.Writer, now time.Time) Stats {
+//
+// now is asked after a record's battle session was looked up: the bot takes computed_at as "the session was there by then".
+func Import(st Store, paths []string, out io.Writer, now func() time.Time) Stats {
 	var n Stats
 	for _, p := range paths {
 		n.Files++
@@ -399,41 +424,54 @@ func Import(st Store, paths []string, out io.Writer, now time.Time) Stats {
 			n.SkippedBot++
 			continue
 		}
-		if len(s.Battles) == 0 {
+		if len(s.Battles) == 0 && (s.Total == nil || len(s.Legs) == 0) {
 			n.SkippedEmpty++ // batch 91: a session with no battle (e.g. a bot match whose AI never started): nothing to store
 			continue
 		}
-		file := s.Record + ".jsonl.gz"
-		var link *database.BattleLink
-		if l, ok, err := st.BattleForRecordFile(file); err != nil {
+		if err := importOne(st, s, readDetails(strings.TrimSuffix(p, summarySuffix)+".jsonl"), now, &n); err != nil {
 			n.Failed++
-			fmt.Fprintln(out, "import-battle-results:", s.Record+":", err)
-			continue
-		} else if ok {
+			fmt.Fprintln(out, "import-battle-results:", err)
+		}
+	}
+	return n
+}
+
+// importOne stores the battles of summary s. The session may be stored while this runs: it is looked up again after the battles
+// were written without one. A session stored later finds them itself (database linkBattleResults), so none is missed.
+func importOne(st Store, s Summary, details []detail, now func() time.Time, n *Stats) error {
+	for try := 0; ; try++ {
+		l, linked, err := st.BattleForRecordFile(s.Record + ".jsonl.gz")
+		if err != nil {
+			return fmt.Errorf("%s: %w", s.Record, err)
+		}
+		if try > 0 && !linked {
+			return nil
+		}
+		var link *database.BattleLink
+		if linked {
 			link = &l
 			n.Linked++
 		}
-		details := readDetails(strings.TrimSuffix(p, summarySuffix) + ".jsonl")
-		rows, err := Build(s, details, link, now)
+		rows, err := Build(s, details, link, now())
 		if err != nil {
-			n.Failed++
-			fmt.Fprintln(out, "import-battle-results:", err)
-			continue
+			return err
 		}
 		for _, r := range rows {
 			changed, err := st.UpsertBattleResult(r)
 			if err != nil {
-				n.Failed++
-				fmt.Fprintln(out, "import-battle-results:", s.Record, "battle", r.Idx, err)
-				break
+				return fmt.Errorf("%s battle %d: %w", s.Record, r.Idx, err)
 			}
-			n.Battles++
+			if try == 0 {
+				n.Battles++
+			}
 			if changed {
 				n.Changed++
 			}
 		}
+		if linked {
+			return nil
+		}
 	}
-	return n
 }
 
 // SummaryFiles lists dir's *.summary.json files, sorted.

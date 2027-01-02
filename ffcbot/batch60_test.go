@@ -64,7 +64,7 @@ func TestBatch60ChallengeCard(t *testing.T) {
 func TestBatch60ChallengePostTexts(t *testing.T) {
 	exp := time.Unix(1700000000, 0)
 	post := ChallengePostText("Nate", "222", "A", exp)
-	if !strings.HasPrefix(post, "**Nate** challenges <@222> to a battle (A tier)! Answer <t:1700000000:R>.") || strings.Count(post, "<@") != 1 ||
+	if !strings.HasPrefix(post, "**Nate** challenges <@222> to a battle (A tier). Answer <t:1700000000:R>.") || strings.Count(post, "<@") != 1 ||
 		strings.Count(post, "\n") > 4 {
 		t.Fatal(post)
 	}
@@ -76,7 +76,7 @@ func TestBatch60ChallengePostTexts(t *testing.T) {
 		btns[1].(discordgo.Button).CustomID != "x60:cn:12" || btns[1].(discordgo.Button).Label != "Not now" {
 		t.Fatal(btns)
 	}
-	for state, want := range map[string]string{"accepted": "**Tyra** accepted **Nate**'s challenge (A tier)!", "declined": "not this time",
+	for state, want := range map[string]string{"accepted": "**Tyra** accepted **Nate**'s challenge (A tier).", "declined": "not this time",
 		"expired": "no answer in time"} {
 		got := ChallengeEndText(state, "Nate", "Tyra", "A")
 		if !strings.Contains(got, want) || strings.Contains(got, "<@") {
@@ -93,7 +93,7 @@ func TestBatch60ChallengePostTexts(t *testing.T) {
 		t.Fatal(codes)
 	}
 	// One refusal text whatever the reason (hidden, pings off, banned): no setting shows.
-	if r := ChallengeRefusedText("Tyra"); !strings.Contains(r, "You can't challenge **Tyra** right now.") || strings.Contains(r, "hid") {
+	if r := ChallengeRefusedText("Tyra"); !strings.Contains(r, "You can't challenge **Tyra** right now:") || strings.Contains(r, "hid") {
 		t.Fatal(r)
 	}
 }
@@ -129,8 +129,12 @@ func TestBatch60ChallengeLimits(t *testing.T) {
 
 // P9: the stay buttons (3 in a row, the current one greyed out) and the answer.
 func TestBatch60StayButtons(t *testing.T) {
-	btns := b60Row(t, LFBStayButtons("111", 30)[0])
+	rows := LFBStayButtons("111", 30)
+	btns := b60Row(t, rows[0])
 	labels := []string{"30 min", "1 hour", "2 hours"}
+	if bt := b60Row(t, rows[1])[0].(discordgo.Button); len(btns) != 3 || bt.Label != "Stop looking" || bt.CustomID != "lfb:off:here" {
+		t.Fatal(btns)
+	}
 	for k, c := range btns {
 		bt := c.(discordgo.Button)
 		if bt.Label != labels[k] || bt.CustomID != "x60:st:111:"+[]string{"30", "60", "120"}[k] || bt.Disabled != (k == 0) {

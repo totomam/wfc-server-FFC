@@ -8,7 +8,7 @@ import (
 // Batch 22 config keys (all optional, embedded in Config, so they sit at the top level of ffcbot.json). SIGHUP
 // reloads them (guilds.go reloadConfig).
 //
-//	"tier_labels": ["Nigo","S+",...]       the vivosaur tier list's tiers, best first (tierlist.go), also the tiers
+//	"tier_labels": ["S+","S",...]       the vivosaur tier list's tiers, best first (tierlist.go), also the tiers
 //	                                       offered on the looking-for-battle board (lfb.go). Missing = DefaultTierLabels.
 //	                                       At most 10 labels of at most 16 characters, no "@" or "<", no duplicates
 //	                                       ("+" and "*" are fine: S+, D*; shown escaped, so D* never italicises).
@@ -21,7 +21,7 @@ type Batch22 struct {
 
 // DefaultTierLabels: the tiers when tier_labels is empty (batch 23: the community list's tiers, best first; D* =
 // rated without the banned Infection skill). Every tier of the embedded roster is one of them (batch23_test.go).
-var DefaultTierLabels = []string{"Nigo", "S+", "S", "A", "B", "C", "D", "D*", "E", "F"}
+var DefaultTierLabels = []string{"S+", "S", "A", "B", "C", "D", "D*", "E", "F"}
 
 const (
 	maxTierLabels     = 10

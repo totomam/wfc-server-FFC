@@ -118,7 +118,7 @@ func (b *Bot) quietRegulars(ctx context.Context) ([]QuietRegular, bool) {
 // RegularsText: the private /mod bot regulars answer (at most 5 lines).
 func RegularsText(q []QuietRegular) string {
 	if len(q) == 0 {
-		return fmt.Sprintf("**Regulars not seen %d+ days: 0**\nEvery player with %d+ days of play was on in the last %d days.", QuietDays, RegularMinDays, QuietDays)
+		return fmt.Sprintf("**Regulars not seen %d+ days: 0**\nA regular is a linked player who played on %d+ days. None has been away that long, or there are no regulars yet.", QuietDays, RegularMinDays)
 	}
 	lines := []string{fmt.Sprintf("**Regulars not seen %d+ days: %d** (played on %d+ days; longest away first)", QuietDays, len(q), RegularMinDays)}
 	var row []string

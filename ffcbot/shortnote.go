@@ -30,7 +30,7 @@ func ShortCountText(n int) string {
 // shortLines: the /profile lines for player id (batch 20: the count only; the pointer is the card's footer).
 func (b *Bot) shortLines(ctx context.Context, id string) []string {
 	var lines []string
-	if b.store == nil {
+	if b.store == nil || b.cfg().RatingModes && !b.isRanked(ctx, id) { // a Casual player's matches are never posted
 		return lines
 	}
 	n, err := b.store.ShortMatchesSince(ctx, id, b.now().Add(-shortWindow))

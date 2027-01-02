@@ -134,9 +134,9 @@ your game or your name. This is new, so tell {{OWNER}} on Discord if a battle do
 <details><summary>20100, 20110, 23502</summary>
 <p>Your DNS may be wrong. Check that Auto-obtain DNS is No and that the DNS numbers are right.</p></details>
 <details><summary>Other codes starting with 23, 24 or 25</summary>
-<p>The server is busy or down for maintenance. Wait a few minutes and try again. If it keeps happening, tell {{OWNER}} the code on Discord.</p></details>
+<p>The server is busy or down for maintenance. Wait a few minutes and try again. Still there? Message {{OWNER}} on Discord with the code.</p></details>
 <details><summary>Codes starting with 5</summary>
-<p>A Wi-Fi or router problem. Starting with 51: check the Wi-Fi password. A DS or DS Lite needs an open or WEP network. Starting with 52 or 53: check the DNS settings too. Starting with 54: the console lost its Wi-Fi while you were online. Connect again, play close to the router, and keep the console charged and its lid open.</p></details>
+<p>A Wi-Fi or router problem. Starting with 51: check the Wi-Fi password. A DS or DS Lite needs an open or WEP network; on a DSi, WPA or WPA2 works only on Connection 4, 5 or 6 (Advanced Setup). Starting with 512: the Wi-Fi is full, so disconnect another device. Starting with 52 or 53: check the DNS settings too. Starting with 54: the console lost its Wi-Fi while you were online. Connect again, play close to the router, and keep the console charged and its lid open.</p></details>
 <details><summary>40755, 40455, 41155 (Team Plaza)</summary>
 <p>Team Plaza lost its connection to the server. Your team is safe. Go Back until the game disconnects from Nintendo Wi-Fi Connection, connect again, and search, check or remove your team within about 2 minutes. A Plaza battle takes longer than that, so reconnect after each one.</p></details>
 <details><summary>80430, 86420</summary>

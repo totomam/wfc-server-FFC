@@ -11,18 +11,17 @@ import (
 
 // A Bo1 set where the players rematch inside one session (2–1) is decided by the player with more wins.
 func TestBo1SessionWithRematchDecides(t *testing.T) {
-	m := &TMatch{A: "1", B: "2", State: TMPlayable}
-	if !ApplySession(1, m, "1", Score{A: 2, B: 1}) || m.Winner != "1" || m.AWins != 2 || m.BWins != 1 {
-		t.Fatalf("Bo1 2-1 must decide for A: %+v", m)
+	one := func(id int64, a string, sc Score) SetSession { return SetSession{ID: id, A: a, Score: sc} }
+	if aw, bw, w, _, _ := RecomputeSet(1, "1", []SetSession{one(1, "1", Score{A: 2, B: 1})}); w != ClaimA || aw != 2 || bw != 1 {
+		t.Fatalf("Bo1 2-1 must decide for A: %d-%d %q", aw, bw, w)
 	}
-	// Bo3, one session 2–2: an exact tie at Need stays open (flagged to the mods by the bot).
-	m = &TMatch{A: "1", B: "2", State: TMPlayable}
-	if ApplySession(3, m, "1", Score{A: 2, B: 2}) || !SetTie(3, m.AWins, m.BWins) {
-		t.Fatalf("2-2 must stay open as a tie: %+v", m)
+	// Bo3, one session 2–2: an exact tie at Need stays open (flagged to the mods by the bot); the next session breaks it.
+	ss := []SetSession{one(1, "1", Score{A: 2, B: 2})}
+	if _, _, w, tie, _ := RecomputeSet(3, "1", ss); w != "" || !tie {
+		t.Fatalf("2-2 must stay open as a tie: %q %v", w, tie)
 	}
-	// The next session breaks the tie.
-	if !ApplySession(3, m, "2", Score{A: 0, B: 1}) || m.Winner != "1" {
-		t.Fatalf("tie broken by the next session: %+v", m)
+	if _, _, w, _, _ := RecomputeSet(3, "1", append(ss, one(2, "2", Score{A: 0, B: 1}))); w != ClaimA {
+		t.Fatalf("tie broken by the next session: %q", w)
 	}
 }
 
@@ -89,7 +88,7 @@ func TestModdedAutoFinalAndDispute(t *testing.T) {
 	if !r.CanDisputeAuto(t0.Add(23*time.Hour)) || r.CanDisputeAuto(t0.Add(AutoDisputeWindow)) {
 		t.Fatal("dispute window")
 	}
-	if !r.DisputeAuto("u1", t0.Add(time.Hour)) || r.State != StateDisputed || r.ClaimA != "s2-1-0" || r.DisputedBy != "u1" {
+	if !r.Contest(ClaimA, "u1", "s1-2-0", t0.Add(time.Hour)) || !r.ContestToMods(ContestNo, t0.Add(time.Hour)) || r.State != StateDisputed || r.ClaimA != "s2-1-0" || r.ClaimB != "s1-2-0" || r.DisputedBy != "u1" {
 		t.Fatalf("%+v", r)
 	}
 	// A player already answered: no auto result.
@@ -188,57 +187,6 @@ func TestRecomputeSet(t *testing.T) {
 	aw, bw, w, tie, _ = RecomputeSet(3, "x", []SetSession{{A: "x", Score: Score{A: 2, B: 2}}})
 	if w != "" || !tie || aw != 2 || bw != 2 {
 		t.Fatal("tie")
-	}
-}
-
-func TestRollbackDoubleElim(t *testing.T) {
-	ms := NewDoubleElim(4, false)
-	seeds := []string{"a", "b", "c", "d"}
-	ResolveDoubleElim(ms, seeds, nil)
-	var r1 []*TMatch
-	for _, x := range ms {
-		if x.Bracket == BracketWinners && x.Round == 1 {
-			r1 = append(r1, x)
-		}
-	}
-	SetResult(r1[0], 1, 0, "play")
-	ResolveDoubleElim(ms, seeds, nil)
-	deps := Dependents(ms, r1[0].Key)
-	if len(deps) != 2 {
-		t.Fatalf("a WB round-1 set feeds the WB final and the LB: %v", deps)
-	}
-	if ok, _ := CanRollback(ms, r1[0].Key, false, nil); !ok {
-		t.Fatal("nothing downstream played yet")
-	}
-	ms[deps[0]].MsgID, ms[deps[0]].MsgChannel = "m", "c"
-	SetResult(r1[1], 1, 0, "play")
-	ResolveDoubleElim(ms, seeds, nil)
-	if ok, bl := CanRollback(ms, r1[0].Key, false, func(k int) bool { return k == deps[0] }); ok || len(bl) == 0 {
-		t.Fatal("a session on a dependent set blocks")
-	}
-	refs := Rollback(ms, r1[0].Key)
-	if len(refs) != 1 || ms[deps[0]].State != TMWaiting || ms[deps[0]].A != "" {
-		t.Fatal(refs, ms[deps[0]])
-	}
-	// Played dependents block.
-	ResolveDoubleElim(ms, seeds, nil)
-	SetResult(ms[deps[0]], 1, 0, "play")
-	if ok, _ := CanRollback(ms, r1[0].Key, false, nil); ok {
-		t.Fatal("decided dependent")
-	}
-	Reopen(r1[0], t0, 0)
-	if r1[0].State != TMPlayable || r1[0].Winner != "" || r1[0].AWins != 0 {
-		t.Fatal(r1[0])
-	}
-}
-
-func TestRollbackSwiss(t *testing.T) {
-	ms := []*TMatch{{Key: 0, Bracket: BracketSwiss, Round: 1, State: TMDone}, {Key: 1, Bracket: BracketSwiss, Round: 2}}
-	if ok, bl := CanRollback(ms, 0, true, nil); ok || len(bl) != 1 {
-		t.Fatal("a later round blocks")
-	}
-	if ok, _ := CanRollback(ms, 1, true, nil); !ok {
-		t.Fatal("newest round")
 	}
 }
 
@@ -404,8 +352,11 @@ func TestExportCSV(t *testing.T) {
 }
 
 func TestHelpAndSettingsText(t *testing.T) {
-	h := HelpText(&GuildConfig{GuildID: "1"})
-	for _, w := range []string{"/link", "/leaderboard", "/tournament", "/settings", "/settings forget_me"} {
+	h := ""
+	for _, tp := range helpTopics {
+		h += HelpTopic(nil, tp.Value)
+	}
+	for _, w := range []string{"**Link my game**", "/leaderboard", "/tournament", "/settings"} {
 		if !strings.Contains(h, w) {
 			t.Errorf("help lacks %s", w)
 		}

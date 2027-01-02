@@ -22,6 +22,7 @@ func exampleConfig(t *testing.T, path string, change map[string]any) *Config {
 	if err := json.Unmarshal(raw, &m); err != nil {
 		t.Fatal(err)
 	}
+	delete(m, "rating_modes") // the tests switch it
 	for k, v := range change {
 		m[k] = v
 	}

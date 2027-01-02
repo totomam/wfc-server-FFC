@@ -107,8 +107,8 @@ func TestReportsButtonsPostgres(t *testing.T) {
 	}
 }
 
-// Existing level roles are renamed in place by their stored id (members keep them), never re-created: roles that
-// carry another name (here batch 17a's dropped themed names) go back to "FFC Level N" (owner: remove the level names).
+// Existing level roles are kept by their stored id and never re-created: the bot's own old name "FFC Rank N" becomes "FFC Level N", a
+// name the server gave stays (batch 195).
 func TestLevelRolesRenamedPostgres(t *testing.T) {
 	b, _, _, s := dbBot(t)
 	ctx := context.Background()
@@ -120,15 +120,15 @@ func TestLevelRolesRenamedPostgres(t *testing.T) {
 		if err := s.SetRankRole(ctx, testMain, r, id); err != nil {
 			t.Fatal(err)
 		}
-		roles = append(roles, `{"id":"`+id+`","name":"Lv `+strconv.Itoa(r)+` · Themed","position":`+strconv.Itoa(r)+`}`)
+		roles = append(roles, `{"id":"`+id+`","name":"`+map[bool]string{true: "FFC Rank ", false: "Lv "}[r <= 2]+strconv.Itoa(r)+`","position":`+strconv.Itoa(r)+`}`)
 	}
 	rd.set("GET /guilds/main/roles", "["+strings.Join(roles, ",")+"]")
 	if _, err := b.ensureRankRoles(ctx, testMain); err != nil {
 		t.Fatal(err)
 	}
 	out := sentText(rd.take())
-	if !strings.Contains(out, `PATCH /api/v9/guilds/main/roles/r3 {"name":"FFC Level 3"}`) ||
-		!strings.Contains(out, `PATCH /api/v9/guilds/main/roles/r10 {"name":"FFC Level 10"}`) || strings.Contains(out, "POST /api/v9/guilds/main/roles") {
+	if !strings.Contains(out, `PATCH /api/v9/guilds/main/roles/r1 {"name":"FFC Level 1"}`) || !strings.Contains(out, `PATCH /api/v9/guilds/main/roles/r2 {"name":"FFC Level 2"}`) ||
+		strings.Count(out, `"name":"FFC Level`) != 2 || strings.Contains(out, "POST /api/v9/guilds/main/roles") {
 		t.Fatal(out)
 	}
 }
@@ -183,7 +183,7 @@ func TestCapWarningsPostgres(t *testing.T) {
 	}
 	if b.dayIsToday(now) {
 		b.onInteraction(b.s, slash(testMain, member("111"), "profile"))
-		if out := sentText(fd.take()); !strings.Contains(out, "Rated matches left today: 17") || !strings.Contains(out, "Limit reached vs") {
+		if out := sentText(fd.take()); !strings.Contains(out, "Rated matches left today: 17") || !strings.Contains(out, "Rating limit reached vs") {
 			t.Fatal(out)
 		}
 	}
@@ -241,7 +241,7 @@ func TestLeaderboardButtonsPostgres(t *testing.T) {
 		t.Fatal(sentText(calls))
 	}
 	b.onInteraction(b.s, selectMenu(testMain, member("p34"), "ux:lbs:g:p34", false, SortActive))
-	if out := sentText(fd.take()); !strings.Contains(out, "most matches in 30 days") || !strings.Contains(out, `1. \\(left the server\\) · 125 matches · 555`) {
+	if out := sentText(fd.take()); !strings.Contains(out, "most matches in 30 days") || !strings.Contains(out, `1. \\(left the server\\) · 125 matches · rating 555`) {
 		t.Fatal(out)
 	}
 	if lv, err := s.LevelsNow(ctx, 1); err != nil || lv == nil {

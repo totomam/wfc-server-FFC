@@ -26,7 +26,7 @@ const StatusRenameEvery = 10 * time.Minute
 func StatusChannelName(n int) string { return fmt.Sprintf("%d online", n) }
 
 var statusNameOption = &discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionChannel, Name: "status_channel_name",
-	Description:  "A channel renamed to \"N online\" (at most every 10 minutes)",
+	Description:  "Online count as a channel's name, like \"5 online\"",
 	ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildVoice, discordgo.ChannelTypeGuildText}}
 
 // statusEmbed17b adds "Looking to battle: N" to the status embed (not when the game server isn't answering).
@@ -75,6 +75,7 @@ func (b *Bot) statusRenameIn(ctx context.Context, guildID string, n int) {
 	_ = b.store.SetMeta(ctx, "status_name_at:"+guildID, strconv.FormatInt(b.now().Unix(), 10))
 	if _, err := b.s.ChannelEdit(ch, &discordgo.ChannelEdit{Name: name}); err != nil {
 		log.Printf("status channel name in %s: %v", guildID, err)
+		b.forgetGoneChannel(ctx, "status_name_channel:"+guildID, err)
 		return
 	}
 	_ = b.store.SetMeta(ctx, "status_name_last:"+guildID, name)
@@ -92,6 +93,5 @@ func (b *Bot) statusNameSetup(g *GuildConfig, ch string) string {
 		return "Online-count channel: couldn't save that. Try again."
 	}
 	_ = b.store.SetMeta(ctx, "status_name_last:"+g.GuildID, "") // name the new channel at the next chance
-	return "Online-count channel: <#" + ch + "> is renamed to \"N online\" at most every 10 minutes, when the number changes " +
-		"(I need Manage Channels there)."
+	return "Online-count channel: <#" + ch + "> is renamed to \"N online\" at most every 10 minutes, when the number changes."
 }

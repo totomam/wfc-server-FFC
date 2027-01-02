@@ -340,8 +340,8 @@ func TestModsCantDecideOwnMatchesPostgres(t *testing.T) {
 	m.Report.State, m.Report.DisputedAt = StateDisputed, t0.Add(2*time.Minute)
 	_ = s.SaveReport(ctx, m)
 	for _, i := range []*discordgo.InteractionCreate{
-		slash(testMain, mod, "match", subOpt("create", userOpt("a", testMod), userOpt("b", "222"), intOpt("a_wins", 2), intOpt("b_wins", 0))),
-		slash(testMain, mod, "match", subOpt("set-score", intOpt("match", 9), intOpt("a_wins", 2), intOpt("b_wins", 0))),
+		slash(testMain, mod, "match", subOpt("create", userOpt("a", testMod), userOpt("b", "222"))),
+		fixScoreForm(testMain, mod, "9", "2", "0"),
 		slash(testMain, mod, "match", subOpt("void", intOpt("match", 9))),
 		button(testMain, mod, "mod:9:a"),
 	} {
@@ -361,7 +361,7 @@ func TestModsCantDecideOwnMatchesPostgres(t *testing.T) {
 	if !PlayedIn("1", "1", "2") || PlayedIn("3", "1", "2") || PlayedIn("", "", "2") {
 		t.Fatal("PlayedIn")
 	}
-	// Tournament sets: set-result of their own set, and forfeiting others while they play, are refused.
+	// Their own tournament is theirs to run since batch 198.
 	tr := &Tournament{GuildID: testMain, Name: "Cup", Format: FormatSwiss, BestOf: 3, Seeding: "elo", CreatedBy: "9"}
 	if err := s.CreateTournament(ctx, tr); err != nil {
 		t.Fatal(err)
@@ -371,16 +371,12 @@ func TestModsCantDecideOwnMatchesPostgres(t *testing.T) {
 	tr.State = TStateRunning
 	_ = s.SaveTournament(ctx, tr)
 	_ = s.SaveTMatches(ctx, tr.ID, []*TMatch{{Key: 0, Bracket: "S", Round: 1, A: testMod, B: "222", State: TMPlayable}})
-	b.onInteraction(b.s, slash(testMain, mod, "tournament-admin", subOpt("set-result", intOpt("match", 1), intOpt("a_wins", 2), intOpt("b_wins", 0))))
-	if out := sentText(fd.take()); !strings.Contains(out, OwnMatchText) {
+	b.onInteraction(b.s, tScore(b, testMain, mod, 1, 2, 0))
+	if out := sentText(fd.take()); strings.Contains(out, "another mod") {
 		t.Fatal(out)
 	}
-	b.onInteraction(b.s, slash(testMain, mod, "tournament-admin", subOpt("forfeit", userOpt("player", "222"))))
-	if out := sentText(fd.take()); !strings.Contains(out, "another mod has to remove players") {
-		t.Fatal(out)
-	}
-	if ms, _ := s.TMatches(ctx, tr.ID); ms[0].State != TMPlayable {
-		t.Fatal(ms[0].State)
+	if ms, _ := s.TMatches(ctx, tr.ID); ms[0].State != TMDone || ms[0].Winner != testMod {
+		t.Fatal(ms[0])
 	}
 }
 
@@ -394,9 +390,9 @@ func TestTransferConfirmPostgres(t *testing.T) {
 	m := &Match{ID: 3, A: "111", B: "222", APID: 1, BPID: 2, StartedAt: t0, EndedAt: t0.Add(10 * time.Minute), DurationS: 600}
 	m.Report = Report{EndedAt: m.EndedAt, State: StatePending}
 	_, _ = s.InsertMatch(ctx, m)
-	b.onInteraction(b.s, slash(testMain, mod, "mod", groupOpt("bot", subOpt("transfer", userOpt("old", "111"), userOpt("new", "333")))))
+	b.onInteraction(b.s, moveAsk(testMain, mod, "111", "333"))
 	out := sentText(fd.take())
-	if !strings.Contains(out, transferPrefix+"111:333:"+testMod) || !strings.Contains(out, "can be undone") {
+	if !strings.Contains(out, transferPrefix+"111:333:"+testMod) || !strings.Contains(out, "You can move it back later") {
 		t.Fatal(out)
 	}
 	for _, r := range fs.take() {
@@ -410,26 +406,26 @@ func TestTransferConfirmPostgres(t *testing.T) {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, button(testMain, member("778"), transferPrefix+"111:333:"+testMod)) // batch 54: a player
-	if out := sentText(fd.take()); !strings.Contains(out, "Only mods") {
+	if out := sentText(fd.take()); !strings.Contains(out, "Only members with the") {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, button(testMain, mod, transferPrefix+"111:333:"+testMod))
 	calls := fd.take()
-	// Batch 54: a mod action: the transfer and its undo line go to the mod log (batch 43: the journal).
-	if logs := modLogPosts(calls); len(logs) != 1 || !strings.Contains(logs[0], "/mod bot transfer old:333 new:111") ||
-		!strings.Contains(sentText(calls), "/mod bot transfer old:333 new:111") {
+	// Batch 54: a mod action: the transfer goes, with Move it back, to the mod log (batch 43: the journal).
+	if logs := modLogPosts(calls); len(logs) != 1 || !strings.Contains(logs[0], "x57:mb:333:111") || strings.Contains(logs[0], "/mod bot transfer") ||
+		strings.Count(sentText(calls), "x57:mb:333:111") != 3 {
 		t.Fatal(sentText(calls))
 	}
 	if got, _ := s.Match(ctx, 3); got.A != "333" {
 		t.Fatal(got.A)
 	}
 	// Onto an account that already has matches: no simple undo.
-	b.onInteraction(b.s, slash(testMain, mod, "mod", groupOpt("bot", subOpt("transfer", userOpt("old", "222"), userOpt("new", "333")))))
-	if out := sentText(fd.take()); !strings.Contains(out, "already has profiles or matches") {
+	b.onInteraction(b.s, moveAsk(testMain, mod, "222", "333"))
+	if out := sentText(fd.take()); !strings.Contains(out, "already has games or matches") {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, button(testMain, mod, transferPrefix+"222:333:"+testMod))
-	if logs := modLogPosts(fd.take()); len(logs) != 1 || !strings.Contains(logs[0], "No simple undo") {
+	if logs := modLogPosts(fd.take()); len(logs) != 1 || !strings.Contains(logs[0], "No simple undo") || strings.Contains(logs[0], "x57:mb:") {
 		t.Fatal(logs)
 	}
 }
@@ -527,16 +523,16 @@ func TestOffshootPlayersWaitingPostgres(t *testing.T) {
 	_ = s.AddPost(ctx, Post{MatchID: 31, GuildID: testMain, Kind: "battle", ChannelID: "battles", MessageID: "pm"})
 	_ = s.AddPost(ctx, Post{MatchID: 31, GuildID: testOff, Kind: "battle", ChannelID: "offb", MessageID: "po"})
 	b.onInteraction(b.s, slash(testOff, member("222"), "reports"))
-	if out := sentText(fd.take()); !strings.Contains(out, "1 match needs your score") || !strings.Contains(out, "channels/"+testOff+"/offb/po") {
+	if out := sentText(fd.take()); !strings.Contains(out, "1 match needs your answer") || !strings.Contains(out, "channels/"+testOff+"/offb/po") {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, slash(testOff, member("222"), "profile"))
-	if out := sentText(fd.take()); !strings.Contains(out, "1 match needs your score") {
+	if out := sentText(fd.take()); !strings.Contains(out, "1 match needs your answer") {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, slash(testOff, member("222"), "code"))
 	calls := fd.take()
-	if last := calls[len(calls)-1]; !strings.Contains(last.Body, "1 match needs your score") || !strings.Contains(last.Body, `"flags":64`) {
+	if last := calls[len(calls)-1]; !strings.Contains(last.Body, "1 match needs your answer") || !strings.Contains(last.Body, `"flags":64`) {
 		t.Fatal(sentText(calls))
 	}
 	// 111 answers first; batch 21: 24 h for everyone (222 not being in the legacy main server changes nothing).
@@ -547,7 +543,7 @@ func TestOffshootPlayersWaitingPostgres(t *testing.T) {
 		t.Fatalf("%+v", got.Report)
 	}
 	b.onInteraction(b.s, slash(testMain, member("111"), "reports"))
-	if out := sentText(fd.take()); !strings.Contains(out, "Nothing is waiting") {
+	if out := sentText(fd.take()); !strings.Contains(out, "Nothing needs your answer") {
 		t.Fatal(out)
 	}
 }
@@ -577,7 +573,7 @@ func TestCapKindPostgres(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 	got, _ := s.Match(ctx, 4)
-	got.Report.Void("mod", got.Report.FinalAt)
+	got.Report.SetScore(ClaimDNF, "mod", got.Report.FinalAt)
 	_ = s.SaveReport(ctx, got)
 	replay()
 	if got, _ := s.Match(ctx, 4); got.Capped || got.CapKind != "" {

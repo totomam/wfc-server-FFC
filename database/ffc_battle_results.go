@@ -12,7 +12,9 @@ import (
 // simulator replays the recorded commands; ffcresults imports its summaries, `wwfc import-battle-results`). One row per
 // battle of a relayed session, keyed by the relay record file and the battle's index in it; session_id is the
 // ffc_battles row whose record_file matches (NULL when none does). seq orders rows for the bot API's paging and is
-// renewed when a re-import changes a row. Nothing reads this for Elo yet. Profile ids and vivosaur rows only, no names.
+// renewed when a re-import changes a row. Profile ids and vivosaur rows only, no names. Batch 198: the Discord bot decides
+// Ranked matches with it. record_battles = how many battles the record has (NULL = not known), so a reader knows when it has
+// all of them; 0 comes with one row, idx 0 and flag no_battle, for a session in which no battle started.
 const ffcBattleResultTables = `
 CREATE TABLE IF NOT EXISTS public.ffc_battle_results (
 	seq bigserial PRIMARY KEY,
@@ -41,6 +43,7 @@ CREATE TABLE IF NOT EXISTS public.ffc_battle_results (
 	computed_at timestamp without time zone NOT NULL,
 	UNIQUE (record_file, idx)
 );
+ALTER TABLE public.ffc_battle_results ADD COLUMN IF NOT EXISTS record_battles smallint;
 CREATE INDEX IF NOT EXISTS ffc_battle_results_session_idx ON public.ffc_battle_results (session_id);`
 
 // End types of a battle result (ffc_battle_results.end_type).
@@ -80,6 +83,8 @@ type BattleResult struct {
 	SimVersion   string          `json:"sim_version"`
 	SimOK        bool            `json:"sim_ok"`
 	ComputedAt   time.Time       `json:"computed_at"`
+	// RecordBattles (batch 198): how many battles the record has, nil = not known (an older summary).
+	RecordBattles *int `json:"record_battles,omitempty"`
 }
 
 // BattleLink is the ffc_battles row a relay record belongs to.
@@ -148,27 +153,43 @@ func (c *Connection) UpsertBattleResult(r BattleResult) (changed bool, err error
 	ctx, cancel := c.callCtx()
 	defer cancel()
 	tag, err := c.pool.Exec(ctx, `INSERT INTO ffc_battle_results AS t (session_id, idx, natneg_cookie, record_file, host_pid, host_region, guest_pid, guest_region,
-		started_at, t_start_ms, t_end_ms, team_host, team_guest, winner_pid, end_type, quit_pid, turns, kos, dmg, flags, sim_version, sim_ok, computed_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13::jsonb, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)
+		started_at, t_start_ms, t_end_ms, team_host, team_guest, winner_pid, end_type, quit_pid, turns, kos, dmg, flags, sim_version, sim_ok, computed_at,
+		record_battles)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13::jsonb, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24)
 		ON CONFLICT (record_file, idx) DO UPDATE SET seq = nextval(pg_get_serial_sequence('public.ffc_battle_results', 'seq')),
 			session_id = EXCLUDED.session_id, natneg_cookie = EXCLUDED.natneg_cookie, host_pid = EXCLUDED.host_pid, host_region = EXCLUDED.host_region,
 			guest_pid = EXCLUDED.guest_pid, guest_region = EXCLUDED.guest_region, started_at = EXCLUDED.started_at, t_start_ms = EXCLUDED.t_start_ms,
 			t_end_ms = EXCLUDED.t_end_ms, team_host = EXCLUDED.team_host, team_guest = EXCLUDED.team_guest, winner_pid = EXCLUDED.winner_pid,
 			end_type = EXCLUDED.end_type, quit_pid = EXCLUDED.quit_pid, turns = EXCLUDED.turns, kos = EXCLUDED.kos, dmg = EXCLUDED.dmg,
-			flags = EXCLUDED.flags, sim_version = EXCLUDED.sim_version, sim_ok = EXCLUDED.sim_ok, computed_at = EXCLUDED.computed_at
+			flags = EXCLUDED.flags, sim_version = EXCLUDED.sim_version, sim_ok = EXCLUDED.sim_ok, computed_at = EXCLUDED.computed_at,
+			record_battles = EXCLUDED.record_battles
 		WHERE (t.session_id, t.natneg_cookie, t.host_pid, t.host_region, t.guest_pid, t.guest_region, t.started_at, t.t_start_ms, t.t_end_ms,
-			t.team_host, t.team_guest, t.winner_pid, t.end_type, t.quit_pid, t.turns, t.kos, t.dmg, t.flags, t.sim_version, t.sim_ok)
+			t.team_host, t.team_guest, t.winner_pid, t.end_type, t.quit_pid, t.turns, t.kos, t.dmg, t.flags, t.sim_version, t.sim_ok, t.record_battles)
 			IS DISTINCT FROM (EXCLUDED.session_id, EXCLUDED.natneg_cookie, EXCLUDED.host_pid, EXCLUDED.host_region, EXCLUDED.guest_pid,
 			EXCLUDED.guest_region, EXCLUDED.started_at, EXCLUDED.t_start_ms, EXCLUDED.t_end_ms, EXCLUDED.team_host, EXCLUDED.team_guest,
 			EXCLUDED.winner_pid, EXCLUDED.end_type, EXCLUDED.quit_pid, EXCLUDED.turns, EXCLUDED.kos, EXCLUDED.dmg, EXCLUDED.flags,
-			EXCLUDED.sim_version, EXCLUDED.sim_ok)`,
+			EXCLUDED.sim_version, EXCLUDED.sim_ok, EXCLUDED.record_battles)`,
 		r.SessionID, r.Idx, r.NatnegCookie, r.RecordFile, int64(r.HostPID), truncate(r.HostRegion, 4), int64(r.GuestPID), truncate(r.GuestRegion, 4),
 		utcPtr(r.StartedAt), r.TStartMS, r.TEndMS, jsonOrNil(r.TeamHost), jsonOrNil(r.TeamGuest), pidOrNil(r.WinnerPID), r.EndType, pidOrNil(r.QuitPID),
-		r.Turns, r.KOs, r.Dmg, flags, truncate(r.SimVersion, 64), r.SimOK, r.ComputedAt.UTC())
+		r.Turns, r.KOs, r.Dmg, flags, truncate(r.SimVersion, 64), r.SimOK, r.ComputedAt.UTC(), r.RecordBattles)
 	if err != nil {
 		return false, err
 	}
 	return tag.RowsAffected() > 0, nil
+}
+
+// linkBattleResults (batch 198): results stored before their battle session was: a record's result is ready seconds after the
+// players left, and the session can end a little later. They get the session, a new seq and a new computed_at, so the bot reads
+// them after the session. Does nothing for a session whose results aren't there yet: the import links those itself.
+func (c *Connection) linkBattleResults(sessionID int64, file string) error {
+	if file == "" {
+		return nil
+	}
+	ctx, cancel := c.callCtx()
+	defer cancel()
+	_, err := c.pool.Exec(ctx, `UPDATE ffc_battle_results SET session_id = $1, computed_at = now() AT TIME ZONE 'UTC',
+		seq = nextval(pg_get_serial_sequence('public.ffc_battle_results', 'seq')) WHERE record_file = $2 AND session_id IS NULL`, sessionID, file)
+	return err
 }
 
 // MaxBattleResultsPage caps one BattleResultsSince page.
@@ -186,7 +207,7 @@ func (c *Connection) BattleResultsSince(after int64, limit int) ([]BattleResult,
 	defer cancel()
 	rows, err := c.pool.Query(ctx, `SELECT seq, session_id, idx, natneg_cookie, record_file, host_pid, host_region, guest_pid, guest_region,
 		started_at, t_start_ms, t_end_ms, team_host::text, team_guest::text, winner_pid, end_type, quit_pid, turns, kos, dmg, flags,
-		sim_version, sim_ok, computed_at
+		sim_version, sim_ok, computed_at, record_battles
 		FROM ffc_battle_results WHERE seq > $1 ORDER BY seq LIMIT $2`, after, limit)
 	if err != nil {
 		return nil, err
@@ -198,10 +219,10 @@ func (c *Connection) BattleResultsSince(after int64, limit int) ([]BattleResult,
 		var h, g int64
 		var w, q *int64
 		var th, tg *string
-		var turns *int32
+		var turns, total *int32
 		if err := rows.Scan(&r.Seq, &r.SessionID, &r.Idx, &r.NatnegCookie, &r.RecordFile, &h, &r.HostRegion, &g, &r.GuestRegion,
 			&r.StartedAt, &r.TStartMS, &r.TEndMS, &th, &tg, &w, &r.EndType, &q, &turns, &r.KOs, &r.Dmg, &r.Flags,
-			&r.SimVersion, &r.SimOK, &r.ComputedAt); err != nil {
+			&r.SimVersion, &r.SimOK, &r.ComputedAt, &total); err != nil {
 			return nil, err
 		}
 		r.HostPID, r.GuestPID = uint32(h), uint32(g)
@@ -222,6 +243,10 @@ func (c *Connection) BattleResultsSince(after int64, limit int) ([]BattleResult,
 		if turns != nil {
 			v := int(*turns)
 			r.Turns = &v
+		}
+		if total != nil {
+			v := int(*total)
+			r.RecordBattles = &v
 		}
 		if r.Flags == nil {
 			r.Flags = []string{}

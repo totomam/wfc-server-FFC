@@ -240,7 +240,7 @@ func TestSwissPairingNoRematchesAndByes(t *testing.T) {
 	}
 }
 
-func TestSwissStandingsBuchholz(t *testing.T) {
+func TestSwissStandingsPoints(t *testing.T) {
 	ms := []*TMatch{
 		{Bracket: BracketSwiss, Round: 1, A: "a", B: "b", State: TMDone, Winner: "a", Loser: "b"},
 		{Bracket: BracketSwiss, Round: 1, A: "c", B: ByeID, State: TMDone, Winner: "c", Loser: ByeID},
@@ -275,23 +275,6 @@ func TestDecideSet(t *testing.T) {
 	}
 	if Need(1) != 1 || Need(3) != 2 || Need(5) != 3 || ValidBestOf(2) || !ValidBestOf(5) {
 		t.Fatal("need")
-	}
-}
-
-func TestApplySessionAccumulatesAndOrients(t *testing.T) {
-	m := &TMatch{A: "x", B: "y", State: TMPlayable, SessionID: 9}
-	// Session with y as host: y won 1, x won 0, 2 draws (draws don't count).
-	if ApplySession(3, m, "y", Score{A: 1, B: 0, D: 2}) || m.AWins != 0 || m.BWins != 1 {
-		t.Fatalf("%+v", m)
-	}
-	// Next session, x hosts: x 2, y 0 -> x reaches 2 first: x wins 2-1.
-	if !ApplySession(3, m, "x", Score{A: 2, B: 0}) || m.Winner != "x" || m.AWins != 2 || m.BWins != 1 || m.State != TMDone {
-		t.Fatalf("%+v", m)
-	}
-	// Bo1 decided at once.
-	m = &TMatch{A: "x", B: "y", State: TMPlayable}
-	if !ApplySession(1, m, "x", Score{A: 0, B: 1}) || m.Winner != "y" {
-		t.Fatalf("%+v", m)
 	}
 }
 
@@ -478,8 +461,11 @@ func TestEqualModerationAndTournaments(t *testing.T) {
 	if !CanSetup(manager) || !CanSetup(admin) || CanSetup(mod) {
 		t.Fatal("setup permission")
 	}
-	if onlyModsText(off) != onlyModsText(main) || strings.Contains(onlyModsText(off), "main") {
-		t.Fatal("the same refusal everywhere")
+	if s := onlyModsText(&GuildConfig{ModRole: "7"}); !strings.Contains(s, "<@&7>") || !strings.Contains(s, "Ask an admin") {
+		t.Fatal(s)
+	}
+	if s := onlyModsText(&GuildConfig{}); !strings.Contains(s, "no mod role yet") || !strings.Contains(s, "/admin mod-role") {
+		t.Fatal(s)
 	}
 }
 
@@ -495,10 +481,10 @@ func TestMergeAndBoardScope(t *testing.T) {
 		t.Fatal(here)
 	}
 	// Batch 21: the same status line in every server; no main/offshoot wording.
-	if SetupText(g) != SetupText(GuildConfig{GuildID: "g", BattleChannel: "db", TournamentChannel: "tc", ModRole: "r1"}) ||
-		!strings.Contains(SetupText(g), "Mod role: <@&r1>") || strings.Contains(SetupText(GuildConfig{}), "offshoot") ||
-		strings.Contains(strings.ToLower(SetupText(GuildConfig{HeadModRole: "hm"})), "head") { // batch 53: no head mods
-		t.Fatal("setup text")
+	setup := SetupText(g, map[string]string{"battle_channel": "db", "lfb_channel": "db", "tournament_channel": "tc"})
+	if !strings.Contains(setup, "\n<#db>: match posts, Looking for a battle board\n<#tc>: tournaments\nMod role: <@&r1>\nNot set: Get started panel, link posts, ") ||
+		strings.Contains(setup, "live leaderboard") || strings.Contains(setup, "shows:") {
+		t.Fatal(setup)
 	}
 	// Weekly post scope: global by default everywhere (batch 21), /setup overrides.
 	if g.EffectiveWeeklyScope() != ScopeGlobal || (GuildConfig{}).EffectiveWeeklyScope() != ScopeGlobal {
@@ -508,7 +494,7 @@ func TestMergeAndBoardScope(t *testing.T) {
 		Merge(GuildConfig{}, GuildSettings{WeeklyScope: ScopeGlobal}).EffectiveWeeklyScope() != ScopeGlobal {
 		t.Fatal("weekly scope override")
 	}
-	if !strings.Contains(SetupText(GuildConfig{WeeklyScope: ScopeServer}), "only this server's members") || !strings.Contains(SetupText(GuildConfig{}), "everyone") {
+	if !strings.Contains(SetupText(GuildConfig{WeeklyScope: ScopeServer}, nil), "only this server's members") {
 		t.Fatal("setup weekly line")
 	}
 }
@@ -523,7 +509,7 @@ func TestTournamentTexts(t *testing.T) {
 	}
 	playDE(t, ms, seeds, nil, func(m *TMatch) string { return m.A })
 	tr.Champion = DoubleElimChampion(ms)
-	txt := TournamentGridText(tr, ms, nil, names) // batch 59 (U21): the grid is the export's now
+	txt := TournamentGrid(tr, ms, nil, names, 1890-len(tournamentHead(tr))) // batch 59 (U21): the grid is the export's now
 	if len(txt) > 2000 || !strings.Contains(txt, "Grand final") || !strings.Contains(txt, "Champion") || strings.Count(txt, "```") != 2 {
 		t.Fatal(len(txt), txt)
 	}

@@ -14,11 +14,11 @@ func TestBatch38RestoreResolveModsOnly(t *testing.T) {
 	fs.answers["/api/ffc/bot/profiles"] = answer(200, `{"profiles":[]}`)
 	// Batch 54 (owner: "There are no owner and head mods, just mods"): only a non-mod is refused.
 	player := member("5252")
-	b.onInteraction(b.s, slash(testOff, player, "restore", subOpt("resolve", strOpt("ref", "R-12"), intOpt("profile", 1900000001))))
+	b.onInteraction(b.s, button(testOff, player, "x17:rr:12:1900000001"))
 	b.onInteraction(b.s, button(testOff, player, rrvNow("rrv:resolve:12:1900000001:5252")))
 	b.onInteraction(b.s, button(testOff, player, b17Prefix+"rr:12:1900000001"))
 	out := sentText(fd.take())
-	if strings.Count(out, HeadModActionText) != 3 || strings.Contains(out, "rrv:resolve") {
+	if strings.Count(out, "Only members with the") != 3 || strings.Contains(out, "rrv:resolve") {
 		t.Fatal(out)
 	}
 	for _, r := range fs.take() {
@@ -27,20 +27,20 @@ func TestBatch38RestoreResolveModsOnly(t *testing.T) {
 		}
 	}
 	plain := member("5151", testModRole) // a mod of the offshoot only (no roles in the main server): now gets the confirm
-	b.onInteraction(b.s, slash(testOff, plain, "restore", subOpt("resolve", strOpt("ref", "R-12"), intOpt("profile", 1900000001))))
+	b.onInteraction(b.s, button(testOff, plain, "x17:rr:12:1900000001"))
 	if out := sentText(fd.take()); !strings.Contains(out, "rrv:resolve:12:1900000001:5151") {
 		t.Fatal(out)
 	}
 	fs.take()
 	// Dismiss stays open to every mod.
 	fs.answers["/api/ffc/bot/restore_review/dismiss"] = answer(200, `{}`)
-	b.onInteraction(b.s, slash(testOff, plain, "restore", subOpt("dismiss", strOpt("ref", "R-14"))))
-	if out := sentText(fd.take()); strings.Contains(out, HeadModActionText) {
+	b.onInteraction(b.s, button(testOff, plain, "x17:rd:14"))
+	if out := sentText(fd.take()); strings.Contains(out, "Only members with the") {
 		t.Fatal(out)
 	}
 	// A main-server mod gets the confirm and can resolve.
 	head := member(testMod, testModRole)
-	b.onInteraction(b.s, slash(testMain, head, "restore", subOpt("resolve", strOpt("ref", "R-12"), intOpt("profile", 1900000001))))
+	b.onInteraction(b.s, button(testMain, head, "x17:rr:12:1900000001"))
 	if out := sentText(fd.take()); !strings.Contains(out, "rrv:resolve:12:1900000001:"+testMod) {
 		t.Fatal(out)
 	}

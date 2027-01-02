@@ -41,7 +41,7 @@ func TestRoundRobinWaitsForReopenedSet(t *testing.T) {
 	if _, over := AdvanceRoundRobin(ms, last, nil, 4); over {
 		t.Fatal("over with an open set")
 	}
-	if open, _ := NextRoundOpen(&Tournament{Format: FormatRoundRobin, Round: last}, ms); open != "#1" {
+	if open, _ := NextRoundOpen(&Tournament{Format: FormatRoundRobin, Round: last}, ms); open != "1" {
 		t.Fatalf("open sets %q", open)
 	}
 }
@@ -150,7 +150,11 @@ func (c *cup100) play(beforeFinal func(set *TMatch)) {
 		if open <= 2 && beforeFinal != nil {
 			beforeFinal(next)
 		}
-		c.fin = c.report(next, StateFinal, sc(2, 0, 0), time.Hour)
+		out := sc(2, 0, 0)
+		if next.Bracket == BracketFinal { // the losers-bracket player wins it, so the second grand final is the last set
+			out = sc(0, 2, 0)
+		}
+		c.fin = c.report(next, StateFinal, out, time.Hour)
 		c.changed(c.fin, false)
 	}
 	if c.reload().State != TStateFinished || c.tr.Champion == "" {
@@ -173,7 +177,7 @@ func (c *cup100) flip() (other string) {
 	return c.fin.A
 }
 
-// A mod's correction changes the champion for 24 hours after the end, not later (owner 2026-12-22).
+// A mod's correction changes the champion at any time after the end (owner 2026-12-31; it was 24 hours).
 func TestChampionCorrectionPostgres(t *testing.T) {
 	c := newCup100(t)
 	c.play(nil)
@@ -190,10 +194,10 @@ func TestChampionCorrectionPostgres(t *testing.T) {
 	if err := c.s.SaveTournament(context.Background(), c.tr); err != nil {
 		t.Fatal(err)
 	}
-	c.flip()
+	other = c.flip()
 	c.changed(c.fin, true)
-	if c.reload().State != TStateFinished || c.tr.Champion != other {
-		t.Fatalf("changed after 24 hours: %s %s", c.tr.State, c.tr.Champion)
+	if c.reload().State != TStateFinished || c.tr.Champion != other { // batch 198: any time
+		t.Fatalf("not corrected after 24 hours: %s %s", c.tr.State, c.tr.Champion)
 	}
 }
 
@@ -329,13 +333,13 @@ func openKeys(ms []*TMatch) (out string) {
 func TestSignupsClosedPostgres(t *testing.T) {
 	b, rd, _, s := b17cBot(t)
 	ctx := context.Background()
-	b.onInteraction(b.s, slash(testOff, member("9", testModRole), "tournament-admin", subOpt("create", strOpt("name", "Winter Cup"), strOpt("format", FormatDoubleElim), intOpt("best_of", 3))))
+	b.onInteraction(b.s, tCreate(b, testOff, member("9", testModRole), tConf("Winter Cup", FormatDoubleElim, 3)))
 	tr, err := s.ActiveTournament(ctx, testOff)
 	if err != nil || tr == nil {
 		t.Fatal(err)
 	}
 	tr.SignupDeadline = time.Now().Add(time.Hour)
-	if _, err := s.UpdateTournamentSettings(ctx, tr); err != nil {
+	if err := s.UpdateTournamentSettings(ctx, tr); err != nil {
 		t.Fatal(err)
 	}
 	rd.take()
@@ -344,7 +348,7 @@ func TestSignupsClosedPostgres(t *testing.T) {
 		t.Fatal("too early", out)
 	}
 	tr.SignupDeadline = time.Now().Add(-time.Minute)
-	if _, err := s.UpdateTournamentSettings(ctx, tr); err != nil {
+	if err := s.UpdateTournamentSettings(ctx, tr); err != nil {
 		t.Fatal(err)
 	}
 	b.signupsClosed(ctx)

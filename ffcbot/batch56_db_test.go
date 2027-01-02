@@ -37,7 +37,7 @@ func TestBatch56SettingsCardPostgres(t *testing.T) {
 	// The panel's My settings: a new private card.
 	b.onInteraction(b.s, button(testMain, member("111"), "ux:p:set"))
 	out := b55Calls(fd.take())
-	for _, want := range []string{`"flags":64`, "**Your settings**", "Leaderboards: shown · Rank role: off", `"custom_id":"ux:st:hide:111"`,
+	for _, want := range []string{`"flags":64`, "**Your settings**", "Leaderboards: shown · Rating role: off", `"custom_id":"ux:st:hide:111"`,
 		`"custom_id":"ux:st:rron:111"`, `"custom_id":"ux:st:home:111"`, `"custom_id":"ux:st:ul:111"`, `"custom_id":"ux:st:del:111"`, "123456 789012"} {
 		if !strings.Contains(out, want) {
 			t.Fatal(want, out)
@@ -68,7 +68,7 @@ func TestBatch56SettingsCardPostgres(t *testing.T) {
 	}
 	// Rank role on.
 	b.onInteraction(b.s, b56Private(testMain, member("111"), "ux:st:rron:111"))
-	if out := b55Calls(fd.take()); !strings.Contains(out, "Rank role: on") || !strings.Contains(out, "ux:st:rroff:111") {
+	if out := b55Calls(fd.take()); !strings.Contains(out, "Rating role: on") || !strings.Contains(out, "ux:st:rroff:111") {
 		t.Fatal(out)
 	}
 	if on, _ := s.TierOptIn(ctx, "111"); !on {
@@ -112,16 +112,18 @@ func TestBatch56SettingsCardPostgres(t *testing.T) {
 	if !strings.Contains(reqs, `"profile_id":6`) || strings.Contains(reqs, `"profile_id":5`) || !strings.Contains(out, "Unlinked **Alt** (210987 654321).") {
 		t.Fatal(reqs, out)
 	}
-	// The typed options still work and answer with the card.
-	b.onInteraction(b.s, slash(testMain, member("111"), "settings", &discordgo.ApplicationCommandInteractionDataOption{
-		Name: "hide_from_leaderboard", Type: discordgo.ApplicationCommandOptionBoolean, Value: true}, strOpt("rank_role", "off")))
-	out = b55Calls(fd.take())
-	if !strings.Contains(out, "**Saved.** Your settings") || !strings.Contains(out, "Leaderboards: hidden") || !strings.Contains(out, "Rank role: off") ||
-		!strings.Contains(out, `"flags":64`) || !strings.Contains(out, "ux:st:show:111") {
-		t.Fatal(out)
+	// The typed options are gone: with an old command list nothing changes, and the card says so.
+	for _, o := range []*discordgo.ApplicationCommandInteractionDataOption{boolOpt18("hide_from_leaderboard", true), boolOpt18("forget_me", true), strOpt("rank_role", "off"),
+		strOpt("unlink", "123456789012"), strOpt("home_server", testOff)} {
+		b.onInteraction(b.s, slash(testMain, member("111"), "settings", o))
+		out = b55Calls(fd.take())
+		if !strings.Contains(out, "**Nothing was changed.**") || !strings.Contains(out, "Leaderboards: shown") || !strings.Contains(out, "Rating role: on") ||
+			!strings.Contains(out, `"flags":64`) || !strings.Contains(out, "ux:st:hide:111") || !strings.Contains(out, "ux:st:del:111") {
+			t.Fatal(o.Name, out)
+		}
 	}
-	if on, _ := s.TierOptIn(ctx, "111"); on {
-		t.Fatal("rank role still on")
+	if reqs := strings.Join(fs.take(), "\n"); strings.Contains(reqs, "/unlink") {
+		t.Fatal(reqs)
 	}
 }
 
@@ -141,14 +143,14 @@ func TestBatch56MyMatchesPostgres(t *testing.T) {
 	_ = s.AddPost(ctx, Post{MatchID: 61, GuildID: testMain, Kind: "battle", ChannelID: "battles", MessageID: "p61"})
 	b.onInteraction(b.s, button(testMain, member("111"), "ux:p:mm"))
 	out := b55Calls(fd.take())
-	if !strings.Contains(out, "**2 matches need your score**") || !strings.Contains(out, "[#61](https://discord.com/channels/"+testMain+"/battles/p61)") ||
+	if !strings.Contains(out, "**2 matches need your answer**") || !strings.Contains(out, "[#61](https://discord.com/channels/"+testMain+"/battles/p61)") ||
 		!strings.Contains(out, "says you lost 1–2") || !strings.Contains(out, `"custom_id":"ux:q:61:card"`) || !strings.Contains(out, `"custom_id":"ux:q:62:card"`) ||
-		!strings.Contains(out, `"custom_id":"hist:111:0"`) || !strings.Contains(out, `"flags":64`) {
+		!strings.Contains(out, "**Last matches**") || !strings.Contains(out, `"flags":64`) {
 		t.Fatal(out)
 	}
 	// Another player's My matches: their own list (nothing of 111's).
 	b.onInteraction(b.s, button(testMain, member("444"), "ux:mm"))
-	if out := b55Calls(fd.take()); !strings.Contains(out, "Nothing needs your score right now.") || strings.Contains(out, "#61") {
+	if out := b55Calls(fd.take()); !strings.Contains(out, "No matches yet.") || strings.Contains(out, "#61") {
 		t.Fatal(out)
 	}
 	// A Report button pressed by someone not in the match: refused (re-checked on the press).
@@ -158,7 +160,7 @@ func TestBatch56MyMatchesPostgres(t *testing.T) {
 	}
 	// Last matches: page 0 = the newest; someone else's is refused.
 	b.onInteraction(b.s, button(testMain, member("111"), "hist:111:0"))
-	if out := b55Calls(fd.take()); !strings.Contains(out, "`#61`") || !strings.Contains(out, "`#62`") || !strings.Contains(out, `"flags":64`) {
+	if out := b55Calls(fd.take()); !strings.Contains(out, "[#61](https://discord.com/channels/"+testMain+"/battles/p61)") || !strings.Contains(out, "`#62`") || !strings.Contains(out, `"flags":64`) {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, button(testMain, member("444"), "hist:111:0"))
@@ -182,10 +184,10 @@ func TestBatch56MyMatchesPostgres(t *testing.T) {
 	}
 	pub := strings.NewReplacer(`<`, "<", `>`, ">", `&`, "&").Replace(public[0])
 	if !strings.Contains(pub, `"label":"My matches"`) || !strings.Contains(pub, `"custom_id":"ux:mm"`) || strings.Contains(pub, "Last matches") ||
-		strings.Contains(pub, "need your score") || strings.Contains(pub, "Rated matches left") || !strings.Contains(pub, "-# Season ") {
+		strings.Contains(pub, "need your answer") || strings.Contains(pub, "Rated matches left") || !strings.Contains(pub, "-# Season ") {
 		t.Fatal(pub)
 	}
-	if !strings.Contains(private[0], `"flags":64`) || !strings.Contains(private[0], "Last matches") || !strings.Contains(private[0], "2 matches need your score") ||
+	if !strings.Contains(private[0], `"flags":64`) || !strings.Contains(private[0], "Last matches") || !strings.Contains(private[0], "2 matches need your answer") ||
 		!strings.Contains(private[0], "ux:q:61:card") {
 		t.Fatal(private[0])
 	}

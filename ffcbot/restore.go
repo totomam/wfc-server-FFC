@@ -30,25 +30,23 @@ import (
 
 // restoreCommand: /restore list|resolve|dismiss|undo|check (batch 16: was /restore-reviews and /restore-review).
 var restoreCommand = &discordgo.ApplicationCommand{
-	Name: "restore", Description: "Lost friend codes: list, give back, close, undo, check", DefaultMemberPermissions: &permModOnly,
+	Name: "restore", Description: "Lost friend codes: list (with Review), undo, check", DefaultMemberPermissions: &permModOnly,
 	Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "list", Description: "Restore requests waiting for a mod"},
-		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "resolve", Description: "Give the old friend code to the new save (asks first)",
-			Options: []*discordgo.ApplicationCommandOption{restoreRefOption, restoreProfileOption}},
-		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "dismiss", Description: "Not theirs: close a request without restoring",
-			Options: []*discordgo.ApplicationCommandOption{restoreRefOption}},
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "undo", Description: "Take back a restore (asks first)",
-			Options: []*discordgo.ApplicationCommandOption{restoreRefOption}},
-		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "check", Description: "The player proves which new save is theirs", // batch 14, ownercheck.go
+			Options: []*discordgo.ApplicationCommandOption{restoreUndoRefOption}},
+		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "check", Description: "The player proves that a new save is theirs", // batch 14, ownercheck.go
 			Options: []*discordgo.ApplicationCommandOption{restoreRefOption, restoreProfileOption,
 				{Type: discordgo.ApplicationCommandOptionUser, Name: "player", Description: "The player who asked (the steps are posted in this channel)", Required: true}}},
 	},
 }
 
 var (
-	restoreRefOption = &discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionString, Name: "ref",
+	restoreRefOption = &discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionString, Name: "request",
 		Description: "The request (pick from the list)", Required: true, Autocomplete: true}
-	restoreProfileOption = &discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionInteger, Name: "profile",
+	restoreUndoRefOption = &discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionString, Name: "request",
+		Description: "The restore to take back: pick it, or type its R number from the mod log (R-12)", Required: true, Autocomplete: true}
+	restoreProfileOption = &discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionInteger, Name: "save",
 		Description: "The new save (pick from the list)", Required: true, MinValue: ptrF(1), Autocomplete: true}
 )
 
@@ -94,32 +92,67 @@ func ParseRestoreRef(s string) (int64, bool) {
 
 func refText(ref int64) string { return "R-" + strconv.FormatInt(ref, 10) }
 
+// RestoreReasonLine: why the game server left request r to a mod, "" when it doesn't say. The reasons are those of
+// database/restore_requests.go; the first ones can mean that somebody asks for another player's code.
+func RestoreReasonLine(r RestoreReview) string {
+	switch r.Reason {
+	case "":
+		return ""
+	case "old_profile_recently_active":
+		return iconPrefix("ui_warn") + "**Careful:** this friend code was used on our server in the last 30 days, so it may belong to someone else."
+	case "other_network":
+		return iconPrefix("ui_warn") + "**Careful:** the request came from another internet connection than the console's, so it may be someone else asking."
+	case "profile_already_playing":
+		return iconPrefix("ui_warn") + "**Careful:** this save has already played online, so the name alone doesn't show who is asking."
+	case "device_limit":
+		return iconPrefix("ui_warn") + "**Careful:** this console already got several friend codes back."
+	case "ambiguous_profile":
+		return "Why it needs you: more than one new save has this name."
+	}
+	return "Why it needs you: the game server wasn't sure."
+}
+
+// restoreReason: RestoreReasonLine of request ref for a confirm prompt, on its own line ("" when it can't be read).
+func (b *Bot) restoreReason(ctx context.Context, ref int64) string {
+	rs, err := b.api.RestoreReviews(ctx, restoreReviewsShown)
+	if err != nil {
+		return ""
+	}
+	for _, r := range rs {
+		if line := RestoreReasonLine(r); r.ID == ref && line != "" {
+			return "\n" + line
+		}
+	}
+	return ""
+}
+
 // RestoreReviewsText: the pending reviews for the ephemeral /restore list reply.
 func RestoreReviewsText(rs []RestoreReview) string { return RestoreReviewsTextChecks(rs, nil) }
 
 // RestoreReviewsTextChecks: the same with each candidate's ownership checks (batch 14, ownercheck.go) under it.
 func RestoreReviewsTextChecks(rs []RestoreReview, checks []OwnerCheck) string {
 	if len(rs) == 0 {
-		return "No pending restore reviews."
+		return "No restore requests are waiting."
 	}
-	// Batch 52 (bot audit M17): the usage lines come first and the reviews are added whole, newest first, until
-	// the next one wouldn't fit; then "… and N more" (was: one cut at 1900 that silently lost the older reviews and
-	// the usage lines).
+	// Batch 52 (bot audit M17): the reviews are added whole, newest first, until the next one wouldn't fit; then "… and N
+	// more" (was: one cut at 1900 that silently lost the older reviews).
 	const limit = 1900
 	var b strings.Builder
-	fmt.Fprintf(&b, "**Pending restore reviews** (%d, newest first)\n", len(rs))
-	b.WriteString("• Resolve: `/mod restore resolve ref:R-n profile:<id>`\n• Dismiss: `/mod restore dismiss ref:R-n`\n• Check: `/mod restore check ref:R-n profile:<id> player:@user`")
+	fmt.Fprintf(&b, "**Restore requests** (%d, newest first)", len(rs))
 	for k, r := range rs {
 		var rb strings.Builder
-		fmt.Fprintf(&rb, "\n**%s** · typed name **%s** · friend code `%s` (as typed) · filed %s",
+		fmt.Fprintf(&rb, "\n**%s** · typed name **%s** · friend code `%s` (as typed) · asked %s",
 			r.Ref, escapeName(r.InGameName), strings.ReplaceAll(fmtFC(r.FriendCode), "`", ""), ts(r.CreatedAt, "R"))
+		if line := RestoreReasonLine(r); line != "" {
+			rb.WriteString("\n" + line)
+		}
 		for _, c := range r.Candidates {
 			rb.WriteString("\n" + RestoreCandidateLine(c))
 			for _, o := range checksFor(checks, r.Ref, c.ThrowawayProfileID) {
 				rb.WriteString("\n  ↳ " + OwnerCheckLine(o))
 			}
 		}
-		more := fmt.Sprintf("\n… and %d more (resolve the newest first)", len(rs)-k)
+		more := fmt.Sprintf("\n… and %d more (decide the newest first)", len(rs)-k)
 		reserve := 0 // room for the "more" line after this review, when others follow
 		if k < len(rs)-1 {
 			reserve = runeLen(more)
@@ -138,14 +171,30 @@ func RestoreReviewsTextChecks(rs []RestoreReview, checks []OwnerCheck) string {
 	return b.String()
 }
 
+// RestoreListButtons: a Review button for each request (the dashboard's), five in a row.
+func RestoreListButtons(rs []RestoreReview) []discordgo.MessageComponent {
+	if len(rs) == 0 {
+		return nil
+	}
+	var out []discordgo.MessageComponent
+	for k := 0; k < min(25, len(rs)); k += 5 {
+		var row []discordgo.MessageComponent
+		for _, r := range rs[k:min(k+5, len(rs))] {
+			row = append(row, discordgo.Button{Label: "Review " + refText(r.ID), Style: discordgo.SecondaryButton, CustomID: fmt.Sprintf("%sdr:%d", b17Prefix, r.ID)})
+		}
+		out = append(out, discordgo.ActionsRow{Components: row})
+	}
+	return out
+}
+
 // runeLen: the length of s in runes (Discord counts characters). Batch 52.
 func runeLen(s string) int { return len([]rune(s)) }
 
 // RestoreCandidateLine: one candidate, everything that helps a mod decide.
 func RestoreCandidateLine(c RestoreCandidate) string {
-	parts := []string{fmt.Sprintf("· profile `%d`", c.ThrowawayProfileID)}
+	parts := []string{fmt.Sprintf("· save `%d`", c.ThrowawayProfileID)}
 	if c.ProfileCreatedAt == nil {
-		parts = append(parts, "gone (restored elsewhere or deleted)")
+		parts = append(parts, "gone (already given back, or deleted)")
 	} else {
 		name := "(no name)"
 		if c.InGameName != nil && strings.TrimSpace(*c.InGameName) != "" {
@@ -182,37 +231,37 @@ func restoreErrorText(err error, ref int64, pid uint32) string {
 	r := refText(ref)
 	switch ae.Code {
 	case "review_not_found":
-		return "There is no restore review " + r + "."
+		return "There is no restore request " + r + "."
 	case "review_closed":
-		return r + " isn't pending any more (already resolved or dismissed)."
+		return r + " isn't waiting any more (the code was given back, or a mod closed it)."
 	case "not_a_candidate":
-		return fmt.Sprintf("Profile `%d` isn't one of %s's candidates. `/mod restore list` lists them.", pid, r)
+		return fmt.Sprintf("Save `%d` isn't one of %s's saves. `/mod restore list` shows them.", pid, r)
 	case "candidate_gone":
-		return fmt.Sprintf("Profile `%d` no longer exists on its console (restored elsewhere or deleted). Pick another or dismiss %s.", pid, r)
+		return fmt.Sprintf("Save `%d` is gone (already given back, or deleted). Pick another or close %s.", pid, r)
 	case "candidate_has_played":
-		return fmt.Sprintf("Profile `%d` has played matches, so it can't take an old friend code. Pick another or dismiss %s.", pid, r)
+		return fmt.Sprintf("Save `%d` has played matches, so it can't get an old friend code. Pick another or close %s.", pid, r)
 	case "candidate_already_restored":
-		return fmt.Sprintf("Profile `%d` (or its console) already had a friend code restored. Pick another or dismiss %s.", pid, r)
+		return fmt.Sprintf("Save `%d` (or its console) already got a friend code back. Pick another or close %s.", pid, r)
 	case "invalid_friend_code":
-		return fmt.Sprintf("The friend code typed for %s doesn't fit profile `%d`'s game (checksum). Pick another or dismiss it.", r, pid)
+		return fmt.Sprintf("The friend code typed for %s isn't a real one for save `%d`'s game. Pick another or close the request.", r, pid)
 	case "invalid_profile":
-		return fmt.Sprintf("Profile `%d` can't take a restored friend code.", pid)
+		return fmt.Sprintf("Save `%d` can't get an old friend code.", pid)
 	case "friend_code_in_reserved_range":
-		return "That friend code is in this server's own range and can't be restored. Dismiss " + r + "."
+		return "That friend code is in this server's own range and can't be given back. Close " + r + "."
 	case "friend_code_in_use":
-		return "That friend code is in use by another profile on this server. Nothing changed. Tell @totomam."
+		return "That friend code is in use by another save on this server. Nothing changed. Tell @totomam."
 	case "friend_code_has_leftover_data":
-		return "That friend code still has data on this server from an earlier profile. Nothing changed. Tell @totomam."
+		return "That friend code still has data on this server from an earlier save. Nothing changed. Tell @totomam."
 	case "restore_conflict":
-		return "Something changed that profile at the same moment. Nothing changed; try again."
+		return "That save changed at the same moment. Nothing was done; try again."
 	case "review_not_resolved":
-		return r + " wasn't resolved with a restore, so there is nothing to undo."
+		return "No code was given back for " + r + ", so there is nothing to undo."
 	case "already_undone":
-		return "The restore of " + r + " was already undone."
+		return r + " was already undone."
 	case "restore_has_activity":
-		return "The player has played or saved data under the restored friend code since. The bot doesn't undo that. Tell @totomam."
+		return "The player has played or saved data with that friend code since. The bot doesn't undo that. Tell @totomam."
 	case "restore_request_not_found":
-		return "The game server can't find the restore of " + r + ". Tell @totomam."
+		return "The game server can't find what was given back for " + r + ". Tell @totomam."
 	}
 	return "The game server refused that (" + ae.Code + "). Nothing changed."
 }
@@ -238,7 +287,7 @@ func (b *Bot) cmdRestoreReviews(i *discordgo.InteractionCreate, g *GuildConfig) 
 		}
 		checks, _ = b.reviewChecks(ctx, refs)
 	}
-	b.editReply(i, RestoreReviewsTextChecks(rs, checks))
+	b.editReplyComps(i, RestoreReviewsTextChecks(rs, checks), RestoreListButtons(rs))
 }
 
 func (b *Bot) cmdRestoreReview(i *discordgo.InteractionCreate, g *GuildConfig, action string, opts []*discordgo.ApplicationCommandInteractionDataOption) {
@@ -246,52 +295,22 @@ func (b *Bot) cmdRestoreReview(i *discordgo.InteractionCreate, g *GuildConfig, a
 		b.replyEphemeral(i, onlyModsText(g))
 		return
 	}
-	ref, ok := ParseRestoreRef(optString(opts, "ref"))
+	ref, ok := ParseRestoreRef(optString(opts, "request"))
 	if !ok {
-		b.replyEphemeral(i, "That isn't an R-code. Use the code the player got, e.g. `R-12`.")
+		b.replyEphemeral(i, "That isn't a request number. Use the one the player got, e.g. `R-12`.")
 		return
 	}
-	mod := i.Member.User.ID
 	switch action {
-	case "resolve":
-		pid := optInt(opts, "profile")
-		if pid <= 0 || pid > 0xFFFFFFFF {
-			b.replyEphemeral(i, "Resolve needs `profile:` - the candidate's profile id from `/mod restore list`.")
-			return
-		}
-		b.defer_(i, true) // the ownership checks come from the game server
-		// Batch 52 (bot audit M3): the mod check runs after the defer; batch 54: the mod check (no head mods).
-		if !b.headModDeferred(i, g) {
-			return
-		}
-		ctx, cancel := b.ctx()
-		cs, offered := b.reviewChecks(ctx, []int64{ref})
-		if msg := b.ownRestoreRefusal(ctx, g, i.Member, cs, ref, uint32(pid)); msg != "" {
-			cancel()
-			b.editReply(i, msg)
-			return
-		}
-		cancel()
-		b.confirmRestoreDeferred(i, fmt.Sprintf("**Give the old friend code of %s to save `%d`?**\n%s%s", refText(ref), pid, RestoreConfirmText,
-			restoreCheckSummary(cs, ref, uint32(pid), offered)),
-			"Yes, give it", restoreConfirmID("resolve", ref, uint32(pid), mod, b.now()))
 	case "undo":
-		b.confirmRestore(i, fmt.Sprintf("**Undo the restore of %s?** The friend code goes back off that profile, which gets its "+
-			"temporary friend code again. The game server refuses if the player has played or saved data since (then tell @totomam).", refText(ref)),
-			"Undo", restoreConfirmID("undo", ref, 0, mod, b.now()))
-	case "dismiss":
-		b.defer_(i, true)
-		ctx, cancel := b.ctx()
-		defer cancel()
-		b.editReply(i, b.dismissRestore(ctx, g, mod, ref))
+		b.askRestoreUndo(i, ref)
 	case "check":
-		b.restoreCheck(i, ref, opts)
+		b.restoreCheck(i, g, ref, opts)
 	default:
-		b.replyEphemeral(i, "Pick an action: resolve, dismiss, undo or check.")
+		b.replyEphemeral(i, StaleButtonText)
 	}
 }
 
-// dismissRestore closes request ref without restoring (/mod restore dismiss and the dashboard's "Not theirs") and
+// dismissRestore closes request ref without restoring ("Not theirs" under Review) and
 // returns the answer for the mod.
 func (b *Bot) dismissRestore(ctx context.Context, g *GuildConfig, mod string, ref int64) string {
 	if msg := b.claimRestore(ctx, ref, RestoreKindClose, "dismiss", mod, g.GuildID); msg != "" {
@@ -302,29 +321,25 @@ func (b *Bot) dismissRestore(ctx context.Context, g *GuildConfig, mod string, re
 		return restoreErrorText(err, ref, 0)
 	}
 	log.Printf("mod %s dismissed restore review %s", mod, refText(ref))
-	b.modAct(ctx, true, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActRestore, Target: refText(ref)}, fmt.Sprintf("%s dismissed restore review `%s` in %s (nothing restored).", mention(mod), refText(ref), b.serverLabel(g.GuildID)))
+	b.modAct(ctx, true, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActRestore, Target: refText(ref)}, fmt.Sprintf("%s closed restore request `%s` in %s (nothing given back).", mention(mod), refText(ref), b.serverLabel(g.GuildID)))
 	return fmt.Sprintf("Closed %s: nothing was given back. If the player still needs their old code, they can ask again.", refText(ref))
 }
 
-// confirmRestore answers with the prompt and one confirm button (ephemeral, like /forget-me).
-func (b *Bot) confirmRestore(i *discordgo.InteractionCreate, text, label, customID string) {
-	err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{
-		Type: discordgo.InteractionResponseChannelMessageWithSource,
-		Data: &discordgo.InteractionResponseData{Flags: discordgo.MessageFlagsEphemeral, AllowedMentions: noMentions(), Content: text,
-			Components: []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
-				discordgo.Button{Label: label, Style: discordgo.DangerButton, CustomID: customID},
-			}}}},
-	})
-	if err != nil {
-		log.Printf("restore review prompt: %v", err)
-	}
+// askRestoreUndo: the question before a given friend code is taken back (`/mod restore undo`, and Undo under its mod-log line).
+func (b *Bot) askRestoreUndo(i *discordgo.InteractionCreate, ref int64) {
+	b.respondComps(i, fmt.Sprintf("**Take back the friend code given for %s?** That save gets its "+
+		"temporary friend code again. The game server refuses if the player has played or saved data since (then tell @totomam).", refText(ref)),
+		restoreConfirmRow(i, "Yes, take it back", restoreConfirmID("undo", ref, 0, i.Member.User.ID, b.now())))
 }
 
-// confirmRestoreDeferred is confirmRestore after a defer: the deferred (ephemeral) answer becomes the prompt.
+// confirmRestoreDeferred: the deferred (ephemeral) answer becomes the prompt.
 func (b *Bot) confirmRestoreDeferred(i *discordgo.InteractionCreate, text, label, customID string) {
-	b.editReplyComps(i, text, []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
-		discordgo.Button{Label: label, Style: discordgo.DangerButton, CustomID: customID},
-	}}})
+	b.editReplyComps(i, text, restoreConfirmRow(i, label, customID))
+}
+
+// restoreConfirmRow: the action and the way out (confirm55.go answers "Nothing changed.").
+func restoreConfirmRow(i *discordgo.InteractionCreate, yes, yesID string) []discordgo.MessageComponent {
+	return confirmRow(yes, discordgo.DangerButton, yesID, "Don't change it", b17Prefix+"mx:"+i.Member.User.ID)
 }
 
 // parseRestoreConfirm: "rrv:<action>:<ref>:<profile>:<mod>:<unix time>". A button from before batch 36 (no time)
@@ -367,12 +382,13 @@ func (b *Bot) onRestoreConfirm(i *discordgo.InteractionCreate, g *GuildConfig, c
 	}
 	b.ackUpdate(i)
 	if b.now().Sub(at) > restoreConfirmTTL { // batch 36 (red team): the confirm expires like the others
-		b.replaceComponentMessage(i, "This confirm has expired: nothing changed. Run the command again.")
+		b.replaceComponentMessage(i, "This question has expired: nothing changed. Open the request again.")
 		return
 	}
 	ctx, cancel := b.ctx()
 	defer cancel()
 	var text string
+	var comps []discordgo.MessageComponent
 	switch action {
 	case "resolve":
 		if msg := b.ownRestoreRefusal(ctx, g, i.Member, nil, ref, pid); msg != "" {
@@ -390,10 +406,10 @@ func (b *Bot) onRestoreConfirm(i *discordgo.InteractionCreate, g *GuildConfig, c
 			break
 		}
 		log.Printf("mod %s resolved restore review %s onto profile %d (request %d)", mod, refText(ref), pid, res.RequestID)
-		b.modAct(ctx, true, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActRestore, Target: refText(ref)}, iconPrefix("ui_restore")+fmt.Sprintf("%s resolved restore review `%s` in %s: the old friend code was restored (undo: `/mod restore undo ref:%s`).",
-			mention(mod), refText(ref), b.serverLabel(g.GuildID), refText(ref)))
-		text = fmt.Sprintf("Done: the save has the friend code %s again. The player just connects again.\nTake it back: `/mod restore undo ref:%s`.",
-			fmtFC(res.FriendCode), refText(ref))
+		comps = RestoreUndoRow(ref)
+		b.modActComps(ctx, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActRestore, Target: refText(ref)}, iconPrefix("ui_restore")+fmt.Sprintf("%s gave the old friend code of restore request `%s` back in %s.",
+			mention(mod), refText(ref), b.serverLabel(g.GuildID)), comps)
+		text = fmt.Sprintf("Done: the save has the friend code %s again. The player just connects again.", fmtFC(res.FriendCode))
 	case "undo":
 		if msg := b.claimRestore(ctx, ref, RestoreKindUndo, "undo", mod, g.GuildID); msg != "" {
 			text = msg
@@ -405,10 +421,10 @@ func (b *Bot) onRestoreConfirm(i *discordgo.InteractionCreate, g *GuildConfig, c
 			break
 		}
 		log.Printf("mod %s undid the restore of review %s", mod, refText(ref))
-		b.modAct(ctx, true, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActRestore, Target: refText(ref)}, iconPrefix("ui_restore")+fmt.Sprintf("%s undid the restore of review `%s` in %s.", mention(mod), refText(ref), b.serverLabel(g.GuildID)))
-		text = fmt.Sprintf("Undone: the restore of %s is reversed; that profile has its temporary friend code again.", refText(ref))
+		b.modAct(ctx, true, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActRestore, Target: refText(ref)}, iconPrefix("ui_restore")+fmt.Sprintf("%s took back the friend code given for restore request `%s` in %s.", mention(mod), refText(ref), b.serverLabel(g.GuildID)))
+		text = fmt.Sprintf("Undone: %s's code was taken back, and that save has its temporary friend code again.", refText(ref))
 	}
-	b.replaceComponentMessage(i, text)
+	b.editComponentMessage(i, text, comps)
 }
 
 // replaceComponentMessage edits the message a button is on (after ackUpdate): new text, no buttons.
@@ -434,7 +450,7 @@ func (b *Bot) claimRestore(ctx context.Context, ref int64, kind, action, mod, gu
 	case ok:
 		return ""
 	}
-	what := map[string]string{"resolve": "resolved", "dismiss": "dismissed", "undo": "undone"}[d.Action]
+	what := map[string]string{"resolve": "given back", "dismiss": "closed", "undo": "undone"}[d.Action]
 	if what == "" {
 		what = "decided"
 	}
@@ -463,7 +479,7 @@ func (b *Bot) releaseRestore(_ context.Context, ref int64, kind, mod string) {
 // cs: the R-code's checks (nil = read them here).
 func (b *Bot) ownRestoreRefusal(ctx context.Context, g *GuildConfig, member *discordgo.Member, cs []OwnerCheck, ref int64, pid uint32) string {
 	if !b.isHeadMod(g, member) {
-		return HeadModActionText
+		return onlyModsText(g)
 	}
 	mod := member.User.ID
 	if cs == nil {

@@ -31,7 +31,7 @@ func (g *GameSpySession) getProfile(command common.GameSpyCommand) {
 		// Batch 83: a battle bot has no users row; it is shown with the asker's own game code, like any friend.
 		mutex.Unlock()
 		user = database.User{ProfileId: uint32(profileId), GsbrCode: g.User.GsbrCode}
-		locstring = "MO=1:NAME=" + battlebot.SeatName(uint32(profileId), g.GameCode == ffcmatch.GameCodeJP)
+		locstring = "MO=1:NAME=" + battlebot.SeatNameFor(g.User.ProfileId, uint32(profileId), g.GameCode == ffcmatch.GameCodeJP)
 	} else if g.GameName == ffcGameName && uint32(profileId) != g.User.ProfileId && !hasFriend(uint32(profileId), g.User.ProfileId) {
 		// Batch 176: the game looks up its own profile and friends who are online and have it on their list.
 		mutex.Unlock()

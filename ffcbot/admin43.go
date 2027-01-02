@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"log"
+	"slices"
 
 	"github.com/bwmarrin/discordgo"
 )
@@ -9,13 +11,16 @@ import (
 // /admin (batch 43; batch 54). Batch 54 (owner 2026-12-17: "Mods should be able to do just about anything related to
 // the discord bot"; "There are no owner and head mods, just mods"): the bot tools moved to /mod (zmod_groups.go):
 //
-//	/mod bot stats | regulars | error-edit | error-list | transfer
-//	/mod setup channels | create_channels | consolidate
+//	/mod bot regulars | error-edit | error-list (stats and transfer: buttons since batch 198, removed198.go)
+//	/mod setup channels | create_channels
 //
-// Two things stay with the owner under /admin:
+// Two things stay with the owner and the main server's Administrators under /admin:
 //
 //	/admin export     the full data dump (everyone's ratings and matches)
 //	/admin mod-role   who is a mod (the old setup channels mod_role option)
+//
+// Batch 198 (owner: yes): every server's Administrators choose the mod role of their own server (canSetModRole); export
+// stays with the main server's.
 //
 // Discord shows /admin only to members with Administrator (DefaultMemberPermissions); that is only what Discord
 // SHOWS, so the bot checks again (isOwnerAdmin): Administrator in the main server, or that server's owner. The main
@@ -30,12 +35,13 @@ import (
 var permAdminOnly int64 = discordgo.PermissionAdministrator
 
 var adminCommand = &discordgo.ApplicationCommand{
-	Name: "admin", Description: "Owner: who is a mod, and the full data export", DefaultMemberPermissions: &permAdminOnly,
+	Name: "admin", Description: "Who is a mod, and the full data export", DefaultMemberPermissions: &permAdminOnly,
 	Options: []*discordgo.ApplicationCommandOption{
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "export", Description: "Download all ratings and matches as CSV files"},
-		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: adminSubModRole, Description: "Set this server's mod role (who is a mod)",
+		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: adminSubModRole, Description: "Who is a mod here: show, add or remove a mod role",
 			Options: []*discordgo.ApplicationCommandOption{
-				{Type: discordgo.ApplicationCommandOptionRole, Name: "role", Description: "The mod role", Required: true},
+				{Type: discordgo.ApplicationCommandOptionRole, Name: "add", Description: "One more role whose members are mods"},
+				{Type: discordgo.ApplicationCommandOptionRole, Name: "remove", Description: "A role whose members are no longer mods"},
 			}},
 	},
 }
@@ -49,11 +55,52 @@ var adminSubs = map[string]bool{"export": true}
 // adminMovedSubs (batch 54): the old /admin subcommands now under /mod bot.
 var adminMovedSubs = map[string]bool{"stats": true, "transfer": true, "regulars": true, "error-edit": true, "error-list": true}
 
-// OwnerAdminText: the refusal for /admin and its buttons.
-const OwnerAdminText = "Only the FFC owner (or an admin of the main server) can use /admin."
+// OwnerAdminText: the refusal for /admin export (isOwnerAdmin).
+const OwnerAdminText = "Only " + DefaultOwnerContactName + " and Administrators of the main FFC server can use `/admin export`."
 
-// ModRoleOwnerText (batch 54): the refusal of a mod_role (or old head_mod_role) change by anyone but the owner.
-const ModRoleOwnerText = "Only @totomam can change who is a mod."
+// ModRoleOwnerText: the refusal of a mod-role change (canSetModRole).
+const ModRoleOwnerText = "Only an Administrator of this server can choose its mod role."
+
+// EveryoneModText: @everyone picked as the mod role.
+const EveryoneModText = "Pick a role that only your mods have. Mods can decide scores in every FFC server."
+
+// BotRoleModText: one of the bot's own roles picked as the mod role.
+const BotRoleModText = "The bot gives that role to players, so they would all be mods. Pick a role that only your mods have."
+
+// ManagedModText: a role that Discord or another app gives, like Server Booster, picked as the mod role.
+const ManagedModText = "Discord or another app gives that role by itself, for example for boosting. Pick a role that only your mods have."
+
+// managedRole: Discord says that role, picked in this command, is given by an integration or for boosting.
+func managedRole(i *discordgo.InteractionCreate, role string) bool {
+	if i.Type != discordgo.InteractionApplicationCommand {
+		return false
+	}
+	r := i.ApplicationCommandData().Resolved
+	return r != nil && r.Roles[role] != nil && r.Roles[role].Managed
+}
+
+// isBotRole: the bot gives role to players of server guild (levels, linked, Ranked, Casual, pings, news, tournament, champion,
+// rating roles).
+func (b *Bot) isBotRole(ctx context.Context, guild, role string) bool {
+	if b.store == nil || role == "" {
+		return false
+	}
+	ids := append(b.givenRoles(ctx, guild), b.guildSettings(guild).ChampionRole)
+	for _, key := range []string{"lfb_role:", "news_role:", "tournament_role:"} {
+		id, _ := b.store.Meta(ctx, key+guild)
+		ids = append(ids, id)
+	}
+	tiers, _ := b.store.TierRoles(ctx, guild)
+	for _, id := range tiers {
+		ids = append(ids, id)
+	}
+	return slices.Contains(ids, role)
+}
+
+// canSetModRole: member may choose the mod role of g: an Administrator there, or who may use /admin export.
+func (b *Bot) canSetModRole(g *GuildConfig, member *discordgo.Member) bool {
+	return g != nil && member != nil && member.Permissions&discordgo.PermissionAdministrator != 0 || b.isOwnerAdmin(g, member)
+}
 
 // adminMovedText (batch 54): the answer to an old /admin path of a tool that moved to /mod ("" = not moved).
 func adminMovedText(d discordgo.ApplicationCommandInteractionData) string {
@@ -63,11 +110,14 @@ func adminMovedText(d discordgo.ApplicationCommandInteractionData) string {
 	o := d.Options[0]
 	switch {
 	case o.Type == discordgo.ApplicationCommandOptionSubCommand && adminMovedSubs[o.Name]:
+		if removedModCommands["bot "+o.Name] != "" { // a button since batch 198
+			return "This is in **Mod tools** now, under `/help`."
+		}
 		return "This moved to `/mod bot " + o.Name + "`."
 	case o.Type == discordgo.ApplicationCommandOptionSubCommandGroup && o.Name == "setup":
 		sub := setupSubChannels
-		if len(o.Options) == 1 {
-			sub = o.Options[0].Name
+		if len(o.Options) == 1 && (o.Options[0].Name == setupSubCreate || o.Options[0].Name == setupOldCreate) {
+			sub = setupSubCreate
 		}
 		text := "This moved to `/mod setup " + sub + "`."
 		if sub == setupSubChannels {
@@ -154,7 +204,7 @@ func (b *Bot) ownerLog(text string) {
 	b.pokeDashboard()
 }
 
-// requireOwnerAdmin: true when the member may use /admin; otherwise answers OwnerAdminText privately.
+// requireOwnerAdmin: true when the member may use /admin export; otherwise answers OwnerAdminText privately.
 func (b *Bot) requireOwnerAdmin(i *discordgo.InteractionCreate, g *GuildConfig) bool {
 	if b.isOwnerAdmin(g, i.Member) {
 		return true
@@ -180,14 +230,18 @@ func (b *Bot) adminGate(i *discordgo.InteractionCreate, g *GuildConfig) bool {
 		}
 		return true
 	}
-	if b.isOwnerAdmin(g, i.Member) {
+	may, refusal := b.isOwnerAdmin, OwnerAdminText
+	if d := i.ApplicationCommandData(); len(d.Options) == 1 && d.Options[0].Name == adminSubModRole {
+		may, refusal = b.canSetModRole, ModRoleOwnerText
+	}
+	if may(g, i.Member) {
 		return false
 	}
 	log.Printf("/admin refused for %s in %s", i.Member.User.ID, i.GuildID)
 	if i.Type == discordgo.InteractionApplicationCommandAutocomplete {
 		b.respondChoices(i, nil)
 	} else {
-		b.replyEphemeral(i, OwnerAdminText)
+		b.replyEphemeral(i, refusal)
 	}
 	return true
 }
@@ -204,9 +258,12 @@ func unwrapAdmin(d discordgo.ApplicationCommandInteractionData) (discordgo.Appli
 		nd.Name = "setup"
 		nd.Options = nil
 		for _, x := range o.Options {
-			if x.Name == "role" {
-				nd.Options = []*discordgo.ApplicationCommandInteractionDataOption{{Name: "mod_role", Type: discordgo.ApplicationCommandOptionRole, Value: x.Value}}
+			if name := map[string]string{"add": "mod_role", "role": "mod_role", "remove": modRoleRemove}[x.Name]; name != "" { // "role": before batch 199
+				nd.Options = append(nd.Options, &discordgo.ApplicationCommandInteractionDataOption{Name: name, Type: discordgo.ApplicationCommandOptionRole, Value: x.Value})
 			}
+		}
+		if len(nd.Options) == 0 {
+			nd.Name = adminSubModRole
 		}
 		return nd, true
 	case o.Type == discordgo.ApplicationCommandOptionSubCommand && adminSubs[o.Name]:

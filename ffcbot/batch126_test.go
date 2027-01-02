@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -14,11 +15,9 @@ import (
 func TestModeTextsMatchTheHelp(t *testing.T) {
 	b := &Bot{}
 	set := func(on bool) { b.cfgp.Store(&Config{Batch125: Batch125{RatingModes: on}}) }
-	sources := map[string]string{"battles": HelpTopic(nil, HelpBattles), "rating": HelpTopic(nil, HelpRating), "linked": LinkedText("Nate"), "index": HelpIndex(false),
+	sources := map[string]string{"battles": HelpTopic(nil, HelpBattles), "rating": HelpTopic(nil, HelpRating), "linked": LinkedText("Nate"), "index": HelpIndex(),
 		"panel": PanelMessage("").Embeds[0].Description}
-	for _, w := range whatElseTopics {
-		sources["else "+w.Value] = w.Answer
-	}
+	sources["data"] = HelpTopic(nil, HelpData)
 	for k := 0; k < len(modeTexts); k += 2 {
 		n := 0
 		for _, s := range sources {
@@ -62,7 +61,7 @@ func modesOn(b *Bot, on bool) {
 
 // The Ranked role follows the choice in every server; the bot's restart, switching off and forget_me clean it up.
 func TestRankedRolesPostgres(t *testing.T) {
-	b, rd, _, s := bot17b(t)
+	b, rd, fs, s := bot17b(t)
 	ctx := context.Background()
 	if _, err := s.pool.Exec(ctx, `DELETE FROM member_modes`); err != nil {
 		t.Fatal(err)
@@ -71,7 +70,8 @@ func TestRankedRolesPostgres(t *testing.T) {
 	var servers []string
 	for _, g := range b.guildList() {
 		servers = append(servers, g.GuildID)
-		rd.set("GET /api/v9/guilds/"+g.GuildID+"/roles", 200, `[{"id":"1","name":"Ranked"}]`)
+		rd.set("GET /api/v9/guilds/"+g.GuildID+"/roles", 200, `[{"id":"1","name":"Ranked"},{"id":"2","name":"Casual"}]`)
+		rd.set("POST /api/v9/guilds/"+g.GuildID+"/roles", 200, `{"id":"1","name":"Ranked"}`)
 	}
 	if len(servers) < 2 {
 		t.Fatalf("the test needs two servers: %v", servers)
@@ -85,15 +85,46 @@ func TestRankedRolesPostgres(t *testing.T) {
 		}
 	}
 	rd.take()
-	if head := b.setMode(ctx, member("111"), true); strings.Contains(head, "couldn't") {
-		t.Fatal(head)
+	if saved, note := b.setMode(ctx, member("111"), true); !saved || note != "" {
+		t.Fatal(note)
 	}
 	out := sentText(rd.take())
 	each("POST /api/v9/guilds/G/roles ", out)
 	each("PUT /api/v9/guilds/G/members/111/roles/1 ", out)
+	for _, g := range servers { // batch 198: Casual has a role too
+		rd.set("POST /api/v9/guilds/"+g+"/roles", 200, `{"id":"2","name":"Casual"}`)
+	}
 	b.setMode(ctx, member("111"), false)
 	out = sentText(rd.take())
 	each("DELETE /api/v9/guilds/G/members/111/roles/1 ", out)
+	each("PUT /api/v9/guilds/G/members/111/roles/2 ", out)
+	b.setMode(ctx, member("111"), true)
+	out = sentText(rd.take())
+	each("PUT /api/v9/guilds/G/members/111/roles/1 ", out)
+	each("DELETE /api/v9/guilds/G/members/111/roles/2 ", out)
+	b.setMode(ctx, member("111"), false)
+	rd.take()
+
+	// The sync: a linked player who never chose is Casual; one with the wrong role gets the right one; nothing to do = no calls.
+	fs.answers["/api/ffc/bot/profiles"] = answer(200, `{"profiles":[{"profile_id":1,"discord_id":"444"}]}`)
+	mem := func(roles string) {
+		for _, g := range servers {
+			rd.set("GET /api/v9/guilds/"+g+"/members/444", 200, `{"user":{"id":"444"},"roles":[`+roles+`]}`)
+		}
+	}
+	mem(`"1"`)
+	b.syncModeRoles()
+	out = sentText(rd.take())
+	each("PUT /api/v9/guilds/G/members/444/roles/2 ", out)
+	each("DELETE /api/v9/guilds/G/members/444/roles/1 ", out)
+	mem(`"2"`)
+	b.syncModeRoles()
+	if out := sentText(rd.take()); strings.Contains(out, "PUT ") || strings.Contains(out, "DELETE ") {
+		t.Fatal(out)
+	}
+	fs.answers["/api/ffc/bot/profiles"] = answer(200, `{"profiles":[]}`)
+	b.dropModeRoles(ctx, "444")
+	rd.take()
 
 	// First tick with the modes on: everybody who is Ranked has the role; the next tick does nothing.
 	if err := s.SetMode(ctx, "222", true, time.Now().Add(-time.Hour)); err != nil {
@@ -123,7 +154,9 @@ func TestRankedRolesPostgres(t *testing.T) {
 	modesOn(b, false)
 	rd.set("DELETE /api/v9/guilds/"+servers[1]+"/roles/1", 403, `{"code":50013,"message":"Missing Permissions"}`)
 	b.modesTick()
-	each("DELETE /api/v9/guilds/G/roles/1 ", sentText(rd.take()))
+	out = sentText(rd.take())
+	each("DELETE /api/v9/guilds/G/roles/1 ", out)
+	each("DELETE /api/v9/guilds/G/roles/2 ", out)
 	rd.set("DELETE /api/v9/guilds/"+servers[1]+"/roles/1", 204, ``)
 	b.modesTick()
 	if out := sentText(rd.take()); strings.Count(out, "DELETE") != 1 || !strings.Contains(out, "DELETE /api/v9/guilds/"+servers[1]+"/roles/1 ") {
@@ -159,12 +192,40 @@ func TestRankedRoleFailsPostgres(t *testing.T) {
 		if err := s.SetMode(ctx, "111", false, b.now()); err != nil {
 			t.Fatal(err)
 		}
-		head := b.setMode(ctx, member("111"), true)
-		if !strings.Contains(head, "**Saved.**") || !strings.Contains(head, "your choice counts anyway") {
-			t.Errorf("%s: %s", step, head)
+		saved, note := b.setMode(ctx, member("111"), true)
+		if !saved || !strings.Contains(note, "your choice counts") {
+			t.Errorf("%s: %s", step, note)
 		}
 		if r, err := s.RankedAt(ctx, "111", b.now()); err != nil || !r {
 			t.Errorf("%s: not saved: %v %v", step, r, err)
+		}
+	}
+}
+
+// The panel's Ranked or Casual button: only while the modes are on; its card says the choice and has the button for the other one,
+// which answers with this card and not with the settings.
+func TestModeCardAndPanel(t *testing.T) {
+	b := &Bot{now: time.Now}
+	b.cfgp.Store(&Config{})
+	for _, on := range []bool{false, true} {
+		modesOn(b, on)
+		raw, _ := json.Marshal(b.panelMessage(""))
+		if strings.Contains(string(raw), `"custom_id":"ux:p:mode"`) != on {
+			t.Error(on, string(raw))
+		}
+		if m := b.panelMessage(""); len(m.Components) > 5 || m.Components[len(m.Components)-1].(discordgo.ActionsRow).Components[0].Type() != discordgo.SelectMenuComponent {
+			t.Error("the help menu isn't last")
+		}
+	}
+	for _, ranked := range []bool{true, false} {
+		text, comps := ModeCard(ranked, "")
+		raw, _ := json.Marshal(comps)
+		now, other := "Ranked", "casual"
+		if !ranked {
+			now, other = "Casual", "ranked"
+		}
+		if !strings.HasPrefix(text, "**You're "+now+" now.**") || strings.Count(string(raw), "custom_id") != 1 || !strings.Contains(string(raw), `"ux:p:mode:`+other+`"`) {
+			t.Error(text, string(raw))
 		}
 	}
 }

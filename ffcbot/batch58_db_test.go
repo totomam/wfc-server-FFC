@@ -38,8 +38,8 @@ func TestBatch58FixCardUndoPostgres(t *testing.T) {
 		!strings.Contains(out, "Now: player 111 3–1 player 222 · A tier.") || !strings.Contains(out, `"custom_id":"x58:w:5801:a:A:`+testMod+`"`) {
 		t.Fatal(out)
 	}
-	// The tier option picks the card's tier.
-	b.onInteraction(b.s, slash(testMain, mod, "match", subOpt("fix-score", intOpt("match", 5801), strOpt("tier", "none"))))
+	// No tier picked: the card without one.
+	b.onInteraction(b.s, selectMenu(testMain, mod, "x58:t:5801:"+testMod, false, "none"))
 	if out := sent17(fd.take()); !strings.Contains(out, `"custom_id":"x58:w:5801:a:none:`+testMod+`"`) {
 		t.Fatal(out)
 	}
@@ -55,7 +55,7 @@ func TestBatch58FixCardUndoPostgres(t *testing.T) {
 	out = sent17(calls)
 	yes := b58ID(calls, "x17:cf:s:"+testMod+":")
 	if !strings.Contains(out, "**Set match `#5801` (<@111> vs <@222>) to <@111> 3–1 <@222> (B tier)?**") || !strings.Contains(out, "Nothing changes until you select **Yes**.") ||
-		!strings.HasSuffix(yes, ":5801:"+ClaimWithTier(sc(3, 1, 0), "B")) || !strings.Contains(out, `"label":"Don't change it"`) {
+		!strings.Contains(yes, ":5801:"+ClaimWithTier(sc(3, 1, 0), "B")+"~") || !strings.Contains(out, `"label":"Don't change it"`) {
 		t.Fatal(out)
 	}
 	if m, _ := s.Match(ctx, 5801); m.Report.Outcome != ClaimWithTier(sc(3, 1, 0), "A") {
@@ -68,7 +68,7 @@ func TestBatch58FixCardUndoPostgres(t *testing.T) {
 	}
 	b.onInteraction(b.s, button(testMain, mod, yes))
 	calls = fd.take()
-	if out := sent17(calls); !strings.Contains(out, "Match `#5801` set to <@111> 3–1 <@222> (B tier).") || !strings.Contains(out, UndoHint) {
+	if out := sent17(calls); !strings.Contains(out, "Match `#5801` set to <@111> 3–1 <@222> (B tier).") || !strings.Contains(out, "x57:u:") {
 		t.Fatal(out)
 	}
 	if m, _ := s.Match(ctx, 5801); m.Report.Outcome != ClaimWithTier(sc(3, 1, 0), "B") || m.Report.FinalBy != "mod:"+testMod {
@@ -91,18 +91,18 @@ func TestBatch58FixCardUndoPostgres(t *testing.T) {
 	if m, _ := s.Match(ctx, 5801); m.Report.Outcome != ClaimWithTier(sc(3, 1, 0), "A") {
 		t.Fatal(m.Report)
 	}
-	// The typed numbers still work (the preview at once).
-	b.onInteraction(b.s, slash(testMain, mod, "match", subOpt("fix-score", intOpt("match", 5801), intOpt("a_wins", 0), intOpt("b_wins", 2))))
-	if out := sent17(fd.take()); !strings.Contains(out, "to <@111> 0–2 <@222> (A tier)?**") {
+	// The exact score form: the preview at once.
+	b.onInteraction(b.s, fixScoreForm(testMain, mod, "5801", "0", "2"))
+	if out := sent17(fd.take()); !strings.Contains(out, "to <@111> 0–2 <@222>?**") {
 		t.Fatal(out)
 	}
-	b.onInteraction(b.s, slash(testMain, mod, "match", subOpt("fix-score", intOpt("match", 5801), intOpt("a_wins", 0), intOpt("b_wins", 0))))
-	if out := sent17(fd.take()); !strings.Contains(out, "Enter at least one battle") {
+	b.onInteraction(b.s, fixScoreForm(testMain, mod, "5801", "0", "0"))
+	if out := sent17(fd.take()); !strings.Contains(out, "at least one battle") {
 		t.Fatal(out)
 	}
 }
 
-// U12: Didn't finish, Draw and Add exact score (prefilled, then the preview); the card refuses a mod's own match, a
+// U12: It doesn't count, Draw and Add exact score (prefilled, then the preview); the card refuses a mod's own match, a
 // player, another mod's card and a cancelled match.
 func TestBatch58FixCardPicksPostgres(t *testing.T) {
 	b, fd, _, s := b57Bot(t)
@@ -111,7 +111,7 @@ func TestBatch58FixCardPicksPostgres(t *testing.T) {
 	fd.take()
 	mod := member(testMod, testModRole)
 	b.onInteraction(b.s, button(testMain, mod, "x58:w:5802:n:none:"+testMod))
-	if out := sent17(fd.take()); !strings.Contains(out, "to it didn't finish?**") {
+	if out := sent17(fd.take()); !strings.Contains(out, "doesn't count?**") {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, button(testMain, mod, "x58:w:5802:d:none:"+testMod))
@@ -130,7 +130,7 @@ func TestBatch58FixCardPicksPostgres(t *testing.T) {
 	}
 	b.onInteraction(b.s, modal(testMain, mod, "x58:f:5802:C:"+testMod, map[string]string{"a": "1", "b": "3", "d": "1"}))
 	calls := fd.take()
-	if out := sent17(calls); !strings.Contains(out, "to <@111> 1–3 <@222> (1 draw) (C tier)?**") || !strings.HasSuffix(b58ID(calls, "x17:cf:s:"), ClaimWithTier(sc(1, 3, 1), "C")) {
+	if out := sent17(calls); !strings.Contains(out, "to <@111> 1–3 <@222> (1 draw) (C tier)?**") || !strings.Contains(b58ID(calls, "x17:cf:s:"), ClaimWithTier(sc(1, 3, 1), "C")+"~") {
 		t.Fatal(out)
 	}
 	// Permissions.
@@ -143,15 +143,18 @@ func TestBatch58FixCardPicksPostgres(t *testing.T) {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, button(testMain, member("333"), "x58:w:5802:a:none:333"))
-	if out := sent17(fd.take()); !strings.Contains(out, "Only mods can do that.") {
+	if out := sent17(fd.take()); !strings.Contains(out, "Only members with the") {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, button(testMain, member("777", testModRole), "x58:w:5802:a:none:"+testMod))
 	if out := sent17(fd.take()); !strings.Contains(out, NotYourButtonText) {
 		t.Fatal(out)
 	}
-	_ = b.applyVoid(testMod, testMain, true, 5802)
-	fd.take()
+	old, _ := s.Match(ctx, 5802) // cancelled before batch 198
+	old.Report.State, old.Report.VoidedBy = StateVoid, testMod
+	if err := s.SaveReport(ctx, old); err != nil {
+		t.Fatal(err)
+	}
 	b.onInteraction(b.s, button(testMain, mod, "x58:o:5802:"+testMod))
 	if out := sent17(fd.take()); !strings.Contains(out, SetScoreRefusedText) {
 		t.Fatal(out)
@@ -185,7 +188,7 @@ func TestBatch58FixFromPostPostgres(t *testing.T) {
 		!strings.Contains(out, `"custom_id":"x58:w:5803:b:none:`+testMod+`"`) {
 		t.Fatal(out)
 	}
-	if out := fix(member("333"), "m5803"); !strings.Contains(out, "Only mods can do that.") || strings.Contains(out, "x58:") {
+	if out := fix(member("333"), "m5803"); !strings.Contains(out, "Only members with the") || strings.Contains(out, "x58:") {
 		t.Fatal(out)
 	}
 	if out := fix(member("111", testModRole), "m5803"); !strings.Contains(out, OwnMatchText) || strings.Contains(out, "x58:") {
@@ -207,8 +210,10 @@ func TestBatch58EnterCardPostgres(t *testing.T) {
 	b, fd, _, s := b57Bot(t)
 	ctx := context.Background()
 	mod := member(testMod, testModRole)
-	b.onInteraction(b.s, slash(testMain, mod, "match", subOpt("enter", userOpt("a", "111"), userOpt("b", "222"), strOpt("time", "yesterday 9pm"), strOpt("tier", "A"))))
+	b.onInteraction(b.s, slash(testMain, mod, "match", subOpt("enter", userOpt("a", "111"), userOpt("b", "222"), strOpt("time", "yesterday 9pm"))))
 	calls := fd.take()
+	b.onInteraction(b.s, selectMenu(testMain, mod, "x58:nt:"+strings.Split(b58ID(calls, "x58:n:"), ":")[2]+":"+testMod, false, "A"))
+	calls = fd.take()
 	out := sent17(calls)
 	pick := b58ID(calls, "x58:n:")
 	if !strings.Contains(out, "**Add a match: player 111 vs player 222**") || !strings.Contains(out, "Tier: **A tier**") || !strings.Contains(out, `"flags":64`) ||
@@ -241,7 +246,7 @@ func TestBatch58EnterCardPostgres(t *testing.T) {
 	}
 	b.onInteraction(b.s, button(testMain, mod, "x58:ny:"+key+":"+testMod))
 	out = sent17(fd.take())
-	if !strings.Contains(out, "Entered match `#") || !strings.Contains(out, "<@111> 3–2 <@222>, A tier. Ratings recalculated.") {
+	if !strings.Contains(out, "Added the match: ") || !strings.Contains(out, "<@111> 3–2 <@222>, A tier. Ratings recalculated.") {
 		t.Fatal(out)
 	}
 	a := lastAction(t, s)
@@ -308,7 +313,7 @@ func TestBatch58DashboardOnlyPostgres(t *testing.T) {
 	b.tickDisputes(time.Now())
 	calls = g.take()
 	mq, oq := sent17(callsTo(calls, "POST", "/channels/mq/messages")), sent17(callsTo(calls, "POST", "/channels/oq/messages"))
-	if !strings.Contains(mq, "waited over 48 hours for a mod. Decide it on the Mod dashboard post in #mod.") ||
+	if !strings.Contains(mq, "waited over 48 hours for a mod. Select **Decide score** on the **Mod dashboard**.") ||
 		!strings.Contains(oq, "waited over 48 hours for a mod.") || strings.Contains(oq, "Mod dashboard") {
 		t.Fatal(mq, oq)
 	}
@@ -363,7 +368,7 @@ func TestBatch58DashboardDecidePostgres(t *testing.T) {
 	ephemeral := button(testMain, mod, another)
 	ephemeral.Message = &discordgo.Message{Flags: discordgo.MessageFlagsEphemeral}
 	b.onInteraction(b.s, ephemeral)
-	if out := sent17(fd.take()); !strings.Contains(out, `"type":7`) || !strings.Contains(out, "Now: the players disagree.") {
+	if out := sent17(fd.take()); !strings.Contains(out, `"type":7`) || !strings.Contains(out, "Now: the players' scores differ.") {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, button(testMain, mod, "x58:w:5806:d:none:"+testMod))

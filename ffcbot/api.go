@@ -159,6 +159,8 @@ type ServerBattle struct {
 	// Batch 42: the two profiles share a console / a home connection (booleans only; rules42.go).
 	SameConsole bool `json:"same_console"`
 	SameNetwork bool `json:"same_network"`
+	// NoRecord (batch 198): the server has no recording, so no result will come.
+	NoRecord bool `json:"no_record"`
 }
 
 func (a *ServerAPI) Battles(ctx context.Context, after int64, limit int) ([]ServerBattle, error) {
@@ -274,6 +276,7 @@ type RestoreCandidate struct {
 type RestoreReview struct {
 	Ref        string             `json:"ref"` // "R-12"
 	ID         int64              `json:"id"`
+	Reason     string             `json:"reason"` // why the server didn't give the code back by itself (RestoreReasonLine)
 	InGameName string             `json:"ingame_name"`
 	FriendCode string             `json:"friend_code"` // as typed
 	CreatedAt  time.Time          `json:"created_at"`
@@ -315,7 +318,7 @@ func (a *ServerAPI) UndoRestoreReview(ctx context.Context, ref int64, modID stri
 }
 
 // CrossRegionOn reports whether the server has cross-region relay play on (public /api/ffc/online, field
-// cross_region). /crosscode refuses while it is off, so friends are never handed codes that would make them
+// cross_region). /code leaves out the other version's code while it is off, so friends are never handed codes that would make them
 // battle direct and crash.
 func (a *ServerAPI) CrossRegionOn(ctx context.Context) (bool, error) {
 	var out struct {

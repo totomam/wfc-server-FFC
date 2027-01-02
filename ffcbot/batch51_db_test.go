@@ -101,10 +101,10 @@ func TestBatch51VoidPairRendersAfterPostgres(t *testing.T) {
 		}
 	}
 	done := make(chan string, 1)
-	go func() { done <- b.applyVoidPair(testMod, testMain, true, "111", "222") }()
+	go func() { text, _ := b.applyVoidPair(testMod, testMain, true, "111", "222"); done <- text }()
 	select {
 	case got := <-done:
-		if got != "Cancelled 2 matches; ratings recalculated." {
+		if got != "Took out 2 matches; ratings recalculated." {
 			t.Fatal(got)
 		}
 	case <-time.After(5 * time.Second):
@@ -112,7 +112,7 @@ func TestBatch51VoidPairRendersAfterPostgres(t *testing.T) {
 		t.Fatal("void-pair waited for the post edits")
 	}
 	for _, id := range []int64{5110, 5111} {
-		if m, err := s.Match(ctx, id); err != nil || m.Report.State != StateVoid {
+		if m, err := s.Match(ctx, id); err != nil || !m.Report.takenOut() {
 			t.Fatalf("%d: %+v %v", id, m, err)
 		}
 	}
@@ -223,6 +223,10 @@ func TestBatch51IntegrityMarkerFirstPostgres(t *testing.T) {
 		t.Fatalf("posted %d time(s) with the date unsaved", len(c))
 	}
 	drop()
+	at := b.now().Add(-24 * time.Hour)
+	if _, err := s.InsertMatch(ctx, &Match{ID: 5190, A: "901", B: "902", MType: 3, StartedAt: at, EndedAt: at.Add(20 * time.Minute), DurationS: 1200, SameOrigin: true}); err != nil {
+		t.Fatal(err)
+	}
 	b.integrityWeekly()
 	b.integrityWeekly()
 	if c := callsTo(rd.take(), "POST", "/channels/"+testModLog+"/messages"); len(c) == 0 {
@@ -253,7 +257,7 @@ func TestBatch51FixScoreOldExpiredPostgres(t *testing.T) {
 		if err := s.SaveReport(ctx, m); err != nil {
 			t.Fatal(err)
 		}
-		got := b.applySetScore(testMod, testMain, true, c.id, sc(2, 1, 0))
+		got, _ := b.applySetScore(testMod, testMain, true, c.id, sc(2, 1, 0))
 		cur, _ := s.Match(ctx, c.id)
 		if c.ok != (cur.Report.State == StateFinal) || (!c.ok && got != SetScoreRefusedText) {
 			t.Fatalf("%d: %q %s", c.id, got, cur.Report.State)

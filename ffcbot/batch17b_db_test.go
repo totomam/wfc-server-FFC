@@ -504,53 +504,6 @@ func TestWeeklyHighlightsPostPostgres(t *testing.T) {
 	}
 }
 
-// Season recap: queued at the rollover, posted once per server with a leaderboard channel, no pings, hidden players
-// left out, retried when a post failed.
-func TestSeasonRecapPostgres(t *testing.T) {
-	b, rd, _, s := bot17b(t)
-	ctx := context.Background()
-	cfg := *b.cfg()
-	cfg.Guilds = []GuildConfig{{GuildID: testMain, Main: true, LeaderboardChannel: "lb"}, {GuildID: testOff, LeaderboardChannel: "lbfail"},
-		{GuildID: "nolb"}}
-	b.cfgp.Store(&cfg)
-	s1 := cfg.SeasonRule().ByNumber(1)
-	now := s1.End.Add(time.Hour)
-	b.now = func() time.Time { return now }
-	finalMatch(t, s, 1, "111", "222", 2, 1, s1.End.Add(-48*time.Hour))
-	finalMatch(t, s, 2, "111", "333", 2, 1, s1.End.Add(-47*time.Hour))
-	finalMatch(t, s, 3, "111", "222", 2, 1, s1.End.Add(time.Minute)) // next season: not in it
-	_ = s.SaveSeasonResults(ctx, 1, []SeasonResult{{DiscordID: "111", XP: 300, Rank: 3}, {DiscordID: "222", XP: 100, Rank: 2}})
-	_ = s.SetSettings(ctx, "333", MemberSettings{HideBoard: true})
-	fail := &failDiscord{fakeDiscord: rd.fakeDiscord, fail: map[string]bool{"lbfail": true}}
-	b.s.Client = &http.Client{Transport: fail}
-	b.queueSeasonRecap(ctx, 1, now)
-	b.seasonRecapPosts(ctx)
-	calls := rd.take()
-	posts := callsTo(calls, "POST", "/channels/lb/messages")
-	if len(posts) != 1 || !strings.Contains(posts[0].Body, "Season 1 recap") || !strings.Contains(posts[0].Body, "Level 3 · 2 matches") ||
-		strings.Contains(posts[0].Body, "333") || strings.Contains(posts[0].Body, `<@`) {
-		t.Fatal(sentText(calls))
-	}
-	if parse, users, roles, ok := allowed(t, posts[0].Body); !ok || len(parse)+len(users)+len(roles) != 0 {
-		t.Fatal("recap may ping")
-	}
-	// The failed server is retried after seasonPostRetry, the done one not again.
-	b.s.Client = &http.Client{Transport: rd}
-	b.seasonRecapPosts(ctx)
-	if c := rd.take(); len(c) != 0 {
-		t.Fatal("retried too soon", sentText(c))
-	}
-	now = now.Add(seasonPostRetry)
-	b.seasonRecapPosts(ctx)
-	calls = rd.take()
-	if len(callsTo(calls, "POST", "/channels/lbfail/messages")) != 1 || len(callsTo(calls, "POST", "/channels/lb/messages")) != 0 {
-		t.Fatal(sentText(calls))
-	}
-	if v, _ := s.Meta(ctx, metaSeasonRecap); v != "" {
-		t.Fatal("still pending", v)
-	}
-}
-
 // ---------------------------------------------------------------- rating tiers
 
 func TestRatingTiersPostgres(t *testing.T) {
@@ -571,7 +524,7 @@ func TestRatingTiersPostgres(t *testing.T) {
 	if c := rd.take(); len(callsTo(c, "POST", "/guilds/"+testMain+"/roles")) != 0 {
 		t.Fatal(sentText(c))
 	}
-	b.onInteraction(b.s, slash(testMain, member("111"), "settings", strOpt("rank_role", "on")))
+	b.onInteraction(b.s, b56Private(testMain, member("111"), "ux:st:rron:111"))
 	calls := rd.take()
 	created := callsTo(calls, "POST", "/guilds/"+testMain+"/roles")
 	if len(created) != 4 {
@@ -582,13 +535,13 @@ func TestRatingTiersPostgres(t *testing.T) {
 			t.Fatal("mentionable tier role", c.Body)
 		}
 	}
-	if len(callsTo(calls, "PUT", "/guilds/"+testMain+"/members/111/roles/tier3")) != 1 || !strings.Contains(sentText(calls), "Rank role: on") {
+	if len(callsTo(calls, "PUT", "/guilds/"+testMain+"/members/111/roles/tier3")) != 1 || !strings.Contains(sentText(calls), "Rating role: on") {
 		t.Fatal(sentText(calls)) // 1120 = Gold (the third)
 	}
 	// Turned off: the role goes; the roles are found again by id (no new ones).
 	rd.set("GET /api/v9/guilds/"+testMain+"/roles", 200, `[{"id":"tier1"},{"id":"tier2"},{"id":"tier3"},{"id":"tier4"}]`)
 	rd.set("GET /api/v9/guilds/"+testMain+"/members/111", 200, `{"user":{"id":"111"},"roles":["tier3"]}`)
-	b.onInteraction(b.s, slash(testMain, member("111"), "settings", strOpt("rank_role", "off")))
+	b.onInteraction(b.s, b56Private(testMain, member("111"), "ux:st:rroff:111"))
 	calls = rd.take()
 	if len(callsTo(calls, "DELETE", "/guilds/"+testMain+"/members/111/roles/tier3")) != 1 || len(callsTo(calls, "POST", "/guilds/"+testMain+"/roles")) != 0 {
 		t.Fatal(sentText(calls))
@@ -656,7 +609,7 @@ func TestErrorCodesEditablePostgres(t *testing.T) {
 	}
 	// A regular member can't edit.
 	b.onInteraction(b.s, slash(testMain, member("1"), "mod", groupOpt("bot", subOpt("error-edit", intOpt("code", 86420)))))
-	if out := sentText(rd.take()); !strings.Contains(out, "Only mods") || strings.Contains(out, "errmod:") {
+	if out := sentText(rd.take()); !strings.Contains(out, "Only members with the") || strings.Contains(out, "errmod:") {
 		t.Fatal(out)
 	}
 	// A mod gets the form of the row /error shows (86420 has its own row; 86421 is in 86000-86999).

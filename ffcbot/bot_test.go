@@ -219,7 +219,7 @@ func TestReportDisputeAndMod(t *testing.T) {
 	if r3.State != StateDisputed || !r3.DisputedAt.Equal(t0.Add(ReportWindow)) {
 		t.Fatalf("%+v", r3)
 	}
-	if !r3.ModResolve(StateVoid, "7", t0) || r3.State != StateVoid {
+	if !r3.ModResolve(StateVoid, "7", t0) || r3.State != StateFinal || r3.Outcome != ClaimDNF || !r3.takenOut() {
 		t.Fatalf("%+v", r3)
 	}
 }
@@ -236,27 +236,26 @@ func TestReportExpiry(t *testing.T) {
 	if r.Answer(ClaimA, sc(1, 0, 0), t0.Add(ReportWindow+time.Minute)) {
 		t.Fatal("answer after expiry")
 	}
-	if r.Void("1", t0) {
-		t.Fatal("expired match voided")
-	}
 	sk := &Report{EndedAt: t0, State: StateSkipped}
-	if sk.Open() || sk.Answer(ClaimA, sc(1, 0, 0), t0) || sk.Tick(t0.Add(ReportWindowLong)) || sk.Void("1", t0) {
+	if sk.Open() || sk.Answer(ClaimA, sc(1, 0, 0), t0) || sk.Tick(t0.Add(ReportWindowLong)) || sk.SetScore(ClaimDNF, "1", t0) {
 		t.Fatalf("skipped session changed: %+v", sk)
 	}
 }
 
-func TestReportVoidWindow(t *testing.T) {
+// It doesn't count: at any age, keeps the match's date, and a score can follow.
+func TestReportTakenOut(t *testing.T) {
 	r := newReport()
 	r.Answer(ClaimA, sc(1, 0, 0), t0)
 	r.Answer(ClaimB, sc(1, 0, 0), t0)
-	if r.Void("1", r.FinalAt.Add(VoidWindow+time.Second)) {
-		t.Fatal("voided after the window")
-	}
-	if !r.Void("1", r.FinalAt.Add(VoidWindow)) || r.State != StateVoid || r.VoidedBy != "1" {
+	at := r.FinalAt
+	if !r.SetScore(ClaimDNF, "1", at.Add(100*24*time.Hour)) || r.State != StateFinal || !r.takenOut() || !r.FinalAt.Equal(at) || r.FinalBy != "mod:1" {
 		t.Fatalf("%+v", r)
 	}
-	if r.Void("1", t0) {
-		t.Fatal("voided twice")
+	if !r.SetScore(sc(0, 1, 0), "1", at.Add(101*24*time.Hour)) || r.takenOut() {
+		t.Fatalf("%+v", r)
+	}
+	if (Report{State: StateFinal, Outcome: ClaimDNF, FinalBy: "players"}).takenOut() {
+		t.Fatal("it broke off")
 	}
 }
 
@@ -440,24 +439,24 @@ func TestBoardRules(t *testing.T) {
 // ---------------------------------------------------------------- levels
 
 func TestRanksAndPlayXP(t *testing.T) {
-	if RankXP != DefaultRankXP || DefaultRankXP != [MaxRank]int{0, 100, 225, 450, 900, 1800, 3600, 6300, 11700, 21500} {
+	if RankXP != DefaultRankXP || DefaultRankXP != [MaxRank]int{0, 300, 1000, 3000, 8000, 21500} {
 		t.Fatal(RankXP)
 	}
 	for _, c := range []struct{ xp, rank, next int }{
-		{0, 1, 100}, {99, 1, 1}, {100, 2, 125}, {225, 3, 225}, {450, 4, 450}, {900, 5, 900}, {1800, 6, 1800},
-		{3600, 7, 2700}, {6300, 8, 5400}, {11700, 9, 9800}, {21499, 9, 1}, {21500, 10, 0}, {1 << 30, 10, 0},
+		{0, 1, 300}, {299, 1, 1}, {300, 2, 700}, {999, 2, 1}, {1000, 3, 2000}, {2999, 3, 1}, {3000, 4, 5000}, {7999, 4, 1},
+		{8000, 5, 13500}, {21499, 5, 1}, {21500, 6, 0}, {1 << 30, 6, 0},
 	} {
 		if RankFor(c.xp) != c.rank || XPToNext(c.xp) != c.next {
 			t.Errorf("xp %d: rank %d next %d, want %d %d", c.xp, RankFor(c.xp), XPToNext(c.xp), c.rank, c.next)
 		}
 	}
 	// Batch 16: match XP 50 for a win, draw or loss alike (was 100/30/10), thresholds kept (retuned after Season 1).
-	// The old basis day, 2 active hours (72 XP) + 3 rated sessions, is now 222 XP: Level 9 after a ~91-day season.
+	// The old basis day, 2 active hours (72 XP) + 3 rated sessions, is now 222 XP: Level 5, just short of the top, after a ~91-day season.
 	if XPWin != 50 || XPDraw != 50 || XPLoss != 50 || SessionXP(3, 0) != SessionXP(0, 3) {
 		t.Fatal(XPWin, XPDraw, XPLoss)
 	}
 	daily := 2*3600/SecondsPerXP + 3*XPMatch
-	if daily != 222 || RankFor(daily*91) != 9 {
+	if daily != 222 || RankFor(daily*91) != 5 {
 		t.Fatal(daily, RankFor(daily*91))
 	}
 	if SessionXP(3, 2) != XPWin || SessionXP(2, 3) != XPLoss || SessionXP(2, 2) != XPDraw || SessionXP(0, 0) != XPDraw {
@@ -474,8 +473,8 @@ func TestRanksAndPlayXP(t *testing.T) {
 	if PlayXP(days, "2027-04-01", "2027-07-01") != 12 || PlayXP(days, "", "2027-04-01") != 6 {
 		t.Fatal(PlayXP(days, "2027-04-01", "2027-07-01"), PlayXP(days, "", "2027-04-01"))
 	}
-	if RankRoleName(10) != "FFC Level 10" {
-		t.Fatal(RankRoleName(10))
+	if RankRoleName(6) != "FFC Level 6" {
+		t.Fatal(RankRoleName(6))
 	}
 }
 
@@ -603,11 +602,11 @@ func TestRender(t *testing.T) {
 		t.Fatal(s)
 	}
 	mt.Report = Report{State: StateWaiting, ClaimB: sc(0, 2, 0), FirstAt: t0}
-	if s := BattleText(mt); !strings.Contains(s, "<@222> reported <@111> 0–2 <@222>") || !strings.Contains(s, "<@111>: select ✓ **Agree**") {
+	if s := BattleText(mt); !strings.Contains(s, "<@222> says <@111> 0–2 <@222>") || !strings.Contains(s, "<@111>: select ✓ **Agree**") {
 		t.Fatal(s)
 	}
 	mt.Report = Report{State: StateSkipped}
-	if s := BattleText(mt); !strings.Contains(s, "under 2 minutes") || len(BattleButtons(mt, "Nate", "Tyra")) != 0 {
+	if s := BattleText(mt); !strings.Contains(s, "not posted") || len(BattleButtons(mt, "Nate", "Tyra")) != 0 {
 		t.Fatal(s)
 	}
 	mt.Report = Report{State: StateDisputed, ClaimA: sc(3, 1, 0), ClaimB: ClaimDNF}
@@ -626,7 +625,7 @@ func TestRender(t *testing.T) {
 	r := mb[0].(discordgo.ActionsRow)
 	// Batch 53 (wording audit M25): both names in the score, so B's claim never reads as a win.
 	if l := r.Components[0].(discordgo.Button).Label; len(mb) != 1 || len([]rune(l)) > 80 || !strings.HasSuffix(l, "'s score is right: nnnnnnnnnnnnnnn… 3–1 Bo") ||
-		r.Components[1].(discordgo.Button).Label != "Bo's score is right: nnnnnnnnnnnnnnn… 2–3 Bo, 1 draw" || r.Components[2].(discordgo.Button).Label != "Cancel the match" {
+		r.Components[1].(discordgo.Button).Label != "Bo's score is right: nnnnnnnnnnnnnnn… 2–3 Bo, 1 draw" || r.Components[2].(discordgo.Button).Label != "It doesn't count" {
 		t.Fatal(mb)
 	}
 }

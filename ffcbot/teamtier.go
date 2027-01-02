@@ -32,7 +32,7 @@ func (m *Match) TeamTier() (tier string, known bool) {
 // fitClaim is claim with the teams' tier when it is known, and with the exact score when it only says who won (or a draw) and
 // the server's clear score says the same.
 func (m *Match) fitClaim(claim string) string {
-	if exact, guess, ok := ServerClaim(m, ClaimTier(claim)); ok && !guess && saidWinner(m, claim, exact) {
+	if exact, ok := ServerClaim(m, ClaimTier(claim)); ok && saidWinner(m, claim, exact) {
 		return exact
 	}
 	if t, known := m.TeamTier(); known {
@@ -44,6 +44,9 @@ func (m *Match) fitClaim(claim string) string {
 // fitReport brings the answers and the result m has in line with fitClaim. Answers that only had different tiers agree then.
 func (m *Match) fitReport(now time.Time) {
 	r := &m.Report
+	if r.Contested() { // what a player says in a contest is an exact score
+		return
+	}
 	r.ClaimA, r.ClaimB = m.fitClaim(r.ClaimA), m.fitClaim(r.ClaimB)
 	switch {
 	case r.State == StateFinal:
@@ -55,7 +58,7 @@ func (m *Match) fitReport(now time.Time) {
 	}
 }
 
-// formatTierOf: the format tier of a tier-list label: D* counts as D. ok=false for anything else (Nigo, a label of the
+// formatTierOf: the format tier of a tier-list label: D* counts as D. ok=false for anything else (a label of the
 // mods' own): a team with one has no format tier.
 func formatTierOf(label string) (string, bool) {
 	if strings.TrimSpace(label) == "D*" {

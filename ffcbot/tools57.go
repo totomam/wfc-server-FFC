@@ -15,82 +15,48 @@ import (
 
 // Batch 57 (owner-approved "Do now" items of the 2026-12-17 audit): the mods' tools.
 //
-//   - M0: one "Mod tools" menu on the Mod dashboard post ("What do you want to do?"): Fix a score, Cancel a match, Look
-//     up a player, Looking for a battle board, Pairs, Tournament, Tier list, Help texts, Bot posts and channels, Bot
-//     activity, Mod log. Each opens privately, step by step (a match list, a member pick, a form); the slash commands
-//     stay for mods who like them.
-//   - M10 + M11 + U17: "Look up a player": hold (phone) or right-click a member → Apps → "FFC mod actions", /mod
+//   - M0: the "Mod tools" menu on the Mod dashboard post (since batch 198 with the guide, features_guide.go). Each
+//     entry opens privately, step by step (a match list, a member pick, a form); the slash commands stay for mods who
+//     like them.
+//   - M10 + M11 + U17: "Look up a player": hold (phone) or right-click a member → Apps → "Look up a player", /mod
 //     player lookup (a member, or an in-game name or friend code), or Mod tools. A private card in 5 lines: games and
 //     friend codes, game ban yes/no, home server, rating and record, open matches and disagreements, the last 2
-//     matches, marks (one player with / allowed pair with / on the board). Never IP addresses or locations (the bot
+//     matches, marks (one person with / allowed pair with / on the board). Never IP addresses or locations (the bot
 //     has none). Buttons: Move games to another account, Pairs, Take off the board, and an "Unlink a game…" menu.
 //     On a mod's own card the buttons are left out: another mod acts on their account.
 //   - U18: [Move games to another account] → pick the new account → the /mod bot transfer preview and its Move it.
 //   - M60: the allowed and same-person pairs, 5 a page, each with a Remove button (logged, with Undo).
 //   - M38: who is on the Looking for a battle board, each with a Remove button (logged, with Undo).
-//   - M68: "Post this help for a player" under some How to mod answers: pick the player, then the channel; the bot
+//   - M68: "Post this help for a player" under some Mod tools pages: pick the player, then the channel; the bot
 //     posts the player help there and mentions that player once (nobody else).
 //
 // Every component carries the mod who opened it (re-checked: "That button isn't yours.") and is for mods only
 // (CanModerate, on every press). Light on the host: one card reads one player's rows (and one game-server call).
 //
-//	x57:mt                       the Mod tools menu (dashboard)
+//	x57:mt                       the Mod tools menu (dashboard and private answers)
+//	x57:go:<tool>                a tool's button on a Mod tools page
 //	x57:lu:<mod>                 Look up: member pick
 //	x57:lf:<mod>                 … Find by name or friend code (form x57:lm:<mod>)
 //	x57:lk:<player>:<mod>        … one of several found
-//	x57:mv:<player>:<mod>        Move games to another account (then x57:ms:<player>:<mod>, a member pick)
+//	x57:mv:<player>:<mod>        Move games to another account (then x57:ms:<player>:<mod>, a member pick, or x57:mi / x57:mn, a typed ID)
 //	x57:gu:<player>:<mod>        Unlink a game… (menu; then the batch 55 prompt)
 //	x57:pl:<page>:<player|->:<mod> the pairs list
 //	x57:pr:<a|s>:<a>:<b>:<mod>   … Remove
-//	x57:bl:<mod>                 the board list
 //	x57:br:<player>:<mod>        … Remove
-//	x57:mf:<mod>, x57:mfm:<match>:<mod>  Fix a score: match pick, score form
-//	x57:mc:<mod>                 Cancel a match: match pick
-//	x57:ml:<mod>                 Mod log
-//	x57:hp:<topic>               Post this help for a player (How to mod); x57:hu:<topic>:<mod>, x57:hc:<topic>:<player>:<mod>
+//	x57:mf:<mod>                 Fix a score: match pick (then fix58.go)
+//	x57:mc:<mod>                 A match shouldn't count: match pick
+//	x57:mp:<fix|cancel>:<mod>    … only this member's matches (modtools198.go has the rest of batch 198's)
+//	x57:hp:<topic>               Post this help for a player (Mod tools); x57:hu:<topic>:<mod>, x57:hc:<topic>:<player>:<mod>
 
-// ModToolsMenuID: the Mod tools menu on the dashboard.
+// ModToolsMenuID: the mods' menu (features_guide.go).
 const ModToolsMenuID = b57Prefix + "mt"
 
 // LookupMenuName: the member Apps menu item for mods (U17).
-const LookupMenuName = "FFC mod actions"
+const LookupMenuName = "Look up a player"
 
-var modToolsOptions = []struct{ Value, Label, Desc string }{
-	{"fix", "Fix a score", "A score or tier is wrong"},
-	{"cancel", "Cancel a match", "A match shouldn't count"},
-	{"lookup", "Look up a player", "Games, rating, matches, marks"},
-	{"board", "Looking for a battle board", "Take someone off it"},
-	{"pairs", "Pairs", "Allowed and same-person pairs"},
-	{"log", "Mod log", "Recent mod actions, with Undo"},
-	{"tournament", "Tournament", "Create, edit, players, decide or nudge a set"},
-	{"tiers", "Tier list", "A vivosaur's tier, the picture"},
-	{"help", "Help texts", "Error code answers"},
-	{"posts", "Bot posts and channels", "Panel, boards, channels"},
-	{"activity", "Bot activity", "What the bot did this week"},
-}
-
-// ModToolsMenu: the dashboard's last row (M0).
-func ModToolsMenu() discordgo.MessageComponent {
-	var opts []discordgo.SelectMenuOption
-	for _, o := range modToolsOptions {
-		opts = append(opts, discordgo.SelectMenuOption{Label: o.Label, Value: o.Value, Description: o.Desc})
-	}
-	return discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.SelectMenu{
-		MenuType: discordgo.StringSelectMenu, CustomID: ModToolsMenuID, Placeholder: "What do you want to do?", Options: opts,
-	}}}
-}
-
-// DashboardComponents: the dashboard's buttons and the Mod tools menu below them.
+// DashboardComponents: the dashboard's buttons and the Mod tools menu (features_guide.go) below them.
 func DashboardComponents(d DashData) []discordgo.MessageComponent {
-	return append(DashboardButtons(d), ModToolsMenu())
-}
-
-// modToolsText: the pointer answers (tools that are slash commands for now).
-var modToolsText = map[string]string{
-	"tiers": "**Tier list**\nOne vivosaur: `/mod tier-set` or `/mod tier-remove` (Undo under its mod log line).\nNew picture: `/mod tier-image`.",
-	"help":  "**Help texts**\nThe error code answers: `/mod bot error-list`. Change one: `/mod bot error-edit`.",
-	"posts": "**Bot posts and channels**\nThis server's channels, panel and boards: `/mod setup channels`.\n" +
-		"New server: `/mod setup create_channels`. Too many bot channels: `/mod setup consolidate`.",
+	return append(DashboardButtons(d), ModMenu(""))
 }
 
 func pickedValue(i *discordgo.InteractionCreate) string {
@@ -108,7 +74,9 @@ func (b *Bot) onModTools(i *discordgo.InteractionCreate, g *GuildConfig, parts [
 	mod := i.Member.User.ID
 	switch parts[0] {
 	case "mt":
-		b.modToolsPick(i, g, pickedValue(i))
+		b.openModMenu(i, g, pickedValue(i))
+	case "go":
+		b.openModTool(i, g, parts[1])
 	case "lu":
 		player := pickedValue(i)
 		if player == "" {
@@ -126,6 +94,10 @@ func (b *Bot) onModTools(i *discordgo.InteractionCreate, g *GuildConfig, parts [
 		b.lookupSearch(i, g)
 	case "mv":
 		b.moveAskNew(i, parts[1])
+	case "mi":
+		b.moveForm(i, parts[1])
+	case "mn":
+		b.moveTyped(i, parts[1])
 	case "ms":
 		b.movePicked(i, parts[1], pickedValue(i))
 	case "gu":
@@ -133,20 +105,18 @@ func (b *Bot) onModTools(i *discordgo.InteractionCreate, g *GuildConfig, parts [
 	case "pl":
 		page, _ := strconv.Atoi(parts[1])
 		b.deferPrivate(i)
-		b.showPairs(i, g, page, strings.TrimPrefix(parts[2], "-"), "")
+		b.showPairs(i, g, page, strings.TrimPrefix(parts[2], "-"), "", 0)
 	case "pr":
 		b.deferPrivate(i)
 		b.removePair57(i, g, parts[1], parts[2], parts[3])
-	case "bl":
-		b.deferPrivate(i)
-		b.showBoard(i, g, "")
 	case "br":
 		b.deferPrivate(i)
 		b.removeFromBoard(i, g, parts[1])
 	case "mf":
 		b.fixPicked(i, pickedValue(i))
-	case "mfm":
-		b.fixSubmitted(i, g, parts[1])
+	case "mp":
+		b.deferPrivate(i)
+		b.showMatchPick(i, g, parts[1] == "cancel", pickedValue(i))
 	case "mc":
 		id, err := strconv.ParseInt(pickedValue(i), 10, 64)
 		if err != nil || id == 0 {
@@ -154,10 +124,7 @@ func (b *Bot) onModTools(i *discordgo.InteractionCreate, g *GuildConfig, parts [
 			return
 		}
 		b.ackUpdate(i)
-		b.previewCorrection(i, g, CorrVoid, id, "")
-	case "ml":
-		b.deferPrivate(i)
-		b.showModLog(i)
+		b.previewCorrection(i, g, CorrSetScore, id, ClaimDNF)
 	case "hp":
 		b.helpPostWho(i, parts[1])
 	case "hu":
@@ -165,59 +132,24 @@ func (b *Bot) onModTools(i *discordgo.InteractionCreate, g *GuildConfig, parts [
 	case "hc":
 		b.helpPostDo(i, g, parts[1], parts[2], pickedValue(i))
 	default:
-		b.replyEphemeral(i, StaleButtonText)
+		b.onModTools198(i, g, parts)
 	}
 }
 
-// modToolsPick: an entry picked in the Mod tools menu (a new private message; the dashboard stays as it is).
-func (b *Bot) modToolsPick(i *discordgo.InteractionCreate, g *GuildConfig, v string) {
-	mod := i.Member.User.ID
-	switch v {
-	case "fix", "cancel":
-		b.deferPrivate(i)
-		b.showMatchPick(i, g, v == "cancel")
-	case "lookup":
-		b.respondComps(i, LookupStartText, LookupStartComps(mod))
-	case "board":
-		b.deferPrivate(i)
-		b.showBoard(i, g, "")
-	case "pairs":
-		b.deferPrivate(i)
-		b.showPairs(i, g, 0, "", "")
-	case "log":
-		b.deferPrivate(i)
-		b.showModLog(i)
-	case "activity":
-		b.cmdStats(i, g)
-	case "tournament": // batch 59: the tournament card, step by step (tourn59.go)
-		if !CanRunTournament(g, i.Member) {
-			b.replyEphemeral(i, "Only this server's mods can do that.")
-			return
-		}
-		b.showTCard(i, g, "")
-	default:
-		if t, ok := modToolsText[v]; ok {
-			b.respondComps(i, t, nil)
-			return
-		}
-		b.replyEphemeral(i, StaleButtonText)
-	}
-}
-
-// respondComps answers privately (in place on a private message) with text and components.
+// respondComps answers privately (in place on a private message) with text and components; an embed there (the help card's) goes.
 func (b *Bot) respondComps(i *discordgo.InteractionCreate, text string, comps []discordgo.MessageComponent) {
 	if comps == nil {
 		comps = []discordgo.MessageComponent{}
 	}
-	if err := b.respondPrivate(i, &discordgo.InteractionResponseData{Content: text, Components: comps}); err != nil {
+	if err := b.respondPrivate(i, &discordgo.InteractionResponseData{Content: text, Components: comps, Embeds: []*discordgo.MessageEmbed{}}); err != nil {
 		log.Printf("mod tools answer: %v", err)
 	}
 }
 
-// ---------------------------------------------------------------- Fix a score / Cancel a match (M0)
+// ---------------------------------------------------------------- Fix a score / A match shouldn't count (M0)
 
-// showMatchPick: the last 7 days' matches to pick from (deferred).
-func (b *Bot) showMatchPick(i *discordgo.InteractionCreate, g *GuildConfig, cancelling bool) {
+// showMatchPick: the last pickerMatchDays days' matches to pick from (deferred); player != "": only theirs.
+func (b *Bot) showMatchPick(i *discordgo.InteractionCreate, g *GuildConfig, cancelling bool, player string) {
 	mod := i.Member.User.ID
 	if b.store == nil {
 		b.editReplyComps(i, "Couldn't read the matches. Try again.", nil)
@@ -225,38 +157,58 @@ func (b *Bot) showMatchPick(i *discordgo.InteractionCreate, g *GuildConfig, canc
 	}
 	ctx, cancel := b.ctx()
 	defer cancel()
-	cs := b.matchChoices(ctx, g, "", cancelling)
-	head, id, cmd := "**Fix a score**\nWhich match?", b57Prefix+"mf:"+mod, "`/mod match fix-score`"
+	cs := b.pickable(ctx, mod, cancelling, b.playerMatchChoices(ctx, g, "", player, cancelling))
+	topic, head, id := "fix", "**Fix a score**\nWhich match?", b57Prefix+"mf:"+mod
 	if cancelling {
-		head, id, cmd = "**Cancel a match**\nWhich match? Results up to 7 days old.", b57Prefix+"mc:"+mod, "`/mod match cancel`"
+		topic, head, id = "cancel", "**A match shouldn't count**\nWhich match?", b57Prefix+"mc:"+mod
 	}
+	hint := modHint(topic)
+	only := discordgo.SelectMenu{MenuType: discordgo.UserSelectMenu, CustomID: fmt.Sprintf("%smp:%s:%s", b57Prefix, topic, mod), Placeholder: "Only this player's matches"}
+	if player != "" {
+		only.DefaultValues = []discordgo.SelectMenuDefaultValue{{ID: player, Type: discordgo.SelectMenuDefaultValueUser}}
+	}
+	who := discordgo.ActionsRow{Components: []discordgo.MessageComponent{only}}
 	if len(cs) == 0 {
-		b.editReplyComps(i, head+"\nNo match in the last 7 days can be picked. Older: "+cmd+".", nil)
+		of := ""
+		if player != "" {
+			of = " of " + mention(player)
+		}
+		none := fmt.Sprintf("**Fix a score**\nNo match%s of the last %d days can be fixed. Older: `/mod match fix-score` and type its number.", of, pickerMatchDays)
+		if cancelling {
+			none = fmt.Sprintf("**A match shouldn't count**\nNo match%s of the last %d days counts. Older: `/mod match cancel` and type its number.", of, pickerMatchDays)
+		}
+		b.editReplyComps(i, none+hint, withModMenu([]discordgo.MessageComponent{who}, ""))
 		return
 	}
 	var opts []discordgo.SelectMenuOption
 	for _, c := range cs {
 		opts = append(opts, discordgo.SelectMenuOption{Label: label(c.Name), Value: fmt.Sprint(c.Value)})
 	}
-	b.editReplyComps(i, head+" Newest first. Not listed? "+cmd+" and type a player's name.",
-		[]discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
-			discordgo.SelectMenu{MenuType: discordgo.StringSelectMenu, CustomID: id, Placeholder: "Pick the match", Options: opts}}}})
+	b.editReplyComps(i, head+" Newest first. Your own aren't here: another mod decides those."+hint,
+		withModMenu([]discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
+			discordgo.SelectMenu{MenuType: discordgo.StringSelectMenu, CustomID: id, Placeholder: "Pick the match", Options: opts}}}, who}, ""))
 }
 
-// fixForm: the score form for match m (Fix a score).
-func fixForm(m *Match, nameA, nameB, mod string) *discordgo.InteractionResponseData {
-	field := func(id, text string) discordgo.MessageComponent {
-		return discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.TextInput{CustomID: id, Label: truncRunes(text, 45),
-			Style: discordgo.TextInputShort, Required: id != "d", MaxLength: 2, Placeholder: "0"}}}
+// pickable: cs without the matches the card would refuse mod.
+func (b *Bot) pickable(ctx context.Context, mod string, cancelling bool, cs []*discordgo.ApplicationCommandOptionChoice) []*discordgo.ApplicationCommandOptionChoice {
+	ms, err := b.store.RecentMatches(ctx, b.now().Add(-pickerMatchDays*24*time.Hour), 200)
+	if err != nil {
+		return cs
 	}
-	return &discordgo.InteractionResponseData{CustomID: fmt.Sprintf("%smfm:%d:%s", b57Prefix, m.ID, mod),
-		Title: truncRunes(fmt.Sprintf("Match #%d: the right score", m.ID), 45),
-		Components: []discordgo.MessageComponent{field("a", "Battles "+nameA+" won"), field("b", "Battles "+nameB+" won"),
-			field("d", "Draws (empty = 0)")}}
+	no := map[string]bool{}
+	for _, m := range ms {
+		no[fmt.Sprint(m.ID)] = PlayedIn(mod, m.A, m.B) || !cancelling && b.fixCardRefusal(m, mod) != ""
+	}
+	var out []*discordgo.ApplicationCommandOptionChoice
+	for _, c := range cs {
+		if !no[fmt.Sprint(c.Value)] {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
-// fixPicked: a match picked for Fix a score: batch 58 (U12) the mods' who-won card (fix58.go; was the score form,
-// which is now its Add exact score).
+// fixPicked: a match picked for Fix a score: batch 58 (U12) the mods' who-won card (fix58.go).
 func (b *Bot) fixPicked(i *discordgo.InteractionCreate, v string) {
 	id, err := strconv.ParseInt(v, 10, 64)
 	if err != nil || id == 0 || b.store == nil {
@@ -299,27 +251,10 @@ func formValue(d discordgo.ModalSubmitInteractionData, id string) string {
 	return ""
 }
 
-// fixSubmitted: the score form sent: the usual fix-score preview (its Yes applies it).
-func (b *Bot) fixSubmitted(i *discordgo.InteractionCreate, g *GuildConfig, idText string) {
-	id, err := strconv.ParseInt(idText, 10, 64)
-	if err != nil || id == 0 || i.Type != discordgo.InteractionModalSubmit {
-		b.replyEphemeral(i, StaleButtonText)
-		return
-	}
-	d := i.ModalSubmitData()
-	sc, ok := ParseFixForm(formValue(d, "a"), formValue(d, "b"), formValue(d, "d"))
-	if !ok {
-		b.replyEphemeral(i, fmt.Sprintf("Type numbers from 0 to %d, at least one battle.", MaxPerField))
-		return
-	}
-	b.deferPrivate(i)
-	b.previewCorrectionTier(i, g, CorrSetScore, id, sc.Claim(), "")
-}
-
 // ---------------------------------------------------------------- Look up a player (M10, M11, U17)
 
 // LookupStartText: Look up a player, the first step.
-const LookupStartText = "**Look up a player**\nPick the member, or find them by in-game name or friend code. Only you see the answer."
+const LookupStartText = "**Look up a player**\nPick the member, or find them another way, also when they left the server. Only you see the answer."
 
 // LookupStartComps: the member pick and the Find button.
 func LookupStartComps(mod string) []discordgo.MessageComponent {
@@ -336,6 +271,7 @@ type LookupData struct {
 	ID, Name    string
 	Self        bool
 	Home        string // a server label, "" = none
+	Mode        string // "Ranked" or "Casual", "" while the modes are off
 	Hidden      bool   // hidden from leaderboards
 	Games       []Profile
 	GamesErr    bool // the game server didn't answer
@@ -359,6 +295,9 @@ func LookupText(d LookupData) string {
 	}
 	var lines []string
 	head := fmt.Sprintf("**%s** · %s", escapeName(d.Name), mention(d.ID))
+	if d.Mode != "" {
+		head += " · " + d.Mode
+	}
 	if d.Home != "" {
 		head += " · home server " + d.Home
 	}
@@ -379,7 +318,7 @@ func LookupText(d LookupData) string {
 	case d.GamesErr:
 		lines = append(lines, "Games: the game server didn't answer")
 	case len(games) == 0:
-		lines = append(lines, "Games: none linked · game ban: no")
+		lines = append(lines, "Games: none linked (so the bot can't see a game ban)")
 	default:
 		ban := "no"
 		if banned {
@@ -396,7 +335,7 @@ func LookupText(d LookupData) string {
 		open = append(open, plural(d.Open, "match waiting for a score", "matches waiting for a score"))
 	}
 	if d.Disag > 0 {
-		open = append(open, plural(d.Disag, "score disagreement", "score disagreements"))
+		open = append(open, plural(d.Disag, "score for a mod to decide", "scores for a mod to decide"))
 	}
 	if len(open) > 0 {
 		rating += " · open: " + strings.Join(open, ", ")
@@ -408,7 +347,11 @@ func LookupText(d LookupData) string {
 		if m.B == d.ID {
 			other = m.A
 		}
-		recent = append(recent, fmt.Sprintf("`#%d` vs %s · %s · %s", m.ID, name(other), matchStateText(m), ts(m.StartedAt, "R")))
+		what := matchStateText(m)
+		if m.Report.State == StateSkipped {
+			what = CasualLine(m, d.ID)
+		}
+		recent = append(recent, fmt.Sprintf("`#%d` vs %s · %s · %s", m.ID, name(other), what, ts(m.StartedAt, "R")))
 	}
 	if len(recent) == 0 {
 		lines = append(lines, "Last matches: none")
@@ -417,7 +360,7 @@ func LookupText(d LookupData) string {
 	}
 	var marks []string
 	for _, id := range d.OneWith {
-		marks = append(marks, "one player with "+name(id))
+		marks = append(marks, "one person with "+name(id))
 	}
 	for _, id := range d.AllowedWith {
 		marks = append(marks, "allowed pair with "+name(id))
@@ -480,9 +423,10 @@ func (s *Store) RatingOf(ctx context.Context, id string) (*PlayerRating, error) 
 	return &p, nil
 }
 
-// LookupMatches: a player's newest n matches (skipped ones left out) and how many are open and disputed.
+// LookupMatches: a player's newest n matches (casual ones too, not the other skipped ones) and how many are open and disputed.
 func (s *Store) LookupMatches(ctx context.Context, id string, n int) ([]*Match, int, int, error) {
-	ms, err := s.queryMatches(ctx, `WHERE (a_discord = $1 OR b_discord = $1) AND state <> 'skipped' ORDER BY started_at DESC, id DESC LIMIT $2`, id, n)
+	ms, err := s.queryMatches(ctx, `WHERE (a_discord = $1 OR b_discord = $1) AND (state <> 'skipped' OR skip_reason = $3)
+		ORDER BY started_at DESC, id DESC LIMIT $2`, id, n, SkipCasual)
 	if err != nil {
 		return nil, 0, 0, err
 	}
@@ -547,6 +491,12 @@ func (b *Bot) lookupData(ctx context.Context, g *GuildConfig, player, mod string
 	if st, err := b.store.Settings(ctx, player); err == nil {
 		d.Hidden = st.HideBoard
 	}
+	if b.cfg().RatingModes {
+		d.Mode = "Casual"
+		if b.isRanked(ctx, player) {
+			d.Mode = "Ranked"
+		}
+	}
 	d.Rating, _ = b.store.RatingOf(ctx, player)
 	d.Recent, d.Open, d.Disag, _ = b.store.LookupMatches(ctx, player, 2)
 	if marks, err := b.store.PairMarks(ctx); err == nil {
@@ -586,15 +536,15 @@ func (b *Bot) showLookup(i *discordgo.InteractionCreate, g *GuildConfig, player 
 	ctx, cancel := b.ctx()
 	defer cancel()
 	d := b.lookupData(ctx, g, player, i.Member.User.ID)
-	b.editReplyComps(i, LookupText(d), LookupButtons(d, i.Member.User.ID))
+	b.editReplyComps(i, LookupText(d), withModMenu(LookupButtons(d, i.Member.User.ID), ""))
 }
 
 // lookupForm: Find by name or friend code (a one-field form).
 func (b *Bot) lookupForm(i *discordgo.InteractionCreate, mod string) {
 	if err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{Type: discordgo.InteractionResponseModal,
-		Data: &discordgo.InteractionResponseData{CustomID: b57Prefix + "lm:" + mod, Title: "Find a player",
+		Data: &discordgo.InteractionResponseData{CustomID: b57Prefix + "lm:" + mod, Title: "Look up a player",
 			Components: []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.TextInput{
-				CustomID: "q", Label: "In-game name or friend code", Style: discordgo.TextInputShort, Required: true, MaxLength: 32}}}}}}); err != nil {
+				CustomID: "q", Label: "In-game name, friend code or Discord ID", Style: discordgo.TextInputShort, Required: true, MaxLength: 32}}}}}}); err != nil {
 		log.Printf("lookup form: %v", err)
 	}
 }
@@ -653,8 +603,13 @@ func (b *Bot) lookupSearch(i *discordgo.InteractionCreate, g *GuildConfig) {
 
 // showFound answers the deferred interaction with the players whose games match q: one card, or a pick (M11).
 func (b *Bot) showFound(i *discordgo.InteractionCreate, g *GuildConfig, q string, ps []Profile) {
-	found := FindPlayers(ps, q, 6)
+	const most = 6
 	mod := i.Member.User.ID
+	if id := strings.Trim(q, "<@!>"); digitsOnly(id) && len(id) >= 17 { // a Discord ID: also an account without a game
+		b.showLookup(i, g, id)
+		return
+	}
+	found := FindPlayers(ps, q, most)
 	switch len(found) {
 	case 0:
 		b.editReplyComps(i, "No linked game matches **"+escapeName(q)+"**. Check the spelling, or pick the member.", LookupStartComps(mod))
@@ -664,12 +619,15 @@ func (b *Bot) showFound(i *discordgo.InteractionCreate, g *GuildConfig, q string
 		var lines []string
 		var bs []discordgo.MessageComponent
 		for k, p := range found {
-			if k < 4 {
-				lines = append(lines, fmt.Sprintf("• %s: **%s** `%s`", mention(p.DiscordID), escapeName(p.Name), fmtFC(p.FriendCode)))
-			}
-			bs = append(bs, discordgo.Button{Label: label(p.Name), Style: discordgo.SecondaryButton, CustomID: fmt.Sprintf("%slk:%s:%s", b57Prefix, p.DiscordID, mod)})
+			lines = append(lines, fmt.Sprintf("%d. %s: **%s** `%s`", k+1, mention(p.DiscordID), escapeName(p.Name), fmtFC(p.FriendCode)))
+			bs = append(bs, discordgo.Button{Label: label(fmt.Sprintf("%d. %s", k+1, p.Name)), Style: discordgo.SecondaryButton, CustomID: fmt.Sprintf("%slk:%s:%s", b57Prefix, p.DiscordID, mod)})
 		}
-		b.editReplyComps(i, fmt.Sprintf("%d players match **%s**. Pick one:\n%s", len(found), escapeName(q), strings.Join(lines, "\n")), rows3(bs))
+		head, comps := fmt.Sprintf("%d players match **%s**. Pick one:", len(found), escapeName(q)), rows3(bs)
+		if len(found) == most { // there may be more
+			head = fmt.Sprintf("Many players match **%s**. Pick one, or type more of the name:", escapeName(q))
+			comps = append(comps, LookupStartComps(mod)[1])
+		}
+		b.editReplyComps(i, head+"\n"+strings.Join(lines, "\n"), withModMenu(comps, ""))
 	}
 }
 
@@ -719,7 +677,33 @@ func (b *Bot) moveAskNew(i *discordgo.InteractionCreate, player string) {
 	b.respondComps(i, fmt.Sprintf("**Move %s's games to which account?** Pick their new Discord account. It shows what moves before anything changes.",
 		mention(player)),
 		[]discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.SelectMenu{
-			MenuType: discordgo.UserSelectMenu, CustomID: fmt.Sprintf("%sms:%s:%s", b57Prefix, player, mod), Placeholder: "Their new account"}}}})
+			MenuType: discordgo.UserSelectMenu, CustomID: fmt.Sprintf("%sms:%s:%s", b57Prefix, player, mod), Placeholder: "Their new account"}}},
+			discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.Button{Label: "Not in this server: type the Discord ID", Style: discordgo.SecondaryButton,
+				CustomID: fmt.Sprintf("%smi:%s:%s", b57Prefix, player, mod)}}}})
+}
+
+// moveForm: the new account by its Discord ID (the member menu only has members of this server).
+func (b *Bot) moveForm(i *discordgo.InteractionCreate, player string) {
+	if err := b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{Type: discordgo.InteractionResponseModal,
+		Data: &discordgo.InteractionResponseData{CustomID: fmt.Sprintf("%smn:%s:%s", b57Prefix, player, i.Member.User.ID), Title: "Their new account",
+			Components: []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.TextInput{
+				CustomID: "q", Label: "Discord ID", Style: discordgo.TextInputShort, Required: true, MinLength: 17, MaxLength: 24}}}}}}); err != nil {
+		log.Printf("move form: %v", err)
+	}
+}
+
+// moveTyped: the form sent.
+func (b *Bot) moveTyped(i *discordgo.InteractionCreate, player string) {
+	if i.Type != discordgo.InteractionModalSubmit {
+		b.replyEphemeral(i, StaleButtonText)
+		return
+	}
+	id := strings.Trim(strings.TrimSpace(formValue(i.ModalSubmitData(), "q")), "<@!>")
+	if !digitsOnly(id) || len(id) < 17 {
+		b.replyEphemeral(i, "That isn't a Discord ID: it has 17 to 20 digits.")
+		return
+	}
+	b.movePicked(i, player, id)
 }
 
 // movePicked: the new account picked: the /mod bot transfer preview with its Move it button.
@@ -824,21 +808,21 @@ func PairsText(ps []PairMark, page int, names map[string]string, head string) (s
 	case head != "": // what just happened replaces the title (5 lines in all)
 		sb.WriteString(head)
 	case len(ps) == 0:
-		sb.WriteString("**Allowed and same-person pairs**")
+		sb.WriteString("**Pairs of accounts**")
 	default:
-		fmt.Fprintf(&sb, "**Allowed and same-person pairs** · %d", len(ps))
+		fmt.Fprintf(&sb, "**Pairs of accounts** · %d", len(ps))
 		if pages > 1 {
 			fmt.Fprintf(&sb, " (page %d of %d)", page+1, pages)
 		}
 	}
 	if len(ps) == 0 {
-		sb.WriteString("\nNone yet. Add one with `/mod rating allow-pair` or `/mod rating same-person`.")
+		sb.WriteString("\nNone yet.")
 		return sb.String(), 0
 	}
 	for k, p := range ps[page*pairsPerPage : min(len(ps), (page+1)*pairsPerPage)] {
 		what := "Allowed"
 		if p.Kind == "s" {
-			what = "One player"
+			what = "One person"
 		}
 		by := ""
 		if p.By != "" {
@@ -878,8 +862,9 @@ func PairsButtons(ps []PairMark, page int, player, mod string, names map[string]
 	return out
 }
 
-// showPairs answers the deferred interaction with a page of the list (player != "": only theirs).
-func (b *Bot) showPairs(i *discordgo.InteractionCreate, g *GuildConfig, page int, player, head string) {
+// showPairs answers the deferred interaction with a page of the list (player != "": only theirs), and the pick of two
+// accounts. undo: the removal just made, its Undo button takes the place of that pick.
+func (b *Bot) showPairs(i *discordgo.InteractionCreate, g *GuildConfig, page int, player, head string, undo int64) {
 	if b.store == nil {
 		b.editReplyComps(i, "Couldn't read the list. Try again.", nil)
 		return
@@ -902,7 +887,16 @@ func (b *Bot) showPairs(i *discordgo.InteractionCreate, g *GuildConfig, page int
 		names[p.A], names[p.B] = b.quickName(g.GuildID, p.A), b.quickName(g.GuildID, p.B)
 	}
 	text, page := PairsText(ps, page, names, head)
-	b.editReplyComps(i, text, PairsButtons(ps, page, player, i.Member.User.ID, names))
+	if head == "" && player == "" {
+		text += modHint("pairs")
+	}
+	comps := PairsButtons(ps, page, player, i.Member.User.ID, names)
+	if undo > 0 {
+		comps = append(UndoRow(undo), comps...)
+	} else {
+		comps = append(comps, twoAccountsRow("pk", i.Member.User.ID))
+	}
+	b.editReplyComps(i, text, withModMenu(comps, ""))
 }
 
 // removePair57: Remove on the list (logged, with Undo; never the mod's own pair).
@@ -913,7 +907,7 @@ func (b *Bot) removePair57(i *discordgo.InteractionCreate, g *GuildConfig, kind,
 		return
 	}
 	if PlayedIn(mod, pa, pb) {
-		b.showPairs(i, g, 0, "", "That's your own pair, so another mod has to do this.")
+		b.showPairs(i, g, 0, "", "That's your own pair, so another mod has to do this.", 0)
 		return
 	}
 	ctx, cancel := b.ctx()
@@ -927,23 +921,24 @@ func (b *Bot) removePair57(i *discordgo.InteractionCreate, g *GuildConfig, kind,
 	}
 	if err != nil {
 		log.Printf("remove pair: %v", err)
-		b.showPairs(i, g, 0, "", "Couldn't save that. Try again.")
+		b.showPairs(i, g, 0, "", "Couldn't save that. Try again.", 0)
 		return
 	}
 	if !changed {
-		b.showPairs(i, g, 0, "", "That pair was already off the list.")
+		b.showPairs(i, g, 0, "", "That pair was already off the list.", 0)
 		return
 	}
+	var undo int64
 	if kind == "s" {
-		b.modAct(ctx, true, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActNotSame, A: pa, B: pb, Before: onSnap(true), After: onSnap(false)},
-			fmt.Sprintf("%s took %s and %s off the one-player list (in %s).", mention(mod), mention(pa), mention(pb), b.serverLabel(g.GuildID)))
+		undo = b.modAct(ctx, true, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActNotSame, A: pa, B: pb, Before: onSnap(true), After: onSnap(false)},
+			fmt.Sprintf("%s took %s and %s off the one-person list (in %s).", mention(mod), mention(pa), mention(pb), b.serverLabel(g.GuildID)))
 		b.rerenderPairAll(ctx, pa, pb)
 	} else {
-		b.modAct(ctx, true, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActRemovePair, A: pa, B: pb, Before: onSnap(true), After: onSnap(false)},
-			fmt.Sprintf("%s removed %s and %s from the same console / connection allow-list (in %s).", mention(mod), mention(pa), mention(pb), b.serverLabel(g.GuildID)))
+		undo = b.modAct(ctx, true, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActRemovePair, A: pa, B: pb, Before: onSnap(true), After: onSnap(false)},
+			fmt.Sprintf("%s took %s and %s off the allowed pairs (in %s).", mention(mod), mention(pa), mention(pb), b.serverLabel(g.GuildID)))
 		b.rerenderPair(ctx, pa, pb)
 	}
-	b.showPairs(i, g, 0, "", fmt.Sprintf("Removed %s + %s. "+UndoHint, mention(pa), mention(pb)))
+	b.showPairs(i, g, 0, "", fmt.Sprintf("Removed %s + %s.", mention(pa), mention(pb)), undo)
 }
 
 // ---------------------------------------------------------------- Looking for a battle board (M38)
@@ -967,7 +962,7 @@ func BoardListText(es []LFBEntry, names map[string]string, head string) string {
 	}
 	for k, e := range es {
 		if k == boardShown {
-			fmt.Fprintf(&sb, "\n…and %d more", len(es)-k)
+			fmt.Fprintf(&sb, "\n…and %d more: use **%s**", len(es)-k, LookupMenuName)
 			break
 		}
 		sb.WriteString("\n" + strings.TrimSuffix(LFBLine(e, names[e.DiscordID]), "\n"))
@@ -991,8 +986,8 @@ func BoardButtons(es []LFBEntry, names map[string]string, mod string) []discordg
 	return rows3(bs)
 }
 
-// showBoard answers the deferred interaction with the board list.
-func (b *Bot) showBoard(i *discordgo.InteractionCreate, g *GuildConfig, head string) {
+// showBoard answers the deferred interaction with the board list (undo: the removal just made).
+func (b *Bot) showBoard(i *discordgo.InteractionCreate, g *GuildConfig, head string, undo int64) {
 	if b.store == nil {
 		b.editReplyComps(i, "Couldn't read the board. Try again.", nil)
 		return
@@ -1008,36 +1003,40 @@ func (b *Bot) showBoard(i *discordgo.InteractionCreate, g *GuildConfig, head str
 	for _, e := range es {
 		names[e.DiscordID] = b.quickName(g.GuildID, e.DiscordID)
 	}
-	b.editReplyComps(i, BoardListText(es, names, head), BoardButtons(es, names, i.Member.User.ID))
+	comps := BoardButtons(es, names, i.Member.User.ID)
+	if undo > 0 {
+		comps = append(UndoRow(undo), comps...)
+	}
+	b.editReplyComps(i, BoardListText(es, names, head), withModMenu(comps, ""))
 }
 
 // removeFromBoard: Remove on the list or the card (logged, with Undo).
 func (b *Bot) removeFromBoard(i *discordgo.InteractionCreate, g *GuildConfig, player string) {
 	mod := i.Member.User.ID
 	if player == mod {
-		b.showBoard(i, g, "That's you: select **Stop looking** on the board.")
+		b.showBoard(i, g, "That's you: select **Stop looking** on the board.", 0)
 		return
 	}
 	ctx, cancel := b.ctx()
 	defer cancel()
 	e, on, err := b.store.OnBoard(ctx, player, b.now())
 	if err != nil {
-		b.showBoard(i, g, "Couldn't read the board. Try again.")
+		b.showBoard(i, g, "Couldn't read the board. Try again.", 0)
 		return
 	}
 	if !on {
-		b.showBoard(i, g, mention(player)+" isn't on the board any more.")
+		b.showBoard(i, g, mention(player)+" isn't on the board any more.", 0)
 		return
 	}
 	if _, err := b.store.RemoveLFB(ctx, player); err != nil {
 		log.Printf("board remove %s: %v", player, err)
-		b.showBoard(i, g, "Couldn't save that. Try again.")
+		b.showBoard(i, g, "Couldn't save that. Try again.", 0)
 		return
 	}
 	b.lfbDirty()
-	b.modAct(ctx, true, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActBoardRemove, A: player, Before: &ActSnap{Board: &e}, After: &ActSnap{}},
+	undo := b.modAct(ctx, true, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActBoardRemove, A: player, Before: &ActSnap{Board: &e}, After: &ActSnap{}},
 		fmt.Sprintf("%s took %s off the Looking for a battle board (in %s).", mention(mod), mention(player), b.serverLabel(g.GuildID)))
-	b.showBoard(i, g, fmt.Sprintf("Took %s off the board. "+UndoHint, mention(player)))
+	b.showBoard(i, g, fmt.Sprintf("Took %s off the board.", mention(player)), undo)
 }
 
 // ---------------------------------------------------------------- Mod log (M0, with M29's record)
@@ -1065,7 +1064,7 @@ func ModLogText(as []ModAction) string {
 func ModLogButtons(as []ModAction, now time.Time) []discordgo.MessageComponent {
 	var bs []discordgo.MessageComponent
 	for k, a := range as {
-		if Undoable(a.Kind) && a.Before != nil && a.UndoneAt.IsZero() && now.Sub(a.At) <= UndoWindow {
+		if Undoable(a.Kind) && a.Before != nil && a.UndoneAt.IsZero() && (tournamentKind[a.Kind] || now.Sub(a.At) <= UndoWindow) {
 			bs = append(bs, discordgo.Button{Label: fmt.Sprintf("Undo %d", k+1), Style: discordgo.SecondaryButton, CustomID: fmt.Sprintf("%su:%d", b57Prefix, a.ID)})
 		}
 	}
@@ -1085,12 +1084,12 @@ func (b *Bot) showModLog(i *discordgo.InteractionCreate) {
 		b.editReplyComps(i, "Couldn't read the mod log. Try again.", nil)
 		return
 	}
-	b.editReplyComps(i, ModLogText(as), ModLogButtons(as, b.now()))
+	b.editReplyComps(i, ModLogText(as)+modHint("log"), withModMenu(ModLogButtons(as, b.now()), ""))
 }
 
 // ---------------------------------------------------------------- Post this help for a player (M68)
 
-// helpPostTopics: How to mod answers that have a player help to post, and its first words.
+// helpPostTopics: the player helps a mod can post from a Mod tools page, and their first words.
 var helpPostTopics = map[string]string{
 	"connect": "here's how to connect to the FFC server:",
 	"link":    "here's how to link your game:",
@@ -1098,13 +1097,24 @@ var helpPostTopics = map[string]string{
 	"unlink":  "to unlink a game: use `/settings` and pick it in **Unlink a game…**. Your rating and matches stay.",
 }
 
-// HelpPostRow: the button under a How to mod answer that has a player help (nil otherwise).
-func HelpPostRow(topic string) discordgo.MessageComponent {
-	if _, ok := helpPostTopics[topic]; !ok {
-		return nil
+// helpPostOf: the player help of a Mod tools page ("" = none).
+func helpPostOf(page string) string {
+	if page == "account" {
+		return "unlink"
 	}
-	return discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.Button{Label: "Post this help for a player",
-		Style: discordgo.SecondaryButton, CustomID: b57Prefix + "hp:" + topic}}}
+	if _, ok := helpPostTopics[page]; ok {
+		return page
+	}
+	return ""
+}
+
+// HelpPostButton: posts the player help topic.
+func HelpPostButton(topic string) discordgo.MessageComponent {
+	label := "Post this help for a player"
+	if topic == "unlink" { // the page has more than that
+		label = "Post how to unlink for a player"
+	}
+	return discordgo.Button{Label: label, Style: discordgo.SecondaryButton, CustomID: b57Prefix + "hp:" + topic}
 }
 
 // HelpPostMessage: the public post: one mention of the player, then the help (an embed for the longer ones).
@@ -1115,6 +1125,7 @@ func (b *Bot) HelpPostMessage(g *GuildConfig, topic, player string) *discordgo.M
 	switch topic {
 	case "connect":
 		text = b.helpText(g, HelpConnection)
+		m.Components = []discordgo.MessageComponent{DNSSelect("")}
 	case "link":
 		text = b.helpText(g, HelpLinking)
 	case "restore":
@@ -1135,7 +1146,7 @@ func (b *Bot) helpPostWho(i *discordgo.InteractionCreate, topic string) {
 	b.respondComps(i, "**Post this help for a player**\nPick the player. Next you pick the channel: the bot posts the help there and mentions only them.",
 		[]discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.SelectMenu{
 			MenuType: discordgo.UserSelectMenu, CustomID: fmt.Sprintf("%shu:%s:%s", b57Prefix, topic, i.Member.User.ID), Placeholder: "The player"}}},
-			HowToModMenu(topic)[0]})
+			ModMenu("")})
 }
 
 // helpPostWhere: step 2, the channel.
@@ -1148,7 +1159,7 @@ func (b *Bot) helpPostWhere(i *discordgo.InteractionCreate, topic, player string
 		[]discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{discordgo.SelectMenu{
 			MenuType: discordgo.ChannelSelectMenu, CustomID: fmt.Sprintf("%shc:%s:%s:%s", b57Prefix, topic, player, i.Member.User.ID),
 			Placeholder: "The channel", ChannelTypes: []discordgo.ChannelType{discordgo.ChannelTypeGuildText}}}},
-			HowToModMenu(topic)[0]})
+			ModMenu("")})
 }
 
 // helpPostDo: step 3, the post.
@@ -1162,27 +1173,23 @@ func (b *Bot) helpPostDo(i *discordgo.InteractionCreate, g *GuildConfig, topic, 
 		b.respondComps(i, fmt.Sprintf("The bot couldn't post in <#%s>. Pick another channel.", ch), nil)
 		return
 	}
-	b.respondComps(i, fmt.Sprintf("Posted in <#%s> for %s.", ch, mention(player)), []discordgo.MessageComponent{HowToModMenu(topic)[0]})
+	b.respondComps(i, fmt.Sprintf("Posted in <#%s> for %s.", ch, mention(player)), []discordgo.MessageComponent{ModMenu("")})
 }
 
-// ---------------------------------------------------------------- /mod player (M10, M60, M38; U25)
+// ---------------------------------------------------------------- /mod player (M10; U25)
 
 const playerGroup = "player"
 
 var playerSubcommands = []*discordgo.ApplicationCommandOption{
 	{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "lookup",
-		Description: "Who is this player? Their games, rating, matches and marks (only you see it)",
+		Description: "Look up a player: their games, rating, matches and marks (only you see it)",
 		Options: []*discordgo.ApplicationCommandOption{
 			{Type: discordgo.ApplicationCommandOptionUser, Name: "player", Description: "The member"},
-			{Type: discordgo.ApplicationCommandOptionString, Name: "name_or_code", Description: "Or: their in-game name or friend code", MaxLength: 32},
+			{Type: discordgo.ApplicationCommandOptionString, Name: "name_or_code", Description: "Or: their in-game name, friend code or Discord ID", MaxLength: 32},
 		}},
-	{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "pairs",
-		Description: "Which pairs are allowed or one player? The list, with Remove"},
-	{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "board",
-		Description: "Someone shouldn't be on the Looking for a battle board: take them off"},
 }
 
-// cmdPlayer57: /mod player lookup|pairs|board.
+// cmdPlayer57: /mod player lookup.
 func (b *Bot) cmdPlayer57(i *discordgo.InteractionCreate, g *GuildConfig, opts []*discordgo.ApplicationCommandInteractionDataOption) {
 	if !CanModerate(g, i.Member) {
 		b.replyEphemeral(i, onlyModsText(g))
@@ -1214,12 +1221,6 @@ func (b *Bot) cmdPlayer57(i *discordgo.InteractionCreate, g *GuildConfig, opts [
 			return
 		}
 		b.showFound(i, g, q, ps)
-	case "pairs":
-		b.defer_(i, true)
-		b.showPairs(i, g, 0, "", "")
-	case "board":
-		b.defer_(i, true)
-		b.showBoard(i, g, "")
 	default:
 		b.replyEphemeral(i, "Pick a subcommand.")
 	}

@@ -102,3 +102,17 @@ func TestB187OtherPlayerIsTold(t *testing.T) {
 	}
 	b.waitFor(t, "the end", func(d []byte) bool { return isGT2Type(d, gt2.TypeClosed) })
 }
+
+// Batch 198: the record itself names the console that vanished, for the results job.
+func TestB198RecordNamesVanished(t *testing.T) {
+	at := time.Now()
+	rc := &recorder{start: at, pids: [2]uint32{7, 8}, endLeg: -1}
+	rc.legs[0].lastHeard, rc.legs[1].lastHeard = at.Add(9*time.Second), at.Add(2*time.Second)
+	if s := rc.summary(at.Add(10 * time.Second)); s.Vanished != 8 {
+		t.Error(s.Vanished)
+	}
+	rc.legs[1].lastHeard = at.Add(8 * time.Second)
+	if s := rc.summary(at.Add(10 * time.Second)); s.Vanished != 0 {
+		t.Error(s.Vanished)
+	}
+}

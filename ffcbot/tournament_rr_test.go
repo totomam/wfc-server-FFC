@@ -192,17 +192,17 @@ func TestRoundRobinStandings(t *testing.T) {
 	if st[0].ID != "y" || st[1].ID != "z" || st[2].ID != "x" || st[0].Points != 1 || st[0].Byes != 1 {
 		t.Fatalf("%+v", st)
 	}
-	// Two players tied on everything: head-to-head separates them (w beat v); fully tied without a meeting: Elo,
-	// then id.
+	// Two players tied on everything: head-to-head separates them (w beat v); fully tied without a meeting: rating,
+	// then the seed (the order of the players).
 	ms = []*TMatch{set(1, "w", "v", 2, 1)}
 	if st = RoundRobinStandings([]string{"v", "w"}, nil, ms); st[0].ID != "w" {
 		t.Fatalf("%+v", st)
 	}
 	st = RoundRobinStandings([]string{"q", "p", "r"}, map[string]float64{"r": 1100}, nil)
-	if st[0].ID != "r" || st[1].ID != "p" || st[2].ID != "q" {
+	if st[0].ID != "r" || st[1].ID != "q" || st[2].ID != "p" {
 		t.Fatalf("%+v", st)
 	}
-	// Deterministic in any input order.
+	// Deterministic in any order of the sets.
 	rnd := rand.New(rand.NewSource(9))
 	ids := players(7)
 	all := NewRoundRobin(ids)
@@ -222,9 +222,7 @@ func TestRoundRobinStandings(t *testing.T) {
 	for k := 0; k < 10; k++ {
 		ms := append([]*TMatch(nil), all...)
 		rnd.Shuffle(len(ms), func(i, j int) { ms[i], ms[j] = ms[j], ms[i] })
-		pl := append([]string(nil), ids...)
-		rnd.Shuffle(len(pl), func(i, j int) { pl[i], pl[j] = pl[j], pl[i] })
-		if got := key(RoundRobinStandings(pl, nil, ms)); got != want {
+		if got := key(RoundRobinStandings(ids, nil, ms)); got != want {
 			t.Fatalf("order depends on input order:\n%s\n%s", got, want)
 		}
 	}
@@ -245,9 +243,6 @@ func TestRoundRobinTextAndCorrections(t *testing.T) {
 	playRound(ms, 1, rand.New(rand.NewSource(2)))
 	AdvanceRoundRobin(ms, 1, nil, 4)
 	playRound(ms, 2, rand.New(rand.NewSource(2)))
-	if ok, bl := CanRollback(ms, 0, false, func(int) bool { return true }); !ok || len(bl) != 0 {
-		t.Fatal("round robin corrections are never blocked", bl)
-	}
 	if FormatLabel(FormatRoundRobin) != "Round robin" {
 		t.Fatal(FormatLabel(FormatRoundRobin))
 	}

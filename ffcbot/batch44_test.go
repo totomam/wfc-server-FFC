@@ -67,22 +67,13 @@ func TestBatch44Prefill(t *testing.T) {
 	m := &Match{ID: 12, A: "1", B: "2", BoardTier: "A"}
 	m.Report = Report{State: StatePending}
 	text, comps := ResultPicker(m)
-	if text != "**Who won?**\nTier: **A** (from the board)\n-# Optional: add the exact battle score after." || len(comps) != 2 ||
+	if text != "**Who won?**\nTier: **A** (from the board)\n-# Optional: add the exact battle score after." || len(comps) != 1 || // batch 198: no tier menu
+
 		strings.Contains(text, "More battle wins") || strings.Contains(text, "#12") {
 		t.Fatal(text, comps)
 	}
 	if id := comps[0].(discordgo.ActionsRow).Components[0].(discordgo.Button).CustomID; id != "ux:q:12:won:A" {
 		t.Fatal(id)
-	}
-	sel := comps[1].(discordgo.ActionsRow).Components[0].(discordgo.SelectMenu)
-	if len(sel.Options) != 9 || sel.CustomID != "ux:qt:12" || sel.Options[0].Label != "No tier" || sel.Options[1].Label != "S+" ||
-		sel.Options[8].Label != "F" {
-		t.Fatal(sel)
-	}
-	for _, o := range sel.Options {
-		if o.Default != (o.Value == "A") {
-			t.Fatalf("default %+v", o)
-		}
 	}
 	if ReportTier(m, ClaimA) != "A" {
 		t.Fatal("board")
@@ -100,7 +91,7 @@ func TestBatch44Prefill(t *testing.T) {
 		t.Fatal("tournament set")
 	}
 	none := &Match{ID: 13}
-	if text, comps := ResultPicker(none); !strings.Contains(text, "\nTier: none (pick one below if you played a tier)\n") ||
+	if text, comps := ResultPicker(none); strings.Contains(text, "Tier") ||
 		comps[0].(discordgo.ActionsRow).Components[3].(discordgo.Button).CustomID != "ux:q:13:dnf:none" {
 		t.Fatal(text)
 	}
@@ -137,7 +128,7 @@ func TestBatch44AgreeScoreAndTier(t *testing.T) {
 	}
 	long := strings.Repeat("W", 30)
 	for _, both := range []bool{false, true} {
-		l := AgreeLabel(tc(20, 19, 18, "S+"), long, long, long, both)
+		l := AgreeLabel(tc(20, 19, 18, "S+"), long, long, long, both, false)
 		if utf8.RuneCountInString(l) > 80 || !strings.HasSuffix(l, " · S+ tier") {
 			t.Fatal(l)
 		}
@@ -185,7 +176,7 @@ func TestBatch44TierMismatchDecide(t *testing.T) {
 		!strings.Contains(s, "<@1> 3–1 <@2> (A tier)") || !strings.Contains(s, "<@1> 3–1 <@2> (no tier)") {
 		t.Fatal(s)
 	}
-	if s := MismatchText(ClaimB, r.ClaimB, r.ClaimA, "<@1>", t0); !strings.Contains(s, "Your tier doesn't match <@1>'s.") ||
+	if s := MismatchText(ClaimB, r.ClaimB, r.ClaimA, "<@1>", t0, true); !strings.Contains(s, "Your tier doesn't match <@1>'s.") ||
 		!strings.Contains(s, "you 1, them 3 (no tier)") || !strings.Contains(s, "you 1, them 3 (A tier)") {
 		t.Fatal(s)
 	}
@@ -207,7 +198,7 @@ func TestBatch44TierMismatchDecide(t *testing.T) {
 	}
 	d := DashData{Disputes: []*Match{m}, Names: map[string]string{"1": "Nate", "2": "Tyra"}, Now: t0}
 	secs := dashSections(d)
-	if len(secs) != 1 || !strings.HasPrefix(secs[0].items[0].line, "Nate and Tyra reported different tiers") {
+	if len(secs) != 1 || !strings.HasPrefix(secs[0].items[0].line, "Nate and Tyra gave different tiers") {
 		t.Fatal(secs)
 	}
 	if DisagreeWhat(tc(3, 1, 0, "A"), tc(2, 1, 0, "B")) != "different scores and tiers" || DisagreeWhat(sc(3, 1, 0), sc(1, 3, 0)) != "different scores" ||
@@ -402,7 +393,7 @@ func TestBatch44LeaderboardTierOption(t *testing.T) {
 			}
 		}
 	}
-	if opt == nil || len(opt.Choices) != 9 || opt.Choices[0].Name != "Combined" || opt.Choices[0].Value != boardCombined ||
+	if opt == nil || len(opt.Choices) != 9 || opt.Choices[0].Name != "All tiers" || opt.Choices[0].Value != boardCombined ||
 		opt.Choices[3].Value != "A" || opt.Choices[3].Name != "A tier" {
 		t.Fatalf("%+v", opt)
 	}
@@ -411,18 +402,18 @@ func TestBatch44LeaderboardTierOption(t *testing.T) {
 	q := BoardQuery{Scope: scopeAll, Sort: SortRating, Page: 1, Owner: "9", Tier: "A"}
 	text := BoardText(d, q, "2")
 	for _, w := range []string{"**FFC leaderboard · A tier** · rating · W–L–D", "1. Nate · 1032 · 4–1–0", "You are #2.",
-		"-# To get on this board: rated A tier matches vs 5 different players."} {
+		"-# To get on this leaderboard: rated A tier matches vs 5 different players."} {
 		if !strings.Contains(text, w) {
 			t.Fatalf("%q missing:\n%s", w, text)
 		}
 	}
-	if s := BoardText(BoardData{}, q, ""); !strings.Contains(s, "Nobody on the A tier board yet") {
+	if s := BoardText(BoardData{}, q, ""); !strings.Contains(s, "Nobody on the A tier leaderboard yet") {
 		t.Fatal(s)
 	}
 	if s := BoardText(d, BoardQuery{Scope: scopeAll, Sort: SortRating, Page: 1, Owner: "9"}, ""); !strings.HasPrefix(s, "**FFC leaderboard** ·") {
 		t.Fatal(s)
 	}
-	comps := BoardComponents(q, 2)
+	comps := BoardComponents(q, 45)
 	me := comps[0].(discordgo.ActionsRow).Components[2].(discordgo.Button).CustomID
 	if me != "ux:lb:g:r:1:9:me:A" {
 		t.Fatal(me)
@@ -434,7 +425,7 @@ func TestBatch44LeaderboardTierOption(t *testing.T) {
 		t.Fatal(sel.CustomID)
 	}
 	// Combined: the ids are as before batch 44 (old messages keep working).
-	if id := BoardComponents(BoardQuery{Scope: scopeAll, Sort: SortRating, Page: 1, Owner: "9"}, 2)[0].(discordgo.ActionsRow).Components[2].(discordgo.Button).CustomID; id != "ux:lb:g:r:1:9:me" {
+	if id := BoardComponents(BoardQuery{Scope: scopeAll, Sort: SortRating, Page: 1, Owner: "9"}, 45)[0].(discordgo.ActionsRow).Components[2].(discordgo.Button).CustomID; id != "ux:lb:g:r:1:9:me" {
 		t.Fatal(id)
 	}
 	if got, _, ok := ParseBoardButton("ux:lb:g:r:1:9:me"); !ok || got.Tier != "" {
@@ -542,35 +533,17 @@ func TestBatch44FixScoreTier(t *testing.T) {
 	if !r.SetScore(ClaimWithTier(sc(2, 1, 0), FixTier(&Match{Report: r}, "A")), "mod", t0) || ClaimTier(r.Outcome) != "A" {
 		t.Fatal(r.Outcome)
 	}
-	// The command has the option on fix-score and enter, with 9 choices.
-	for _, sub := range matchCommand.Options {
-		if sub.Name != "fix-score" && sub.Name != "enter" {
-			continue
-		}
-		found := false
-		for _, o := range sub.Options {
-			if o.Name == "tier" && len(o.Choices) == 9 && !o.Required {
-				found = true
-			}
-		}
-		if !found {
-			t.Fatalf("%s has no tier option", sub.Name)
-		}
-	}
 }
 
 func TestBatch44TextAndExport(t *testing.T) {
 	g := &GuildConfig{GuildID: "1"}
-	if h := HelpTopic(g, HelpRating); strings.Contains(strings.ToLower(h), "more battle wins") || !strings.Contains(h, "The teams set the tier (or you do). Each has its own leaderboard (`/leaderboard tier:A`).") || strings.Contains(h, "Combined counts") {
+	if h := HelpTopic(g, HelpRating); strings.Contains(strings.ToLower(h), "more battle wins") || !strings.Contains(h, "The teams you use set a match's tier") || strings.Contains(h, "Combined counts") {
 		t.Fatal(h)
 	}
-	if _, d, _ := HowToModAnswer("fix", ""); !strings.Contains(d, "Wrong tier: pick the tier, then the same winner.") { // batch 50; batch 58 (M24): the who-won card
+	if d := modAnswer("fix"); !strings.Contains(d, "Wrong tier: pick the tier, then the same winner.") { // batch 50; batch 58 (M24): the who-won card
 		t.Fatal(d)
 	}
-	if d := whatElseAll(); !strings.Contains(d, "`/leaderboard tier:A`") {
-		t.Fatal(d)
-	}
-	for _, s := range []string{HelpTopic(g, HelpRating), howToModAll(""), whatElseAll()} {
+	for _, s := range []string{HelpTopic(g, HelpRating), modMenuAll("")} {
 		if strings.Contains(s, "<@") {
 			t.Fatal("mention")
 		}
@@ -584,7 +557,7 @@ func TestBatch44TextAndExport(t *testing.T) {
 	}
 	tr := ExportTierCSV(map[string]*PlayerRating{"1": {DiscordID: "1", Tiers: map[string]*PlayerRating{
 		"B": {Rating: 990, Rated: 1, Losses: 1}, "S+": {Rating: 1020.4, Rated: 1, Wins: 1, Opponents: 1}}}})
-	if got := strings.TrimSpace(string(tr)); got != "discord_id,tier,rating,rated_sessions,wins,losses,draws,opponents,last_rated_at\n1,S+,1020,1,1,0,0,1,\n1,B,990,1,0,1,0,0," {
+	if got := strings.TrimSpace(string(tr)); got != "discord_id,tier,rating,rated_matches,wins,losses,draws,opponents,last_rated_at\n1,S+,1020,1,1,0,0,1,\n1,B,990,1,0,1,0,0," {
 		t.Fatal(got)
 	}
 }

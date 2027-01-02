@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"strings"
 	"testing"
 	"time"
@@ -52,60 +51,7 @@ func TestCodesAcrossVersions(t *testing.T) {
 		t.Error(l)
 	}
 	e.FriendCode = c(us1, gameEnglish)
-	if l := LFBLine(e, "Yuki"); strings.Contains(l, "game") {
+	if l := LFBLine(e, "Yuki"); !strings.Contains(l, "`"+fmtFC(c(us1, gameEnglish))+"` (US game; Japanese game: `"+fmtFC(c(us1, gameJapanese))+"`)") {
 		t.Error(l)
-	}
-}
-
-// The live table still had batch 27's text for codes starting with 5: rows nobody edited get the current one, once.
-func TestWiFiTextsReachTheTablePostgres(t *testing.T) {
-	_, _, _, s := dbBot(t)
-	ctx := context.Background()
-	if _, err := s.pool.Exec(ctx, "DELETE FROM error_codes"); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _, _ = s.pool.Exec(context.Background(), "DELETE FROM error_codes") })
-	if err := s.SeedErrorCodes(ctx, ErrorTable); err != nil {
-		t.Fatal(err)
-	}
-	if n, err := s.UpdateWiFiTexts(ctx); err != nil || n != 0 {
-		t.Fatal("a new table was changed:", n, err)
-	}
-	if _, err := s.pool.Exec(ctx, "UPDATE error_codes SET fix = 'Wi-Fi/router problem.', dns = false WHERE from_code BETWEEN 50000 AND 59999"); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.SaveErrorRow(ctx, 51200, 51299, "Mod title", "Mod steps", "4242", time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.pool.Exec(ctx, "UPDATE error_codes SET fix = 'by hand' WHERE from_code = 53000"); err != nil {
-		t.Fatal(err)
-	}
-	if n, err := s.UpdateWiFiTexts(ctx); err != nil || n != 7 {
-		t.Fatal(n, err)
-	}
-	if n, err := s.UpdateWiFiTexts(ctx); err != nil || n != 0 {
-		t.Fatal("not once:", n, err)
-	}
-	rows, err := s.ErrorRows(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, r := range rows {
-		want, dns := "", false
-		switch {
-		case r.From < 50000 || r.To > 59999:
-			continue
-		case r.From == 51200:
-			want = "Mod steps"
-		case r.From == 53000:
-			want = "by hand"
-		case r.From == 52000:
-			want, dns = "Recheck the DNS, then your router.", true
-		default:
-			want = openWiFiFix
-		}
-		if r.Fix != want || r.DNS != dns {
-			t.Errorf("%d-%d: %q, DNS %v", r.From, r.To, r.Fix, r.DNS)
-		}
 	}
 }

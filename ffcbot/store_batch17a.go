@@ -36,11 +36,11 @@ func (s *Store) LevelsNow(ctx context.Context, season int) (map[string]int, erro
 	return out, rows.Err()
 }
 
-// FinalCountsSince: per player, the final matches (any result) started since `since`.
+// FinalCountsSince: per player, the final matches (any result, but not those taken out) started since `since`.
 func (s *Store) FinalCountsSince(ctx context.Context, since time.Time) (map[string]int, error) {
-	rows, err := s.pool.Query(ctx, `SELECT id, count(*) FROM (
-		SELECT a_discord AS id FROM matches WHERE state = 'final' AND started_at >= $1
-		UNION ALL SELECT b_discord FROM matches WHERE state = 'final' AND started_at >= $1) x GROUP BY id`, since)
+	rows, err := s.pool.Query(ctx, `WITH f AS (SELECT a_discord, b_discord FROM matches WHERE state = 'final' AND started_at >= $1
+		AND NOT (outcome = 'dnf' AND (contest_state <> '' OR final_by LIKE 'mod:%')))
+		SELECT id, count(*) FROM (SELECT a_discord AS id FROM f UNION ALL SELECT b_discord FROM f) x GROUP BY id`, since)
 	if err != nil {
 		return nil, err
 	}

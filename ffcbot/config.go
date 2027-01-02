@@ -25,7 +25,7 @@ type Config struct {
 	WeeklyPost    WeeklyPost    `json:"weekly_post"`
 	RatingDay     RatingDay     `json:"rating_day"`
 	Seasons       Seasons       `json:"seasons"`
-	RankXPTable   []int         `json:"rank_xp,omitempty"` // season XP for Rank 1..10; empty = DefaultRankXP
+	RankXPTable   []int         `json:"rank_xp,omitempty"` // season XP for Rank 1..6; empty = DefaultRankXP
 	Guilds        []GuildConfig `json:"guilds"`
 	// MainInviteURL: legacy (batch 21: no longer shown; every server is equal). Still accepted so old configs load.
 	MainInviteURL string `json:"main_invite_url,omitempty"`
@@ -37,6 +37,7 @@ type Config struct {
 	Batch22              // tier_labels, vivosaur_names (config_batch22.go)
 	Batch27              // owner_contact_name (config_batch27.go)
 	Batch125             // rating_modes (modes.go)
+	Batch202             // japanese_off (lang.go)
 	Batch177             // server_finals (serverfinal.go)
 	Batch178             // replay_videos (video.go)
 	Batch42              // pair_weekly_rated, established_* (rules42.go)
@@ -118,6 +119,8 @@ type GuildConfig struct {
 	ModQueueChannel    string `json:"modqueue_channel,omitempty"`
 	TournamentChannel  string `json:"tournament_channel,omitempty"`
 	ModRole            string `json:"mod_role,omitempty"`
+	// ModRoles (batch 199): more mod roles (modroles199.go).
+	ModRoles []string `json:"mod_roles,omitempty"`
 	// LogChannel: the mod log (every mod action of every server, season rollovers, bans; batch 43: no longer the bot's
 	// start or health alerts, which are journal-only). Optional; /mod setup can set it.
 	LogChannel string `json:"log_channel,omitempty"`
@@ -130,6 +133,8 @@ type GuildConfig struct {
 	// read so old configs still load (any value), never used.
 	HeadModRole string `json:"head_mod_role,omitempty"`
 	GuildUX            // linked_role (config_batch17a.go)
+	// TournamentsOff: turned off with /mod setup turn-off (turnoff198.go), never in the file.
+	TournamentsOff bool `json:"-"`
 }
 
 const (
@@ -217,6 +222,11 @@ func (c *Config) Validate() error {
 			"tournament_channel": g.TournamentChannel, "mod_role": g.ModRole, "log_channel": g.LogChannel, "updates_channel": g.UpdatesChannel} { // batch 54: head_mod_role unchecked (unused)
 			if v != "" && !isSnowflake(v) {
 				errs = append(errs, fmt.Errorf("guilds[%d].%s is not a Discord id", i, name))
+			}
+		}
+		for _, r := range g.ModRoles {
+			if !isSnowflake(r) {
+				errs = append(errs, fmt.Errorf("guilds[%d].mod_roles: %q is not a Discord id", i, r))
 			}
 		}
 		if seen[g.GuildID] {

@@ -126,12 +126,12 @@ func TestSeasonEndText(t *testing.T) {
 		rs = append(rs, SeasonResult{DiscordID: string(rune('a' + i)), XP: i * 1000, Rank: RankFor(i * 1000)})
 	}
 	names := map[string]string{"l": "Tyra", "k": "toto *x*"}
-	s := SeasonEndText(1, rs, names)
-	if !strings.HasPrefix(s, "**Season 1 ended**") || !strings.Contains(s, "1. Tyra · Level 8 · 11000 XP") ||
-		!strings.Contains(s, `2. toto \*x\* · Level 8 · 10000 XP`) || strings.Contains(s, "11. ") || !strings.Contains(s, "Season 2 has started") {
+	s := SeasonEndText(1, rs, names, map[string]string{"k": "3 wins in a row"})
+	if !strings.HasPrefix(s, "**Season 1 ended**") || !strings.Contains(s, "1. Tyra · Level 5 · 11000 XP\n") ||
+		!strings.Contains(s, `2. toto \*x\* · Level 5 · 10000 XP · 3 wins in a row`) || strings.Contains(s, "11. ") || !strings.Contains(s, "Season 2 has started") {
 		t.Fatal(s)
 	}
-	if !strings.Contains(SeasonEndText(3, []SeasonResult{{"a", 0, 1}}, nil), "Nobody earned XP") {
+	if !strings.Contains(SeasonEndText(3, []SeasonResult{{"a", 0, 1}}, nil, nil), "Nobody earned XP") {
 		t.Fatal("empty season")
 	}
 }
@@ -171,11 +171,11 @@ func TestConfigRankXP(t *testing.T) {
 	if err != nil || c.RankTable() != DefaultRankXP {
 		t.Fatal(err)
 	}
-	c, err = load(`,"rank_xp":[0,10,20,30,40,50,60,70,80,90]`)
-	if err != nil || c.RankTable()[9] != 90 {
+	c, err = load(`,"rank_xp":[0,10,20,30,40,50]`)
+	if err != nil || c.RankTable()[5] != 50 {
 		t.Fatal(err)
 	}
-	for _, bad := range []string{`[0,10]`, `[5,10,20,30,40,50,60,70,80,90]`, `[0,10,10,30,40,50,60,70,80,90]`} {
+	for _, bad := range []string{`[0,10]`, `[0,10,20,30,40]`, `[5,10,20,30,40,50]`, `[0,10,10,30,40,50]`, `[0,10,20,30,40,50,60,70,80,90]`} {
 		if _, err := load(`,"rank_xp":` + bad); err == nil {
 			t.Fatal("accepted", bad)
 		}

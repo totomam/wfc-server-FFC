@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"wwfc/ffcmatch"
 )
 
 func setPrivacy(t *testing.T, email string, country bool) {
@@ -71,5 +72,26 @@ func TestPrivacyContents(t *testing.T) {
 	setPrivacy(t, "", false)
 	if p := ffcPrivacyPage(365); strings.Contains(p, "mailto:") || strings.Contains(p, "Country totals") || !strings.Contains(p, "message me (<b>someone</b>)") {
 		t.Error("no address, no country totals")
+	}
+}
+
+// Batch 203: the bot's level for a player is in the policy only while the ladder is on.
+func TestPrivacyLadder(t *testing.T) {
+	setPrivacy(t, "", false)
+	off := ffcPrivacyPage(365)
+	ffcmatch.SetConfigForTest(ffcmatch.Config{BattleBotLadder: true})
+	t.Cleanup(func() { ffcmatch.SetConfigForTest(ffcmatch.Default) })
+	on := ffcPrivacyPage(365)
+	if strings.Contains(off, "you have reached") || strings.Contains(off, "Version 5") || strings.Contains(off, "{{") {
+		t.Error("in the policy while off")
+	}
+	if strings.Count(on, "the level (1 to 20) you have reached") != 1 || strings.Count(on, "Version 5") != 2 || strings.Count(on, "第 5 版") != 2 || !strings.Contains(on, "到達したレベル（1") || strings.Contains(on, "{{") {
+		t.Error("missing while on")
+	}
+	ffcmatch.SetConfigForTest(ffcmatch.Config{BattleBotLadder: true, BattleBotLadderTiers: true}) // batch 204
+	tiers := ffcPrivacyPage(365)
+	if strings.Count(tiers, "the level (1 to 20) you have reached against it in each tier") != 1 || strings.Count(tiers, "Version 6") != 2 || strings.Count(tiers, "第 6 版") != 2 ||
+		strings.Count(tiers, "Version 5") != 1 || !strings.Contains(tiers, "ランク帯ごとに到達したレベル（1") || strings.Contains(tiers, "{{") {
+		t.Error("the levels for each tier are missing")
 	}
 }

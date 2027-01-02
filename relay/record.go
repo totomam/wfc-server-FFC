@@ -105,6 +105,7 @@ type recorder struct {
 	botLevel   string // batch 84: its AI level, pool team id and mode (friend / anyone)
 	botTeam    string
 	botTeams   []string // batch 105: the team of each battle
+	botLevels  []string // batch 203: the level of each battle
 	botEnd     string   // batch 158: why the bot's side ended
 	botAI      *BotAI   // batch 158: how its AI did
 	botAttack  []bool   // batch 155: whether each battle keeps the attack rules
@@ -344,6 +345,7 @@ type Summary struct {
 	BotLevel   string         `json:"battle_bot_level,omitempty"`        // batch 84: the bot's AI level
 	BotTeam    string         `json:"battle_bot_team,omitempty"`         // batch 84: the bot's pool team id
 	BotMode    string         `json:"battle_bot_mode,omitempty"`         // batch 84: friend | anyone
+	BotLevels  []string       `json:"battle_bot_levels,omitempty"`       // batch 203: the AI level of each battle
 	BotTeams   []string       `json:"battle_bot_teams,omitempty"`        // batch 105: the team of each battle (a rematch brings another)
 	BotAttack  []bool         `json:"battle_bot_attack_rules,omitempty"` // batch 155: each battle: with the attack rules (a trial)
 	BotRows    []int          `json:"battle_bot_rows,omitempty"`         // batch 84: the bot's fielded vivosaur rows
@@ -356,6 +358,7 @@ type Summary struct {
 	EndReason  string         `json:"end_reason"`                        // batch 81: close | closed | idle | stopped_acking | shutdown | left (batch 187: login closed and silent)
 	EndLeg     int            `json:"end_leg"`                           // batch 81: the leg whose console ended it (-1 none)
 	EndMs      float64        `json:"end_ms"`
+	Vanished   uint32         `json:"vanished_pid,omitempty"` // batch 198: the profile whose console vanished (vanished()); left out = none or not known
 	Events     int            `json:"events"`
 	Dropped    int            `json:"events_not_kept"`
 	RecordFile string         `json:"-"`
@@ -402,6 +405,7 @@ func (rc *recorder) summary(end time.Time) Summary {
 		s.BattleBot, s.Ranked, s.Browser = rc.bot, &no, rc.browser
 		s.BotLevel, s.BotTeam, s.BotMode = rc.botLevel, rc.botTeam, rc.botMode
 		s.BotRows, s.BotLobby, s.BotRoster, s.BotPicks, s.BotTeams = rc.botRows, rc.botLobby, rc.botRoster, rc.botPicks, rc.botTeams
+		s.BotLevels = rc.botLevels
 		s.BotAttack, s.BotEnd, s.BotAI = rc.botAttack, rc.botEnd, rc.botAI
 		s.Legs[1].Role = "bot"
 	}
@@ -429,6 +433,7 @@ func (rc *recorder) summary(end time.Time) Summary {
 		s.OneWayMs = (s.Legs[0].PingP50Ms+s.Legs[1].PingP50Ms)/2 + s.ProcP50Us/1000
 	}
 	s.OneWayMin = (s.Legs[0].RTTMinMs+s.Legs[1].RTTMinMs)/2 + s.ProcP50Us/1000
+	s.Vanished = s.vanished()
 	return s
 }
 
@@ -476,7 +481,7 @@ func (rc *recorder) finish(end time.Time) {
 	// Batch 89: the battle record (ffc_battles.record_file) names the file, found by the session's NATNEG cookie. A
 	// battle bot match has no battle record.
 	if rc.bot == 0 {
-		recordWritten(rc.cookie, rc.pids[0], rc.pids[1], recordName(s), s.vanished())
+		recordWritten(rc.cookie, rc.pids[0], rc.pids[1], recordName(s), s.Vanished)
 	}
 }
 

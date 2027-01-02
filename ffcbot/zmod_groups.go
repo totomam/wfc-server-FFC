@@ -7,10 +7,10 @@ import "github.com/bwmarrin/discordgo"
 //
 //	/mod match create|set-score|void          (was /match)
 //	/mod restore list|resolve|dismiss|undo|check (was /restore)
-//	/mod tournament create|start|...          (was /tournament-admin)
-//	/mod setup channels|create_channels|consolidate (was /setup; consolidate is new, setup_channels.go; batch 43:
-//	                                          /admin setup; batch 54: /mod again, without mod_role, admin43.go)
-//	/mod bot stats|regulars|error-edit|error-list|transfer (batch 54: were /admin <sub>; they run as "/mod <sub>")
+//	/mod tournament create|manage|export          (was /tournament-admin)
+//	/mod setup channels|create-channels|turn-off (was /setup; batch 43: /admin setup; batch 54: /mod again, without
+//	                                          mod_role, admin43.go)
+//	/mod bot regulars|error-edit|error-list (batch 54: were /admin <sub>; they run as "/mod <sub>")
 //
 // next to the existing /mod subcommands. Discord allows 25 subcommands and groups per command and 25 per group; the
 // default member permission stays Manage Messages, and the bot's own checks stay the real gate (CanModerate,
@@ -34,35 +34,29 @@ const modGroupBot = "bot"
 // botSubcommands (batch 54): /mod bot's subcommands, in order (errorSubcommands17b: error-edit and error-list).
 func botSubcommands() []*discordgo.ApplicationCommandOption {
 	out := []*discordgo.ApplicationCommandOption{
-		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "stats", Description: "What the bot did in the last 7 days"},
 		regularsSubcommand,
 	}
-	out = append(out, errorSubcommands17b...)
-	return append(out, &discordgo.ApplicationCommandOption{Type: discordgo.ApplicationCommandOptionSubCommand, Name: "transfer",
-		Description: "Move a player's games and history to a new Discord account",
-		Options: []*discordgo.ApplicationCommandOption{
-			{Type: discordgo.ApplicationCommandOptionUser, Name: "old", Description: "The old account", Required: true},
-			{Type: discordgo.ApplicationCommandOptionUser, Name: "new", Description: "The new account", Required: true},
-		}})
+	return append(out, errorSubcommands17b...)
 }
 
 // setupChannelOptions (batch 54): /mod setup channels' options: the old /setup options without mod_role (who is a mod
-// is the owner's: /admin mod-role).
+// is chosen with /admin mod-role) and post_rules (batch 198: the help menu is always current, a posted copy isn't).
 func setupChannelOptions() []*discordgo.ApplicationCommandOption {
 	var out []*discordgo.ApplicationCommandOption
 	for _, o := range setupCommand.Options {
-		if o.Name != "mod_role" && o.Name != "head_mod_role" {
+		if o.Name != "mod_role" && o.Name != "head_mod_role" && o.Name != "post_rules" {
 			out = append(out, o)
 		}
 	}
 	return out
 }
 
-// setupSubcommands: /mod setup's subcommands (the old /setup options, create_channels:True and the new consolidate).
+// /mod setup's subcommands.
 const (
-	setupSubChannels    = "channels"
-	setupSubCreate      = "create_channels"
-	setupSubConsolidate = "consolidate"
+	setupSubChannels = "channels"
+	setupSubCreate   = "create-channels"
+	setupSubOff      = "turn-off"
+	setupOldCreate   = "create_channels" // its name before batch 198, and the old /setup option it still runs as
 )
 
 func init() {
@@ -75,8 +69,8 @@ func init() {
 			Description: "Set this server's channels, panel and boards", Options: setupChannelOptions()},
 		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: setupSubCreate,
 			Description: "Create #start-here, #battles and #mod (preview first)"},
-		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: setupSubConsolidate,
-			Description: "Move every setting to the 3 channels (preview first)"},
+		{Type: discordgo.ApplicationCommandOptionSubCommand, Name: setupSubOff,
+			Description: "Turn one of the bot's posts off: pick it from what is on"},
 	}
 	modCommand.Options = append(modCommand.Options,
 		group("match", "Fix a score, cancel a match, or enter one the server missed", matchCommand.Options),
@@ -84,7 +78,7 @@ func init() {
 		group("tournament", "Run this server's tournament", tournamentAdminCommand.Options),
 		// Batch 54 (owner: "Mods should be able to do just about anything related to the discord bot"): were /admin's.
 		group("setup", "This server's bot channels and settings", setupSubs),
-		group(modGroupBot, "Bot stats, regulars, error texts, move a player's games", botSubcommands()),
+		group(modGroupBot, "Regulars and error texts", botSubcommands()),
 	)
 }
 
@@ -107,8 +101,10 @@ func unwrapModGroup(d discordgo.ApplicationCommandInteractionData) (discordgo.Ap
 			switch sub := g.Options[0]; sub.Name {
 			case setupSubChannels:
 				nd.Options = sub.Options
-			case setupSubCreate, setupSubConsolidate:
-				nd.Options = []*discordgo.ApplicationCommandInteractionDataOption{{Name: sub.Name, Type: discordgo.ApplicationCommandOptionBoolean, Value: true}}
+			case setupSubCreate, setupOldCreate:
+				nd.Options = []*discordgo.ApplicationCommandInteractionDataOption{{Name: setupOldCreate, Type: discordgo.ApplicationCommandOptionBoolean, Value: true}}
+			case setupSubOff:
+				nd.Options = []*discordgo.ApplicationCommandInteractionDataOption{{Name: setupSubOff, Type: discordgo.ApplicationCommandOptionBoolean, Value: true}}
 			}
 		}
 	}

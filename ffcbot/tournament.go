@@ -10,17 +10,17 @@ import (
 // standings, set decisions. No I/O: tournament_store.go persists, tournament_bot.go runs Discord.
 //
 //   - A tournament belongs to ONE Discord server; only members of it with a linked profile can join.
-//   - Formats: double elimination (winners + losers bracket, one grand final; an optional bracket reset is off by
-//     default) and Swiss (pair by score then Elo, no rematches, a bye to the lowest-ranked player without one,
-//     standings with a Buchholz tiebreak).
+//   - Formats: double elimination (winners + losers bracket, and a second grand final when the player from the losers
+//     bracket wins the first), Swiss (pair by score then rating, no rematches, a bye to the lowest-ranked player without one;
+//     ties: the set between the tied players, battles won, rating) and round robin (tournament_rr.go).
 //   - Each match is a best-of-1/3/5 SET, decided by the agreed (or mod-resolved) scores of the battle sessions between
 //     the two players since the set opened (several sessions can count, also one played while an earlier one is
 //     still being reported), added up in session order: the set is decided at the first session after which one
 //     player has reached Need(bo) wins AND has more wins than the other. The score form can't say in which order the
 //     battles were won, so a session that takes both players past Need (a rematch inside a Bo1) goes to whoever won
 //     more; an exact tie leaves the set open and is flagged to the tournament's mods. Draws don't count toward wins.
-//   - A result change of a decided set (a voided session, a mod's correction) reopens or changes the set and rolls the
-//     bracket back only while no later dependent set has been played (CanRollback); otherwise it is flagged to mods.
+//   - Every result can change at any time, also after later sets or the end: the rest is worked out again
+//     (tournament_settle.go).
 
 const (
 	FormatDoubleElim = "double_elimination"
@@ -102,6 +102,7 @@ type Source struct {
 	Kind  string // "seed", "win", "lose", "" (empty)
 	Seed  int    // 1-based seed for "seed"
 	Match int    // key of the feeding match for "win"/"lose"
+	Extra bool   `json:",omitempty"` // made for a player who joined after the start (opAdd)
 }
 
 // TMatch is one tournament match (set). Key is its position in the tournament (stable, 0-based).
@@ -128,7 +129,11 @@ type TMatch struct {
 	MsgHash                string // what the pairing post shows now (edit only when it changes)
 	TieFlagged             bool   // an exact tie was flagged to the mods
 	NoShowFlagged          bool   // nobody pressed Ready in the no-show time: flagged to the mods once
-	MoreTime               int    // batch 59 (M43): hours a mod added; the no-show rule is off for the set then
+	MoreTime               int    // batch 59 (M43): hours a mod added; the no-show rule is off for the set then. Below 0: the set had the Ready time -MoreTime-1 before that was edited
+
+	History    []PastResult // batch 198: results it had with other players (tournament_settle.go)
+	Bo         int          // the best of it was decided with, when the tournament's was changed since (0 = the tournament's: Tournament.bo)
+	CountsFrom time.Time    // batch 198: a mod opened it to be played again: only battles from here on count
 }
 
 func log2ceil(n int) int {
@@ -296,7 +301,7 @@ func dropOrder(ms []*TMatch, lbPrev, drop []int, pool map[int][]int) []int {
 func slot(ms []*TMatch, src Source, seeds []string) string {
 	switch src.Kind {
 	case "seed":
-		if src.Seed >= 1 && src.Seed <= len(seeds) {
+		if src.Seed >= 1 && src.Seed <= len(seeds) && seeds[src.Seed-1] != "" {
 			return seeds[src.Seed-1]
 		}
 		return ByeID
@@ -316,54 +321,7 @@ func slot(ms []*TMatch, src Source, seeds []string) string {
 // ResolveDoubleElim fills known slots, settles byes and dropped players, and marks playable matches. seeds[i] is
 // seed i+1's Discord id. dropped players lose every remaining match by forfeit. Idempotent.
 func ResolveDoubleElim(ms []*TMatch, seeds []string, dropped map[string]bool) {
-	for changed := true; changed; {
-		changed = false
-		for _, m := range ms {
-			if m.State == TMDone {
-				continue
-			}
-			a, b := slot(ms, m.SrcA, seeds), slot(ms, m.SrcB, seeds)
-			if m.A != a || m.B != b {
-				m.A, m.B = a, b
-				changed = true
-			}
-			if a == "" || b == "" {
-				if m.State != TMWaiting {
-					m.State = TMWaiting
-					changed = true
-				}
-				continue
-			}
-			if m.Bracket == BracketReset {
-				// Played only when the losers-bracket player (B of the grand final) won it.
-				gf := ms[m.SrcA.Match]
-				if gf.Winner == gf.A || gf.B == ByeID {
-					m.State, m.NotNeeded, m.Winner, m.Loser, m.DecidedBy = TMDone, true, gf.Winner, gf.Loser, "not_needed"
-					changed = true
-					continue
-				}
-			}
-			switch {
-			case a == ByeID || b == ByeID:
-				w, l := a, b
-				if a == ByeID {
-					w, l = b, a
-				}
-				m.State, m.Winner, m.Loser, m.DecidedBy = TMDone, w, l, "bye"
-				changed = true
-			case dropped[a] || dropped[b]:
-				w, l := a, b
-				if dropped[a] && !dropped[b] {
-					w, l = b, a
-				}
-				m.State, m.Winner, m.Loser, m.Forfeit, m.DecidedBy = TMDone, w, l, true, "forfeit"
-				changed = true
-			case m.State != TMPlayable:
-				m.State = TMPlayable
-				changed = true
-			}
-		}
-	}
+	settleDE(ms, seeds, dropped, false, false)
 }
 
 // DoubleElimChampion: the winner once the bracket is complete ("" while it isn't).
@@ -406,6 +364,8 @@ type Standing struct {
 	Played    int
 	Buchholz  int // sum of the opponents' points (byes excluded)
 	Rating    float64
+	Seed      int // place in the list of players (seed order): settles a full tie
+	Battles   int // Swiss: battles won in sets that were played
 	Byes      int
 	Opponents []string
 	// Round robin only (RoundRobinStandings).
@@ -413,15 +373,17 @@ type Standing struct {
 	HeadToHead int // set wins against the players with the same points
 }
 
-// SwissStandings: every player's points, Buchholz and opponents from the decided matches. Sorted: points, Buchholz,
-// rating, id.
-func SwissStandings(players []string, rating map[string]float64, ms []*TMatch) []Standing {
+// SwissStandings: every player's points, battles won and opponents from the decided matches. Sorted: points, then
+// among players with the same points the sets between them, battles won, rating (owner 2026-12-31), seed; ties: another
+// order (TRules).
+func SwissStandings(players []string, rating map[string]float64, ms []*TMatch, ties ...string) []Standing {
+	ties = append(ties, "")
 	st := map[string]*Standing{}
-	for _, p := range players {
-		st[p] = &Standing{ID: p, Rating: rating[p]}
+	for k, p := range players {
+		st[p] = &Standing{ID: p, Rating: rating[p], Seed: k + 1}
 	}
 	for _, m := range ms {
-		if m.Bracket != BracketSwiss || m.State != TMDone {
+		if m.Bracket != BracketSwiss || m.State != TMDone || m.NotNeeded {
 			continue
 		}
 		if m.B == ByeID {
@@ -446,6 +408,14 @@ func SwissStandings(players []string, rating map[string]float64, ms []*TMatch) [
 		if s := st[m.Winner]; s != nil {
 			s.Points++
 		}
+		if !m.Forfeit {
+			if s := st[m.A]; s != nil {
+				s.Battles += m.AWins
+			}
+			if s := st[m.B]; s != nil {
+				s.Battles += m.BWins
+			}
+		}
 	}
 	out := make([]Standing, 0, len(st))
 	for _, s := range st {
@@ -461,19 +431,71 @@ func SwissStandings(players []string, rating map[string]float64, ms []*TMatch) [
 		if a.Points != b.Points {
 			return a.Points > b.Points
 		}
-		if a.Buchholz != b.Buchholz {
-			return a.Buchholz > b.Buchholz
-		}
 		if a.Rating != b.Rating {
 			return a.Rating > b.Rating
 		}
+		if a.Seed != b.Seed {
+			return a.Seed < b.Seed
+		}
 		return a.ID < b.ID
 	})
+	for i := 0; i < len(out); {
+		j := i
+		for j < len(out) && out[j].Points == out[i].Points {
+			j++
+		}
+		swissTies(out[i:j], ms, ties[0])
+		i = j
+	}
 	return out
 }
 
+// swissTies orders players with the same points (sorted by rating and seed): the sets between them when they all played each
+// other, else battles won; players who are still level are compared again among themselves. ties: another rule first (TRules).
+func swissTies(g []Standing, ms []*TMatch, ties string) {
+	if len(g) < 2 || ties == TiesRating {
+		return
+	}
+	in := map[string]bool{}
+	battles, wins, met, opponents := map[string]int{}, map[string]int{}, map[string]bool{}, map[string]int{}
+	for _, s := range g {
+		in[s.ID], battles[s.ID], opponents[s.ID] = true, s.Battles, s.Buchholz
+	}
+	for _, m := range ms {
+		if m.Bracket == BracketSwiss && m.State == TMDone && !m.NotNeeded && in[m.A] && in[m.B] {
+			met[pairKey(m.A, m.B)] = true
+			wins[m.Winner]++
+		}
+	}
+	by := []map[string]int{battles}
+	if len(met) == len(g)*(len(g)-1)/2 {
+		by = []map[string]int{wins, battles}
+		if ties == TiesBattles {
+			by = []map[string]int{battles, wins}
+		}
+	}
+	if ties == TiesOpponents {
+		by = append([]map[string]int{opponents}, by...)
+	}
+	for _, val := range by {
+		sort.SliceStable(g, func(i, j int) bool { return val[g[i].ID] > val[g[j].ID] })
+		if val[g[0].ID] == val[g[len(g)-1].ID] {
+			continue // all level: the next rule
+		}
+		for i := 0; i < len(g); {
+			j := i
+			for j < len(g) && val[g[j].ID] == val[g[i].ID] {
+				j++
+			}
+			swissTies(g[i:j], ms, ties)
+			i = j
+		}
+		return
+	}
+}
+
 // SwissChampion (Swiss and round robin): the best-placed player who didn't drop (a player who dropped out can still
-// top the table on points and Buchholz); the top line when everyone dropped, "" without standings.
+// top the table); the top line when everyone dropped, "" without standings.
 func SwissChampion(st []Standing, dropped map[string]bool) string {
 	for _, s := range st {
 		if !dropped[s.ID] {
@@ -500,7 +522,7 @@ func ForfeitDropped(ms []*TMatch, dropped map[string]bool) {
 	}
 }
 
-// SwissPair: the pairings of the next round for the active (not dropped) players, ordered by score then Elo. No
+// SwissPair: the pairings of the next round for the active (not dropped) players, ordered by score, rating, then seed. No
 // rematches when avoidable (backtracking); with an odd count the lowest-ranked player without a bye so far gets
 // the bye (returned as the pair {id, ByeID}).
 func SwissPair(standings []Standing, active map[string]bool) [][2]string {
@@ -516,6 +538,9 @@ func SwissPair(standings []Standing, active map[string]bool) [][2]string {
 		}
 		if pool[i].Rating != pool[j].Rating {
 			return pool[i].Rating > pool[j].Rating
+		}
+		if pool[i].Seed != pool[j].Seed {
+			return pool[i].Seed < pool[j].Seed
 		}
 		return pool[i].ID < pool[j].ID
 	})
@@ -601,95 +626,15 @@ func greedyPair(ids []string, met map[string]bool) [][2]string {
 
 // ---------------------------------------------------------------- result changes of decided sets
 
-// Dependents: the keys of the matches fed (win/lose) by match key (double elimination).
-func Dependents(ms []*TMatch, key int) []int {
-	var out []int
-	for _, m := range ms {
-		for _, src := range []Source{m.SrcA, m.SrcB} {
-			if (src.Kind == "win" || src.Kind == "lose") && src.Match == key {
-				out = append(out, m.Key)
-				break
-			}
-		}
-	}
-	return out
-}
-
 // autoDecided: decided without anyone playing (a bye, an unneeded reset, or a forfeit because a player dropped):
-// it is simply re-resolved (ResolveDoubleElim decides a dropped player's set again). A forfeit by deadline or no-show
-// is a decision of its own and blocks like a played set.
+// it follows from the bracket (Settle decides it again). A forfeit by deadline or no-show is a result of its own, like a
+// played set.
 func autoDecided(m *TMatch) bool {
 	return m.State == TMDone && (m.DecidedBy == "bye" || m.DecidedBy == "not_needed" || m.NotNeeded || m.DecidedBy == "forfeit")
 }
 
-// CanRollback: whether set key's result can change without undoing a set that was already played. hasSessions(k)
-// reports battle sessions attached to set k. Double elimination: every set downstream (through byes) must be
-// undecided and without sessions. Swiss: only sets of the newest round (no later round paired yet). Round robin:
-// always. blockers are the keys that prevent it.
-func CanRollback(ms []*TMatch, key int, swiss bool, hasSessions func(int) bool) (ok bool, blockers []int) {
-	if ms[key].Bracket == BracketRoundRobin {
-		return true, nil // the schedule never depends on results
-	}
-	if swiss {
-		round := ms[key].Round
-		for _, m := range ms {
-			if m.Bracket == BracketSwiss && m.Round > round {
-				blockers = append(blockers, m.Key)
-			}
-		}
-		return len(blockers) == 0, blockers
-	}
-	seen := map[int]bool{}
-	queue := Dependents(ms, key)
-	for len(queue) > 0 {
-		k := queue[0]
-		queue = queue[1:]
-		if seen[k] {
-			continue
-		}
-		seen[k] = true
-		d := ms[k]
-		switch {
-		case hasSessions != nil && hasSessions(k):
-			blockers = append(blockers, k)
-		case autoDecided(d):
-			queue = append(queue, Dependents(ms, k)...)
-		case d.State == TMDone:
-			blockers = append(blockers, k)
-		}
-	}
-	return len(blockers) == 0, blockers
-}
-
 // PostRef is a pairing post that no longer matches its set.
 type PostRef struct{ Channel, ID string }
-
-// Rollback resets every set downstream of key (double elimination; CanRollback must have said ok) so the bracket
-// re-resolves from key's new result. It returns the pairing posts of the reset sets (the caller marks them changed;
-// new posts are made for the new pairings).
-func Rollback(ms []*TMatch, key int) []PostRef {
-	var refs []PostRef
-	seen := map[int]bool{}
-	queue := Dependents(ms, key)
-	for len(queue) > 0 {
-		k := queue[0]
-		queue = queue[1:]
-		if seen[k] {
-			continue
-		}
-		seen[k] = true
-		d := ms[k]
-		if d.MsgID != "" {
-			refs = append(refs, PostRef{Channel: d.MsgChannel, ID: d.MsgID})
-		}
-		wasAuto := autoDecided(d)
-		*d = TMatch{Key: d.Key, Bracket: d.Bracket, Round: d.Round, SrcA: d.SrcA, SrcB: d.SrcB, State: TMWaiting}
-		if wasAuto {
-			queue = append(queue, Dependents(ms, k)...)
-		}
-	}
-	return refs
-}
 
 // Reopen makes a decided set playable again (its result was voided). Batch 36 (red team): as a set that just became
 // playable: playable from now, a fresh deadline (roundHours, 0 = none), no Ready yet, no reminders or flags shown,

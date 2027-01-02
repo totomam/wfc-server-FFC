@@ -214,8 +214,8 @@ func TestRestoreReviewsPermissions(t *testing.T) {
 	} {
 		for _, i := range []*discordgo.InteractionCreate{
 			slash(tc.guild, tc.m, "restore", subOpt("list")),
-			slash(tc.guild, tc.m, "restore", subOpt("dismiss", strOpt("ref", "R-12"))),
-			slash(tc.guild, tc.m, "restore", subOpt("resolve", strOpt("ref", "R-12"), intOpt("profile", 1900000001))),
+			button(tc.guild, tc.m, "x17:rd:12"),
+			button(tc.guild, tc.m, "x17:rr:12:1900000001"),
 			button(tc.guild, tc.m, rrvNow("rrv:resolve:12:1900000001:"+tc.m.User.ID)),
 			button(tc.guild, tc.m, rrvNow("rrv:undo:12:0:"+tc.m.User.ID)),
 		} {
@@ -236,7 +236,7 @@ func TestRestoreReviewsList(t *testing.T) {
 	b, fd, fs := restoreTestBot(t)
 	fs.answers["/api/ffc/bot/restore_reviews"] = answer(200, reviewsJSON)
 	b.onInteraction(b.s, slash(testMain, member(testMod, testModRole), "restore", subOpt("list")))
-	if reqs := withoutCheckReads(fs.take()); len(reqs) != 1 || !strings.HasPrefix(reqs[0], "GET /api/ffc/bot/restore_reviews") {
+	if reqs := fs.take(); len(reqs) != 2 || !strings.HasPrefix(reqs[0], "GET /api/ffc/bot/restore_reviews") {
 		t.Fatal(reqs)
 	}
 	calls := fd.take()
@@ -268,7 +268,7 @@ func TestRestoreReviewResolveNeedsConfirm(t *testing.T) {
 	mod := member(testMod, testModRole)
 
 	// The command only asks: nothing reaches the game server until the button.
-	b.onInteraction(b.s, slash(testMain, mod, "restore", subOpt("resolve", strOpt("ref", "r-12"), intOpt("profile", 1900000001))))
+	b.onInteraction(b.s, button(testMain, mod, "x17:rr:12:1900000001"))
 	if reqs := withoutCheckReads(fs.take()); len(reqs) != 0 {
 		t.Fatal("resolved without a confirm:", reqs)
 	}
@@ -300,10 +300,10 @@ func TestRestoreReviewResolveNeedsConfirm(t *testing.T) {
 	calls = fd.take()
 	checkPrivate(t, calls, "123456", "789012", "1234-5678", "1900000001", "Nate")
 	logs := modLogPosts(calls)
-	if len(logs) != 1 || !strings.Contains(logs[0], "R-12") || !strings.Contains(logs[0], "resolved") || !strings.Contains(logs[0], `"parse":[]`) {
+	if len(logs) != 1 || !strings.Contains(logs[0], "R-12") || !strings.Contains(logs[0], "gave the old friend code") || !strings.Contains(logs[0], `"parse":[]`) {
 		t.Fatalf("mod log: %v", logs)
 	}
-	if out := sentText(calls); !strings.Contains(out, "123456 789012") || !strings.Contains(out, `"components":[]`) {
+	if out := sentText(calls); !strings.Contains(out, "123456 789012") || strings.Contains(out, "Yes, give it") || strings.Count(out, "x57:ru:12") != 3 {
 		t.Fatalf("the confirm message isn't replaced by the outcome: %s", out)
 	}
 
@@ -318,8 +318,8 @@ func TestRestoreReviewResolveNeedsConfirm(t *testing.T) {
 
 	// Bad input never reaches the server.
 	for _, i := range []*discordgo.InteractionCreate{
-		slash(testMain, mod, "restore", subOpt("resolve", strOpt("ref", "R-12"))),
-		slash(testMain, mod, "restore", subOpt("dismiss", strOpt("ref", "twelve"))),
+		button(testMain, mod, "x17:rr:12"),
+		button(testMain, mod, "x17:rd:twelve"),
 		button(testMain, mod, rrvNow("rrv:resolve:12:0:"+testMod)),
 		button(testMain, mod, rrvNow("rrv:steal:12:1:"+testMod)),
 	} {
@@ -338,13 +338,13 @@ func TestRestoreReviewDismissAndUndo(t *testing.T) {
 	mod := member(testMod, testModRole)
 
 	// Batch 21: a mod of the other approved server acts too; the decision goes to every server's mod log.
-	b.onInteraction(b.s, slash(testOff, mod, "restore", subOpt("dismiss", strOpt("ref", "R-14"))))
+	b.onInteraction(b.s, button(testOff, mod, "x17:rd:14"))
 	if reqs := fs.take(); len(reqs) != 1 || !strings.Contains(reqs[0], `"dismiss":true`) || !strings.Contains(reqs[0], `"mod_id":"`+testMod+`"`) {
 		t.Fatal(reqs)
 	}
 	calls := fd.take()
 	checkPrivate(t, calls)
-	if logs := modLogPosts(calls); len(logs) != 1 || !strings.Contains(logs[0], "dismissed") || !strings.Contains(logs[0], "R-14") {
+	if logs := modLogPosts(calls); len(logs) != 1 || !strings.Contains(logs[0], "closed restore request") || !strings.Contains(logs[0], "R-14") {
 		t.Fatal(logs)
 	}
 	if !strings.Contains(sentText(calls), "POST /api/v9/channels/offlog/messages") {
@@ -352,7 +352,7 @@ func TestRestoreReviewDismissAndUndo(t *testing.T) {
 	}
 
 	// Undo: a confirm first, then the server's undo by R-code.
-	b.onInteraction(b.s, slash(testMain, mod, "restore", subOpt("undo", strOpt("ref", "R-12"))))
+	b.onInteraction(b.s, slash(testMain, mod, "restore", subOpt("undo", strOpt("request", "R-12"))))
 	if reqs := fs.take(); len(reqs) != 0 {
 		t.Fatal("undo without a confirm:", reqs)
 	}
@@ -365,7 +365,7 @@ func TestRestoreReviewDismissAndUndo(t *testing.T) {
 	}
 	calls = fd.take()
 	checkPrivate(t, calls, "1900000001", "123456789")
-	if logs := modLogPosts(calls); len(logs) != 1 || !strings.Contains(logs[0], "undid") {
+	if logs := modLogPosts(calls); len(logs) != 1 || !strings.Contains(logs[0], "took back the friend code") {
 		t.Fatal(logs)
 	}
 	fs.answers["/api/ffc/bot/restore_review/undo"] = answer(409, `{"error":"restore_has_activity"}`)
@@ -396,7 +396,7 @@ func TestRestoreReviewTexts(t *testing.T) {
 			t.Fatal("accepted", bad)
 		}
 	}
-	if RestoreReviewsText(nil) != "No pending restore reviews." {
+	if RestoreReviewsText(nil) != "No restore requests are waiting." {
 		t.Fatal("empty list")
 	}
 	// A long queue stays one Discord message.
@@ -414,10 +414,6 @@ func TestRestoreReviewTexts(t *testing.T) {
 		if s := restoreErrorText(&APIError{Status: 409, Code: code}, 12, 5); strings.Contains(s, code) || s == "" {
 			t.Fatalf("%s has no text of its own: %s", code, s)
 		}
-	}
-	if h := HelpText(&GuildConfig{GuildID: "1", Main: true}); !strings.Contains(HelpTopic(nil, HelpMods), "`/mod restore`") || !strings.Contains(h, "never DMs") ||
-		utf8.RuneCountInString(h) > 4000 {
-		t.Fatal("help:", utf8.RuneCountInString(h))
 	}
 	names := map[string]bool{}
 	for _, c := range commands {

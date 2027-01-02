@@ -29,6 +29,7 @@ func (b *Bot) forgetChannelIfGone(ctx context.Context, store kv, key string, err
 		return
 	}
 	b.stickyChannelsChanged()
+	b.noteLost(ctx, key)
 	log.Printf("%s: the channel was deleted; the bot stops posting there until it is set again with /mod setup", key)
 }
 

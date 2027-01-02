@@ -105,9 +105,11 @@ func (s *Store) SaveReportIf(ctx context.Context, m *Match, expect string) (bool
 	r := m.Report
 	tag, err := s.pool.Exec(ctx, `UPDATE matches SET claim_a = $2, claim_b = $3, first_at = $4, state = $5, outcome = $6, final_at = $7,
 		final_by = $8, voided_by = $9, disputed_at = $10, disputed_by = $11, confirm_a = $12, confirm_b = $13, long_window = $14,
-		decided_in = $15, tier = $17 WHERE id = $1 AND state = $16`,
+		decided_in = $15, tier = $17, contest_by = $18, contest_claim = $19, contest_at = $20, contest_state = $21,
+		contest_backs = $22 WHERE id = $1 AND state = $16`,
 		m.ID, r.ClaimA, r.ClaimB, nullTime(r.FirstAt), r.State, r.Outcome, nullTime(r.FinalAt), r.FinalBy, r.VoidedBy, nullTime(r.DisputedAt),
-		r.DisputedBy, r.ConfirmA, r.ConfirmB, r.LongWindow, m.DecidedIn, expect, ClaimTier(r.Outcome))
+		r.DisputedBy, r.ConfirmA, r.ConfirmB, r.LongWindow, m.DecidedIn, expect, ClaimTier(r.Outcome), r.ContestBy, r.ContestClaim,
+		nullTime(r.ContestAt), r.ContestState, r.ContestBacks)
 	if err != nil {
 		return false, err
 	}
@@ -144,6 +146,26 @@ func (s *Store) ClaimRestoreDecision(ctx context.Context, ref int64, kind, actio
 		Scan(&d.Ref, &d.Kind, &d.Action, &d.ModID, &d.GuildID, &d.At)
 	d.Existing = true
 	return d, false, err
+}
+
+// RestoresToUndo: the newest n requests whose friend code was given back and not taken back since.
+func (s *Store) RestoresToUndo(ctx context.Context, n int) ([]RestoreDecision, error) {
+	rows, err := s.pool.Query(ctx, `SELECT ref, kind, action, mod_id, guild_id, at FROM restore_decisions d
+		WHERE kind = $1 AND action = 'resolve' AND NOT EXISTS (SELECT 1 FROM restore_decisions u WHERE u.ref = d.ref AND u.kind = $2)
+		ORDER BY at DESC, ref DESC LIMIT $3`, RestoreKindClose, RestoreKindUndo, n)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []RestoreDecision
+	for rows.Next() {
+		var d RestoreDecision
+		if err := rows.Scan(&d.Ref, &d.Kind, &d.Action, &d.ModID, &d.GuildID, &d.At); err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
 }
 
 // ReleaseRestoreDecision drops a claim whose game-server call failed (nothing was decided).

@@ -48,7 +48,7 @@ func TestPickersPostgres(t *testing.T) {
 		}
 	}
 	mk(101, now.Add(-2*time.Hour), StateFinal)
-	mk(102, now.Add(-10*24*time.Hour), StateFinal) // past the 7-day void window
+	mk(102, now.Add(-10*24*time.Hour), StateFinal)
 	mk(103, now.Add(-time.Hour), StateVoid)
 	mk(104, now.Add(-30*24*time.Hour), StateFinal) // older than the picker looks
 	mod := member(testMod, testModRole)
@@ -58,7 +58,7 @@ func TestPickersPostgres(t *testing.T) {
 		t.Fatal(cs)
 	}
 	b.onInteraction(b.s, autocomplete(testMain, mod, "match", subOpt("void", focused(typedInt("match", "")))))
-	if cs := choicesOf(t, fd.take()); len(cs) != 1 || cs[0][1] != "101" {
+	if cs := choicesOf(t, fd.take()); len(cs) != 2 || cs[1][1] != "102" { // at any age
 		t.Fatal(cs)
 	}
 	b.onInteraction(b.s, autocomplete(testMain, mod, "match", subOpt("set-score", focused(typedInt("match", "102")))))
@@ -66,31 +66,10 @@ func TestPickersPostgres(t *testing.T) {
 		t.Fatal(cs)
 	}
 	// Tournament pickers in the offshoot (its own mods).
-	tr := b17Tournament(t, b, s, testOff, "1", "2", "3", "4")
+	b17Tournament(t, b, s, testOff, "1", "2", "3", "4")
 	omod := member("9", testModRole)
 	b.onInteraction(b.s, autocomplete(testOff, omod, "tournament", subOpt("bracket", focused(strOpt("tournament", "win")))))
 	if cs := choicesOf(t, fd.take()); len(cs) != 1 || !strings.HasPrefix(cs[0][0], "Winter Cup · sign-ups open · ") {
-		t.Fatal(cs)
-	}
-	b.onInteraction(b.s, autocomplete(testOff, omod, "tournament-admin", subOpt("forfeit", focused(strOpt("player", "")))))
-	if cs := choicesOf(t, fd.take()); len(cs) != 4 {
-		t.Fatal(cs)
-	}
-	ps, _ := s.Players(ctx, tr.ID)
-	tr.State, tr.Round = TStateRunning, 1
-	_ = s.SavePlayers(ctx, tr.ID, SeedPlayers(ps, "elo", nil))
-	ms := NewDoubleElim(4, false)
-	ResolveDoubleElim(ms, []string{"1", "2", "3", "4"}, nil)
-	_ = s.SaveTMatches(ctx, tr.ID, ms)
-	_ = s.SaveTournament(ctx, tr)
-	b.onInteraction(b.s, autocomplete(testOff, omod, "tournament-admin", subOpt("set-result", focused(typedInt("match", "")))))
-	cs = choicesOf(t, fd.take())
-	if len(cs) != 2 || !strings.HasSuffix(cs[0][0], "· open") || !strings.Contains(cs[0][0], "Winners R1") {
-		t.Fatal(cs)
-	}
-	// Regular members get no set or player suggestions.
-	b.onInteraction(b.s, autocomplete(testOff, member("1"), "tournament-admin", subOpt("forfeit", focused(strOpt("player", "")))))
-	if cs := choicesOf(t, fd.take()); len(cs) != 0 {
 		t.Fatal(cs)
 	}
 }
@@ -136,12 +115,12 @@ func TestCorrectionPreviewPostgres(t *testing.T) {
 	b.onInteraction(b.s, slash(testMain, mod, "match", subOpt("void", intOpt("match", 20))))
 	calls := fd.take()
 	out := sent17(calls)
-	if !strings.Contains(out, "Cancel match `#20`") || !strings.Contains(out, "This changes 3 players' ratings: ") || !strings.Contains(out, "<@1> 1020→1000") ||
+	if !strings.Contains(out, "**Match `#20` (<@1> vs <@2>) doesn't count?**") || !strings.Contains(out, "This changes 3 players' ratings: ") || !strings.Contains(out, "<@1> 1020→1000") ||
 		!strings.Contains(out, "Nothing changes until you select **Yes**") || !strings.Contains(out, `"flags":64`) {
 		t.Fatal(out)
 	}
 	ids := customIDs(calls)
-	if len(ids) != 2 || !strings.HasPrefix(ids[0], "x17:cf:v:"+testMod+":") || ids[1] != "x17:cx:"+testMod {
+	if len(ids) != 2 || !strings.HasPrefix(ids[0], "x17:cf:s:"+testMod+":") || ids[1] != "x17:cx:"+testMod {
 		t.Fatal(ids)
 	}
 	if m, _ := s.Match(ctx, 20); m.Report.State != StateFinal {
@@ -153,7 +132,7 @@ func TestCorrectionPreviewPostgres(t *testing.T) {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, button(testMain, member(testMod), ids[0]))
-	if out := sent17(fd.take()); !strings.Contains(out, "Only mods") {
+	if out := sent17(fd.take()); !strings.Contains(out, "Only members with the") {
 		t.Fatal(out)
 	}
 	if m, _ := s.Match(ctx, 20); m.Report.State != StateFinal {
@@ -164,13 +143,13 @@ func TestCorrectionPreviewPostgres(t *testing.T) {
 	if out := sent17(fd.take()); !strings.Contains(out, "Nothing changed.") || !strings.Contains(out, `"components":[]`) {
 		t.Fatal(out)
 	}
-	// Confirm voids and replays.
-	b.onInteraction(b.s, button(testMain, mod, ids[0]))
+	// Confirm takes it out and replays (the Yes of a prompt from before batch 198 does the same).
+	b.onInteraction(b.s, button(testMain, mod, strings.Replace(strings.TrimSuffix(strings.Split(ids[0], "~")[0], ClaimDNF)+"-", "cf:s:", "cf:v:", 1)))
 	out = sent17(fd.take())
-	if !strings.Contains(out, "Match `#20` cancelled; ratings recalculated.") || !strings.Contains(out, "cancelled match `#20`") {
+	if !strings.Contains(out, "Match `#20` doesn't count now. Ratings recalculated.") || !strings.Contains(out, "that match `#20`") {
 		t.Fatal(out)
 	}
-	if m, _ := s.Match(ctx, 20); m.Report.State != StateVoid {
+	if m, _ := s.Match(ctx, 20); m.Report.State != StateFinal || m.Report.Outcome != ClaimDNF || m.Rated {
 		t.Fatal(m.Report.State)
 	}
 	after, _ := s.Ratings(ctx)
@@ -178,7 +157,7 @@ func TestCorrectionPreviewPostgres(t *testing.T) {
 		t.Fatal(before["1"], after["1"])
 	}
 	// set-score: the preview names the new score; an expired preview changes nothing.
-	b.onInteraction(b.s, slash(testMain, mod, "match", subOpt("set-score", intOpt("match", 21), intOpt("a_wins", 0), intOpt("b_wins", 2))))
+	b.onInteraction(b.s, fixScoreForm(testMain, mod, "21", "0", "2"))
 	calls = fd.take()
 	if out := sent17(calls); !strings.Contains(out, "Set match `#21`") || !strings.Contains(out, "<@3> 2–0") && !strings.Contains(out, "0–2") {
 		t.Fatal(out)
@@ -279,7 +258,7 @@ func b17Start(t *testing.T, b *Bot, rd *routeDiscord17c, s *Store, format string
 	t.Helper()
 	ctx := context.Background()
 	omod := member("9", testModRole)
-	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("create", strOpt("name", "Winter Cup"), strOpt("format", format), intOpt("best_of", 3))))
+	b.onInteraction(b.s, tCreate(b, testOff, omod, tConf("Winter Cup", format, 3)))
 	tr, err := s.ActiveTournament(ctx, testOff)
 	if err != nil || tr == nil {
 		t.Fatal(err, sent17(rd.take()))
@@ -288,7 +267,7 @@ func b17Start(t *testing.T, b *Bot, rd *routeDiscord17c, s *Store, format string
 		_, _ = s.AddPlayer(ctx, tr.ID, id, 1100-float64(k))
 	}
 	rd.take()
-	b55Do(t, b, rd.take, slash(testOff, omod, "tournament-admin", subOpt("start"))) // batch 55: Yes on the prompt
+	b55Do(t, b, rd.take, tPress(b, testOff, omod, "st")) // batch 55: Yes on the prompt
 	tr, _ = s.Tournament(ctx, tr.ID)
 	if tr.State != TStateRunning {
 		t.Fatal(tr.State, sent17(rd.take()))
@@ -326,7 +305,7 @@ func TestTournamentThreadsAndRolePostgres(t *testing.T) {
 			t.Fatal(p, out)
 		}
 	}
-	if !strings.Contains(out, `"mentionable":false`) || !strings.Contains(out, `"name":"In tournament"`) {
+	if !strings.Contains(out, `"mentionable":false`) || !strings.Contains(out, `"name":"In tournament"`) || !strings.Contains(out, `"permissions":"0"`) {
 		t.Fatal(out)
 	}
 	ms, _ := s.TMatches(ctx, tr.ID)
@@ -337,7 +316,7 @@ func TestTournamentThreadsAndRolePostgres(t *testing.T) {
 	// The pairing post pings only its two players, in the thread.
 	for _, c := range calls {
 		if c.Method == "POST" && c.Path == "/api/v9/channels/"+th+"/messages" &&
-			!(strings.Contains(c.Body, `"users":["`+ms[0].A+`","`+ms[0].B+`"]`) && strings.Contains(c.Body, "Ready")) {
+			!(strings.Contains(c.Body, `"users":["`+ms[0].A+`","`+ms[0].B+`"]`) && strings.Contains(c.Body, "Battle any time") && !strings.Contains(c.Body, "Ready")) {
 			t.Fatal(c.Body)
 		}
 	}
@@ -346,10 +325,10 @@ func TestTournamentThreadsAndRolePostgres(t *testing.T) {
 	}
 	// A result: the post is edited, a closing line (no pings) and the thread is archived. Nobody is out yet.
 	omod := member("9", testModRole)
-	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("set-result", intOpt("match", 1), intOpt("a_wins", 2), intOpt("b_wins", 0))))
+	b.onInteraction(b.s, tScore(b, testOff, omod, 1, 2, 0))
 	calls = rd.take()
 	out = sent17(calls)
-	if countCalls(calls, "PATCH", "/channels/"+th) < 1 || !strings.Contains(out, `"archived":true`) || !strings.Contains(out, "Set 1 is done. The bracket:") {
+	if countCalls(calls, "PATCH", "/channels/"+th) < 1 || !strings.Contains(out, `"archived":true`) || !strings.Contains(out, "Set 1 is done. What's next? **My next set** in") {
 		t.Fatal(out)
 	}
 	if countCalls(calls, "DELETE", "/roles/role17") != 0 {
@@ -370,7 +349,7 @@ func TestTournamentThreadsAndRolePostgres(t *testing.T) {
 		t.Fatal("not archived again")
 	}
 	// A forfeit takes the role from that player only.
-	b55Do(t, b, rd.take, slash(testOff, omod, "tournament-admin", subOpt("forfeit", strOpt("player", "1004")))) // batch 55: Yes on the prompt
+	b55Do(t, b, rd.take, tRemove(b, testOff, omod, "1004")) // batch 55: Yes on the prompt
 	calls = rd.take()
 	if countCalls(calls, "DELETE", "/members/1004/roles/role17") != 1 || countCalls(calls, "DELETE", "/roles/role17") != 1 {
 		t.Fatal(sent17(calls))
@@ -380,7 +359,7 @@ func TestTournamentThreadsAndRolePostgres(t *testing.T) {
 		t.Fatal(held)
 	}
 	// Cancel: everyone loses the role, every thread is archived.
-	b55Do(t, b, rd.take, slash(testOff, omod, "tournament-admin", subOpt("cancel"))) // batch 55: Yes on the prompt
+	b55Do(t, b, rd.take, tPress(b, testOff, omod, "cx")) // batch 55: Yes on the prompt
 	calls = rd.take()
 	if countCalls(calls, "DELETE", "/roles/role17") != 3 {
 		t.Fatal(sent17(calls))
@@ -399,7 +378,7 @@ func TestTournamentThreadsAndRolePostgres(t *testing.T) {
 	}
 	// Export: the mod gets both files privately; a regular member is refused.
 	b.onInteraction(b.s, slash(testOff, member("1001"), "tournament-admin", subOpt("export")))
-	if out := sent17(rd.take()); !strings.Contains(out, "Only this server's mods") {
+	if out := sent17(rd.take()); !strings.Contains(out, "Only members with the") {
 		t.Fatal(out)
 	}
 	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("export", strOpt("tournament", "Winter Cup"))))
@@ -455,8 +434,7 @@ func TestTournamentEventPostgres(t *testing.T) {
 	b, rd, _, s := b17cBot(t)
 	ctx := context.Background()
 	omod := member("9", testModRole)
-	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("create", strOpt("name", "Winter Cup"), strOpt("format", FormatSwiss),
-		intOpt("best_of", 3), strOpt("starts_at", "tomorrow 8pm"))))
+	b.onInteraction(b.s, tCreate(b, testOff, omod, tConf("Winter Cup", FormatSwiss, 3, func(c *TConfSnap) { c.StartsAt, _ = ParseWhen("tomorrow 8pm", b.now(), b.zone()) })))
 	calls := rd.take()
 	out := sent17(calls)
 	if countCalls(calls, "POST", "/guilds/off/scheduled-events") != 1 || !strings.Contains(out, `"entity_type":3`) ||
@@ -479,13 +457,13 @@ func TestTournamentEventPostgres(t *testing.T) {
 	if n := countCalls(rd.take(), "PATCH", "/scheduled-events/"); n != 0 {
 		t.Fatal(n)
 	}
-	b55Do(t, b, rd.take, slash(testOff, omod, "tournament-admin", subOpt("start"))) // batch 55: Yes on the prompt
+	b55Do(t, b, rd.take, tPress(b, testOff, omod, "st")) // batch 55: Yes on the prompt
 	calls = rd.take()
 	if countCalls(calls, "PATCH", "/guilds/off/scheduled-events/1") != 1 || !strings.Contains(sent17(calls), `"status":2`) ||
 		!strings.Contains(sent17(calls), "Stage: Sign-ups → Round 1 of 2 → Final standings") {
 		t.Fatal(sent17(calls))
 	}
-	b55Do(t, b, rd.take, slash(testOff, omod, "tournament-admin", subOpt("cancel"))) // batch 55: Yes on the prompt
+	b55Do(t, b, rd.take, tPress(b, testOff, omod, "cx")) // batch 55: Yes on the prompt
 	calls = rd.take()
 	if !strings.Contains(sent17(calls), `"status":3`) { // live: ended, not cancelled
 		t.Fatal(sent17(calls))
@@ -494,27 +472,25 @@ func TestTournamentEventPostgres(t *testing.T) {
 		t.Fatalf("%+v", e)
 	}
 	// Cancelled before the start: the event is cancelled.
-	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("create", strOpt("name", "Spring Cup"), strOpt("format", FormatSwiss),
-		intOpt("best_of", 1), strOpt("signup_deadline", "in 2 hours"))))
+	b.onInteraction(b.s, tCreate(b, testOff, omod, tConf("Spring Cup", FormatSwiss, 1, func(c *TConfSnap) { c.Deadline, _ = ParseWhen("in 2 hours", b.now(), b.zone()) })))
 	rd.take()
-	b55Do(t, b, rd.take, slash(testOff, omod, "tournament-admin", subOpt("cancel"))) // batch 55: Yes on the prompt
+	b55Do(t, b, rd.take, tPress(b, testOff, omod, "cx")) // batch 55: Yes on the prompt
 	if out := sent17(rd.take()); !strings.Contains(out, `"status":4`) {
 		t.Fatal(out)
 	}
 	// No start time: no event, and the reply says why.
-	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("create", strOpt("name", "Open Cup"), strOpt("format", FormatSwiss), intOpt("best_of", 1))))
+	b.onInteraction(b.s, tCreate(b, testOff, omod, tConf("Open Cup", FormatSwiss, 1)))
 	calls = rd.take()
-	if countCalls(calls, "POST", "/scheduled-events") != 0 || !strings.Contains(sent17(calls), "give `starts_at`") {
+	if countCalls(calls, "POST", "/scheduled-events") != 0 || !strings.Contains(sent17(calls), "Set a start time with **Edit**") {
 		t.Fatal(sent17(calls))
 	}
-	b55Do(t, b, rd.take, slash(testOff, omod, "tournament-admin", subOpt("cancel"))) // batch 55: Yes on the prompt
+	b55Do(t, b, rd.take, tPress(b, testOff, omod, "cx")) // batch 55: Yes on the prompt
 	rd.take()
 	// No permission: no event; the reply says so (batch 43: no mod-log line, the journal has it).
 	rd.fail["POST /api/v9/guilds/off/scheduled-events"] = true
-	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("create", strOpt("name", "Late Cup"), strOpt("format", FormatSwiss),
-		intOpt("best_of", 1), strOpt("starts_at", "in 3 hours"))))
+	b.onInteraction(b.s, tCreate(b, testOff, omod, tConf("Late Cup", FormatSwiss, 1, func(c *TConfSnap) { c.StartsAt, _ = ParseWhen("in 3 hours", b.now(), b.zone()) })))
 	out = sent17(rd.take())
-	if strings.Contains(out, "no Discord event was made") || !strings.Contains(out, "may not make events here") {
+	if strings.Contains(out, "no Discord event was made") || !strings.Contains(out, "**Create Events**") {
 		t.Fatal(out)
 	}
 	late, _ := s.ActiveTournament(ctx, testOff)
@@ -530,12 +506,12 @@ func TestSignupButtonsPostgres(t *testing.T) {
 	ctx := context.Background()
 	fs.answers["/api/ffc/bot/banned"] = answer(200, `{"banned":[]}`)
 	omod := member("9", testModRole)
-	b.onInteraction(b.s, slash(testOff, omod, "tournament-admin", subOpt("create", strOpt("name", "Winter Cup"), strOpt("format", FormatSwiss), intOpt("best_of", 3))))
+	b.onInteraction(b.s, tCreate(b, testOff, omod, tConf("Winter Cup", FormatSwiss, 3)))
 	calls := rd.take()
 	tr, _ := s.ActiveTournament(ctx, testOff)
 	ids := customIDs(calls)
 	join, leave := fmt.Sprintf("x17:sj:%d", tr.ID), fmt.Sprintf("x17:sl:%d", tr.ID)
-	if len(ids) != 3 || ids[0] != join || ids[1] != leave || ids[2] != "x59:tn" || countCalls(calls, "POST", "/channels/tch/messages") != 1 { // batch 59: + Tournament news
+	if len(ids) != 4 || ids[0] != join || ids[1] != leave || ids[2] != "x59:tn" || countCalls(calls, "POST", "/channels/tch/messages") != 1 { // batch 59: + Tournament news
 		t.Fatal(ids, sent17(calls))
 	}
 	b.onInteraction(b.s, button(testOff, member("1001"), join))
@@ -558,7 +534,7 @@ func TestSignupButtonsPostgres(t *testing.T) {
 		b.onInteraction(b.s, button(testOff, member(id), join))
 	}
 	rd.take()
-	b55Do(t, b, rd.take, slash(testOff, omod, "tournament-admin", subOpt("start"))) // batch 55: Yes on the prompt
+	b55Do(t, b, rd.take, tPress(b, testOff, omod, "st")) // batch 55: Yes on the prompt
 	// Batch 59: Sign up and Leave go at the start; My next set and Tournament news come.
 	if out := sent17(rd.take()); strings.Contains(out, join) || strings.Contains(out, leave) || !strings.Contains(out, fmt.Sprintf(`"custom_id":"x59:ns:%d"`, tr.ID)) {
 		t.Fatal("buttons kept after the start", out)
@@ -598,7 +574,8 @@ func TestModDashboardPostgres(t *testing.T) {
 	ps, _ := s.Players(ctx, tr.ID)
 	_ = s.SavePlayers(ctx, tr.ID, SeedPlayers(ps, "elo", nil))
 	ps, _ = s.Players(ctx, tr.ID)
-	ms := SwissRoundMatches(nil, ps, 1)
+	ms := NewDoubleElim(len(ps), true)
+	ResolveDoubleElim(ms, seedList(ps), nil)
 	ms[1].NoShowFlagged, ms[1].PlayableAt = true, time.Now()
 	_ = s.SaveTMatches(ctx, tr.ID, ms)
 	// /setup mod_dashboard (batch 21: any approved server; this test uses the main server's).
@@ -620,8 +597,8 @@ func TestModDashboardPostgres(t *testing.T) {
 	b.dash.run.Unlock()
 	calls := rd.take()
 	out := sent17(calls)
-	if countCalls(calls, "POST", "/channels/dash/messages") != 1 || !strings.Contains(out, "Mod dashboard: <#dash>") ||
-		!strings.Contains(out, "**Score disagreements**") || !strings.Contains(out, "<@1001> and <@1002> reported different scores") || // batch 43
+	if countCalls(calls, "POST", "/channels/dash/messages") != 1 || !strings.Contains(out, "<#dash>: Mod dashboard") ||
+		!strings.Contains(out, "**Scores to decide**") || !strings.Contains(out, "<@1001> and <@1002> gave different scores") || // batch 43
 		!strings.Contains(out, "**Neither player showed up**") || !strings.Contains(out, "**Friend-code restore requests**") ||
 		!strings.Contains(out, "A player lost their friend code (new save)") || !strings.Contains(out, `"allowed_mentions":{"parse":[]`) ||
 		strings.Contains(out, "R-12") || strings.Contains(out, "#31") || strings.Contains(out, "900001") || strings.Contains(out, "Updated") {
@@ -631,7 +608,7 @@ func TestModDashboardPostgres(t *testing.T) {
 		t.Fatal("friend code or typed name on the dashboard", out)
 	}
 	ids := customIDs(calls)
-	want := []string{"x17:dd:31", fmt.Sprintf("x17:dt:%d:1", tr.ID), "x17:dr:12", "x17:df", "x57:mt"} // batch 40: + the guide (batch 43: How to mod); batch 57: + Mod tools
+	want := []string{"x57:go:create", "x17:dd:31", fmt.Sprintf("x17:dt:%d:1", tr.ID), "x17:dr:12", "x57:mt"}
 	if strings.Join(ids, ",") != strings.Join(want, ",") {
 		t.Fatal(ids)
 	}
@@ -642,7 +619,7 @@ func TestModDashboardPostgres(t *testing.T) {
 	}
 	// Non-mods are refused; a mod gets the mod-queue choices privately.
 	b.onInteraction(b.s, button(testMain, member("1003"), "x17:dd:31"))
-	if out := sent17(rd.take()); !strings.Contains(out, "Only mods") {
+	if out := sent17(rd.take()); !strings.Contains(out, "Only members with the") {
 		t.Fatal(out)
 	}
 	mod := member(testMod, testModRole)
@@ -694,7 +671,7 @@ func TestModDashboardPostgres(t *testing.T) {
 	}
 	b.onInteraction(b.s, button(testMain, mod, yes))
 	out = sent17(rd.take())
-	if !strings.Contains(out, "Set #2 is now") {
+	if !strings.Contains(out, "Set 2 is now") {
 		t.Fatal(out)
 	}
 	if ms, _ := s.TMatches(ctx, tr.ID); ms[1].State != TMDone || ms[1].Winner != ms[1].B || ms[1].BWins != 2 {
@@ -703,12 +680,12 @@ func TestModDashboardPostgres(t *testing.T) {
 	// The R-code: its candidates that can be picked, then the usual confirm prompt.
 	b.onInteraction(b.s, button(testMain, mod, "x17:dr:12"))
 	calls = rd.take()
-	if ids := customIDs(calls); len(ids) != 2 || ids[0] != "x17:rr:12:900001" || ids[1] != "x17:rd:12" { // batch 43: + "Not theirs"
+	if ids := customIDs(calls); len(ids) != 3 || ids[0] != "x17:rr:12:900001" || ids[1] != "x17:rd:12" || ids[2] != "x57:rp:12" { // + "Not theirs", "Ask for proof"
 		t.Fatal(sent17(calls))
 	}
 	b.onInteraction(b.s, button(testMain, mod, "x17:rr:12:900001"))
 	calls = rd.take()
-	if ids := customIDs(calls); len(ids) != 1 || !strings.HasPrefix(ids[0], "rrv:resolve:12:900001:"+testMod+":") || !strings.Contains(sent17(calls), RestoreConfirmText) {
+	if ids := customIDs(calls); len(ids) != 2 || !strings.HasPrefix(ids[0], "rrv:resolve:12:900001:"+testMod+":") || ids[1] != "x17:mx:"+testMod || !strings.Contains(sent17(calls), RestoreConfirmText) {
 		t.Fatal(sent17(calls))
 	}
 	// The set decision went to the mod log, which asked for a debounced refresh; run it now: an edit, not a new post.

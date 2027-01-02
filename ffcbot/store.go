@@ -121,7 +121,7 @@ func OpenStore(ctx context.Context, url string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := pool.Exec(ctx, schema+tournamentSchema+schema17b+batch17cSchema+schema21+schema22+schema23+schema38+schema42+schema44+schema48+schema57+schema58+schema59+schema60+schema124+schema125+schema172+schemaTeamTier); err != nil {
+	if _, err := pool.Exec(ctx, schema+tournamentSchema+schema17b+batch17cSchema+schema21+schema22+schema23+schema38+schema42+schema44+schema48+schema57+schema58+schema59+schema60+schema124+schema125+schema172+schemaTeamTier+schema198+schemaLinkPost+schema199+schema202); err != nil {
 		pool.Close()
 		return nil, err
 	}
@@ -137,6 +137,11 @@ func (s *Store) Meta(ctx context.Context, key string) (string, error) {
 		return "", nil
 	}
 	return v, err
+}
+
+func (s *Store) DeleteMeta(ctx context.Context, key string) error {
+	_, err := s.pool.Exec(ctx, `DELETE FROM meta WHERE key = $1`, key)
+	return err
 }
 
 func (s *Store) SetMeta(ctx context.Context, key, value string) error {
@@ -180,6 +185,8 @@ type Match struct {
 	ServerSaw          string // batch 124: what the game server saw (serverresults.go), "" = nothing
 	ServerShown        string // batch 172: the ServerSaw the players are shown (serverclaim.go)
 	ServerTier         string // batch 177: the tier of the teams the game server saw ("" = not known, tierNone = no format tier; teamtier.go)
+	ServerQuit         string // batch 198: the player (ClaimA / ClaimB) whose console vanished in the last battle, which the other one won
+	NoRecord           bool   // batch 198: the server has no recording: no result comes
 }
 
 // Tier: the tier of the match's final outcome ("" = none; batch 44, tiers44.go).
@@ -188,18 +195,20 @@ func (m *Match) Tier() string { return ClaimTier(m.Report.Outcome) }
 const matchCols = `id, a_discord, b_discord, a_pid, b_pid, mtype, started_at, ended_at, duration_s, claim_a, claim_b, first_at, state,
 	outcome, final_at, final_by, voided_by, rated, delta_a, delta_b, after_a, after_b, created_at, capped, t_id, t_key, t_rated,
 	posted, skip_reason, frozen, reminder, reminder_named, disputed_at, disputed_by, modq_reminded, auto_window_done, confirm_a, confirm_b, long_window, cap_kind, decided_in,
-	same_origin, new_side, new_opps, new_need, board_tier, tier_delta_a, tier_delta_b, tier_after_a, tier_after_b, server_saw, server_shown, server_tier`
+	same_origin, new_side, new_opps, new_need, board_tier, tier_delta_a, tier_delta_b, tier_after_a, tier_after_b, server_saw, server_shown, server_tier,
+	server_quit, no_record, contest_by, contest_claim, contest_at, contest_state, contest_backs`
 
 func scanMatch(row pgx.Row) (*Match, error) {
 	var m Match
 	var apid, bpid int64
-	var first, final, disputed *time.Time
+	var first, final, disputed, contest *time.Time
 	err := row.Scan(&m.ID, &m.A, &m.B, &apid, &bpid, &m.MType, &m.StartedAt, &m.EndedAt, &m.DurationS, &m.Report.ClaimA, &m.Report.ClaimB,
 		&first, &m.Report.State, &m.Report.Outcome, &final, &m.Report.FinalBy, &m.Report.VoidedBy, &m.Rated, &m.DeltaA, &m.DeltaB,
 		&m.AfterA, &m.AfterB, &m.Report.CreatedAt, &m.Capped, &m.TID, &m.TKey, &m.TRated,
 		&m.Posted, &m.SkipReason, &m.Frozen, &m.Reminder, &m.ReminderNamed, &disputed, &m.Report.DisputedBy, &m.ModqReminded, &m.AutoWindowDone,
 		&m.Report.ConfirmA, &m.Report.ConfirmB, &m.Report.LongWindow, &m.CapKind, &m.DecidedIn,
-		&m.SameOrigin, &m.NewSide, &m.NewOpps, &m.NewNeed, &m.BoardTier, &m.TierDeltaA, &m.TierDeltaB, &m.TierAfterA, &m.TierAfterB, &m.ServerSaw, &m.ServerShown, &m.ServerTier)
+		&m.SameOrigin, &m.NewSide, &m.NewOpps, &m.NewNeed, &m.BoardTier, &m.TierDeltaA, &m.TierDeltaB, &m.TierAfterA, &m.TierAfterB, &m.ServerSaw, &m.ServerShown, &m.ServerTier,
+		&m.ServerQuit, &m.NoRecord, &m.Report.ContestBy, &m.Report.ContestClaim, &contest, &m.Report.ContestState, &m.Report.ContestBacks)
 	if err != nil {
 		return nil, err
 	}
@@ -214,6 +223,9 @@ func scanMatch(row pgx.Row) (*Match, error) {
 	if disputed != nil {
 		m.Report.DisputedAt = *disputed
 	}
+	if contest != nil {
+		m.Report.ContestAt = *contest
+	}
 	return &m, nil
 }
 
@@ -225,10 +237,10 @@ func (s *Store) InsertMatch(ctx context.Context, m *Match) (bool, error) {
 		state = StatePending
 	}
 	tag, err := s.pool.Exec(ctx, `INSERT INTO matches (id, a_discord, b_discord, a_pid, b_pid, mtype, started_at, ended_at, duration_s, state,
-		posted, skip_reason, long_window, same_origin, board_tier) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+		posted, skip_reason, long_window, same_origin, board_tier, no_record) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
 		ON CONFLICT (id) DO NOTHING`,
 		m.ID, m.A, m.B, int64(m.APID), int64(m.BPID), m.MType, m.StartedAt, m.EndedAt, m.DurationS, state, state == StateSkipped, m.SkipReason,
-		m.Report.LongWindow, m.SameOrigin, m.BoardTier)
+		m.Report.LongWindow, m.SameOrigin, m.BoardTier, m.NoRecord)
 	if err != nil {
 		return false, err
 	}
@@ -251,9 +263,10 @@ func (s *Store) SaveReport(ctx context.Context, m *Match) error {
 	r := m.Report
 	_, err := s.pool.Exec(ctx, `UPDATE matches SET claim_a = $2, claim_b = $3, first_at = $4, state = $5, outcome = $6, final_at = $7,
 		final_by = $8, voided_by = $9, disputed_at = $10, disputed_by = $11, confirm_a = $12, confirm_b = $13, long_window = $14,
-		tier = $15 WHERE id = $1`,
+		tier = $15, contest_by = $16, contest_claim = $17, contest_at = $18, contest_state = $19, contest_backs = $20 WHERE id = $1`,
 		m.ID, r.ClaimA, r.ClaimB, nullTime(r.FirstAt), r.State, r.Outcome, nullTime(r.FinalAt), r.FinalBy, r.VoidedBy, nullTime(r.DisputedAt),
-		r.DisputedBy, r.ConfirmA, r.ConfirmB, r.LongWindow, ClaimTier(r.Outcome))
+		r.DisputedBy, r.ConfirmA, r.ConfirmB, r.LongWindow, ClaimTier(r.Outcome), r.ContestBy, r.ContestClaim, nullTime(r.ContestAt), r.ContestState,
+		r.ContestBacks)
 	return err
 }
 
@@ -381,7 +394,7 @@ func (s *Store) SeasonResultsOf(ctx context.Context, id string) ([]struct{ Seaso
 
 // discordIDColumns: every bot table column that holds a member's Discord id (rewritten by RewriteMember).
 var discordIDColumns = [][2]string{
-	{"matches", "a_discord"}, {"matches", "b_discord"}, {"matches", "voided_by"}, {"matches", "disputed_by"},
+	{"matches", "a_discord"}, {"matches", "b_discord"}, {"matches", "voided_by"}, {"matches", "disputed_by"}, {"matches", "contest_by"},
 	{"tournament_players", "discord_id"}, {"tournament_matches", "a"}, {"tournament_matches", "b"},
 	{"tournament_matches", "winner"}, {"tournament_matches", "loser"}, {"tournaments", "champion"},
 	{"tournaments", "created_by"}, {"guild_settings", "champion_holder"}, {"link_requests", "discord_id"},
@@ -465,9 +478,7 @@ func (s *Store) OpenMatches(ctx context.Context) ([]*Match, error) {
 func (s *Store) FinalMatches(ctx context.Context) ([]*Match, error) {
 	ms, err := s.queryMatches(ctx, `WHERE `+countsSQL+` ORDER BY id`)
 	for _, m := range ms {
-		if m.Report.Contested() {
-			m.Report.Outcome = m.Report.ClaimA
-		}
+		m.Report.Outcome, _ = m.Result()
 	}
 	return ms, err
 }
@@ -658,7 +669,7 @@ const (
 
 // EventKinds in display order.
 var EventKinds = []string{EventLinkStarted, EventLinkDone, EventLinkExpired, EventReportPosted, EventReportAnswered, EventFinal,
-	EventAutoFinal, EventServerFinal, EventDisputed, EventExpired, EventVoided, EventModCreated, EventModScore, EventServerAgree, EventServerDiffer}
+	EventAutoFinal, EventServerFinal, EventContest, EventContestAgreed, EventDisputed, EventExpired, EventVoided, EventModCreated, EventModScore, EventServerAgree, EventServerDiffer}
 
 // AddEvent records one event (matchID 0 = none).
 func (s *Store) AddEvent(ctx context.Context, kind string, matchID int64, guildID string) error {
@@ -742,6 +753,12 @@ func (s *Store) RankRoles(ctx context.Context, guildID string) (map[int]string, 
 func (s *Store) SetRankRole(ctx context.Context, guildID string, rank int, roleID string) error {
 	_, err := s.pool.Exec(ctx, `INSERT INTO rank_roles (guild_id, rank, role_id) VALUES ($1, $2, $3)
 		ON CONFLICT (guild_id, rank) DO UPDATE SET role_id = EXCLUDED.role_id`, guildID, rank, roleID)
+	return err
+}
+
+// DropRankRole forgets the role of a level that no longer exists (batch 195).
+func (s *Store) DropRankRole(ctx context.Context, guildID string, rank int) error {
+	_, err := s.pool.Exec(ctx, `DELETE FROM rank_roles WHERE guild_id = $1 AND rank = $2`, guildID, rank)
 	return err
 }
 

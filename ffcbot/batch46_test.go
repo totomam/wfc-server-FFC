@@ -18,7 +18,7 @@ func TestBatch46BoardTierSelect(t *testing.T) {
 	if sel.CustomID != boardTierSelect+scopeAll+":"+SortLevel+":42" || len(sel.Options) != 1+len(FormatTiers) {
 		t.Fatal(sel.CustomID, len(sel.Options))
 	}
-	if sel.Options[0].Label != "Combined" || sel.Options[0].Default {
+	if sel.Options[0].Label != "All tiers" || sel.Options[0].Default {
 		t.Fatal("combined option", sel.Options[0])
 	}
 	for _, o := range sel.Options {
@@ -29,7 +29,7 @@ func TestBatch46BoardTierSelect(t *testing.T) {
 			t.Fatal("custom id too long")
 		}
 	}
-	if s := BoardComponents(BoardQuery{Scope: scopeAll, Sort: SortRating, Page: 1, Owner: noOwner}, 0)[2].(discordgo.ActionsRow).Components[0].(discordgo.SelectMenu); !s.Options[0].Default {
+	if s := BoardComponents(BoardQuery{Scope: scopeAll, Sort: SortRating, Page: 1, Owner: noOwner}, 0)[0].(discordgo.ActionsRow).Components[0].(discordgo.SelectMenu); !s.Options[0].Default {
 		t.Fatal("combined is the default with no tier")
 	}
 }

@@ -90,7 +90,8 @@ const dsBundleHex = "" +
 
 // simDS is the host console: a GT2 connector plus the DWC/game layer, reading the bot's messages in order.
 type simDS struct {
-	shown [][]int // the five vivosaurs of each 0x100b4 the bot sent
+	named func(string) bool // batch 203: other names the bot may have
+	shown [][]int           // the five vivosaurs of each 0x100b4 the bot sent
 	*simConsole
 	keepalives int
 	jp         bool // batch 111: a Japanese console; the test itself reads and writes US layout
@@ -331,7 +332,7 @@ func (d *simDS) lobbySetup(first bool) {
 	if u32at(f[0].body, 4) != 1 || len(f[0].body) != 0x2d8 {
 		d.t.Fatalf("bot team: side %d len %#x", u32at(f[0].body, 4), len(f[0].body))
 	}
-	if name := string(bytes.ReplaceAll(f[0].body[8:0x1a], []byte{0}, nil)); name != battlebot.BotNameFor(d.jp) {
+	if name := string(bytes.ReplaceAll(f[0].body[8:0x1a], []byte{0}, nil)); name != battlebot.BotNameFor(d.jp) && (d.named == nil || !d.named(name)) {
 		d.t.Fatalf("bot team name %q", name)
 	}
 	if _, ok := xplay.TranscodeMessage(f[0].body, xplay.US, xplay.US); !ok {
@@ -351,7 +352,7 @@ func (d *simDS) lobbySetup(first bool) {
 	d.expect(idGo)
 	d.sendApp(append(dsf("scene"), mustHex(dsBundleHex)...))
 	f = d.expect(idSetup, idVivosaur, idVivosaur, idVivosaur)
-	if u32at(f[0].body, 4) != 1 || u32at(f[0].body, 8) == 0 || !strings.HasPrefix(string(f[0].body[0x0c:0x17]), battlebot.BotNameFor(d.jp)) {
+	if u32at(f[0].body, 4) != 1 || u32at(f[0].body, 8) == 0 || d.named == nil && !strings.HasPrefix(string(f[0].body[0x0c:0x17]), battlebot.BotNameFor(d.jp)) {
 		d.t.Fatalf("bot setup %x", f[0].body[:0x20])
 	}
 	for i, v := range f[1:] {

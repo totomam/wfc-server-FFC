@@ -57,6 +57,7 @@ func main() {
 	s.Identify.Intents = discordgo.IntentsGuilds // no privileged intents
 	s.StateEnabled = true
 	b := &Bot{cfgPath: *cfgPath, s: s, api: NewServerAPI(cfg.APIBase, key), store: store, now: time.Now, names: map[string]nameEntry{}}
+	b.started = b.now()
 	b.cfgp.Store(cfg)
 	helpDayCfg.Store(cfg) // batch 55: the help's reset time
 	rctx, rcancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -83,6 +84,7 @@ func main() {
 		b.prepareVivoEmojis(ctx)
 		b.prepareUIIcons(ctx) // in-game UI icons with art (ui_icons.go)
 	})
+	safely("open sets", b.recountOpenSets) // before anything else changes a match
 	go b.loop(pollBattlesEvery, b.pollBattles)
 	go b.loop(pollLinksEvery, b.pollLinks)
 	go b.loop(tickEvery, b.tick)

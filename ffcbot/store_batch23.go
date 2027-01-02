@@ -131,6 +131,16 @@ func (s *Store) SeedVivoTiers(ctx context.Context, r *Roster, at time.Time) (n i
 	return n, true, tx.Commit(ctx)
 }
 
+// nigoTier was a tier of its own on the community list; since batch 198 it is S+.
+const nigoTier = "Nigo"
+
+// DropNigoTier moves what is still listed in the tier "Nigo" to S+. No mod can pick that tier any more, so it touches no
+// later edit and a second run changes nothing.
+func (s *Store) DropNigoTier(ctx context.Context) (int64, error) {
+	tag, err := s.pool.Exec(ctx, `UPDATE vivosaur_tiers SET tier = 'S+' WHERE tier = $1`, nigoTier)
+	return tag.RowsAffected(), err
+}
+
 // TierImage is the tier_list_image row.
 type TierImage struct {
 	ContentType string
@@ -193,6 +203,13 @@ func (b *Bot) prepareTierList(ctx context.Context) {
 		log.Printf("tier list: normalising names: %v", err)
 	} else if n > 0 {
 		log.Printf("tier list: %d name(s) changed to the official short name", n)
+	}
+	if _, own := b.cfg().TierLabel(nigoTier); !own { // a config that names the tier keeps it
+		if n, err := b.store.DropNigoTier(ctx); err != nil {
+			log.Printf("tier list: the tier Nigo: %v", err)
+		} else if n > 0 {
+			log.Printf("tier list: %d vivosaur(s) moved from Nigo to S+", n)
+		}
 	}
 	n, seeded, err := b.store.SeedVivoTiers(ctx, roster, b.now())
 	switch {

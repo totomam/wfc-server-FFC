@@ -299,6 +299,30 @@ relay), `relay/bot.go` + `relay/bot_ai.go` (the bot itself, side 1). Everything 
   battles in a row, over friend battles, rematches and Battle with Anyone. At the limit it rests for one battle: the bot takes a team
   with three others and picks from them (`battlebot/repeat.go`). A team file with too few others lets the fewest play once more.
   Kept in memory only, for 7 days: a restart forgets it. The log says "resting" with a friend battle's pick.
+- `battle_bot_seer_hosts` (batch 200, a test; [] = nobody, read live): only against these host profile ids the bot is the "seer"
+  (`battlebot/seer.go`): it knows the battle's coming random numbers, always brings the same S+ team and is named "Seer Bot" in the
+  battle. Not a fair opponent, so never for everybody: `battle_bot_level` does not take "seer". Needs ffc_replay 1.22 (an older one plays
+  "hard" instead, with a warning at each move). Records say `battle_bot_level: seer`: leave them out of win rates. A match that has
+  started keeps its level. Never put a player's id into this public repository.
+- `battle_bot_ladder` (batch 203; false, read live): the bot has 20 levels and follows the player (`battlebot/ladder.go`): one up after three
+  wins in a row against it, one down after three losses in a row (`battle_bot_ladder_row`, 0 = 3; then the count starts again), over friend battles and Battle with Anyone. It
+  changes within a connection too: a rematch has the new level and name. Level 1 is the game's own AI, 20 is "hard";
+  the steps between are about even (each level wins about 57 % against the one below, ffc_replay 1.23 `replay/BOT.md`). The level is AI
+  strength only: teams still go by the player's tier. It goes before `battle_bot_level`, the seer's players keep the seer. A player without
+  a level starts at `battle_bot_ladder_start` (0 = 10). A player who leaves or goes
+  silent in the middle of a battle has lost it. A draw and a battle the bot ended for a fault move nothing.
+  The bot's name is the level's: "Bot Lv1" to "Bot Lv20", in the friend list too, `battle_bot_ladder_names` = 20 others (ASCII, 8 characters at
+  most); the Japanese game holds 4 characters: "Lv1" to "Lv20". `battle_bot_ladder_hosts` ([] = everybody): only these profile ids, for a
+  test. The level is kept in `state/bot_last_fives.json` and goes after `battle_bot_remember_days` without a battle; that setting at 0 = no
+  ladder. While it is on the privacy page says so, with a version of its own. An ffc_replay before 1.23 plays "hard" instead (level 1:
+  "easy"), with a warning at each move: update it first. Records: `battle_bot_levels`, one per battle; count win rates per level.
+- `battle_bot_ladder_tiers` (batch 204; false, read live): with the ladder, a player has a level for each tier they play. The console shows its
+  five before the bot has to, so the bot takes the level, the name and a team of that tier then: "S+ Lv12", "S+12" in the Japanese game. In
+  the friend list it has its usual name (`battle_bot_name`): the tier is not known there yet. A tier without a level starts at the one
+  the player had before this was on, else at `battle_bot_ladder_start`. Switched off, the one level for all tiers is as it was.
+- Weaker teams for the lower levels (batch 204): the file of `battle_bot_tier_teams` may have lists `ladder_F` to `ladder_S+`, each team with
+  `"levels": [from, to]`. A player on the ladder meets those whose levels hold theirs; above them (17 to 20 in ffc-assets
+  `replay/bot_sets5_tiers.json`), and with a file without such lists, the tier's `limit_` teams as before.
 - Attack rules (batch 155, a trial): in `battle_bot_attack_rules_pct` percent of its battles (0 = none, the default; read live
   at the start of a battle) a status move without damage (poison moves excepted) gives way to a damaging attack while two or more
   opponents are left, and when the AI ends a turn in which the bot has not attacked, the normal level's attack is played instead,
@@ -530,7 +554,7 @@ Every game message of a relayed match is checked against what a stock DS sends (
   answered RESV_OK, `guest_pid` = the side that sent RESERVATION, `mtype` (0/1 Anybody, 2/3 friends), NATNEG pair result,
   `connected` (result 1), `end_reason`: `left_match` (a player's GP status left 2/6, >= 10 s after NATNEG),
   `disconnect`, `natneg_failed`, `no_natneg` (no result within 60 s), `superseded` (a new reservation), `timeout` (3 h),
-  `server_restart`. The server cannot see who won.
+  `server_restart`. This table doesn't say who won: `ffc_battle_results` does.
 - Batch 89 (bot overhaul phase 1, server data only): Battle with Anyone sessions get rows too (their RESV_OK goes over
   QR2, `qr2/ffc_anyone_battle.go`; before, only GP friend battles had rows): `mtype` 0 (`database.MTypeAnyone`, the
   reservation's DWC "anybody" type), same_console / same_network looked up from both GP sessions; battle bot ids never
@@ -543,7 +567,17 @@ Every game message of a relayed match is checked against what a stock DS sends (
   timeout | desync | incomplete; winner_pid, quit_pid, teams as vivosaur rows, kos/dmg [host, guest], flags), filled by
   `wwfc import-battle-results [-dir DIR] [FILE.summary.json ...]` from the replay job's summaries (idempotent; battle
   bot records skipped), served by `GET battle_results?after=SEQ&limit=N` (max 500; a changed row gets a new seq).
-  Shadow data: nothing rates from it yet.
+  Batch 198: the Discord bot decides Ranked matches with them, within seconds after the players left:
+  - The job (`ffc-replay-results`, outside this repo) is started by a systemd path unit when a record appears; the 15 minute timer
+    stays as the safety net. Results can so be there before their battle session is: the session's INSERT, or its record file, gives
+    them the `session_id`, a new seq and a new `computed_at` (`linkBattleResults`), and the import looks the session up again itself.
+  - `record_battles` = how many battles the record has (NULL = an older summary), so a reader knows when it has all of them. A session
+    in which no battle started is one row with idx 0, `record_battles` 0 and flag `no_battle`.
+  - A record's summary line has `vanished_pid`, the console that went silent (relay/record.go `vanished`). When the last battle ends with the
+    recording and it is set, the battle is a `quit`: the other player won, `quit_pid` left. Not set = nobody can tell: `incomplete`.
+  - A knockout has no winner when the simulator warned or failed. Flag `false_ko`: the consoles went on after the simulator's
+    knockout, and the give-up or the vanished console decided the battle. Flag `give_up_unclear`: not exactly one give-up message, or not from the side that lost.
+  - `GET battles` has `no_record` true for a session that wasn't relayed: there will be no result.
 - Playtime (`ffc_playtime_daily`, per profile per SERVER day: starts at `<discordBot><dayResetHour>` (default 6):00 in
   `<dayResetZone>` (default America/New_York, follows daylight saving); rows written before 2026-12-07 are UTC days
   and stay as they are): in a match (status 2/6) counted up to 2 h per unbroken stretch (owner 2026-12-09: rematches inside a session send no status; the cap stops a console left in a finished battle from earning),

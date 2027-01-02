@@ -19,10 +19,10 @@ import (
 //
 //	x17:mq:<match>:<a|b|void>:<mod>   a score disagreement decided (mod queue post, or the dashboard's private copy)
 //	x17:mx:<mod>                      … not decided
-//	x17:ts:<tournament>:<state>:<mod> /mod tournament start (or open check-in)
-//	x17:tc:<tournament>:<mod>         /mod tournament cancel
-//	x17:tf:<tournament>:<player>:<mod> /mod tournament forfeit
-//	x17:tk:<mod>                      any of the three: not now
+//	x17:ts:<tournament>:<state>:<mod> the tournament card's Start… (or Open check-in…)
+//	x17:tc:<tournament>:<mod>         its Cancel tournament…
+//	x17:tf:<tournament>:<player>:<mod> its Remove a player…
+//	x17:tk:<mod>                      any of the three: not now (older prompts; now x59:kt:<tournament>:<mod>, tourn59.go)
 //	x17:lv:<tournament>:<player>      /tournament leave once sign-ups are closed (check-in or running)
 //	x17:ls:<player>                   … stay
 //	x17:ul:<player>:<profile|0>:<mod> /mod unlink-player (0 = all their games)
@@ -30,7 +30,7 @@ import (
 //	x17:cp:<a>:<b>:<mod>              "Cancel their recent matches" after /mod rating same-person (opens the cancel-pair preview)
 
 // ChangedMeanwhileText: a confirm whose subject changed after the prompt was shown.
-const ChangedMeanwhileText = "Someone changed that just now, so nothing happened. Run the command again."
+const ChangedMeanwhileText = "Someone changed that just now, so nothing happened. Open it again."
 
 // NotYourButtonText: a confirm pressed by someone else than who asked.
 const NotYourButtonText = "That button isn't yours."
@@ -45,9 +45,11 @@ func confirmRow(yes string, style discordgo.ButtonStyle, yesID, keep, keepID str
 
 // linkRow: one link button (U16: "Open match post", "Open sign-up post").
 func linkRow(text, url string) []discordgo.MessageComponent {
-	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
-		discordgo.Button{Label: label(text), Style: discordgo.LinkButton, URL: url},
-	}}}
+	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{linkButton(text, url)}}}
+}
+
+func linkButton(text, url string) discordgo.MessageComponent {
+	return discordgo.Button{Label: label(text), Style: discordgo.LinkButton, URL: url}
 }
 
 // isConfirm55: a batch 55 component (after the x17: prefix).
@@ -97,13 +99,16 @@ func (b *Bot) onConfirm55(i *discordgo.InteractionCreate, g *GuildConfig, rest s
 	gate, refusal := CanModerate(g, i.Member), onlyModsText(g)
 	switch parts[0] {
 	case "ts", "tc", "tf", "tk":
-		gate, refusal = CanRunTournament(g, i.Member), "Only this server's mods can do that."
+		gate, refusal = CanRunTournament(g, i.Member), onlyModsText(g)
 	}
 	if !gate {
 		b.replyEphemeral(i, refusal)
 		return
 	}
 	want := map[string]int{"mq": 4, "mx": 2, "ts": 4, "tc": 3, "tf": 4, "tk": 2, "ul": 4, "uk": 2, "cp": 4}[parts[0]]
+	if parts[0] == "tf" && len(parts) == 5 { // with what else changes (planHash)
+		want = 5
+	}
 	if len(parts) != want || last == "" {
 		b.replyEphemeral(i, StaleButtonText)
 		return
@@ -143,7 +148,11 @@ func (b *Bot) onConfirm55(i *discordgo.InteractionCreate, g *GuildConfig, rest s
 			return
 		}
 		b.updateComponentMessage(i, "Removing…", nil)
-		b.tForfeitDo(i, g, num(1), parts[2])
+		hash := "0"
+		if len(parts) == 5 {
+			hash = parts[3]
+		}
+		b.tForfeitDo(i, g, num(1), parts[2], hash)
 	case "ul":
 		if parts[1] == "" || num(2) < 0 || num(2) > 0xFFFFFFFF {
 			b.replyEphemeral(i, StaleButtonText)
@@ -167,7 +176,9 @@ func (b *Bot) onConfirm55(i *discordgo.InteractionCreate, g *GuildConfig, rest s
 func SettlePromptHead(m *Match, pick string) string {
 	switch {
 	case pick == StateVoid:
-		return fmt.Sprintf("**Cancel match `#%d` (%s vs %s)?** It won't count and ratings are recalculated.", m.ID, mention(m.A), mention(m.B))
+		return takeOutHead(m)
+	case m.Report.DisputedBy != "" && pick == ClaimB:
+		return fmt.Sprintf("**Is %s right: %s?** It becomes final.", mention(m.Report.DisputedBy), contestText(m, m.Report.ClaimB))
 	case m.Report.DisputedBy != "":
 		return fmt.Sprintf("**Is the %s score right: %s?** It becomes final.", autoScoreBy(m), claimText(m, m.Report.ClaimA))
 	}
@@ -182,7 +193,7 @@ func SettlePromptHead(m *Match, pick string) string {
 func SettleButtons(id int64, pick, mod string) []discordgo.MessageComponent {
 	yes := fmt.Sprintf("%smq:%d:%s:%s", b17Prefix, id, pick, mod)
 	if pick == StateVoid {
-		return confirmRow("Yes, cancel the match", discordgo.DangerButton, yes, "Keep the match", b17Prefix+"mx:"+mod)
+		return confirmRow(takeOutYes, discordgo.DangerButton, yes, "Don't change it", b17Prefix+"mx:"+mod)
 	}
 	return confirmRow("Yes, it's right", discordgo.PrimaryButton, yes, "Don't change it", b17Prefix+"mx:"+mod)
 }
@@ -222,64 +233,64 @@ func (b *Bot) promptSettle(i *discordgo.InteractionCreate, g *GuildConfig, id in
 			changes = CorrectionEffectRules(finals, &cp, rules)
 		}
 	}
-	b.editReplyComps(i, CorrectionPreviewText(SettlePromptHead(m, pick), changes, m.TID != 0), SettleButtons(id, pick, mod))
+	b.editReplyComps(i, CorrectionPreviewText(SettlePromptHead(m, pick), changes, m.TID != 0, m.A, m.B), SettleButtons(id, pick, mod))
 }
 
 // settleConfirmed: Yes on the prompt: the decision (settleDispute), then the outcome in place of the prompt with an
 // "Open match post" link (U16).
 func (b *Bot) settleConfirmed(i *discordgo.InteractionCreate, g *GuildConfig, id int64, pick string) {
-	m, msg := b.settleDispute(g, i.Member.User.ID, id, pick)
+	m, undo, msg := b.settleDispute(g, i.Member.User.ID, id, pick)
 	if msg != "" {
 		b.editComponentMessage(i, msg, nil)
 		return
 	}
 	ctx, cancel := b.ctx()
 	defer cancel()
-	b.editComponentMessage(i, ModQueueText(m), b.matchPostRow(ctx, m.ID, g.GuildID))
+	b.editComponentMessage(i, ModQueueText(m), withModUndo(b.matchPostRow(ctx, m.ID, g.GuildID), undo))
 }
 
 // settleDispute decides disputed match id with pick for mod, acting in g (batch 21: the first decision wins in the
-// database); msg != "" is the refusal.
-func (b *Bot) settleDispute(g *GuildConfig, mod string, id int64, pick string) (*Match, string) {
+// database); undo: the action for the Undo button; msg != "" is the refusal.
+func (b *Bot) settleDispute(g *GuildConfig, mod string, id int64, pick string) (m *Match, undo int64, msg string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	ctx, cancel := b.ctx()
 	defer cancel()
 	m, err := b.store.Match(ctx, id)
 	if err != nil {
-		return nil, matchReadText(err)
+		return nil, 0, matchReadText(err)
 	}
 	if PlayedIn(mod, m.A, m.B) {
-		return nil, OwnMatchText
+		return nil, 0, OwnMatchText
 	}
 	prev := m.Report.State
 	before := snapOf(m) // batch 57 (M29): what Undo puts back
 	if !m.Report.ModResolve(pick, mod, b.now()) {
-		return nil, AlreadyDecidedText(m, b.serverLabel(m.DecidedIn))
+		return nil, 0, AlreadyDecidedText(m, b.serverLabel(m.DecidedIn))
 	}
 	m.DecidedIn = g.GuildID
 	won, err := b.store.SaveReportIf(ctx, m, StateDisputed)
 	if err != nil {
-		return nil, "Couldn't save that. Try again."
+		return nil, 0, "Couldn't save that. Try again."
 	}
 	if !won {
 		if cur, err := b.store.Match(ctx, id); err == nil {
-			return nil, AlreadyDecidedText(cur, b.serverLabel(cur.DecidedIn))
+			return nil, 0, AlreadyDecidedText(cur, b.serverLabel(cur.DecidedIn))
 		}
-		return nil, ChangedMeanwhileText
+		return nil, 0, ChangedMeanwhileText
 	}
 	log.Printf("mod %s settled match %d in %s: %s", mod, id, g.GuildID, pick)
 	after := snapOf(m)
 	b.afterChange(ctx, m, prev)
-	what := "cancelled the match"
+	what := "it doesn't count"
 	if pick != StateVoid {
 		what = "kept " + claimText(m, m.Report.Outcome)
 	}
-	b.modAct(ctx, true, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActDecide, Target: strconv.FormatInt(id, 10), A: m.A, B: m.B,
+	undo = b.modAct(ctx, true, ModAction{Mod: mod, Guild: g.GuildID, Kind: ActDecide, Target: strconv.FormatInt(id, 10), A: m.A, B: m.B,
 		Before: before, After: after}, // batch 57 (M29, M25)
 		fmt.Sprintf("%s decided the score disagreement of match `#%d` (%s vs %s) in %s: %s.", mention(mod), id,
 			mention(m.A), mention(m.B), b.serverLabel(g.GuildID), what))
-	return m, ""
+	return m, undo, ""
 }
 
 // matchPostRow: an "Open match post" link to match id's battle post in guildID (else any copy); none without a post.
@@ -308,7 +319,7 @@ func (b *Bot) matchPostRow(ctx context.Context, id int64, guildID string) []disc
 
 // ---------------------------------------------------------------- tournaments (U5, U14)
 
-// StartPrompt: the /mod tournament start prompt for t with players ps, and its Yes label ("" = no prompt: text is
+// StartPrompt: the start prompt for t with players ps, and its Yes label ("" = no prompt: text is
 // the refusal).
 func StartPrompt(t *Tournament, ps []TPlayer) (text, yes string) {
 	name := escapeName(t.Name)
@@ -326,13 +337,13 @@ func StartPrompt(t *Tournament, ps []TPlayer) (text, yes string) {
 	return fmt.Sprintf("**Start %s with %d players?** Sign-ups close and the bracket is posted.", name, len(ps)), "Start"
 }
 
-// CancelPromptText: the /mod tournament cancel prompt for t with n players.
+// CancelPromptText: the cancel prompt for t with n players.
 func CancelPromptText(t *Tournament, n int) string {
 	where := plural(n, "player", "players") + " signed up"
 	if t.State == TStateRunning {
 		where = fmt.Sprintf("%s, round %d", plural(n, "player", "players"), t.Round)
 	}
-	return fmt.Sprintf("**Cancel %s?** %s. This can't be undone.", escapeName(t.Name), where)
+	return fmt.Sprintf("**Cancel %s?** %s. You can undo it.", escapeName(t.Name), where)
 }
 
 // LeavePromptText: the /tournament leave prompt once sign-ups are closed.
