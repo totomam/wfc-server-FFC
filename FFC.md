@@ -299,7 +299,7 @@ relay), `relay/bot.go` + `relay/bot_ai.go` (the bot itself, side 1). Everything 
   (`battlebot/front.go`, `placement.json`). In Battle with Anyone, where both sides field the first three they show, it now answers the
   player's first three; before, each team had its usual three. On the ladder's levels 1 to 9 it does so in 0, 10, ... 80 % of its
   battles and fields the team's usual three in the others. With the F teams of ffc-assets that keeps the steps between the levels even
-  (simulated: 55 to 63 % against the level below over all tiers, 50 to 65 % in F).
+  (simulated: 55 to 63 % against the level below over all tiers, 50 to 65 % in F; with `ladder_ai`, batch 208: 55 to 61 % and 51 to 65 %).
 - `battle_bot_avoid` (batch 160; [] = none): species (row numbers) that cost a three 20 points in the friend-battle pick and in the
   choice among remembered players' rosters. For species the bot does much worse with than the model says. Battle with Anyone keeps
   each roster's own three. A change counts for a remembered player from their next preview on.
