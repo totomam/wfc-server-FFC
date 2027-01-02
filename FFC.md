@@ -292,10 +292,17 @@ relay), `relay/bot.go` + `relay/bot_ai.go` (the bot itself, side 1). Everything 
   the team it has ready: the console shows its five first, and when they are of another tier the bot brings a team of theirs in that same
   battle (by the tier alone, not by the vivosaurs). From Battle with Anyone only the tier is kept, in the same file. Read
   live; it goes before `battle_bot_strong_teams`. The privacy page describes it.
+- A random team, the best three in front (batch 205): with `battle_bot_tier_teams` the bot draws from all teams of the player's tier and level in
+  friend battles too, no longer from the 10 best against the player's last five; none twice before all were used (by anybody). Of that
+  team it fields the three that do best against the five the player has just shown, the best starter in the attack zone
+  (`battlebot/front.go`, `placement.json`). In Battle with Anyone, where both sides field the first three they show, it now answers the
+  player's first three; before, each team had its usual three. On the ladder's levels 1 to 9 it does so in 0, 10, ... 80 % of its
+  battles and fields the team's usual three in the others. With the F teams of ffc-assets that keeps the steps between the levels even
+  (simulated: 55 to 63 % against the level below over all tiers, 50 to 65 % in F).
 - `battle_bot_avoid` (batch 160; [] = none): species (row numbers) that cost a three 20 points in the friend-battle pick and in the
   choice among remembered players' rosters. For species the bot does much worse with than the model says. Battle with Anyone keeps
   each roster's own three. A change counts for a remembered player from their next preview on.
-- `battle_bot_same_vivosaur_max` (batch 194; 0 = 2, -1 = no limit): the bot fields a vivosaur against the same player at most this many
+- `battle_bot_same_vivosaur_max` (batch 194; since batch 205 0 or below = no limit, the default; an older server needs -1 for that): the bot fields a vivosaur against the same player at most this many
   battles in a row, over friend battles, rematches and Battle with Anyone. At the limit it rests for one battle: the bot takes a team
   with three others and picks from them (`battlebot/repeat.go`). A team file with too few others lets the fewest play once more.
   Kept in memory only, for 7 days: a restart forgets it. The log says "resting" with a friend battle's pick.

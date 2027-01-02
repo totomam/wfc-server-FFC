@@ -466,7 +466,8 @@ func PickTeamFor(host uint32, rng *rand.Rand, anyone bool) (Team, [2]Extra, erro
 		t, extras := SeerTeam()
 		return t, extras, nil
 	}
-	if !anyone {
+	// Batch 205: with the tier's teams on any team of the list may come, whatever this player showed last time.
+	if !anyone && ffcmatch.GetConfig().BattleBotTierTeams == "" {
 		if t, ok := rememberedTeam(host, rng); ok {
 			extras := [2]Extra{t.Bench[0], t.Bench[1]}
 			t.Lobby = [5]int{t.Rows[0], t.Rows[1], t.Rows[2], extras[0].Row, extras[1].Row}

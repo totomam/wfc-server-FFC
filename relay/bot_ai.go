@@ -900,13 +900,18 @@ func (d *aiDriver) counterPick(host uint32, opp [5]int) {
 		d.picking = false
 		d.mu.Unlock()
 	}()
+	rng := rand.New(rand.NewSource(time.Now().UnixNano()))
+	if !battlebot.Adapts(host, opp, rng) { // batch 205
+		d.setPickNote("the team's usual three: a low level does not always pick")
+		return
+	}
 	mine := d.five()
-	trio, note, err := battlebot.CounterPick(host, mine, opp, rand.New(rand.NewSource(time.Now().UnixNano())))
+	trio, note, err := battlebot.CounterPick(host, mine, opp, rng)
 	if err != nil {
 		d.setPickNote("kept the pool team's three: " + err.Error())
 		return
 	}
-	trio = d.team.Order(trio) // batch 114: the best starter of the picked three goes into the attack zone
+	trio = battlebot.Place(d.team.Order(trio)) // the best starter of the picked three goes into the attack zone (batches 114 and 205)
 	d.mu.Lock()
 	same := trio == d.picked
 	d.mu.Unlock()

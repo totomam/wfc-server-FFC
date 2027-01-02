@@ -67,6 +67,7 @@ func play(t *testing.T, host uint32, n int, anyone bool, theirs [5]int) (out [][
 func TestB194NoVivosaurThreeTimesInARow(t *testing.T) {
 	for _, anyone := range []bool{false, true} {
 		tierSetup(t)
+		sameMax(2)
 		c, a := [5]int{9, 12, 40, 42, 43}, [5]int{1, 2, 40, 6, 10}
 		for name, theirs := range map[string][5]int{"one C team": c, "one A team": a} { // the hardest case: the same five every time
 			ResetMemoryForTest()
@@ -80,7 +81,7 @@ func TestB194NoVivosaurThreeTimesInARow(t *testing.T) {
 			if run = longest(play(t, 7, 30, anyone, theirs)); run < 20 {
 				t.Errorf("%s, anyone %v, no limit: %d in a row", name, anyone, run)
 			}
-			sameMax(0)
+			sameMax(2)
 		}
 		ResetMemoryForTest()
 		if run := longest(play(t, 7, 40, anyone, [5]int{2, 6, 40, 42, 43})); run > 2 { // three B teams
@@ -91,6 +92,13 @@ func TestB194NoVivosaurThreeTimesInARow(t *testing.T) {
 
 func TestB194Resting(t *testing.T) {
 	clock := memorySetup(t, 30, false)
+	for range 3 {
+		Fielded(7, [3]int{1, 2, 3})
+	}
+	if r := resting(7); r != nil { // batch 205: off unless set
+		t.Fatalf("not set: %v rest", r)
+	}
+	sameMax(2)
 	Fielded(7, [3]int{1, 2, 3})
 	if r := resting(7); r != nil {
 		t.Fatalf("after one battle %v rest", r)
@@ -181,7 +189,7 @@ func TestB194RealFiles(t *testing.T) {
 	}
 	for _, anyone := range []bool{false, true} {
 		for tier, theirs := range five {
-			for _, limit := range []int{-1, 0, 1} {
+			for _, limit := range []int{-1, 2, 1} {
 				ResetMemoryForTest()
 				sameMax(limit)
 				start := time.Now()
