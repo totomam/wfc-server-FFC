@@ -839,7 +839,7 @@ func (b *botSession) sameTier(five [5]int) bool {
 
 // front (batch 205, Battle with Anyone) puts the three that do best against five, which the host has just shown, in front.
 func (b *botSession) front(five [5]int) bool {
-	team, extras, note, ok := battlebot.Front(b.p.pidA, b.team, b.extras, five)
+	team, extras, note, ok := battlebot.Front(b.p.pidA, b.team, b.extras, five, b.rng)
 	if !ok {
 		return false
 	}

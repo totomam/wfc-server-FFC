@@ -26,18 +26,20 @@ func TestB205AnyTeamOfTheTier(t *testing.T) {
 func TestB205Place(t *testing.T) {
 	old := placement
 	defer func() { placement = old }()
-	placement.Front, placement.Back = map[int]float64{2: .5, 3: -.2}, map[int]float64{3: .4, 1: -.3}
-	for three, want := range map[[3]int]struct {
-		order [3]int
-		form  int
-	}{
-		{1, 2, 3}: {[3]int{2, 1, 3}, 0}, // 2 alone in front
-		{1, 3, 4}: {[3]int{1, 4, 3}, 1}, // 3 alone behind
-		{7, 8, 9}: {[3]int{7, 8, 9}, 0}, // unknown: as listed
+	placement = map[int]float64{2: .5, 3: -.2, 4: .1}
+	for three, want := range map[[3]int][3]int{
+		{1, 2, 3}: {2, 1, 3},
+		{1, 3, 2}: {2, 1, 3},
+		{2, 1, 3}: {2, 1, 3},
+		{1, 4, 3}: {1, 4, 3}, // not clearly better
+		{7, 8, 9}: {7, 8, 9}, // unknown
 	} {
-		if o, f := Place(three); o != want.order || f != want.form {
-			t.Errorf("%v: %v in formation %d, want %v", three, o, f, want)
+		if got := Place(three); got != want {
+			t.Errorf("%v: %v, want %v", three, got, want)
 		}
+	}
+	if len(old) < 190 {
+		t.Errorf("placement.json has %d vivosaurs", len(old))
 	}
 }
 
@@ -51,7 +53,7 @@ func TestB205Front(t *testing.T) {
 	five := [5]int{9, 12, 40, 42, 43}
 	pool := teamsOfTier("C")[0]
 	before := pool
-	got, extras, note, ok := Front(7, pool, [2]Extra{pool.Bench[0], pool.Bench[1]}, five)
+	got, extras, note, ok := Front(7, pool, [2]Extra{pool.Bench[0], pool.Bench[1]}, five, rand.New(rand.NewSource(1)))
 	if !ok {
 		t.Fatal("not placed")
 	}
@@ -78,21 +80,23 @@ func TestB205Front(t *testing.T) {
 	}
 }
 
-// Levels 1 to 9 do not look at the player's five.
+// The lower levels pick against the player's five more often with each level, from level 10 on always.
 func TestB205LowLevels(t *testing.T) {
 	tierSetup(t)
 	c := ffcmatch.GetConfig()
 	c.BattleBotLadder = true
-	five := [5]int{9, 12, 40, 42, 43}
-	pool := teamsOfTier("C")[0]
-	for level, want := range map[int]bool{1: false, 9: false, 10: true, 20: true} {
+	rng := rand.New(rand.NewSource(1))
+	for level, want := range map[int]int{1: 0, 4: 300, 9: 800, 10: 1000, 20: 1000} {
 		c.BattleBotLadderStart = level
 		ffcmatch.SetConfigForTest(c)
-		if Adapts(7, five) != want {
-			t.Errorf("level %d: adapts %v", level, !want)
+		n := 0
+		for range 1000 {
+			if Adapts(7, [5]int{9, 12, 40, 42, 43}, rng) {
+				n++
+			}
 		}
-		if _, _, _, ok := Front(7, pool, [2]Extra{pool.Bench[0], pool.Bench[1]}, five); ok && !want {
-			t.Errorf("level %d: placed", level)
+		if n < want-50 || n > want+50 || (want == 0 || want == 1000) && n != want {
+			t.Errorf("level %d picks %d times in 1000, want %d", level, n, want)
 		}
 	}
 }

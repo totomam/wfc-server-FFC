@@ -197,9 +197,9 @@ func (d *aiDriver) teamTimeout() time.Duration { return max(2*d.timeout, 10*time
 
 // teamRecords asks the AI for a team. It returns the four setup bodies (0x100ba + three 0x100d1) and, from
 // ffc_replay 1.2 on, the simulator's own 0x100b4 lobby body (nil from 1.1, which sends only the four).
-func (d *aiDriver) teamRecords(rows, kaseki [3]int, formation int, seed uint32) ([][]byte, []byte, error) {
+func (d *aiDriver) teamRecords(rows, kaseki [3]int, seed uint32) ([][]byte, []byte, error) {
 	req := map[string]any{"op": "team", "side": botSide, "rows": rows[:], "kaseki": kaseki[:], "rank": 20,
-		"formation": formation, "name": d.name, "seed": seed, "team_skill": 1}
+		"formation": d.team.Formation, "name": d.name, "seed": seed, "team_skill": 1}
 	// Batch 189: character names (bot_names.go). ffc_replay 1.8 keeps the characters the DS font can draw and cuts to the region's length.
 	if d.names != nil {
 		req["nicknames"] = []string{d.names[rows[0]], d.names[rows[1]], d.names[rows[2]]}
@@ -261,12 +261,12 @@ func (d *aiDriver) buildTeam() error {
 	if !d.person {
 		d.names, d.colours = newNames(d.five(), d.jp, rng), newColours(d.five(), rng)
 	}
-	setup, simLobby, err := d.teamRecords(d.team.Rows, d.team.Kaseki, d.team.Formation, rng.Uint32()|1)
+	setup, simLobby, err := d.teamRecords(d.team.Rows, d.team.Kaseki, rng.Uint32()|1)
 	if err != nil {
 		return err
 	}
 	more, _, err := d.teamRecords([3]int{d.extras[0].Row, d.extras[1].Row, d.team.Rows[0]},
-		[3]int{d.extras[0].Kaseki, d.extras[1].Kaseki, d.team.Kaseki[0]}, 0, 1)
+		[3]int{d.extras[0].Kaseki, d.extras[1].Kaseki, d.team.Kaseki[0]}, 1)
 	if err != nil {
 		return err
 	}
@@ -900,20 +900,20 @@ func (d *aiDriver) counterPick(host uint32, opp [5]int) {
 		d.picking = false
 		d.mu.Unlock()
 	}()
-	if !battlebot.Adapts(host, opp) { // batch 205
-		d.setPickNote("the team's usual three: low level")
+	rng := rand.New(rand.NewSource(time.Now().UnixNano()))
+	if !battlebot.Adapts(host, opp, rng) { // batch 205
+		d.setPickNote("the team's usual three: a low level does not always pick")
 		return
 	}
 	mine := d.five()
-	trio, note, err := battlebot.CounterPick(host, mine, opp, rand.New(rand.NewSource(time.Now().UnixNano())))
+	trio, note, err := battlebot.CounterPick(host, mine, opp, rng)
 	if err != nil {
 		d.setPickNote("kept the pool team's three: " + err.Error())
 		return
 	}
-	trio, formation := battlebot.Place(d.team.Order(trio)) // batch 205, before that only who starts in the attack zone (batch 114)
-	note += fmt.Sprintf(", formation %d", formation)
+	trio = battlebot.Place(d.team.Order(trio)) // the best starter of the picked three goes into the attack zone (batches 114 and 205)
 	d.mu.Lock()
-	same := trio == d.picked && formation == d.team.Formation
+	same := trio == d.picked
 	d.mu.Unlock()
 	if same {
 		d.setPickNote(note)
@@ -923,7 +923,7 @@ func (d *aiDriver) counterPick(host uint32, opp [5]int) {
 	for i, r := range trio {
 		kaseki[i] = d.kasekiOf(r)
 	}
-	setup, _, err := d.teamRecords(trio, kaseki, formation, uint32(time.Now().UnixNano())|1)
+	setup, _, err := d.teamRecords(trio, kaseki, uint32(time.Now().UnixNano())|1)
 	if err != nil {
 		d.setPickNote("kept the previous three: the AI did not build the picked team: " + err.Error())
 		return
@@ -941,7 +941,7 @@ func (d *aiDriver) ownPick(at [3]int) {
 		trio[i] = five[k]
 		kaseki[i] = d.kasekiOf(five[k])
 	}
-	setup, _, err := d.teamRecords(trio, kaseki, 0, uint32(time.Now().UnixNano())|1)
+	setup, _, err := d.teamRecords(trio, kaseki, uint32(time.Now().UnixNano())|1)
 	d.mu.Lock()
 	if err == nil {
 		d.setup, d.picked, d.pickNote = setup, trio, "the person's own three"

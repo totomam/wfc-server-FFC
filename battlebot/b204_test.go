@@ -4,6 +4,7 @@ import (
 	"math/rand"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -173,7 +174,9 @@ func TestTierFileReal(t *testing.T) {
 		t.Logf("%s: %d teams, %d weaker", tr.tier, len(got[tr.tier]), len(got[weakList(tr.tier)]))
 		for n := 1; n <= LadderLevels; n++ {
 			LadderResult(1900000216, tr.tier, n, true) // 3 in a row are needed: the level stays
-			if ts := teamsFor(1900000216, tr.tier); len(ts) < 6 || (n <= 16) != (ts[0].Levels[0] != 0) {
+			// Weaker teams on every level up to 9 and none from 17 on; between them a tier may end its weaker teams earlier (F, batch 205).
+			weak := slices.ContainsFunc(got[weakList(tr.tier)], func(t Team) bool { return t.Levels[0] <= n && n <= t.Levels[1] })
+			if ts := teamsFor(1900000216, tr.tier); len(ts) < 6 || weak != (ts[0].Levels[0] != 0) || n <= 9 && !weak || n > 16 && weak {
 				t.Errorf("%s level %d: %d teams", tr.tier, n, len(ts))
 			}
 			LadderResult(1900000216, tr.tier, n, false)
