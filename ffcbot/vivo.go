@@ -26,9 +26,8 @@ import (
 //   - Buttons "vivo:<page>:<row>:<rank>:<fossil>": Stats, Skills, More (the rank and fossil carry across pages); on
 //     the Stats and Skills pages a Rank select (every rank, 1 to 20: stats, support and skill power at that rank,
 //     the fossil's bonus added flat as in the game) and a Fossil select (only with more than one legal fossil). The
-//     bonus assumes a perfect clean ("· score 100"). A press by the
-//     person who used /vivo turns the public card itself, for everybody. A press by somebody else answers with a private
-//     copy, which then turns in place (respondPrivate, like /help), so nobody turns another person's card. The medal file is sent again each time (the old attachment is dropped).
+//     bonus assumes a perfect clean ("· score 100"). A
+//     press turns the public card itself, for everybody, whoever used /vivo (batch 205). The medal file is sent again each time (the old attachment is dropped).
 //   - The main card's big image is the vivosaur's 3D model picture (attachment://model.png, vivo_data.go
 //     VivoModelPNG); a row without one would show the medal only.
 //   - Inferred data (FIELDS.md) is marked with "≈" only where it could mislead: the status immunities other than
@@ -735,8 +734,8 @@ func (b *Bot) cmdVivo(i *discordgo.InteractionCreate, opts []*discordgo.Applicat
 	b.stickyPosted(i.ChannelID)
 }
 
-// onVivoComponent: a button or select on a card. A private card and the presser's own public card turn; on another
-// person's public card (or one whose owner Discord doesn't name) the presser gets a private copy.
+// onVivoComponent: a button or select on a card turns that card, whoever presses it (batch 205; before, only the person who used /vivo
+// turned the public one). A private copy from before the update turns too, and stays private.
 func (b *Bot) onVivoComponent(i *discordgo.InteractionCreate, id string) {
 	st, d, ok := ParseVivoID(id, i.MessageComponentData().Values)
 	if !ok {
@@ -759,16 +758,12 @@ func (b *Bot) onVivoComponent(i *discordgo.InteractionCreate, id string) {
 		b.replyEphemeral(i, "Couldn't draw that card. Try again.")
 		return
 	}
-	data := &discordgo.InteractionResponseData{Embeds: []*discordgo.MessageEmbed{e}, Components: comps, Files: files}
-	own := !fromEphemeral(i) && messageOwner(i, "") == i.Member.User.ID
-	if own || fromEphemeral(i) {
-		data.Attachments = &[]*discordgo.MessageAttachment{} // drop the old files; the new ones are added
-	}
-	if own {
-		data.AllowedMentions = noMentions()
-		err = b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{Type: discordgo.InteractionResponseUpdateMessage, Data: data})
-	} else {
+	data := &discordgo.InteractionResponseData{Embeds: []*discordgo.MessageEmbed{e}, Components: comps, Files: files, AllowedMentions: noMentions(),
+		Attachments: &[]*discordgo.MessageAttachment{}} // drop the old files; the new ones are added
+	if fromEphemeral(i) {
 		err = b.respondPrivate(i, data)
+	} else {
+		err = b.s.InteractionRespond(i.Interaction, &discordgo.InteractionResponse{Type: discordgo.InteractionResponseUpdateMessage, Data: data})
 	}
 	if err != nil {
 		log.Printf("vivo card: %v", err)

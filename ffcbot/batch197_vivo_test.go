@@ -8,8 +8,8 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
-// The person who used /vivo turns the public card, several times in a row; anybody else gets a private copy that turns in place.
-func TestVivoCardTurnsForItsOwner(t *testing.T) {
+// The buttons turn the public card itself, several times in a row and whoever presses them (batch 205); a private copy stays private.
+func TestVivoCardTurns(t *testing.T) {
 	b, fd, _ := b17Bot(t)
 	by := func(user string) *discordgo.Message {
 		return &discordgo.Message{InteractionMetadata: &discordgo.MessageInteractionMetadata{User: &discordgo.User{ID: user}}}
@@ -61,9 +61,10 @@ func TestVivoCardTurnsForItsOwner(t *testing.T) {
 		t.Fatal(out)
 	}
 
-	for _, m := range []*discordgo.Message{by("5"), {}, nil} { // another person's card, or nobody named
+	for _, m := range []*discordgo.Message{by("5"), {}} { // another person's card, or nobody named
 		out = press("7", m, "vivo:skills:1:5:silver_legs")
-		if !strings.Contains(out, `"type":4`) || !strings.Contains(out, `"flags":64`) || strings.Contains(out, `"attachments"`) {
+		turned(out, true)
+		if !strings.Contains(out, "Rank 5 · Silver fossil (legs)") {
 			t.Fatal(out)
 		}
 	}
