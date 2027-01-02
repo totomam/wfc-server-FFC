@@ -28,9 +28,9 @@ func TestBatch25VivoTierPostgres(t *testing.T) {
 	if out := g.out21(); !strings.Contains(out, `"description":"**S+** tier · Air`) || !strings.Contains(out, `-# Tier note: Acc support`) {
 		t.Fatal(out)
 	}
-	// A Rank select on the public card: a private card at rank 5, still with the tier.
+	// A Rank select on the public card turns it to rank 5, still with the tier.
 	b.onInteraction(b.s, selectMenu(testMain, member("3"), "vivo:rank:159:20:gold", false, "5"))
-	if out := g.out21(); !strings.Contains(out, `"flags":64`) || !strings.Contains(out, "**S+** tier") || !strings.Contains(out, "**Rank 5** · Gold fossil") {
+	if out := g.out21(); !strings.Contains(out, `"type":7`) || strings.Contains(out, `"flags":64`) || !strings.Contains(out, "**S+** tier") || !strings.Contains(out, "**Rank 5** · Gold fossil") {
 		t.Fatal(out)
 	}
 	// Removed: not on the list again.

@@ -273,14 +273,14 @@ func TestBatch25Selects(t *testing.T) {
 		}
 	}
 	b, fd, _ := b17Bot(t)
-	// Public card -> Rank 10: a new private card with the rank-10 stats.
+	// Public card -> Rank 10: it turns to the rank-10 stats, for everybody.
 	b.onInteraction(b.s, selectMenu(testMain, member("5"), "vivo:rank:1:20:silver_arms", false, "10"))
 	out := sentText(fd.take())
 	d, _, _ := VivoByName("T-Rex")
 	total, _ := d.StatsAt(10, "silver_arms", 100)
-	if !strings.Contains(out, `"type":4`) || !strings.Contains(out, `"flags":64`) || !strings.Contains(out, "**Rank 10**") ||
+	if !strings.Contains(out, `"type":7`) || strings.Contains(out, `"flags":64`) || !strings.Contains(out, "**Rank 10**") ||
 		!strings.Contains(out, fmt.Sprintf("LP **%d** (%d + 20)", total.LP, total.LP-20)) || !strings.Contains(out, `"value":"12"`) || !strings.Contains(out, `"value":"10","description":"","default":true`) ||
-		strings.Contains(out, `"attachments"`) {
+		!strings.Contains(out, `"attachments":[]`) {
 		t.Fatal(out)
 	}
 	// On the private card -> Gold fossil (Daspleto: gold or any silver): the card turns, the old medal dropped, the
@@ -300,7 +300,7 @@ func TestBatch25Selects(t *testing.T) {
 		`"name":"Blitzigon Bore","value":"350 FP · Power 174\n1 enemy · Excite 100% · Counterable"`,
 		`"name":"Harden","value":"15 FP\n1 teammate · Harden: raises Defense"`,
 		`"name":"Team: Blitz Cleave","value":"810 FP · Power 250 / 150 / 75 (3 / 2 / 1 standing)\nAll enemies (AZ+SZ)"`,
-		"Rank 20 · Gold fossil · Stats from the game data", `"custom_id":"vivo:rank-skills:159:20:gold"`, `"flags":64`, `"disabled":true`} {
+		"Rank 20 · Gold fossil · Stats from the game data", `"custom_id":"vivo:rank-skills:159:20:gold"`, `"type":7`, `"disabled":true`} {
 		if !strings.Contains(out, w) {
 			t.Fatal(w, out)
 		}

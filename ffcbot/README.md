@@ -1490,7 +1490,7 @@ edited move to the new text at the first use after an update (`UpdateWiFiTexts`)
 - **Error texts**: `UpdateErrorTexts` gives every row of `error_codes` without an editor the built-in title, text, DNS flag and source at
   the first use after a start. A changed text in `errorcodes.go` needs nothing else. Rows a mod edited stay.
 - `/vivo`: what a tier and the team groups mean, the ranks of later skills. The name list also finds "trex".
-- `/vivo` buttons and menus: the person who used the command turns the public card itself; anybody else gets a private copy that turns in place.
+- `/vivo` buttons and menus turn the public card itself, whoever presses them (batch 205; in 197 only the person who used the command did).
 - Deleting your data takes the Battle pings role too. The transfer prompt has **Don't move it**.
 - `/admin export`: `ffc-matches.csv` (was `ffc-sessions.csv`), columns `match` and `rated_matches`.
 
